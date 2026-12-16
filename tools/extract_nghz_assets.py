@@ -3,11 +3,11 @@
 extract_nghz_assets.py - Exact script-extracted Neo Green Hill Zone Act 1
 collision and K2GE 2bpp graphics pipeline for Sonic Devanced (NGPC).
 
-Visual Architecture (Option A - Clean NGPC LetterBox):
+Visual Architecture (Option A - Native 160x152 NGPC):
   - Backdrop (HW_PAL_BG): Solid vibrant tropical sky blue (0x0FC0), 0 BG tiles used.
   - SCR1 (FG Terrain):    Lossless 2bpp flip-deduplicated tile ROM bank streamed on
-                          scroll into a 448-slot K2GE VRAM cache (0 lossy tile merges;
-                          typical 160x120 screen uses ~85-145 unique tiles).
+                          scroll into a 447-slot K2GE VRAM cache (0 lossy tile merges;
+                          full 160x152 screen uses well under half the cache).
                           Uses 16 curated material-coherent K2GE palettes derived from
                           canonical etcdata.bin @ 0x064340.
   - SPR (Characters):     Dual-layer 6-color Sonic (13 frames: idle, walk, run, spin)
@@ -451,7 +451,7 @@ def render_k2ge_preview(
     rings_screen: Sequence[Tuple[int, int]],
 ) -> int:
     """
-    Pixel-accurate K2GE Option A preview at 160x152 (160x120 LetterBox Y=16..135).
+    Pixel-accurate K2GE Option A preview at native 160x152 full-screen.
     Returns the exact number of unique dynamic FG VRAM tiles used on screen.
     """
     img = Image.new("RGB", (160, 152), (0, 0, 0))
@@ -459,12 +459,11 @@ def render_k2ge_preview(
     bg_rgb = k2ge_to_rgb8(bg_color12)
     active_fg_tids = set()
 
-    for y_win in range(120):
-        y_lcd = y_win + 16
+    for y_lcd in range(152):
         for x_lcd in range(160):
             rgb = bg_rgb
             wx = cam_x + x_lcd
-            wy = cam_y + y_win
+            wy = cam_y + y_lcd
             if 0 <= wx < PX_WIDTH and 0 <= wy < PX_HEIGHT:
                 tx, ty = wx >> 3, wy >> 3
                 mx, rx = divmod(tx, 12)
@@ -488,8 +487,8 @@ def render_k2ge_preview(
             bx = cx + cell["dx"]
             by = cy + cell["dy"]
             for ly in range(8):
-                y_lcd = by + ly + 16
-                if y_lcd < 16 or y_lcd >= 136:
+                y_lcd = by + ly
+                if y_lcd < 0 or y_lcd >= 152:
                     continue
                 for lx in range(8):
                     x_lcd = bx + lx
@@ -705,12 +704,12 @@ def main() -> int:
     ]
     fg_meta_pal_u8 = [pal & 0x0F for (_rtid, pal, _hf, _vf) in fg_meta_tuples]
 
-    # Scan worst-case simultaneous unique FG tiles across the entire 13,056 px level in 160x120 windows!
+    # Scan worst-case simultaneous unique FG tiles across the entire 13,056 px level in 160x152 windows!
     peak_screen_fg = 0
     for wx0 in range(0, PX_WIDTH - 160, 64):
-        for wy0 in range(0, PX_HEIGHT - 120, 64):
+        for wy0 in range(0, PX_HEIGHT - 152, 64):
             seen = set()
-            for ty in range(wy0 >> 3, (wy0 + 127) >> 3):
+            for ty in range(wy0 >> 3, (wy0 + 159) >> 3):
                 my, ry = divmod(ty, 12)
                 if my >= MAP_H_META:
                     continue
@@ -926,15 +925,15 @@ extern const sn_u16 g_nghz1_ring_spawn_y[{len(ring_y_u16)}];
             "max_tiles": K2GE_MAX_TILES,
             "bg_tiles": 0,
             "fg_cache_slots": VRAM_FG_CACHE_SIZE,
-            "peak_fg_tiles_on_160x120_screen": peak_screen_fg,
+            "peak_fg_tiles_on_160x152_screen": peak_screen_fg,
             "rom_fg_tiles_lossless": rom_fg_tile_count,
             "lossy_tile_merges": 0,
             "sonic_slot_size": 32,
             "sonic_peak_cells_per_frame": max_sonic_cells,
             "sonic_peak_per_scanline": max_sonic_per_scanline,
             "sonic_dust_px_pruned": total_specks_pruned,
-            "ring_slot_tiles": 4,
-            "hud_slot_tiles": 28,
+            "ring_slot_tiles": 16,
+            "hud_slot_tiles": 16,
         },
         "palettes": {
             "scr1_count": len(SCR1_MATERIAL_PALS),
@@ -955,7 +954,7 @@ extern const sn_u16 g_nghz1_ring_spawn_y[{len(ring_y_u16)}];
     with open(out_gen / "nghz_act1_manifest.json", "w", encoding="utf-8", newline="\n") as f:
         f.write(json.dumps(manifest, indent=2) + "\n")
 
-    # 8. Render offline Option A K2GE 160x152 (160x120 LetterBox Y=16) previews
+    # 8. Render offline Option A K2GE native 160x152 previews
     def find_surface_y(wx: int, start_y: int = 280) -> int:
         for wy in range(start_y, PX_HEIGHT - 8):
             tx, ty = wx >> 3, wy >> 3
@@ -974,10 +973,10 @@ extern const sn_u16 g_nghz1_ring_spawn_y[{len(ring_y_u16)}];
                         return wy
         return 440
 
-    # Preview Sonic with extended lookahead framing (X = 48 on 160px wide screen -> 112px forward visibility!)
+    # Preview Sonic with extended lookahead framing (X = 48 on 160x152 screen -> 112px forward visibility!)
     y_spawn = find_surface_y(112, 280)
     cam_x0 = 112 - 48
-    cam_y0 = max(0, y_spawn - 76)
+    cam_y0 = max(0, y_spawn - 92)
     u0 = render_k2ge_preview(
         out_prev / "nghz_act1_spawn_160x152.png",
         cam_x0, cam_y0, BG_SKY_BACKDROP_K2GE, rom_fg_pool.tiles,
@@ -988,7 +987,7 @@ extern const sn_u16 g_nghz1_ring_spawn_y[{len(ring_y_u16)}];
 
     y_hill = find_surface_y(680, 280)
     cam_x1 = 680 - 48
-    cam_y1 = max(0, y_hill - 76)
+    cam_y1 = max(0, y_hill - 92)
     u1 = render_k2ge_preview(
         out_prev / "nghz_act1_run_160x152.png",
         cam_x1, cam_y1, BG_SKY_BACKDROP_K2GE, rom_fg_pool.tiles,

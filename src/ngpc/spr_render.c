@@ -122,7 +122,7 @@ void spr_render_init(void) {
     upload_all_ring_frames();
 }
 
-void spr_render_frame(sn_s16 cam_x, sn_s16 cam_y, sn_u8 win_y, sn_u8 win_h,
+void spr_render_frame(sn_s16 cam_x, sn_s16 cam_y,
                       sn_s16 sonic_wx, sn_s16 sonic_wy, sn_u8 sonic_frame, sn_u8 facing_left,
                       const sn_u8 *ring_collected_bits, sn_u16 ring_count, sn_u8 anim_tick) {
     sn_u8  spr_idx = 0u;
@@ -143,27 +143,25 @@ void spr_render_frame(sn_s16 cam_x, sn_s16 cam_y, sn_u8 win_y, sn_u8 win_h,
     sn_u16 vis_count;
     sn_u16 cur_off;
     sn_u16 step;
-    sn_s16 win_top = (sn_s16)win_y;
-    sn_s16 win_bot = (sn_s16)win_y + (sn_s16)win_h;
     sn_s16 min_rx;
     sn_s16 max_rx;
 
     upload_sonic_frame(sonic_frame);
     ring_vram = (sn_u16)(NGHZ1_RING_VRAM_BASE + (sn_u16)(((anim_tick >> 3) & 3u) << 2));
 
-    /* 1. HUD ring counter (4 sprites at top-left inside active LetterBox window) */
+    /* 1. HUD ring counter (4 sprites at top-left of 160x152 screen) */
     d_h = (ring_count / 100u) % 10u;
     d_t = (ring_count / 10u) % 10u;
     d_o = ring_count % 10u;
-    set_hw_sprite(spr_idx++, 6u,  (sn_u8)(win_y + 4u), (sn_u16)(NGHZ1_HUD_VRAM_BASE + 10u), 3u, SPR_FRONT);
-    set_hw_sprite(spr_idx++, 16u, (sn_u8)(win_y + 4u), (sn_u16)(NGHZ1_HUD_VRAM_BASE + d_h), 3u, SPR_FRONT);
-    set_hw_sprite(spr_idx++, 24u, (sn_u8)(win_y + 4u), (sn_u16)(NGHZ1_HUD_VRAM_BASE + d_t), 3u, SPR_FRONT);
-    set_hw_sprite(spr_idx++, 32u, (sn_u8)(win_y + 4u), (sn_u16)(NGHZ1_HUD_VRAM_BASE + d_o), 3u, SPR_FRONT);
+    set_hw_sprite(spr_idx++, 6u,  4u, (sn_u16)(NGHZ1_HUD_VRAM_BASE + 10u), 3u, SPR_FRONT);
+    set_hw_sprite(spr_idx++, 16u, 4u, (sn_u16)(NGHZ1_HUD_VRAM_BASE + d_h), 3u, SPR_FRONT);
+    set_hw_sprite(spr_idx++, 24u, 4u, (sn_u16)(NGHZ1_HUD_VRAM_BASE + d_t), 3u, SPR_FRONT);
+    set_hw_sprite(spr_idx++, 32u, 4u, (sn_u16)(NGHZ1_HUD_VRAM_BASE + d_o), 3u, SPR_FRONT);
 
     /* 2. Dual-layer 6-color Sonic sprites (retail action_char4.bin art faces LEFT by default,
      *    so mirror horizontally when facing RIGHT!) */
     sx_base = sonic_wx - cam_x;
-    sy_base = (sonic_wy - cam_y) + (sn_s16)win_y;
+    sy_base = sonic_wy - cam_y;
     flags = facing_left ? (sn_u8)SPR_FRONT : (sn_u8)(SPR_FRONT | SPR_HFLIP);
 
     if (sonic_frame >= NGHZ1_SONIC_FRAME_COUNT) {
@@ -176,7 +174,7 @@ void spr_render_frame(sn_s16 cam_x, sn_s16 cam_y, sn_u8 win_y, sn_u8 win_h,
         sn_s16 dy = (sn_s16)g_nghz1_sonic_cell_dy[start + i];
         sn_s16 px = facing_left ? (sx_base + dx) : (sx_base - 8 - dx);
         sn_s16 py = sy_base + dy;
-        if (px > -8 && px < 160 && py > win_top - 8 && py < win_bot) {
+        if (px > -8 && px < 160 && py > -8 && py < 152) {
             set_hw_sprite(
                 spr_idx++,
                 (sn_u8)(px & 0xFF),
@@ -188,7 +186,7 @@ void spr_render_frame(sn_s16 cam_x, sn_s16 cam_y, sn_u8 win_y, sn_u8 win_h,
         }
     }
 
-    /* 3. Visible uncollected Gold Rings (OAM-rotated & per-tile clipped to minimize CHAR_OVR) */
+    /* 3. Visible uncollected Gold Rings (OAM-rotated when >7 rings & per-tile clipped) */
     min_rx = cam_x - 16;
     max_rx = cam_x + 176;
     lo = 0u;
@@ -234,11 +232,11 @@ void spr_render_frame(sn_s16 cam_x, sn_s16 cam_y, sn_u8 win_y, sn_u8 win_h,
             rwx = (sn_s16)g_nghz1_ring_spawn_x[idx];
             rwy = (sn_s16)g_nghz1_ring_spawn_y[idx];
             rsx = rwx - cam_x - 8;
-            rsy = (rwy - cam_y - 8) + win_top;
-            if (rsx <= -16 || rsx >= 160 || rsy <= win_top - 16 || rsy >= win_bot) {
+            rsy = rwy - cam_y - 8;
+            if (rsx <= -16 || rsx >= 160 || rsy <= -16 || rsy >= 152) {
                 continue;
             }
-            if (rsy > win_top - 8 && rsy < win_bot) {
+            if (rsy > -8 && rsy < 152) {
                 if (rsx > -8 && rsx < 160 && spr_idx < SPR_MAX) {
                     set_hw_sprite(spr_idx++, (sn_u8)(rsx & 0xFF), (sn_u8)(rsy & 0xFF), (sn_u16)(ring_vram + 0u), 2u, SPR_FRONT);
                 }
@@ -246,7 +244,7 @@ void spr_render_frame(sn_s16 cam_x, sn_s16 cam_y, sn_u8 win_y, sn_u8 win_h,
                     set_hw_sprite(spr_idx++, (sn_u8)((rsx + 8) & 0xFF), (sn_u8)(rsy & 0xFF), (sn_u16)(ring_vram + 1u), 2u, SPR_FRONT);
                 }
             }
-            if (rsy + 8 > win_top - 8 && rsy + 8 < win_bot) {
+            if (rsy + 8 > -8 && rsy + 8 < 152) {
                 if (rsx > -8 && rsx < 160 && spr_idx < SPR_MAX) {
                     set_hw_sprite(spr_idx++, (sn_u8)(rsx & 0xFF), (sn_u8)((rsy + 8) & 0xFF), (sn_u16)(ring_vram + 2u), 2u, SPR_FRONT);
                 }

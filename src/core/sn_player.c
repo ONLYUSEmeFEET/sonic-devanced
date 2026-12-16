@@ -39,14 +39,14 @@ static sn_s16 clamp_s16(sn_s32 v, sn_s16 lo, sn_s16 hi) {
     return (sn_s16)v;
 }
 
-static void update_camera(SnPlayerState *p, const SnCollisionMap *m, sn_u8 win_h, int snap) {
+static void update_camera(SnPlayerState *p, const SnCollisionMap *m, int snap) {
     sn_s16 target_anchor;
     sn_s16 px = (sn_s16)(p->qWorldX >> 8);
     sn_s16 py = (sn_s16)(p->qWorldY >> 8);
     sn_s16 target_x;
     sn_s16 target_y;
-    sn_s16 max_cam_x = (sn_s16)m->px_width - 160;
-    sn_s16 max_cam_y = (sn_s16)m->px_height - (sn_s16)win_h;
+    sn_s16 max_cam_x = (sn_s16)m->px_width - SN_VIEW_W;
+    sn_s16 max_cam_y = (sn_s16)m->px_height - SN_VIEW_H;
     sn_s16 diff_y;
 
     if (max_cam_x < 0) max_cam_x = 0;
@@ -68,7 +68,7 @@ static void update_camera(SnPlayerState *p, const SnCollisionMap *m, sn_u8 win_h
     if (target_x < 0) target_x = 0;
     if (target_x > max_cam_x) target_x = max_cam_x;
 
-    target_y = py - (sn_s16)((win_h > 120u) ? 92 : SN_CAM_ANCHOR_Y);
+    target_y = py - SN_CAM_ANCHOR_Y;
     if (target_y < 0) target_y = 0;
     if (target_y > max_cam_y) target_y = max_cam_y;
 
@@ -84,7 +84,7 @@ static void update_camera(SnPlayerState *p, const SnCollisionMap *m, sn_u8 win_h
     }
 }
 
-void sn_player_init(SnPlayerState *p, SnTerrainCtx *tctx, sn_s16 spawn_x, sn_s16 spawn_y, sn_u8 win_h) {
+void sn_player_init(SnPlayerState *p, SnTerrainCtx *tctx, sn_s16 spawn_x, sn_s16 spawn_y) {
     sn_u8 i;
     SnPlayerProbeBox box;
     sn_u8 rot = 0u;
@@ -117,7 +117,7 @@ void sn_player_init(SnPlayerState *p, SnTerrainCtx *tctx, sn_s16 spawn_x, sn_s16
         p->rotation = rot;
     }
 
-    update_camera(p, tctx->map, win_h, 1);
+    update_camera(p, tctx->map, 1);
 }
 
 static void collect_rings(SnPlayerState *p, const sn_u16 *ring_x, const sn_u16 *ring_y, sn_u16 ring_total) {
@@ -182,7 +182,7 @@ static void update_animation(SnPlayerState *p) {
 }
 
 void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 pad_pressed,
-                    const sn_u16 *ring_x, const sn_u16 *ring_y, sn_u16 ring_total, sn_u8 win_h) {
+                    const sn_u16 *ring_x, const sn_u16 *ring_y, sn_u16 ring_total) {
     SnPlayerProbeBox box;
     sn_u8  rot = 0u;
     sn_s32 dist;
@@ -392,5 +392,5 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
         collect_rings(p, ring_x, ring_y, ring_total);
     }
     update_animation(p);
-    update_camera(p, tctx->map, win_h, 0);
+    update_camera(p, tctx->map, 0);
 }

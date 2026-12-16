@@ -12,7 +12,7 @@
  */
 
 void k2ge_stream_init(void);
-void k2ge_stream_reset_view(sn_s16 cam_x, sn_s16 cam_y, sn_u8 win_y, sn_u8 win_h);
-void k2ge_stream_update(sn_s16 cam_x, sn_s16 cam_y, sn_u8 win_y, sn_u8 win_h);
+void k2ge_stream_reset_view(sn_s16 cam_x, sn_s16 cam_y);
+void k2ge_stream_update(sn_s16 cam_x, sn_s16 cam_y);
 
 #endif /* SN_K2GE_STREAM_H */

@@ -22,12 +22,14 @@ extern "C" {
 #define SN_FRAME_RUN0   5u
 #define SN_FRAME_SPIN0  9u
 
-/* Lookahead camera targets on 160x120 NGPC LetterBox viewport:
+/* Lookahead camera targets on native 160x152 NGPC display:
  *   Facing right -> Sonic at X = 48 (112 px forward visibility)
  *   Facing left  -> Sonic at X = 112 (112 px leftward visibility) */
+#define SN_VIEW_W            160
+#define SN_VIEW_H            152
 #define SN_CAM_ANCHOR_RIGHT  48
 #define SN_CAM_ANCHOR_LEFT   112
-#define SN_CAM_ANCHOR_Y      76
+#define SN_CAM_ANCHOR_Y      92
 
 typedef struct SnPlayerState {
     sn_s32 qWorldX;         /* Q24.8 world X */
@@ -55,9 +57,9 @@ typedef struct SnPlayerState {
     sn_u8  ring_bits[37];   /* 1 bit per canonical ring (291 rings = 37 bytes) */
 } SnPlayerState;
 
-void sn_player_init(SnPlayerState *p, SnTerrainCtx *tctx, sn_s16 spawn_x, sn_s16 spawn_y, sn_u8 win_h);
+void sn_player_init(SnPlayerState *p, SnTerrainCtx *tctx, sn_s16 spawn_x, sn_s16 spawn_y);
 void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 pad_pressed,
-                    const sn_u16 *ring_x, const sn_u16 *ring_y, sn_u16 ring_total, sn_u8 win_h);
+                    const sn_u16 *ring_x, const sn_u16 *ring_y, sn_u16 ring_total);
 
 #ifdef __cplusplus
 }

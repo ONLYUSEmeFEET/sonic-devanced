@@ -17,7 +17,6 @@ static sn_u16 s_clock_hand;
 
 static sn_s16 s_prev_tx;
 static sn_s16 s_prev_ty;
-static sn_u8  s_prev_win_h;
 
 static void release_map_cell(sn_u16 cell) {
     sn_u16 old_slot = HW_SCR1_MAP[cell] & 0x01FFu;
@@ -225,7 +224,7 @@ void k2ge_stream_init(void) {
         HW_SCR2_MAP[i] = 0u;
     }
 
-    /* Load Option A sky backdrop, black outside-of-window LetterBox color, SCR1 and SPR palettes */
+    /* Load Option A tropical sky backdrop, SCR1 and SPR palettes */
     HW_PAL_WIN[0] = RGB(0, 0, 0);
     HW_PAL_BG[0]  = NGHZ1_BG_BACKDROP_COLOR;
     HW_BG_CTL     = 0x80u;
@@ -251,13 +250,12 @@ void k2ge_stream_init(void) {
     s_clock_hand = NGHZ1_FG_CACHE_BASE;
     s_prev_tx = -1000;
     s_prev_ty = -1000;
-    s_prev_win_h = 0u;
 }
 
-void k2ge_stream_reset_view(sn_s16 cam_x, sn_s16 cam_y, sn_u8 win_y, sn_u8 win_h) {
+void k2ge_stream_reset_view(sn_s16 cam_x, sn_s16 cam_y) {
     sn_s16 tx0 = cam_x >> 3;
     sn_s16 ty0 = cam_y >> 3;
-    sn_s16 rows = (sn_s16)(((sn_u16)win_h + 15u) >> 3);
+    sn_s16 rows = 20; /* 152 px / 8 = 19 rows + 1 partial scroll row */
     sn_s16 c;
 
     for (c = -1; c < 22; ++c) {
@@ -266,24 +264,23 @@ void k2ge_stream_reset_view(sn_s16 cam_x, sn_s16 cam_y, sn_u8 win_y, sn_u8 win_h
 
     s_prev_tx = tx0;
     s_prev_ty = ty0;
-    s_prev_win_h = win_h;
 
     HW_SCR1_OFS_X = (u8)((sn_u16)cam_x & 0xFFu);
-    HW_SCR1_OFS_Y = (u8)((sn_u16)(cam_y - (sn_s16)win_y) & 0xFFu);
+    HW_SCR1_OFS_Y = (u8)((sn_u16)cam_y & 0xFFu);
     HW_SCR2_OFS_X = 0u;
     HW_SCR2_OFS_Y = 0u;
 }
 
-void k2ge_stream_update(sn_s16 cam_x, sn_s16 cam_y, sn_u8 win_y, sn_u8 win_h) {
+void k2ge_stream_update(sn_s16 cam_x, sn_s16 cam_y) {
     sn_s16 tx0 = cam_x >> 3;
     sn_s16 ty0 = cam_y >> 3;
     sn_s16 dx = tx0 - s_prev_tx;
     sn_s16 dy = ty0 - s_prev_ty;
-    sn_s16 rows = (sn_s16)(((sn_u16)win_h + 15u) >> 3);
+    sn_s16 rows = 20;
 
-    /* Full redraw on teleport or viewport height toggle */
-    if (win_h != s_prev_win_h || dx < -4 || dx > 4 || dy < -4 || dy > 4) {
-        k2ge_stream_reset_view(cam_x, cam_y, win_y, win_h);
+    /* Full redraw on teleport or respawn */
+    if (dx < -4 || dx > 4 || dy < -4 || dy > 4) {
+        k2ge_stream_reset_view(cam_x, cam_y);
         return;
     }
 
@@ -308,5 +305,5 @@ void k2ge_stream_update(sn_s16 cam_x, sn_s16 cam_y, sn_u8 win_y, sn_u8 win_h) {
     }
 
     HW_SCR1_OFS_X = (u8)((sn_u16)cam_x & 0xFFu);
-    HW_SCR1_OFS_Y = (u8)((sn_u16)(cam_y - (sn_s16)win_y) & 0xFFu);
+    HW_SCR1_OFS_Y = (u8)((sn_u16)cam_y & 0xFFu);
 }
