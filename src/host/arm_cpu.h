@@ -127,6 +127,8 @@ void arm_dirty_restore_pre(ArmCpu *cpu);
 bool arm_step(ArmCpu *cpu);
 uint32_t arm_call(ArmCpu *cpu, uint32_t fn_va, uint32_t r0, uint32_t r1, uint32_t r2, uint32_t r3);
 uint32_t arm_call_orig(ArmCpu *cpu, uint32_t fn_va, uint32_t r0, uint32_t r1, uint32_t r2, uint32_t r3);
+uint32_t arm_call_orig_regs(ArmCpu *cpu, uint32_t fn_va, uint32_t r0, uint32_t r1, uint32_t r2, uint32_t r3,
+                            uint32_t out_r[16]);
 uint32_t arm_call_n(ArmCpu *cpu, uint32_t fn_va, const uint32_t *args, int nargs);
 
 /* Built-in instruction verification suite (--cpu-selftest) */

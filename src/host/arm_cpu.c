@@ -479,7 +479,7 @@ bool arm_step(ArmCpu *cpu) {
         if (insn & (1u << 24)) {
             cpu->r[14] = next_pc;
             if (UNLIKELY(cpu->profile_core && cpu->core_call_counts &&
-                         target >= SN_CODE_BASE && target < 0x1002C08Cu)) {
+                         target >= SN_CODE_BASE && target < SN_CODE_BASE + 0x150000u)) {
                 cpu->core_call_counts[(target - SN_CODE_BASE) >> 2]++;
             }
         }
@@ -948,11 +948,40 @@ uint32_t arm_call(ArmCpu *cpu, uint32_t fn_va, uint32_t r0, uint32_t r1, uint32_
 }
 
 #ifndef SN_NATIVE_X64
-uint32_t arm_call_orig(ArmCpu *cpu, uint32_t fn_va, uint32_t r0, uint32_t r1, uint32_t r2, uint32_t r3) {
+uint32_t arm_call_orig_regs(ArmCpu *cpu, uint32_t fn_va, uint32_t r0, uint32_t r1, uint32_t r2, uint32_t r3,
+                            uint32_t out_r[16]) {
+    uint32_t saved_r[16];
+    uint32_t saved_cpsr = cpu->cpsr;
+    bool saved_halted = cpu->halted;
+    memcpy(saved_r, cpu->r, sizeof(saved_r));
+
+    cpu->r[0] = r0;
+    cpu->r[1] = r1;
+    cpu->r[2] = r2;
+    cpu->r[3] = r3;
+    cpu->r[14] = SN_RET_SENTINEL;
+    cpu->r[15] = fn_va & ~3u;
+    cpu->halted = false;
     cpu->bypass_hook_va = fn_va & ~3u;
-    uint32_t ret = arm_call(cpu, fn_va, r0, r1, r2, r3);
+    cpu->call_depth++;
+
+    while (!cpu->halted && !cpu->faulted) {
+        arm_step(cpu);
+    }
+
+    uint32_t ret = cpu->r[0];
+    if (out_r) memcpy(out_r, cpu->r, sizeof(saved_r));
+
     cpu->bypass_hook_va = 0u;
+    cpu->call_depth--;
+    memcpy(cpu->r, saved_r, sizeof(saved_r));
+    cpu->cpsr = saved_cpsr;
+    if (!cpu->faulted) cpu->halted = saved_halted;
     return ret;
+}
+
+uint32_t arm_call_orig(ArmCpu *cpu, uint32_t fn_va, uint32_t r0, uint32_t r1, uint32_t r2, uint32_t r3) {
+    return arm_call_orig_regs(cpu, fn_va, r0, r1, r2, r3, NULL);
 }
 
 /* ============================================================================

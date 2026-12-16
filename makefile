@@ -4,4 +4,6 @@ OUTPUT_DIR = build
 OBJ_DIR = build/obj
 
 OBJS = \
-    $(OBJ_DIR)/src/main.rel
+    $(OBJ_DIR)/src/main.rel \
+    $(OBJ_DIR)/src/core/sn_math.rel \
+    $(OBJ_DIR)/src/core/sn_terrain.rel

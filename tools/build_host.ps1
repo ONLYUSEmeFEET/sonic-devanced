@@ -22,6 +22,12 @@ $Sources = @(
     (Join-Path $RepoRoot "src\host\e32_loader.c"),
     (Join-Path $RepoRoot "src\host\symbian_shims.c"),
     (Join-Path $RepoRoot "src\host\oracle.c"),
+    (Join-Path $RepoRoot "src\host\ab_verify.c"),
+    (Join-Path $RepoRoot "src\core\sn_math.c"),
+    (Join-Path $RepoRoot "src\core\sn_terrain.c"),
+    (Join-Path $RepoRoot "src\reimpl\reimpl_registry.c"),
+    (Join-Path $RepoRoot "src\reimpl\reimpl_ppu.c"),
+    (Join-Path $RepoRoot "src\reimpl\reimpl_sim.c"),
     (Join-Path $RepoRoot "src\host\host_main.c")
 )
 

@@ -2,6 +2,8 @@
 #include "e32_loader.h"
 #include "symbian_shims.h"
 #include "oracle.h"
+#include "ab_verify.h"
+#include "../reimpl/sn_reimpl.h"
 
 #include <SDL2/SDL.h>
 #include <stdio.h>
@@ -167,6 +169,11 @@ int main(int argc, char **argv) {
     bool headless = false;
     bool verbose = false;
     bool cpu_selftest = false;
+    bool ab_verify = false;
+    bool no_reimpl = false;
+    bool profile_core = false;
+    uint32_t dump_frame = 0xFFFFFFFFu;
+    const char *dump_dir = NULL;
 
     for (int i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "--asset-dir") == 0 && i + 1 < argc)      asset_dir = argv[++i];
@@ -178,10 +185,17 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[i], "--shot-every") == 0 && i + 1 < argc) shot_every = (uint32_t)atoi(argv[++i]);
         else if (strcmp(argv[i], "--exit-after") == 0 && i + 1 < argc) exit_after = (uint32_t)atoi(argv[++i]);
         else if (strcmp(argv[i], "--seed") == 0 && i + 1 < argc)      rng_seed = (uint32_t)strtoul(argv[++i], NULL, 0);
+        else if (strcmp(argv[i], "--dump-frame") == 0 && i + 2 < argc) {
+            dump_frame = (uint32_t)atoi(argv[++i]);
+            dump_dir = argv[++i];
+        }
         else if (strcmp(argv[i], "--deterministic") == 0)             deterministic = true;
         else if (strcmp(argv[i], "--headless") == 0)                  headless = true;
         else if (strcmp(argv[i], "--verbose") == 0)                   verbose = true;
         else if (strcmp(argv[i], "--cpu-selftest") == 0)              cpu_selftest = true;
+        else if (strcmp(argv[i], "--ab-verify") == 0)                 ab_verify = true;
+        else if (strcmp(argv[i], "--no-reimpl") == 0)                 no_reimpl = true;
+        else if (strcmp(argv[i], "--profile-core") == 0)              profile_core = true;
     }
 
     if (cpu_selftest) {
@@ -238,6 +252,16 @@ int main(int argc, char **argv) {
     if (!symbian_host_init(sh, cpu, img, asset_dir, save_dir, deterministic, rng_seed, verbose)) {
         fprintf(stderr, "[host] symbian_host_init failed\n");
         return 1;
+    }
+
+    SnAbState ab;
+    sn_ab_init(&ab, ab_verify);
+    if (!no_reimpl) {
+        sn_reimpl_register_all(&ab, cpu, sh);
+    }
+    if (profile_core) {
+        cpu->core_call_counts = (uint32_t *)calloc(0x150000u >> 2, sizeof(uint32_t));
+        cpu->profile_core = (cpu->core_call_counts != NULL);
     }
 
     /* ----------------------------------------------------------------------
@@ -335,6 +359,28 @@ int main(int argc, char **argv) {
             sn_write_png_rgb24(spath, SN_SCREEN_W, SN_SCREEN_H, rgb24_buf);
         }
 
+        if (dump_dir && frame == dump_frame && sh->appview_va) {
+            SN_MKDIR(dump_dir);
+            char dpath[512];
+            /* Dump entire 551,200-byte CSonicNAppView (contains virtual GBA HW/PAL/VRAM/OAM/RAM) */
+            snprintf(dpath, sizeof(dpath), "%.450s/appview_f%05u.bin", dump_dir, frame);
+            FILE *df = fopen(dpath, "wb");
+            if (df) {
+                uint8_t *tmp = (uint8_t *)malloc(0x86920u);
+                if (tmp) {
+                    arm_memcpy_from_guest(cpu, tmp, sh->appview_va, 0x86920u);
+                    fwrite(tmp, 1, 0x86920u, df);
+                    free(tmp);
+                }
+                fclose(df);
+                printf("[dump] wrote %s (appview=0x%08X)\n", dpath, sh->appview_va);
+            }
+            /* Also dump raw 176x208 RGB444 screen and PNG */
+            snprintf(dpath, sizeof(dpath), "%.450s/screen_f%05u.png", dump_dir, frame);
+            symbian_screen_to_rgb24(sh, rgb24_buf);
+            sn_write_png_rgb24(dpath, SN_SCREEN_W, SN_SCREEN_H, rgb24_buf);
+        }
+
         if (tex && ren) {
             symbian_screen_to_argb8888(sh, argb_buf);
             SDL_UpdateTexture(tex, NULL, argb_buf, SN_SCREEN_W * 4);
@@ -366,6 +412,41 @@ int main(int argc, char **argv) {
         if (!pass) rc = 4;
     }
 
+    if (!no_reimpl) {
+        sn_ab_print_summary(&ab);
+        if (ab.total_mismatches > 0) rc = 5;
+    }
+    if (profile_core && cpu->core_call_counts) {
+        uint32_t nslots = 0x150000u >> 2;
+        uint32_t game_start = 0x02C000u >> 2;
+        uint32_t game_end   = 0x138000u >> 2;
+        printf("[profile] Top 30 game-core functions in 0x1002C000..0x10138000:\n");
+        for (int k = 0; k < 30; ++k) {
+            uint32_t best_i = 0, best_c = 0;
+            for (uint32_t i = game_start; i < game_end; ++i) {
+                if (cpu->core_call_counts[i] > best_c) {
+                    best_c = cpu->core_call_counts[i];
+                    best_i = i;
+                }
+            }
+            if (best_c == 0) break;
+            printf("  #%2d: 0x%08X  calls=%u\n", k + 1, SN_CODE_BASE + best_i * 4u, best_c);
+            cpu->core_call_counts[best_i] = 0;
+        }
+        printf("[profile] Top 15 engine functions in 0x10000000..0x1002C000:\n");
+        for (int k = 0; k < 15; ++k) {
+            uint32_t best_i = 0, best_c = 0;
+            for (uint32_t i = 0; i < game_start && i < nslots; ++i) {
+                if (cpu->core_call_counts[i] > best_c) {
+                    best_c = cpu->core_call_counts[i];
+                    best_i = i;
+                }
+            }
+            if (best_c == 0) break;
+            printf("  #%2d: 0x%08X  calls=%u\n", k + 1, SN_CODE_BASE + best_i * 4u, best_c);
+            cpu->core_call_counts[best_i] = 0;
+        }
+    }
     if (tex) SDL_DestroyTexture(tex);
     if (ren) SDL_DestroyRenderer(ren);
     if (win) SDL_DestroyWindow(win);
