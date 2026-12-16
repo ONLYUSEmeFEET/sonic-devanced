@@ -1,0 +1,82 @@
+# ==============================================================================
+# Sonic Devanced - .gitignore
+# ==============================================================================
+
+# --- Local ROMs, BIOSes, saves, and reference dumps (never commit) ---
+*.ngc
+*.ngp
+*.npc
+*.ngf
+*.gba
+*.gb
+*.gbc
+*.bin
+*.rom
+*.iso
+*.sav
+*.fla
+*.nvram
+*.state
+*.st[0-9]
+roms/
+dumps/
+reference/*
+!reference/.gitkeep
+!reference/README.md
+
+# --- Build outputs and TLCS-900/H intermediates ---
+build/
+bin/
+obj/
+tmp/
+dist/
+out/
+*.rel
+*.t9obj
+*.t9lib
+*.abs
+*.s24
+*.map
+*.lst
+*.sym
+*.ngdbg
+*.o
+*.obj
+*.elf
+*.hex
+*.exe
+*.dll
+*.pdb
+
+# --- Local downloaded toolchains and emulators ---
+tools/ngpcraft/
+tools/T900/
+tools/emulator/
+
+# --- Python / script caches ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# --- AI workspace files and local deliberations (keep strictly local) ---
+AGENTS.md
+GEMINI.md
+CLAUDE.md
+.agents/
+PROJECT_CONTEXT.md
+CHARTER.md
+specs/
+docs/audit/
+
+# --- OS / IDE / logs ---
+*.log
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
