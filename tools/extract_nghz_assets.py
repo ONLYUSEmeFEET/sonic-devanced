@@ -64,6 +64,7 @@ OFF_METATILES    = 0x06CE70  # SonicN LZ/RLE -> 50,976 bytes (177 metatiles x 12
 OFF_MAP_FRONT    = 0x070210  # SonicN LZ/RLE -> 1,904 bytes (136x14)
 OFF_MAP_BACK     = 0x070330  # SonicN LZ/RLE -> 1,904 bytes (136x14)
 OFF_COLL_FLAGS   = 0x070590  # SonicN LZ/RLE -> 246 bytes
+OFF_RINGS_ENTITY = 0x13CA60  # SonicN LZ/RLE -> 1,886 bytes (51x6 regions, 291 rings)
 
 OFF_SONIC_PAL    = 0x013D20  # 32 bytes (16 BGR555 colors)
 OFF_RING_PAL     = 0x013C80  # 32 bytes (16 BGR555 colors)
@@ -103,8 +104,8 @@ K2GE_MAX_PALS      = 16
 VRAM_FG_CACHE_BASE = 1    # Tile 0 = blank transparent; 1..447 = 447 dynamic FG cache slots
 VRAM_FG_CACHE_SIZE = 447  # 3x headroom over peak ~145 unique FG tiles visible on 160x120
 VRAM_SONIC_BASE    = 448  # 32 dynamic Sonic slots (peak 29 cells/frame)
-VRAM_RING_BASE     = 480  # 4 dynamic Ring slots
-VRAM_HUD_BASE      = 484  # 28 HUD/font slots (484..511)
+VRAM_RING_BASE     = 480  # 16 resident Ring slots (480..495: all 4 animation frames)
+VRAM_HUD_BASE      = 496  # 16 HUD/font slots (496..511)
 
 BG_SKY_BACKDROP_K2GE = 0x0FC0  # Clean tropical blue sky (0, 204, 255) from etcdata.bin[0x064340]
 
@@ -564,6 +565,28 @@ def main() -> int:
     map_front = sn_etc_decomp(etc, OFF_MAP_FRONT)
     map_back  = sn_etc_decomp(etc, OFF_MAP_BACK)
     coll_flags_raw = sn_etc_decomp(etc, OFF_COLL_FLAGS)
+    rings_raw = sn_etc_decomp(etc, OFF_RINGS_ENTITY)
+
+    # Parse all 291 exact NGHZ Act 1 ring positions sorted by world X
+    _rw0, ring_rw, ring_rh = struct.unpack_from("<III", rings_raw, 0)
+    ring_coords: List[Tuple[int, int]] = []
+    for rry in range(ring_rh):
+        for rrx in range(ring_rw):
+            rel = struct.unpack_from("<I", rings_raw, 12 + (rry * ring_rw + rrx) * 4)[0]
+            if rel == 0:
+                continue
+            pos = rel + 4
+            while pos + 1 < len(rings_raw):
+                rtx = rings_raw[pos]
+                if rtx == 0xFF:
+                    break
+                rty = rings_raw[pos + 1]
+                ring_coords.append((rrx * 256 + rtx * 8, rry * 256 + rty * 8))
+                pos += 2
+    ring_coords.sort()
+    ring_x_u16 = [p[0] for p in ring_coords]
+    ring_y_u16 = [p[1] for p in ring_coords]
+    assert len(ring_coords) == 291, f"Expected 291 NGHZ Act 1 rings, got {len(ring_coords)}"
 
     assert len(coll_hmap) == FG_STATIC_TILES * 8
     assert len(coll_rot) == FG_STATIC_TILES
@@ -757,7 +780,7 @@ def main() -> int:
  *   sonicn.app  SHA-256: {sha_app}
  * Do NOT edit by hand. Do NOT commit generated data to public Git.
  */
-#include "sn_terrain.h"
+#include "../../src/core/sn_terrain.h"
 
 #define NGHZ1_MAP_W_META  {MAP_W_META}u
 #define NGHZ1_MAP_H_META  {MAP_H_META}u
@@ -833,7 +856,7 @@ extern const SnCollisionMap g_nghz1_coll_map;
  *   sonicn.app       SHA-256: {sha_app}
  * Do NOT edit by hand. Do NOT commit generated data to public Git.
  */
-#include "sn_types.h"
+#include "../../src/core/sn_types.h"
 
 #define NGHZ1_BG_BACKDROP_COLOR 0x{BG_SKY_BACKDROP_K2GE:04X}u
 #define NGHZ1_ROM_FG_TILE_COUNT {rom_fg_tile_count}u
@@ -849,6 +872,7 @@ extern const SnCollisionMap g_nghz1_coll_map;
 #define NGHZ1_SONIC_FRAME_COUNT {len(sonic_frames)}u
 #define NGHZ1_RING_VRAM_BASE    {VRAM_RING_BASE}u
 #define NGHZ1_HUD_VRAM_BASE     {VRAM_HUD_BASE}u
+#define NGHZ1_RING_SPAWN_COUNT  {len(ring_coords)}u
 
 extern const sn_u16 g_nghz1_rom_fg_tiles[{len(flat_rom_fg_words)}];
 extern const sn_u16 g_nghz1_scr1_pals[{len(flat_scr1_pals)}];
@@ -864,6 +888,8 @@ extern const sn_s8  g_nghz1_sonic_cell_dy[{len(sonic_cell_dy)}];
 extern const sn_u8  g_nghz1_sonic_cell_pal[{len(sonic_cell_pal)}];
 extern const sn_u16 g_nghz1_sonic_tiles[{len(sonic_tile_words)}];
 extern const sn_u16 g_nghz1_ring_tiles[{len(ring_tile_words)}];
+extern const sn_u16 g_nghz1_ring_spawn_x[{len(ring_x_u16)}];
+extern const sn_u16 g_nghz1_ring_spawn_y[{len(ring_y_u16)}];
 
 #endif /* NGHZ_ACT1_GFX_H */
 """)
@@ -884,6 +910,8 @@ extern const sn_u16 g_nghz1_ring_tiles[{len(ring_tile_words)}];
             format_c_array_u8("g_nghz1_sonic_cell_pal", sonic_cell_pal),
             format_c_array_u16("g_nghz1_sonic_tiles", sonic_tile_words),
             format_c_array_u16("g_nghz1_ring_tiles", ring_tile_words),
+            format_c_array_u16("g_nghz1_ring_spawn_x", ring_x_u16),
+            format_c_array_u16("g_nghz1_ring_spawn_y", ring_y_u16),
         ]) + "\n")
 
     # 7. Write audit manifest JSON

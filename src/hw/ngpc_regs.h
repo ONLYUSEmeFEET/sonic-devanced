@@ -68,7 +68,7 @@ typedef void __interrupt Isr(void);
 #define HW_VEC_VBLANK    5
 
 /* K2GE display window registers (hardware viewport clipping) */
-#define HW_DISP_CTL      (*(volatile u8 *)0x8000)
+#define HW_INT_CTL       (*(volatile u8 *)0x8000)  /* K2GE VBlank/HBlank interrupt control */
 #define HW_WIN_X         (*(volatile u8 *)0x8002)
 #define HW_WIN_Y         (*(volatile u8 *)0x8003)
 #define HW_WIN_W         (*(volatile u8 *)0x8004)
@@ -128,5 +128,15 @@ typedef void __interrupt Isr(void);
      (((u16)(((tile) >> 8) & 1u)) << 8))
 
 #define SCR_TILE(tile, pal) SCR_ENTRY((tile), (pal), 0, 0)
+
+/* Sprite attribute flags (byte 1 of HW_SPR_DATA[id * 4]) */
+#define SPR_HIDE         0x00u
+#define SPR_BEHIND       0x08u
+#define SPR_MID          0x10u
+#define SPR_FRONT        0x18u
+#define SPR_HCHAIN       0x04u
+#define SPR_VCHAIN       0x02u
+#define SPR_VFLIP        0x40u
+#define SPR_HFLIP        0x80u
 
 #endif /* SONIC_DEVANCED_NGPC_REGS_H */

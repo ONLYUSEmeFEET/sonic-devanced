@@ -41,18 +41,21 @@ void sn_div12_caches_clear(SnTerrainCtx *ctx) {
     ctx->cache_y.last_in   = 0;
     ctx->cache_y.last_quot = 0;
     ctx->cache_y.last_rem  = 0;
+    ctx->last_rot_valid    = 0u;
 }
 
 sn_u16 sn_coll_get_tile(SnTerrainCtx *ctx, sn_s32 x, sn_s32 y, sn_u32 layer) {
     const SnCollisionMap *m = ctx->map;
-    sn_s32 rem_x = 0;
-    sn_s32 rem_y = 0;
-    sn_s32 meta_x = sn_div_cached(&ctx->cache_x, x >> 3, 12, &rem_x);
-    sn_s32 meta_y = sn_div_cached(&ctx->cache_y, y >> 3, 12, &rem_y);
+    sn_s32 meta_x = sn_div_cached(&ctx->cache_x, x >> 3, 12, (sn_s32 *)0);
+    sn_s32 rem_x  = ctx->cache_x.last_rem;
+    sn_s32 meta_y = sn_div_cached(&ctx->cache_y, y >> 3, 12, (sn_s32 *)0);
+    sn_s32 rem_y  = ctx->cache_y.last_rem;
     const sn_u8 *grid = (layer & 1u) ? m->map_back : m->map_front;
-    sn_u32 meta_id = (sn_u32)grid[(sn_u32)meta_y * (sn_u32)m->level_w_meta + (sn_u32)meta_x];
+    sn_u32 row_off = (sn_u32)((sn_u16)meta_y) * (sn_u32)m->level_w_meta;
+    sn_u32 meta_id = (sn_u32)grid[row_off + (sn_u32)((sn_u16)meta_x)];
     sn_u32 sub_idx = (sn_u32)(rem_y * 12 + rem_x);
-    return m->metatiles[meta_id * 144u + sub_idx];
+    const sn_u16 *mt = m->metatiles + meta_id * 144u;
+    return mt[sub_idx];
 }
 
 static int tile_is_semisolid(const SnCollisionMap *m, sn_u32 tile_id) {
@@ -187,86 +190,92 @@ sn_s32 sn_coll_probe_1tile(SnTerrainCtx *ctx, sn_s32 primary, sn_s32 secondary,
     return partial_tile_dist(h, primary);
 }
 
+static void write_rot_opt(sn_u8 *out_rot, sn_u8 val) {
+    if (out_rot) {
+        *out_rot = val;
+    }
+}
+
 sn_s32 sn_coll_probe_1tile_rot(SnTerrainCtx *ctx, sn_s32 primary, sn_s32 secondary,
                                sn_u32 flags, sn_s32 dir, sn_u8 *out_rot, SnProbeKind kind) {
-    sn_u8 dummy_rot = 0;
-    sn_u8 tmp_rot = 0;
-    sn_u8 *rot_dst = out_rot ? out_rot : &dummy_rot;
-    sn_s32 h = dispatch_probe(ctx, primary, secondary, flags, &tmp_rot, kind);
-    sn_s32 sub = primary & 7;
+    sn_u8 tmp_rot[1];
+    sn_s32 h;
+    sn_s32 sub;
+    tmp_rot[0] = 0u;
+    h = dispatch_probe(ctx, primary, secondary, flags, tmp_rot, kind);
+    sub = primary & 7;
     if (h == 0) {
         ctx->last_rot_valid = 0u;
         return (dir > 0) ? (8 - sub) : (sub + 1);
     }
     ctx->last_rot_valid = 1u;
     if (h == 8) {
-        *rot_dst = tmp_rot;
+        write_rot_opt(out_rot, tmp_rot[0]);
         return (dir > 0) ? (-1 - sub) : (sub - 8);
     }
-    *rot_dst = tmp_rot;
+    write_rot_opt(out_rot, tmp_rot[0]);
     return partial_tile_dist(h, primary);
 }
 
 sn_s32 sn_coll_raycast_3tile_rot(SnTerrainCtx *ctx, sn_s32 primary, sn_s32 secondary,
                                  sn_u32 flags, sn_s32 dir, sn_u8 *out_rot, SnProbeKind kind) {
-    sn_u8 dummy_rot = 0;
-    sn_u8 tmp_rot = 0;
-    sn_u8 *rot_dst = out_rot ? out_rot : &dummy_rot;
+    sn_u8 tmp_rot[1];
     sn_s32 sub = primary & 7;
     sn_s32 h;
+    tmp_rot[0] = 0u;
     ctx->last_rot_valid = 1u;
 
-    h = dispatch_probe(ctx, primary, secondary, flags, &tmp_rot, kind);
+    h = dispatch_probe(ctx, primary, secondary, flags, tmp_rot, kind);
     if (h == 0) {
         /* Step +dir (1 tile forward) */
-        h = dispatch_probe(ctx, primary + dir, secondary, flags, &tmp_rot, kind);
+        h = dispatch_probe(ctx, primary + dir, secondary, flags, tmp_rot, kind);
         if (h == 0) {
             /* Step +2*dir (2 tiles forward) */
-            h = dispatch_probe(ctx, primary + dir * 2, secondary, flags, &tmp_rot, kind);
+            h = dispatch_probe(ctx, primary + dir * 2, secondary, flags, tmp_rot, kind);
             if (h == 0) {
                 ctx->last_rot_valid = 0u;
                 return (dir > 0) ? (24 - sub) : (sub + 17);
             }
             if (h == 8) {
-                *rot_dst = tmp_rot;
+                write_rot_opt(out_rot, tmp_rot[0]);
                 return (dir > 0) ? (15 - sub) : (sub + 8);
             }
-            *rot_dst = tmp_rot;
+            write_rot_opt(out_rot, tmp_rot[0]);
             return partial_tile_dist(h, primary) + 16;
         }
         if (h == 8) {
-            *rot_dst = tmp_rot;
+            write_rot_opt(out_rot, tmp_rot[0]);
             return (dir > 0) ? (7 - sub) : sub;
         }
-        *rot_dst = tmp_rot;
+        write_rot_opt(out_rot, tmp_rot[0]);
         return partial_tile_dist(h, primary) + 8;
     }
 
     if (h == 8) {
         /* Solid tile: step backward -dir to find surface */
-        *rot_dst = tmp_rot;
-        h = dispatch_probe(ctx, primary - dir, secondary, flags, &tmp_rot, kind);
+        write_rot_opt(out_rot, tmp_rot[0]);
+        h = dispatch_probe(ctx, primary - dir, secondary, flags, tmp_rot, kind);
         if (h == 8) {
-            *rot_dst = tmp_rot;
-            h = dispatch_probe(ctx, primary - dir * 2, secondary, flags, &tmp_rot, kind);
+            write_rot_opt(out_rot, tmp_rot[0]);
+            h = dispatch_probe(ctx, primary - dir * 2, secondary, flags, tmp_rot, kind);
             if (h == 8) {
-                *rot_dst = tmp_rot;
+                write_rot_opt(out_rot, tmp_rot[0]);
                 return (dir > 0) ? (-17 - sub) : (sub - 24);
             }
             if (h == 0) {
                 return (dir > 0) ? (-9 - sub) : (sub - 16);
             }
-            *rot_dst = tmp_rot;
+            write_rot_opt(out_rot, tmp_rot[0]);
             return partial_tile_dist(h, primary) - 16;
         }
         if (h == 0) {
             return (dir > 0) ? (-1 - sub) : (sub - 8);
         }
-        *rot_dst = tmp_rot;
+        write_rot_opt(out_rot, tmp_rot[0]);
         return partial_tile_dist(h, primary) - 8;
     }
 
-    *rot_dst = tmp_rot;
+    write_rot_opt(out_rot, tmp_rot[0]);
     return partial_tile_dist(h, primary);
 }
 
@@ -290,52 +299,64 @@ sn_s32 sn_player_sensor_left(SnTerrainCtx *ctx, const SnPlayerProbeBox *p, sn_u8
     sn_s32 x = (p->qWorldX >> 8) - 2 - (sn_s32)p->offX;
     sn_s32 y = (p->qWorldY >> 8);
     sn_u32 flags = (sn_u32)p->layer | ((p->qSpeedAirY <= 0x2FF) ? 0x80u : 0u);
-    sn_u8 rot1 = 0, rot2 = 0, v1, v2;
+    sn_u8 rots[2];
+    sn_u8 v1, v2;
     sn_s32 d1, d2;
-    d1 = sn_coll_raycast_3tile_rot(ctx, x, y - (sn_s32)p->offY, flags, -8, &rot1, SN_PROBE_HEIGHT_X_ROT);
+    rots[0] = 0u;
+    rots[1] = 0u;
+    d1 = sn_coll_raycast_3tile_rot(ctx, x, y - (sn_s32)p->offY, flags, -8, &rots[0], SN_PROBE_HEIGHT_X_ROT);
     v1 = ctx->last_rot_valid;
-    d2 = sn_coll_raycast_3tile_rot(ctx, x, y + (sn_s32)p->offY, flags, -8, &rot2, SN_PROBE_HEIGHT_X_ROT);
+    d2 = sn_coll_raycast_3tile_rot(ctx, x, y + (sn_s32)p->offY, flags, -8, &rots[1], SN_PROBE_HEIGHT_X_ROT);
     v2 = ctx->last_rot_valid;
-    return dual_sensor_pick(ctx, d1, rot1, v1, d2, rot2, v2, out_rot, out_other);
+    return dual_sensor_pick(ctx, d1, rots[0], v1, d2, rots[1], v2, out_rot, out_other);
 }
 
 sn_s32 sn_player_sensor_right(SnTerrainCtx *ctx, const SnPlayerProbeBox *p, sn_u8 *out_rot, sn_s32 *out_other) {
     sn_s32 x = (p->qWorldX >> 8) + 2 + (sn_s32)p->offX;
     sn_s32 y = (p->qWorldY >> 8);
     sn_u32 flags = (sn_u32)p->layer | ((p->qSpeedAirY <= 0x2FF) ? 0x80u : 0u);
-    sn_u8 rot1 = 0, rot2 = 0, v1, v2;
+    sn_u8 rots[2];
+    sn_u8 v1, v2;
     sn_s32 d1, d2;
-    d1 = sn_coll_raycast_3tile_rot(ctx, x, y - (sn_s32)p->offY, flags, 8, &rot1, SN_PROBE_HEIGHT_X_ROT);
+    rots[0] = 0u;
+    rots[1] = 0u;
+    d1 = sn_coll_raycast_3tile_rot(ctx, x, y - (sn_s32)p->offY, flags, 8, &rots[0], SN_PROBE_HEIGHT_X_ROT);
     v1 = ctx->last_rot_valid;
-    d2 = sn_coll_raycast_3tile_rot(ctx, x, y + (sn_s32)p->offY, flags, 8, &rot2, SN_PROBE_HEIGHT_X_ROT);
+    d2 = sn_coll_raycast_3tile_rot(ctx, x, y + (sn_s32)p->offY, flags, 8, &rots[1], SN_PROBE_HEIGHT_X_ROT);
     v2 = ctx->last_rot_valid;
-    return dual_sensor_pick(ctx, d1, rot1, v1, d2, rot2, v2, out_rot, out_other);
+    return dual_sensor_pick(ctx, d1, rots[0], v1, d2, rots[1], v2, out_rot, out_other);
 }
 
 sn_s32 sn_player_sensor_ceil(SnTerrainCtx *ctx, const SnPlayerProbeBox *p, sn_u8 *out_rot, sn_s32 *out_other) {
     sn_s32 x = (p->qWorldX >> 8);
     sn_s32 y = (p->qWorldY >> 8) - (sn_s32)p->offY;
     sn_u32 flags = (sn_u32)p->layer | ((p->qSpeedAirY <= 0x2FF) ? 0x80u : 0u);
-    sn_u8 rot1 = 0, rot2 = 0, v1, v2;
+    sn_u8 rots[2];
+    sn_u8 v1, v2;
     sn_s32 d1, d2;
-    d1 = sn_coll_raycast_3tile_rot(ctx, y, x - 2 - (sn_s32)p->offX, flags, -8, &rot1, SN_PROBE_HEIGHT_Y_ROT);
+    rots[0] = 0u;
+    rots[1] = 0u;
+    d1 = sn_coll_raycast_3tile_rot(ctx, y, x - 2 - (sn_s32)p->offX, flags, -8, &rots[0], SN_PROBE_HEIGHT_Y_ROT);
     v1 = ctx->last_rot_valid;
-    d2 = sn_coll_raycast_3tile_rot(ctx, y, x + 2 + (sn_s32)p->offX, flags, -8, &rot2, SN_PROBE_HEIGHT_Y_ROT);
+    d2 = sn_coll_raycast_3tile_rot(ctx, y, x + 2 + (sn_s32)p->offX, flags, -8, &rots[1], SN_PROBE_HEIGHT_Y_ROT);
     v2 = ctx->last_rot_valid;
-    return dual_sensor_pick(ctx, d1, rot1, v1, d2, rot2, v2, out_rot, out_other);
+    return dual_sensor_pick(ctx, d1, rots[0], v1, d2, rots[1], v2, out_rot, out_other);
 }
 
 sn_s32 sn_player_sensor_floor(SnTerrainCtx *ctx, const SnPlayerProbeBox *p, sn_u8 *out_rot, sn_s32 *out_other) {
     sn_s32 x = (p->qWorldX >> 8);
     sn_s32 y = (p->qWorldY >> 8) + (sn_s32)p->offY;
     sn_u32 flags = (sn_u32)p->layer | (((sn_u32)(sn_u16)p->qSpeedAirY >> 8) & 0x80u);
-    sn_u8 rot1 = 0, rot2 = 0, v1, v2;
+    sn_u8 rots[2];
+    sn_u8 v1, v2;
     sn_s32 d1, d2;
-    d1 = sn_coll_raycast_3tile_rot(ctx, y, x - 2 - (sn_s32)p->offX, flags, 8, &rot1, SN_PROBE_HEIGHT_Y_ROT);
+    rots[0] = 0u;
+    rots[1] = 0u;
+    d1 = sn_coll_raycast_3tile_rot(ctx, y, x - 2 - (sn_s32)p->offX, flags, 8, &rots[0], SN_PROBE_HEIGHT_Y_ROT);
     v1 = ctx->last_rot_valid;
-    d2 = sn_coll_raycast_3tile_rot(ctx, y, x + 2 + (sn_s32)p->offX, flags, 8, &rot2, SN_PROBE_HEIGHT_Y_ROT);
+    d2 = sn_coll_raycast_3tile_rot(ctx, y, x + 2 + (sn_s32)p->offX, flags, 8, &rots[1], SN_PROBE_HEIGHT_Y_ROT);
     v2 = ctx->last_rot_valid;
-    return dual_sensor_pick(ctx, d1, rot1, v1, d2, rot2, v2, out_rot, out_other);
+    return dual_sensor_pick(ctx, d1, rots[0], v1, d2, rots[1], v2, out_rot, out_other);
 }
 
 static void normalize_player_rot(sn_u8 *rot, int grav_inv) {
@@ -347,42 +368,42 @@ static void normalize_player_rot(sn_u8 *rot, int grav_inv) {
 }
 
 sn_s32 sn_player_probe_left(SnTerrainCtx *ctx, const SnPlayerProbeBox *p, int grav_inv, sn_u8 *out_rot, sn_s32 *out_other) {
-    sn_u8 rot = 0;
-    sn_s32 other = 0;
-    sn_s32 d = sn_player_sensor_left(ctx, p, &rot, &other);
-    normalize_player_rot(&rot, grav_inv);
-    if (out_rot)   *out_rot   = rot;
-    if (out_other) *out_other = other;
+    sn_u8 rot[1];
+    sn_s32 d;
+    rot[0] = 0u;
+    d = sn_player_sensor_left(ctx, p, rot, out_other);
+    normalize_player_rot(rot, grav_inv);
+    if (out_rot) *out_rot = rot[0];
     return d;
 }
 
 sn_s32 sn_player_probe_right(SnTerrainCtx *ctx, const SnPlayerProbeBox *p, int grav_inv, sn_u8 *out_rot, sn_s32 *out_other) {
-    sn_u8 rot = 0;
-    sn_s32 other = 0;
-    sn_s32 d = sn_player_sensor_right(ctx, p, &rot, &other);
-    normalize_player_rot(&rot, grav_inv);
-    if (out_rot)   *out_rot   = rot;
-    if (out_other) *out_other = other;
+    sn_u8 rot[1];
+    sn_s32 d;
+    rot[0] = 0u;
+    d = sn_player_sensor_right(ctx, p, rot, out_other);
+    normalize_player_rot(rot, grav_inv);
+    if (out_rot) *out_rot = rot[0];
     return d;
 }
 
 sn_s32 sn_player_probe_ceil(SnTerrainCtx *ctx, const SnPlayerProbeBox *p, int grav_inv, sn_u8 *out_rot, sn_s32 *out_other) {
-    sn_u8 rot = 0;
-    sn_s32 other = 0;
-    sn_s32 d = sn_player_sensor_ceil(ctx, p, &rot, &other);
-    normalize_player_rot(&rot, grav_inv);
-    if (out_rot)   *out_rot   = rot;
-    if (out_other) *out_other = other;
+    sn_u8 rot[1];
+    sn_s32 d;
+    rot[0] = 0u;
+    d = sn_player_sensor_ceil(ctx, p, rot, out_other);
+    normalize_player_rot(rot, grav_inv);
+    if (out_rot) *out_rot = rot[0];
     return d;
 }
 
 sn_s32 sn_player_probe_floor(SnTerrainCtx *ctx, const SnPlayerProbeBox *p, int grav_inv, sn_u8 *out_rot, sn_s32 *out_other) {
-    sn_u8 rot = 0;
-    sn_s32 other = 0;
-    sn_s32 d = sn_player_sensor_floor(ctx, p, &rot, &other);
-    normalize_player_rot(&rot, grav_inv);
-    if (out_rot)   *out_rot   = rot;
-    if (out_other) *out_other = other;
+    sn_u8 rot[1];
+    sn_s32 d;
+    rot[0] = 0u;
+    d = sn_player_sensor_floor(ctx, p, rot, out_other);
+    normalize_player_rot(rot, grav_inv);
+    if (out_rot) *out_rot = rot[0];
     return d;
 }
 
