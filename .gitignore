@@ -10,6 +10,12 @@
 *.gba
 *.gb
 *.gbc
+*.app
+*.mbm
+*.rsc
+*.aif
+*.sis
+*.snrec
 *.bin
 *.rom
 *.iso
