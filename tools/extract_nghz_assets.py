@@ -620,26 +620,37 @@ def main() -> int:
             pair_list.append(pair)
         comp_map.append(pair_to_cid[pair])
 
+    def tile_is_solid(entry_u16: int) -> bool:
+        tid = entry_u16 & 0x3FF
+        if tid >= FG_STATIC_TILES:
+            return False
+        base = tid * 8
+        for i in range(8):
+            if coll_hmap[base + i] != 0:
+                return True
+        return False
+
     rom_fg_pool = TilePool()
     rgb_to_rom_entry: Dict[Tuple[int, ...], Tuple[int, int, int, int]] = {}
     fg_meta_tuples: List[Tuple[int, int, int, int]] = []
-    # Packed u16 ROM metatile entry for dynamic FG streaming:
-    #   bits 0..10  (11 bits): ROM FG tile ID (0..2047; 0 = blank transparent)
-    #   bits 11..14 (4 bits):  SCR1 palette index (0..15)
-    #   bit  15:               reserved (flips encoded in separate compact u8 or pre-oriented?
-    #                          Keep 10-bit ROM ID + 4-bit pal + 1-bit vflip + 1-bit hflip if <= 1024,
-    #                          or store u16 rom_tile_id + u8 attr(pal|hf|vf) cleanly!)
-    # Let's check exact ROM unique tile count first!
+    floor_props_stripped = 0
     for mf_id, mb_id in pair_list:
         fbase = mf_id * 144
         bbase = mb_id * 144
         for j in range(144):
-            rf = get_cached_rgb(metatiles_u16[fbase + j])
-            rb = get_cached_rgb(metatiles_u16[bbase + j])
+            ef = metatiles_u16[fbase + j]
+            eb = metatiles_u16[bbase + j]
+            rf = get_cached_rgb(ef)
+            rb = get_cached_rgb(eb)
             if rf == empty_rgb:
                 comb = rb
             elif rb == empty_rgb:
                 comb = rf
+            elif not tile_is_solid(ef) and sum(1 for c in rb if c >= 0) >= 48:
+                # Strip non-solid decorative map_front floor clutter sitting over solid map_back ground
+                # (coconuts, ground shadow boxes, pebbles) while keeping trunks planted flush on surface edges.
+                comb = rb
+                floor_props_stripped += 1
             else:
                 comb = tuple(rf[k] if rf[k] >= 0 else rb[k] for k in range(64))
 
@@ -654,7 +665,10 @@ def main() -> int:
 
     rom_fg_tile_count = len(rom_fg_pool.tiles)
     assert rom_fg_tile_count <= 2048, f"ROM FG tile count {rom_fg_tile_count} exceeds 2048"
-    print(f"[extract] Option A solid sky: 0 BG tiles | Lossless ROM FG tile bank: {rom_fg_tile_count} tiles ({len(pair_list)} metatiles, 0 merged)")
+    print(
+        f"[extract] Option A solid sky: 0 BG tiles | Lossless ROM FG tile bank: {rom_fg_tile_count} tiles "
+        f"({len(pair_list)} metatiles, 0 merged, {floor_props_stripped} decorative floor-prop cells stripped)"
+    )
 
     # Pack each metatile cell into a single u16 (bits 0..10 = rom_tid [0..2047], bits 11..14 = pal [0..15])?
     # Wait: preserve exact H/V flip flags too by packing into 2 arrays or storing flipped variants if <= 2047!
@@ -932,26 +946,27 @@ extern const sn_u16 g_nghz1_ring_tiles[{len(ring_tile_words)}];
                         return wy
         return 440
 
+    # Preview Sonic with extended lookahead framing (X = 48 on 160px wide screen -> 112px forward visibility!)
     y_spawn = find_surface_y(112, 280)
-    cam_x0 = 40
+    cam_x0 = 112 - 48
     cam_y0 = max(0, y_spawn - 76)
     u0 = render_k2ge_preview(
         out_prev / "nghz_act1_spawn_160x152.png",
         cam_x0, cam_y0, BG_SKY_BACKDROP_K2GE, rom_fg_pool.tiles,
         SCR1_MATERIAL_PALS, spr_pals, fg_meta_tuples, comp_map,
         sonic_frames[0], 112 - cam_x0, (y_spawn - 16) - cam_y0,
-        ring_frames[0], [(140 - cam_x0, y_spawn - 12 - cam_y0), (160 - cam_x0, y_spawn - 12 - cam_y0)],
+        ring_frames[0], [(164 - cam_x0, y_spawn - 12 - cam_y0), (184 - cam_x0, y_spawn - 12 - cam_y0)],
     )
 
     y_hill = find_surface_y(680, 280)
-    cam_x1 = 600
+    cam_x1 = 680 - 48
     cam_y1 = max(0, y_hill - 76)
     u1 = render_k2ge_preview(
         out_prev / "nghz_act1_run_160x152.png",
         cam_x1, cam_y1, BG_SKY_BACKDROP_K2GE, rom_fg_pool.tiles,
         SCR1_MATERIAL_PALS, spr_pals, fg_meta_tuples, comp_map,
         sonic_frames[5], 680 - cam_x1, (y_hill - 16) - cam_y1,
-        ring_frames[1], [(712 - cam_x1, y_hill - 14 - cam_y1), (732 - cam_x1, y_hill - 22 - cam_y1)],
+        ring_frames[1], [(736 - cam_x1, y_hill - 16 - cam_y1), (756 - cam_x1, y_hill - 24 - cam_y1)],
     )
 
     print(f"[extract] Previews rendered (spawn active FG tiles={u0}, run active FG tiles={u1})")
