@@ -864,6 +864,7 @@ def main() -> int:
     banks = {
         "snd000.bin": KcmaBank(RETAIL_DIR / "snd000.bin"),
         "snd001.bin": KcmaBank(RETAIL_DIR / "snd001.bin"),
+        "snd002.bin": KcmaBank(RETAIL_DIR / "snd002.bin"),
     }
 
     compiled_tracks = []
@@ -929,6 +930,8 @@ def export_c_bank(compiled_tracks: List[Dict[str, Any]], compiled_sfx: List[Dict
         ("SN_BGM_INVINC",     "invincibility"),
         ("SN_BGM_ACT_CLEAR",  "act_clear"),
         ("SN_BGM_BOSS_CLEAR", "boss_clear"),
+        ("SN_BGM_SBZ_1",      "sbz_act1"),
+        ("SN_BGM_SBZ_2",      "sbz_act2"),
     ]
     tmap = {t["name"]: t for t in compiled_tracks}
     smap = {s["name"]: s for s in compiled_sfx}
@@ -1082,7 +1085,7 @@ def export_c_bank(compiled_tracks: List[Dict[str, Any]], compiled_sfx: List[Dict
         c_lines.append("    } },")
     c_lines += ["};", ""]
     (gen_dir / "zone1_audio_bank.c").write_text("\n".join(c_lines), encoding="utf-8")
-    print(f"\nExported C audio bank: BGM blob = {len(bgm_blob)} bytes (7 songs), Z80 SFX blob = {len(sfx_blob)} / 512 bytes (18 SFX)")
+    print(f"\nExported C audio bank: BGM blob = {len(bgm_blob)} bytes ({len(bgm_order)} songs), Z80 SFX blob = {len(sfx_blob)} / 512 bytes (18 SFX)")
 
 
 if __name__ == "__main__":

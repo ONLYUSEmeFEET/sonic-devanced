@@ -296,7 +296,22 @@ void k2ge_stream_init(void) {
 }
 
 void k2ge_stream_set_act(const SnActDesc *act) {
+    sn_u16 i;
     s_act = act;
+    if (!act) {
+        return;
+    }
+    HW_PAL_BG[0] = act->bg_color;
+    if (act->scr1_pals) {
+        for (i = 0u; i < (sn_u16)(NGHZ1_SCR1_PAL_COUNT * 4u); ++i) {
+            HW_PAL_SCR1[i] = act->scr1_pals[i];
+        }
+    }
+    if (act->spr_pals) {
+        for (i = 0u; i < (sn_u16)(NGHZ1_SPR_PAL_COUNT * 4u); ++i) {
+            HW_PAL_SPR[i] = act->spr_pals[i];
+        }
+    }
 }
 
 void k2ge_stream_clear_scr1(void) {

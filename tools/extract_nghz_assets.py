@@ -1527,7 +1527,93 @@ def main() -> int:
             obj_cell_pal.append(cell["pal"])
             obj_tile_words.extend(cell["words"])
 
-    assert len(obj_frames) <= 64, f"Object sprite count {len(obj_frames)} exceeds 64-entry seen_flag!"
+    sbz_spr_pals = [
+        sonic_frames[0]["pal_a"],         # PAL_SPR  0: Sonic Navy / Blue / White
+        sonic_frames[0]["pal_b"],         # PAL_SPR  1: Sonic Brown / Peach / Red
+        ring_frames[0]["pal"],            # PAL_SPR  2: Gold Rings
+        (0, 0x0222, 0x00BF, 0x0FFF),      # PAL_SPR  3: HUD & Pause UI text/digits
+        (0, 0x0112, 0x012F, 0x0FFF),      # PAL_SPR  4: Springs / Boosters / Red ItemBox
+        (0, 0x0521, 0x0F92, 0x0FFF),      # PAL_SPR  5: Shield / Blue ItemBox
+        (0, 0x0112, 0x015F, 0x0FFF),      # PAL_SPR  6: Senbon (Black / Red-Orange spikes / White)
+        (0, 0x0112, 0x012F, 0x0FFF),      # PAL_SPR  7: Tentou ladybug (Black / Crimson / White)
+        (0, 0x0117, 0x017F, 0x04FF),      # PAL_SPR  8: Fireball & Explosion (Dark Red / Orange / Yellow)
+        (0, 0x0112, 0x0A64, 0x0AEF),      # PAL_SPR  9: Mole (Black / Steel-Blue helmet / Tan-Cream)
+        (0, 0x0112, 0x01CF, 0x0DDD),      # PAL_SPR 10: Boss 2 Egg Press (Black / Hazard Yellow / Silver)
+        (0, 0x0112, 0x022F, 0x07DF),      # PAL_SPR 11: Eggman cockpit (Black / Red suit / Peach-Gold)
+        (0, 0x0112, 0x0777, 0x0EEE),      # PAL_SPR 12: Steel / Spikes / Gates / Pipes / Crane
+        (0, 0x0244, 0x05B8, 0x0DEE),      # PAL_SPR 13: SBZ Industrial Steel Platform & Crumble Block
+        (0, 0x0521, 0x0D62, 0x02DF),      # PAL_SPR 14: Trampoline / Checkpoint / Special Spring
+        (0, 0x0112, 0x01AF, 0x0FFF),      # PAL_SPR 15: Steam / Hook Rail / Bounce Block
+    ]
+
+    # Zone 2 (Secret Base Zone) badniks, gimmicks, & Boss 2 Egg Press sprites (OBJ_SPR 61..90)
+    def mirror_half_grid_h(grid: List[List[int]]) -> List[List[int]]:
+        """Composite a retail half-width symmetrical SA1 sprite (drawn twice with X_FLIP)."""
+        h = len(grid)
+        w = len(grid[0])
+        min_x, max_x, min_y, max_y = w, -1, h, -1
+        for y in range(h):
+            for x in range(w):
+                if grid[y][x] != 0:
+                    if x < min_x: min_x = x
+                    if x > max_x: max_x = x
+                    if y < min_y: min_y = y
+                    if y > max_y: max_y = y
+        if max_x < min_x:
+            return grid
+        crop = [row[min_x : max_x + 1] for row in grid[min_y : max_y + 1]]
+        return [r + r[::-1] for r in crop]
+
+    z2_specs = [
+        ("sbz_senbon_0",       411, 0, 0,  6, "bottom",  0,  0, False),  # 61: 1:1 18x14
+        ("sbz_senbon_1",       411, 0, 1,  6, "bottom",  0,  0, False),  # 62: 1:1 18x14
+        ("sbz_senbon_spike",   411, 1, 0,  6, "bottom",  0,  0, False),  # 63: 1:1 27x26
+        ("sbz_tentou_0",       412, 0, 0,  7, "center",  0,  0, True),   # 64: mirrored 22x16
+        ("sbz_tentou_1",       412, 1, 0,  7, "center",  0,  0, True),   # 65: mirrored 32x19
+        ("sbz_fireball_0",     413, 0, 0,  8, "center",  0,  0, True),   # 66: mirrored 16x25
+        ("sbz_fireball_1",     413, 0, 1,  8, "center",  0,  0, True),   # 67: mirrored 14x26
+        ("sbz_fireball_spark", 414, 0, 0,  8, "center",  0,  0, False),  # 68: 1:1 8x8
+        ("sbz_mole_hatch",     434, 0, 0,  9, "bottom",  0,  0, False),  # 69: 1:1 24x5
+        ("sbz_mole_up",        434, 1, 1,  9, "bottom",  0,  0, False),  # 70: 1:1 24x19
+        ("sbz_platform",       506, 0, 0,  4, "center", 32, 14, False),  # 71: SBZ red-steel platform
+        ("sbz_crumble",        502, 0, 0, 13, "center", 32, 16, False),  # 72: SBZ crumble block
+        ("sbz_bounce_blk",     499, 0, 0, 15, "center", 28, 17, False),  # 73: SBZ bounce block
+        ("sbz_trampoline",     505, 0, 0, 14, "bottom", 40, 15, False),  # 74: SBZ trampoline
+        ("sbz_hook_rail",      504, 0, 0, 15, "center",  0,  0, False),  # 75: 1:1 14x24 hook rail
+        ("sbz_swing_hook",     504, 1, 0, 15, "center",  0,  0, False),  # 76: 1:1 14x24 swing hook
+        ("sbz_sec_gate",       534, 0, 0, 12, "bottom", 16, 40, False),  # 77: security gate
+        ("sbz_steam_lid",      501, 2, 0, 12, "bottom",  0,  0, False),  # 78: 1:1 22x7 steam lid
+        ("sbz_steam_jet",      567, 0, 0, 15, "bottom", 22, 34, False),  # 79: steam exhaust jet
+        ("sbz_crane_claw",     498, 0, 0, 12, "center", 26, 29, False),  # 80: crane claw
+        ("sbz_spec_spring",    572, 0, 0, 14, "bottom", 24, 28, False),  # 81: special spring
+        ("sbz_pipe_h",         588, 0, 0, 12, "center", 24, 18, False),  # 82: pipe gate H
+        ("sbz_pipe_v",         589, 0, 0, 12, "center", 18, 24, False),  # 83: pipe gate V
+        ("boss2_stand",        620, 0, 0, 10, "bottom", 32, 46, False),  # 84: Egg Press stand
+        ("boss2_coil",         620, 1, 2, 10, "bottom", 32, 33, False),  # 85: Egg Press coiled
+        ("boss2_jump",         620, 1, 0, 10, "bottom", 32, 48, False),  # 86: Egg Press jump
+        ("boss2_nospr",        621, 0, 0, 10, "bottom", 32, 25, False),  # 87: Egg Press defeated pod
+        ("boss2_eggman",       618, 0, 0, 11, "bottom", 24, 15, False),  # 88: Boss 2 Eggman normal
+        ("boss2_eggman_laugh", 618, 1, 0, 11, "bottom", 24, 14, False),  # 89: Boss 2 Eggman laugh
+        ("boss2_eggman_hurt",  618, 2, 0, 11, "bottom", 24, 15, False),  # 90: Boss 2 Eggman hurt
+    ]
+    for oname, aid, var, fi, pal_slot, anchor, dw, dh, do_mirror in z2_specs:
+        ogrid, opal16 = decode_sonicn_oam_sprite(app, app_code_off, chr4, aid, var, fi)
+        if do_mirror:
+            ogrid = mirror_half_grid_h(ogrid)
+        if dw > 0 and dh > 0:
+            ogrid = downsample_grid_nearest(ogrid, dw, dh)
+        ofr = extract_single_layer_obj_frame(ogrid, opal16, sbz_spr_pals[pal_slot], pal_slot, anchor)
+        ofr["name"] = oname
+        obj_frames.append(ofr)
+        obj_frame_start.append(len(obj_cell_dx))
+        obj_frame_count.append(len(ofr["cells"]))
+        for cell in ofr["cells"]:
+            obj_cell_dx.append(cell["dx"])
+            obj_cell_dy.append(cell["dy"])
+            obj_cell_pal.append(cell["pal"])
+            obj_tile_words.extend(cell["words"])
+
+    assert len(obj_frames) <= 96, f"Object sprite count {len(obj_frames)} exceeds 96-entry seen_flag!"
 
     assert max_sonic_cells <= 32, f"Sonic dual-layer sprite count {max_sonic_cells} exceeds 32-tile slot!"
     assert max_sonic_per_scanline <= 16, f"Sonic per-scanline sprites {max_sonic_per_scanline} exceeds 16!"
@@ -1598,6 +1684,7 @@ extern const SnCollisionMap g_nghz1_coll_map;
     flat_rom_fg_words = [w for tile in rom_fg_pool.tiles for w in tile]
     flat_scr1_pals = [c for p in SCR1_MATERIAL_PALS for c in p]
     flat_spr_pals  = [c for p in spr_pals for c in p]
+    flat_sbz_spr_pals = [c for p in sbz_spr_pals for c in p]
 
     sonic_cell_dx: List[int] = []
     sonic_cell_dy: List[int] = []
@@ -1650,6 +1737,7 @@ extern const SnCollisionMap g_nghz1_coll_map;
 extern const sn_u16 g_nghz1_rom_fg_tiles[{len(flat_rom_fg_words)}];
 extern const sn_u16 g_nghz1_scr1_pals[{len(flat_scr1_pals)}];
 extern const sn_u16 g_nghz1_spr_pals[{len(flat_spr_pals)}];
+extern const sn_u16 g_sbz_spr_pals[{len(flat_sbz_spr_pals)}];
 extern const sn_u16 g_nghz1_fg_meta_tid[{len(fg_meta_tid_u16)}];
 extern const sn_u8  g_nghz1_fg_meta_pal[{len(fg_meta_pal_u8)}];
 extern const sn_u16 g_nghz1_comp_map[{len(comp_map)}];
@@ -1673,6 +1761,7 @@ extern const sn_u16 g_nghz1_ring_spawn_y[{len(ring_y_u16)}];
             format_c_array_u16("g_nghz1_rom_fg_tiles", flat_rom_fg_words),
             format_c_array_u16("g_nghz1_scr1_pals", flat_scr1_pals, 4),
             format_c_array_u16("g_nghz1_spr_pals", flat_spr_pals, 4),
+            format_c_array_u16("g_sbz_spr_pals", flat_sbz_spr_pals, 4),
             format_c_array_u16("g_nghz1_fg_meta_tid", fg_meta_tid_u16),
             format_c_array_u8("g_nghz1_fg_meta_pal", fg_meta_pal_u8),
             format_c_array_u16("g_nghz1_comp_map", comp_map),
@@ -1785,6 +1874,36 @@ extern const sn_u16 g_nghz1_ring_spawn_y[{len(ring_y_u16)}];
 #define OBJ_SPR_CAPSULE         58u
 #define OBJ_SPR_CAPSULE_OPEN    59u
 #define OBJ_SPR_CAPSULE_BTN     60u
+#define OBJ_SPR_SBZ_SENBON_0    61u
+#define OBJ_SPR_SBZ_SENBON_1    62u
+#define OBJ_SPR_SBZ_SENBON_SPK  63u
+#define OBJ_SPR_SBZ_TENTOU_0    64u
+#define OBJ_SPR_SBZ_TENTOU_1    65u
+#define OBJ_SPR_SBZ_FIREBALL_0  66u
+#define OBJ_SPR_SBZ_FIREBALL_1  67u
+#define OBJ_SPR_SBZ_FIRE_SPARK  68u
+#define OBJ_SPR_SBZ_MOLE_HATCH  69u
+#define OBJ_SPR_SBZ_MOLE_UP     70u
+#define OBJ_SPR_SBZ_PLATFORM    71u
+#define OBJ_SPR_SBZ_CRUMBLE     72u
+#define OBJ_SPR_SBZ_BOUNCE_BLK  73u
+#define OBJ_SPR_SBZ_TRAMPOLINE  74u
+#define OBJ_SPR_SBZ_HOOK_RAIL   75u
+#define OBJ_SPR_SBZ_SWING_HOOK  76u
+#define OBJ_SPR_SBZ_SEC_GATE    77u
+#define OBJ_SPR_SBZ_STEAM_LID   78u
+#define OBJ_SPR_SBZ_STEAM_JET   79u
+#define OBJ_SPR_SBZ_CRANE_CLAW  80u
+#define OBJ_SPR_SBZ_SPEC_SPRING 81u
+#define OBJ_SPR_SBZ_PIPE_H      82u
+#define OBJ_SPR_SBZ_PIPE_V      83u
+#define OBJ_SPR_BOSS2_STAND     84u
+#define OBJ_SPR_BOSS2_COIL      85u
+#define OBJ_SPR_BOSS2_JUMP      86u
+#define OBJ_SPR_BOSS2_NOSPR     87u
+#define OBJ_SPR_BOSS2_EGGMAN    88u
+#define OBJ_SPR_BOSS2_EGG_LAUGH 89u
+#define OBJ_SPR_BOSS2_EGG_HURT  90u
 
 extern const sn_u16 g_nghz1_ia_x[{len(ia_x_u16)}];
 extern const sn_u16 g_nghz1_ia_y[{len(ia_y_u16)}];

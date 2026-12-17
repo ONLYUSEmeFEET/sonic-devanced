@@ -5,12 +5,15 @@
 
 typedef struct SnSaveData {
     sn_u8  valid;           /* 1 if loaded from flash */
-    sn_u8  unlocked_act;    /* 0 = Act 1 only, 1 = Act 2 unlocked */
+    sn_u8  unlocked_act;    /* 0=Z1A1, 1=Z1A2, 2=Z2A1, 3=Z2A2 */
     sn_u8  zone1_cleared;   /* 1 if Egg Hammer Tank II defeated */
-    sn_u8  emeralds_mask;   /* bit 0 = Emerald #1, bit 1 = Emerald #2 */
+    sn_u8  zone2_cleared;   /* 1 if Egg Press defeated */
+    sn_u8  emeralds_mask;   /* bits 0..6 = Chaos Emeralds */
     sn_u8  control_swap;    /* 0 = B-Jump/A-Attack, 1 = A-Jump/B-Attack */
     sn_u16 best_time_act1;  /* seconds, 0xFFFF = not cleared */
     sn_u16 best_time_act2;  /* seconds, 0xFFFF = not cleared */
+    sn_u16 best_time_sbz1;  /* seconds, 0xFFFF = not cleared */
+    sn_u16 best_time_sbz2;  /* seconds, 0xFFFF = not cleared */
 } SnSaveData;
 
 void  ngpc_save_init(SnSaveData *out);

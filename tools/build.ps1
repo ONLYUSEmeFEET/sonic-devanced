@@ -1,5 +1,5 @@
 param(
-    [string]$Size = "",
+    [string]$Size = "2M",
     [switch]$DebugInfo,
     [switch]$Clean
 )

@@ -10,12 +10,22 @@ extern "C" {
 
 #define SN_ACT_NGHZ_1 0u
 #define SN_ACT_NGHZ_2 1u
-#define SN_ACT_COUNT  2u
+#define SN_ACT_SBZ_1  2u
+#define SN_ACT_SBZ_2  3u
+#define SN_ACT_COUNT  4u
+
+#define SN_ZONE_NGHZ  0u
+#define SN_ZONE_SBZ   1u
 
 typedef struct SnActDesc {
     sn_u8  act_index;
+    sn_u8  zone_id;
     sn_u8  emerald_bit;
     sn_u8  has_boss;
+    sn_u8  bgm_id;
+    sn_u16 bg_color;
+    const sn_u16 *scr1_pals;
+    const sn_u16 *spr_pals;
     sn_s16 spawn_x;
     sn_s16 spawn_y;
     sn_s16 boss_trigger_x;

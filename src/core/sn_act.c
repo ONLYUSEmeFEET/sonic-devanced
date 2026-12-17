@@ -1,17 +1,29 @@
 #include "sn_act.h"
+#include "../audio/sn_sfx.h"
 #include "../../build/gen_assets/nghz_act1_coll.h"
 #include "../../build/gen_assets/nghz_act1_gfx.h"
 #include "../../build/gen_assets/nghz_act1_entities.h"
 #include "../../build/gen_assets/nghz_act2_coll.h"
 #include "../../build/gen_assets/nghz_act2_gfx.h"
 #include "../../build/gen_assets/nghz_act2_entities.h"
+#include "../../build/gen_assets/sbz_act1_coll.h"
+#include "../../build/gen_assets/sbz_act1_gfx.h"
+#include "../../build/gen_assets/sbz_act1_entities.h"
+#include "../../build/gen_assets/sbz_act2_coll.h"
+#include "../../build/gen_assets/sbz_act2_gfx.h"
+#include "../../build/gen_assets/sbz_act2_entities.h"
 
 const SnActDesc g_sn_acts[SN_ACT_COUNT] = {
     /* Neo Green Hill Zone Act 1 */
     {
         SN_ACT_NGHZ_1,
+        SN_ZONE_NGHZ,
         0x01u,
         0u,
+        SN_BGM_NGHZ_1,
+        NGHZ1_BG_BACKDROP_COLOR,
+        g_nghz1_scr1_pals,
+        g_nghz1_spr_pals,
         112, 430,
         0, 0, 0, 0, 0,
         &g_nghz1_coll_map,
@@ -47,8 +59,13 @@ const SnActDesc g_sn_acts[SN_ACT_COUNT] = {
     /* Neo Green Hill Zone Act 2 (with Egg Hammer Tank II arena at x = 10816..10976, floor y = 744) */
     {
         SN_ACT_NGHZ_2,
+        SN_ZONE_NGHZ,
         0x02u,
         1u,
+        SN_BGM_NGHZ_2,
+        NGHZ1_BG_BACKDROP_COLOR,
+        g_nghz1_scr1_pals,
+        g_nghz1_spr_pals,
         112, 680,
         10544, 10816, 624, 10944, 744,
         &g_nghz2_coll_map,
@@ -80,6 +97,90 @@ const SnActDesc g_sn_acts[SN_ACT_COUNT] = {
         g_nghz2_enemy_d0,
         g_nghz2_enemy_d2,
         NGHZ2_ENEMY_COUNT
+    },
+    /* Secret Base Zone Act 1 (retail spawn 104, 126) */
+    {
+        SN_ACT_SBZ_1,
+        SN_ZONE_SBZ,
+        0x04u,
+        0u,
+        SN_BGM_SBZ_1,
+        SBZ_BG_BACKDROP_COLOR,
+        g_sbz_scr1_pals,
+        g_sbz_spr_pals,
+        104, 126,
+        0, 0, 0, 0, 0,
+        &g_sbz_act1_coll_map,
+        g_sbz_act1_rom_fg_tiles,
+        SBZ1_ROM_FG_TILE_COUNT,
+        g_sbz_act1_fg_meta_tid,
+        g_sbz_act1_fg_meta_pal,
+        g_sbz_act1_comp_map,
+        SBZ1_MAP_W_META,
+        SBZ1_MAP_H_META,
+        g_sbz_act1_ring_spawn_x,
+        g_sbz_act1_ring_spawn_y,
+        SBZ1_RING_SPAWN_COUNT,
+        g_sbz_act1_ia_x,
+        g_sbz_act1_ia_y,
+        g_sbz_act1_ia_type,
+        g_sbz_act1_ia_d0,
+        g_sbz_act1_ia_d1,
+        g_sbz_act1_ia_d2,
+        g_sbz_act1_ia_d3,
+        SBZ1_IA_COUNT,
+        g_sbz_act1_item_x,
+        g_sbz_act1_item_y,
+        g_sbz_act1_item_type,
+        SBZ1_ITEMBOX_COUNT,
+        g_sbz_act1_enemy_x,
+        g_sbz_act1_enemy_y,
+        g_sbz_act1_enemy_type,
+        g_sbz_act1_enemy_d0,
+        g_sbz_act1_enemy_d2,
+        SBZ1_ENEMY_COUNT
+    },
+    /* Secret Base Zone Act 2 (retail spawn 104, 1618; Boss 2 Egg Press at x=8848..9008, floor y=1440) */
+    {
+        SN_ACT_SBZ_2,
+        SN_ZONE_SBZ,
+        0x08u,
+        1u,
+        SN_BGM_SBZ_2,
+        SBZ_BG_BACKDROP_COLOR,
+        g_sbz_scr1_pals,
+        g_sbz_spr_pals,
+        104, 1618,
+        8752, 8848, 1304, 8948, 1440,
+        &g_sbz_act2_coll_map,
+        g_sbz_act2_rom_fg_tiles,
+        SBZ2_ROM_FG_TILE_COUNT,
+        g_sbz_act2_fg_meta_tid,
+        g_sbz_act2_fg_meta_pal,
+        g_sbz_act2_comp_map,
+        SBZ2_MAP_W_META,
+        SBZ2_MAP_H_META,
+        g_sbz_act2_ring_spawn_x,
+        g_sbz_act2_ring_spawn_y,
+        SBZ2_RING_SPAWN_COUNT,
+        g_sbz_act2_ia_x,
+        g_sbz_act2_ia_y,
+        g_sbz_act2_ia_type,
+        g_sbz_act2_ia_d0,
+        g_sbz_act2_ia_d1,
+        g_sbz_act2_ia_d2,
+        g_sbz_act2_ia_d3,
+        SBZ2_IA_COUNT,
+        g_sbz_act2_item_x,
+        g_sbz_act2_item_y,
+        g_sbz_act2_item_type,
+        SBZ2_ITEMBOX_COUNT,
+        g_sbz_act2_enemy_x,
+        g_sbz_act2_enemy_y,
+        g_sbz_act2_enemy_type,
+        g_sbz_act2_enemy_d0,
+        g_sbz_act2_enemy_d2,
+        SBZ2_ENEMY_COUNT
     }
 };
 

@@ -52,7 +52,22 @@ extern "C" {
 #define SN_IA_WALL_POLE_LEFT        44u
 #define SN_IA_WALL_POLE_RIGHT       45u
 #define SN_IA_FORCED_SLIDE          46u
+/* Verified retail Zone 2 (Secret Base Zone) Interactable IDs */
+#define SN_IA_SBZ_DROP_PIPE         66u
+#define SN_IA_CONVEYOR_BELT         69u
+#define SN_IA_TOGGLE_VISIBILITY     70u
+#define SN_IA_HOOK_RAIL             75u
+#define SN_IA_SWINGING_HOOK         76u
+#define SN_IA_SECURITY_GATE         77u
+#define SN_IA_SWING_ROPE            78u
+#define SN_IA_STEAM_EXHAUST         79u
+#define SN_IA_CRANE_CLAW            80u
+#define SN_IA_SBZ_FORCE_SPIN        96u
 #define SN_IA_SPECIAL_SPRING        102u
+#define SN_IA_LAVA                  105u
+#define SN_IA_TRACK                 106u
+#define SN_IA_PIPE_ENTRANCE         110u
+#define SN_IA_PIPE_EXIT             111u
 
 /* Verified retail Item Box IDs */
 #define SN_ITEM_ONE_UP              0u
@@ -64,14 +79,19 @@ extern "C" {
 #define SN_ITEM_RINGS_5             6u
 #define SN_ITEM_RINGS_10            7u
 
-/* Verified retail Zone 1 Enemy IDs */
+/* Verified retail Zone 1 & Zone 2 Enemy IDs */
 #define SN_ENEMY_KIKI               0u
 #define SN_ENEMY_BUZZER             1u
 #define SN_ENEMY_GAMIGAMI           2u
 #define SN_ENEMY_RHINOTANK          3u
 #define SN_ENEMY_KEROKERO           4u
+#define SN_ENEMY_SENBON             5u
+#define SN_ENEMY_TENTOU             6u
+#define SN_ENEMY_FIREBALL           7u
+#define SN_ENEMY_MOLE               15u
 #define SN_ENEMY_BOSS_1_INTRO       21u
 #define SN_ENEMY_EGG_HAMMER_TANK    22u
+#define SN_ENEMY_EGG_PRESS          23u
 
 /* Fixed-RAM pool limits (compact for 11 KiB NGPC user RAM) */
 #define SN_MAX_ACTIVE_ENEMIES       8u
@@ -158,6 +178,14 @@ typedef struct SnEntityWorld {
     sn_u8         anim_ia_idx;        /* last triggered spring/trampoline/bounce block IA index */
     sn_u8         anim_ia_timer;      /* remaining boing/recoil animation frames */
     sn_u8         goal_spin_timer;    /* remaining signpost spin frames after act clear */
+    /* Compact Zone 2 active ride/tube gimmick state (12 bytes) */
+    sn_u8         ride_kind;          /* 0=none, 1=hook_rail, 2=swing_hook, 3=crane, 4=pipe/track */
+    sn_u8         ride_ia_idx;
+    sn_u8         ride_timer;
+    sn_u8         ride_cooldown;
+    sn_s16        ride_tx;            /* target X (pipe/crane) or vx */
+    sn_s16        ride_ty;            /* target Y (pipe/crane) or vy */
+    sn_s16        ride_dir;           /* +1 or -1 for hook rail / pipe */
 } SnEntityWorld;
 
 void sn_entities_init(SnEntityWorld *w, const SnActDesc *act);

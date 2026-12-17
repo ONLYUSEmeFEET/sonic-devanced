@@ -16,6 +16,7 @@
 #include "core/sn_player.h"
 #include "core/sn_entities.h"
 #include "core/sn_boss_z1.h"
+#include "core/sn_boss_z2.h"
 #include "ngpc/k2ge_stream.h"
 #include "ngpc/spr_render.h"
 #include "ngpc/ui_overlay.h"
@@ -49,11 +50,13 @@ static volatile u8     g_vblank_flag;
 static SnTerrainCtx    g_terrain;
 static SnPlayerState   g_player;
 static SnEntityWorld   g_world;
-static SnBossZ1        g_boss;
+static SnBossZ1        g_boss1;
+static SnBossZ2        g_boss2;
 static SnSaveData      g_save;
 static const SnActDesc *g_cur_act;
 static sn_u8           g_state;
 static sn_u8           g_act_idx;
+static sn_u8           g_title_zone;
 static sn_u8           g_clear_started;
 static sn_u8           g_clear_delay;
 
@@ -98,20 +101,32 @@ static void wait_vblank(void)
 
 static void enter_title(sn_u8 cursor)
 {
+    const SnActDesc *tact = sn_act_get((g_title_zone == 0u) ? SN_ACT_NGHZ_1 : SN_ACT_SBZ_1);
     g_state = STATE_TITLE;
     sn_bgm_play(SN_BGM_TITLE);
     wait_vblank();
+    HW_PAL_BG[0] = tact->bg_color;
     k2ge_stream_clear_scr1();
     spr_render_hide_all();
-    ui_overlay_draw_title(cursor, g_player.control_swap, g_player.emeralds_mask);
+    ui_overlay_draw_title(cursor, g_title_zone, g_player.control_swap, g_player.emeralds_mask);
     spr_render_title_sonic(80, 62, SN_FRAME_IDLE, 0u);
     sn_sfx_update();
+}
+
+static void step_active_boss(void)
+{
+    if (g_cur_act->zone_id == SN_ZONE_SBZ) {
+        sn_boss_z2_step(&g_boss2, &g_player, &g_world, g_cur_act);
+    } else {
+        sn_boss_z1_step(&g_boss1, &g_player, &g_world, g_cur_act);
+    }
 }
 
 static void start_act_at(sn_u8 act_index, sn_s16 spawn_x, sn_s16 spawn_y, sn_u16 start_rings)
 {
     g_act_idx = (act_index < SN_ACT_COUNT) ? act_index : 0u;
     g_cur_act = sn_act_get(g_act_idx);
+    g_title_zone = g_cur_act->zone_id;
     g_state = STATE_PLAYING;
     g_clear_started = 0u;
     g_clear_delay = 0u;
@@ -121,12 +136,13 @@ static void start_act_at(sn_u8 act_index, sn_s16 spawn_x, sn_s16 spawn_y, sn_u16
     sn_player_init(&g_player, &g_terrain, spawn_x, spawn_y);
     g_player.ring_count = start_rings;
     sn_entities_init(&g_world, g_cur_act);
-    sn_boss_z1_init(&g_boss, g_cur_act);
+    sn_boss_z1_init(&g_boss1, g_cur_act);
+    sn_boss_z2_init(&g_boss2, g_cur_act);
     sn_entities_begin_frame(&g_world);
-    sn_boss_z1_step(&g_boss, &g_player, &g_world, g_cur_act);
+    step_active_boss();
     sn_entities_mark_prio_end(&g_world);
     sn_entities_step(&g_world, &g_player, &g_terrain, 0u);
-    sn_bgm_play((g_act_idx == SN_ACT_NGHZ_1) ? SN_BGM_NGHZ_1 : SN_BGM_NGHZ_2);
+    sn_bgm_play(g_cur_act->bgm_id);
 
     /* Blank display window across full tilemap reset so VRAM writes never tear active scanlines */
     wait_vblank();
@@ -155,24 +171,31 @@ static void start_boss_z1(void)
     start_act_at(SN_ACT_NGHZ_2, 10432, 730, 50u);
 }
 
+static void start_boss_z2(void)
+{
+    /* Secret Base Zone Act 2 Boss 2 Egg Press chamber entrance (floor y = 1440) */
+    start_act_at(SN_ACT_SBZ_2, 8752, 1424, 50u);
+}
+
 static void save_progress_on_clear(void)
 {
     g_save.valid = 1u;
     g_save.emeralds_mask |= g_player.emeralds_mask;
     g_save.control_swap = g_player.control_swap;
     if (g_act_idx == SN_ACT_NGHZ_1) {
-        if (g_save.unlocked_act < SN_ACT_NGHZ_2) {
-            g_save.unlocked_act = SN_ACT_NGHZ_2;
-        }
-        if (g_player.timer_secs < g_save.best_time_act1) {
-            g_save.best_time_act1 = g_player.timer_secs;
-        }
-    } else {
-        g_save.unlocked_act = SN_ACT_NGHZ_2;
+        if (g_save.unlocked_act < SN_ACT_NGHZ_2) g_save.unlocked_act = SN_ACT_NGHZ_2;
+        if (g_player.timer_secs < g_save.best_time_act1) g_save.best_time_act1 = g_player.timer_secs;
+    } else if (g_act_idx == SN_ACT_NGHZ_2) {
+        if (g_save.unlocked_act < SN_ACT_SBZ_1) g_save.unlocked_act = SN_ACT_SBZ_1;
         g_save.zone1_cleared = 1u;
-        if (g_player.timer_secs < g_save.best_time_act2) {
-            g_save.best_time_act2 = g_player.timer_secs;
-        }
+        if (g_player.timer_secs < g_save.best_time_act2) g_save.best_time_act2 = g_player.timer_secs;
+    } else if (g_act_idx == SN_ACT_SBZ_1) {
+        if (g_save.unlocked_act < SN_ACT_SBZ_2) g_save.unlocked_act = SN_ACT_SBZ_2;
+        if (g_player.timer_secs < g_save.best_time_sbz1) g_save.best_time_sbz1 = g_player.timer_secs;
+    } else {
+        g_save.unlocked_act = SN_ACT_SBZ_2;
+        g_save.zone2_cleared = 1u;
+        if (g_player.timer_secs < g_save.best_time_sbz2) g_save.best_time_sbz2 = g_player.timer_secs;
     }
     ngpc_save_write(&g_save);
 }
@@ -187,13 +210,14 @@ void main(void)
     u8 pad;
     u8 pressed;
     u8 anim_tick = 0u;
-    u8 menu_cursor = 0u;
+    u8 menu_cursor = 1u;
     u8 clear_lock = 0u;
 
     /* Clear BIOS ten-minute idle auto-off bit while keeping shutdown active */
     HW_USR_ANSWER &= (u8)0x9F;
     g_vblank_flag = 0u;
     g_act_idx = 0u;
+    g_title_zone = SN_ZONE_NGHZ;
     g_cur_act = sn_act_get(SN_ACT_NGHZ_1);
     g_state = STATE_TITLE;
 
@@ -219,7 +243,7 @@ void main(void)
     k2ge_stream_init();
     spr_render_init();
     ui_overlay_init();
-    enter_title(0u);
+    enter_title(1u);
     wait_vblank();
     HW_WIN_W = SCREEN_W;
     HW_WIN_H = SCREEN_H;
@@ -235,11 +259,15 @@ void main(void)
             sn_u8 title_frame;
 
             if (pressed & PAD_UP) {
-                menu_cursor = (menu_cursor == 0u) ? 3u : (u8)(menu_cursor - 1u);
+                menu_cursor = (menu_cursor == 0u) ? 4u : (u8)(menu_cursor - 1u);
                 sn_sfx_play(SN_SFX_MENU_MOVE);
                 redraw = 1u;
             } else if (pressed & PAD_DOWN) {
-                menu_cursor = (menu_cursor >= 3u) ? 0u : (u8)(menu_cursor + 1u);
+                menu_cursor = (menu_cursor >= 4u) ? 0u : (u8)(menu_cursor + 1u);
+                sn_sfx_play(SN_SFX_MENU_MOVE);
+                redraw = 1u;
+            } else if (pressed & (PAD_LEFT | PAD_RIGHT)) {
+                g_title_zone = (g_title_zone == SN_ZONE_NGHZ) ? SN_ZONE_SBZ : SN_ZONE_NGHZ;
                 sn_sfx_play(SN_SFX_MENU_MOVE);
                 redraw = 1u;
             }
@@ -247,13 +275,20 @@ void main(void)
             if (pressed & (PAD_B | PAD_A | PAD_OPTION)) {
                 sn_sfx_play(SN_SFX_MENU_SELECT);
                 if (menu_cursor == 0u) {
-                    start_act(SN_ACT_NGHZ_1);
-                    continue;
+                    g_title_zone = (g_title_zone == SN_ZONE_NGHZ) ? SN_ZONE_SBZ : SN_ZONE_NGHZ;
+                    redraw = 1u;
                 } else if (menu_cursor == 1u) {
-                    start_act(SN_ACT_NGHZ_2);
+                    start_act((g_title_zone == SN_ZONE_NGHZ) ? SN_ACT_NGHZ_1 : SN_ACT_SBZ_1);
                     continue;
                 } else if (menu_cursor == 2u) {
-                    start_boss_z1();
+                    start_act((g_title_zone == SN_ZONE_NGHZ) ? SN_ACT_NGHZ_2 : SN_ACT_SBZ_2);
+                    continue;
+                } else if (menu_cursor == 3u) {
+                    if (g_title_zone == SN_ZONE_NGHZ) {
+                        start_boss_z1();
+                    } else {
+                        start_boss_z2();
+                    }
                     continue;
                 } else {
                     g_player.control_swap = (u8)!g_player.control_swap;
@@ -268,14 +303,16 @@ void main(void)
             title_frame = (sn_u8)((anim_tick & 64u) ? (SN_FRAME_RUN0 + ((anim_tick >> 2) & 3u)) : SN_FRAME_IDLE);
             wait_vblank();
             if (redraw) {
-                ui_overlay_draw_title(menu_cursor, g_player.control_swap, g_player.emeralds_mask);
+                const SnActDesc *tact = sn_act_get((g_title_zone == 0u) ? SN_ACT_NGHZ_1 : SN_ACT_SBZ_1);
+                HW_PAL_BG[0] = tact->bg_color;
+                ui_overlay_draw_title(menu_cursor, g_title_zone, g_player.control_swap, g_player.emeralds_mask);
             }
             spr_render_title_sonic(80, 62, title_frame, anim_tick);
             sn_sfx_update();
             continue;
         }
 
-        /* ---- ACT CLEAR / ZONE 1 CLEAR OVERLAY ---- */
+        /* ---- ACT CLEAR / ZONE CLEAR OVERLAY ---- */
         if (g_state == STATE_ACT_CLEAR) {
             if (clear_lock > 0u) {
                 clear_lock--;
@@ -286,9 +323,13 @@ void main(void)
                 sn_sfx_play(SN_SFX_MENU_SELECT);
                 if (g_act_idx == SN_ACT_NGHZ_1) {
                     start_act(SN_ACT_NGHZ_2);
+                } else if (g_act_idx == SN_ACT_NGHZ_2) {
+                    start_act(SN_ACT_SBZ_1);
+                } else if (g_act_idx == SN_ACT_SBZ_1) {
+                    start_act(SN_ACT_SBZ_2);
                 } else {
-                    menu_cursor = 0u;
-                    enter_title(0u);
+                    menu_cursor = 1u;
+                    enter_title(1u);
                 }
             }
             continue;
@@ -340,8 +381,8 @@ void main(void)
                     ngpc_save_write(&g_save);
                     redraw = 1u;
                 } else {
-                    menu_cursor = 0u;
-                    enter_title(0u);
+                    menu_cursor = 1u;
+                    enter_title(1u);
                     continue;
                 }
             }
@@ -372,9 +413,9 @@ void main(void)
             &g_player, &g_terrain, pad, pressed,
             g_cur_act->ring_x, g_cur_act->ring_y, g_cur_act->ring_count
         );
-        /* Queue Boss 1 ahead of particles/shields so Egg Hammer Tank II never flickers or loses OAM slots */
+        /* Queue Boss ahead of particles/shields so Boss sprites never flicker or lose OAM slots */
         sn_entities_begin_frame(&g_world);
-        sn_boss_z1_step(&g_boss, &g_player, &g_world, g_cur_act);
+        step_active_boss();
         sn_entities_mark_prio_end(&g_world);
         sn_entities_step(&g_world, &g_player, &g_terrain, anim_tick);
         anim_tick++;
@@ -383,7 +424,7 @@ void main(void)
             if (!g_clear_started) {
                 g_clear_started = 1u;
                 g_clear_delay = g_cur_act->has_boss ? 110u : 135u;
-                sn_bgm_play((g_act_idx == SN_ACT_NGHZ_1) ? SN_BGM_ACT_CLEAR : SN_BGM_BOSS_CLEAR);
+                sn_bgm_play(g_cur_act->has_boss ? SN_BGM_BOSS_CLEAR : SN_BGM_ACT_CLEAR);
             } else if (g_clear_delay > 0u) {
                 g_clear_delay--;
             } else {
