@@ -1496,6 +1496,32 @@ def main() -> int:
             obj_cell_pal.append(cell["pal"])
             obj_tile_words.extend(cell["words"])
 
+    # Zone 1 retail level-design gimmicks & Gamigami projectile (OBJ_SPR 48..55)
+    z1_level_specs = [
+        ("rock",          458, 0, 0,  2, "bottom", 32, 22),  # 48: SA1_ANIM_ROCK (IA 16 breakable rock)
+        ("bouncy_bar",    468, 0, 0,  4, "center",  0,  0),  # 49: SA1_ANIM_BOUNCY_BAR (IA 44/45 wall pole)
+        ("water_splash",  464, 0, 0,  5, "center", 32, 16),  # 50: SA1_ANIM_WATER_SPLASH f0 (IA 27/40)
+        ("water_splash1", 464, 0, 1,  5, "center", 32, 16),  # 51: SA1_ANIM_WATER_SPLASH f1
+        ("water_arch",    473, 0, 0,  5, "bottom", 32, 32),  # 52: SA1_ANIM_WATER_BRIDGE_SPLASH f0 (IA 43)
+        ("water_arch1",   473, 0, 1,  5, "bottom", 32, 32),  # 53: SA1_ANIM_WATER_BRIDGE_SPLASH f1
+        ("shrub_leaf",    467, 0, 1, 13, "center", 24, 24),  # 54: SA1_ANIM_SHRUBBERY leaves (IA 30)
+        ("proj_claw",     410, 0, 0,  8, "center",  0,  0),  # 55: SA1_ANIM_GAMIGAMI_PROJ
+    ]
+    for oname, aid, var, fi, pal_slot, anchor, dw, dh in z1_level_specs:
+        ogrid, opal16 = decode_sonicn_oam_sprite(app, app_code_off, chr4, aid, var, fi)
+        if dw > 0 and dh > 0:
+            ogrid = downsample_grid_nearest(ogrid, dw, dh)
+        ofr = extract_single_layer_obj_frame(ogrid, opal16, spr_pals[pal_slot], pal_slot, anchor)
+        ofr["name"] = oname
+        obj_frames.append(ofr)
+        obj_frame_start.append(len(obj_cell_dx))
+        obj_frame_count.append(len(ofr["cells"]))
+        for cell in ofr["cells"]:
+            obj_cell_dx.append(cell["dx"])
+            obj_cell_dy.append(cell["dy"])
+            obj_cell_pal.append(cell["pal"])
+            obj_tile_words.extend(cell["words"])
+
     assert len(obj_frames) <= 64, f"Object sprite count {len(obj_frames)} exceeds 64-entry seen_flag!"
 
     assert max_sonic_cells <= 32, f"Sonic dual-layer sprite count {max_sonic_cells} exceeds 32-tile slot!"
@@ -1741,6 +1767,14 @@ extern const sn_u16 g_nghz1_ring_spawn_y[{len(ring_y_u16)}];
 #define OBJ_SPR_ITEMBOX_SHIELD  45u
 #define OBJ_SPR_ITEMBOX_SHOES   46u
 #define OBJ_SPR_ITEMBOX_1UP     47u
+#define OBJ_SPR_ROCK            48u
+#define OBJ_SPR_BOUNCY_BAR      49u
+#define OBJ_SPR_WATER_SPLASH    50u
+#define OBJ_SPR_WATER_SPLASH1   51u
+#define OBJ_SPR_WATER_ARCH      52u
+#define OBJ_SPR_WATER_ARCH1     53u
+#define OBJ_SPR_SHRUB_LEAF      54u
+#define OBJ_SPR_PROJ_CLAW       55u
 
 extern const sn_u16 g_nghz1_ia_x[{len(ia_x_u16)}];
 extern const sn_u16 g_nghz1_ia_y[{len(ia_y_u16)}];

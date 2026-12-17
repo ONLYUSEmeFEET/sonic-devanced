@@ -24,6 +24,7 @@ extern "C" {
 #define SN_IA_SPRING_BIG_UPRIGHT    13u
 #define SN_IA_SPRING_SMALL_UPLEFT   14u
 #define SN_IA_SPRING_SMALL_UPRIGHT  15u
+#define SN_IA_DECORATION_ROCK       16u
 #define SN_IA_TOGGLE_LAYER_FRONT    17u
 #define SN_IA_TOGGLE_LAYER_BACK     18u
 #define SN_IA_GRIND_RAIL_START      19u
@@ -34,8 +35,10 @@ extern "C" {
 #define SN_IA_PLATFORM_CRUMBLING    24u
 #define SN_IA_BOUNCE_BLOCK          25u
 #define SN_IA_INCLINE_RAMP          26u
+#define SN_IA_WATERFALL             27u
 #define SN_IA_HALFPIPE_START        28u
 #define SN_IA_HALFPIPE_END          29u
+#define SN_IA_SHRUBBERY             30u
 #define SN_IA_BOOSTER               31u
 #define SN_IA_BOOSTER_SLIGHT_LEFT   32u
 #define SN_IA_BOOSTER_SLIGHT_RIGHT  33u
@@ -45,6 +48,7 @@ extern "C" {
 #define SN_IA_MINILOOP_EXIT         37u
 #define SN_IA_MINILOOP_ENTRANCE     38u
 #define SN_IA_WATER_BRIDGE          40u
+#define SN_IA_WATER_BRIDGE_SPLASH   43u
 #define SN_IA_WALL_POLE_LEFT        44u
 #define SN_IA_WALL_POLE_RIGHT       45u
 #define SN_IA_FORCED_SLIDE          46u
