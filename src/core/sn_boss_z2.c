@@ -68,28 +68,29 @@ void sn_boss_z2_step(SnBossZ2 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
 
     /* Wait until Sonic approaches the SBZ Act 2 boss room */
     if (b->state == SN_B2_IDLE) {
-        if (px >= act->boss_trigger_x) {
+        if (px >= (sn_s16)(act->boss_trigger_x - 32)) {
             b->state = SN_B2_INTRO_DROP;
             b->qx = SN_Q(act->boss_spawn_x);
-            b->qy = SN_Q(act->boss_floor_y - 128);
+            b->qy = SN_Q(act->boss_floor_y - 144);
             b->qvx = 0;
             b->qvy = 0;
             b->qgrav = 0x0020;
             b->facing_left = 1u;
-            b->timer = 36u;
-            sn_bgm_play(SN_BGM_BOSS_1);
+            b->timer = 44u;
+            sn_bgm_play(SN_BGM_BOSS_INTRO);
         }
         return;
     }
 
-    /* Reset cleanly if Sonic died and respawned before the boss room */
-    if (b->state < SN_B2_EXPLODE && !p->cam_lock_active && px < (sn_s16)(act->boss_trigger_x - 96)) {
+    /* Reset cleanly if Sonic died and respawned (or walked back before the boss room) */
+    if (b->state < SN_B2_EXPLODE && !p->cam_lock_active &&
+        (p->dead_timer > 0u || px < (sn_s16)(act->boss_trigger_x - 96))) {
         sn_boss_z2_init(b, act);
         sn_bgm_play(SN_BGM_SBZ_2);
         return;
     }
 
-    /* Lock camera cleanly inside the 160px Boss 2 chamber */
+    /* Lock camera cleanly once Sonic steps into the 160px Boss 2 chamber */
     if (!p->cam_lock_active && px >= (sn_s16)(act->boss_cam_x + 12)) {
         p->cam_lock_active = 1u;
         p->cam_lock_x = act->boss_cam_x;
@@ -108,6 +109,10 @@ void sn_boss_z2_step(SnBossZ2 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
 
     switch (b->state) {
         case SN_B2_INTRO_DROP:
+            /* Hold Egg Press above the ceiling until Sonic actually enters the locked arena! */
+            if (!p->cam_lock_active) {
+                return;
+            }
             if (b->timer > 0u) {
                 b->timer--;
                 return;
@@ -118,10 +123,11 @@ void sn_boss_z2_step(SnBossZ2 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
                 b->qy = SN_Q(act->boss_floor_y);
                 b->qvy = 0;
                 b->state = SN_B2_INTRO_LAUGH;
-                b->timer = 64u;
+                b->timer = 72u;
                 b->egg_face = 1u;
-                b->face_timer = 48u;
+                b->face_timer = 56u;
                 sn_sfx_play(SN_SFX_BOSS_SLAM);
+                sn_entities_spawn_particle(w, (sn_s16)(b->qx >> 8), (sn_s16)(act->boss_floor_y - 6), OBJ_SPR_EXPLOSION, 12u);
             }
             break;
 
@@ -131,6 +137,7 @@ void sn_boss_z2_step(SnBossZ2 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
             } else if (p->cam_lock_active) {
                 b->state = SN_B2_COIL;
                 b->timer = 16u;
+                sn_bgm_play(SN_BGM_BOSS_1);
             }
             break;
 

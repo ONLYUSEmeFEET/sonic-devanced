@@ -678,6 +678,65 @@ static sn_u8 step_ground_combo(SnPlayerState *p, sn_u8 pad_pressed, sn_u8 atk_ma
     return 1u;
 }
 
+/* Exact retail SonicN wall push-out:
+ *   - Airborne (sub_80223BC): probes BOTH left & right unconditionally at offX+1 (px +/- 9,
+ *     3 px wider than floor sensors) with dist > -20 so Sonic never wedges or sticks on walls.
+ *   - Grounded (flat ground): probes direction of travel at offX (px +/- 8) with dist > -14
+ *     so loop-exit seams and gentle ramps never snag. */
+static void resolve_wall_collision(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held) {
+    SnPlayerProbeBox box;
+    sn_u8  rot[1];
+    sn_s32 dist;
+
+    if (!p->in_air && (p->ground_mode != 0u || (p->rotation > 0x08u && p->rotation < 0xF8u))) {
+        return;
+    }
+
+    rot[0] = 0u;
+    fill_probe_box(p, &box);
+    box.offY = 2;
+
+    if (p->in_air) {
+        box.offX = PHYS_OFF_X + 1; /* sn_player_sensor adds +/-2 -> exact retail px +/- 9 */
+        dist = sn_player_probe_left(tctx, &box, 0, rot, (sn_s32 *)0);
+        if (dist < 0 && dist > -20) {
+            p->qWorldX -= SN_Q(dist);
+            if (p->qSpeedAirX < 0) p->qSpeedAirX = 0;
+            if (p->qSpeedGround < 0) p->qSpeedGround = 0;
+            box.qWorldX = p->qWorldX;
+        }
+        rot[0] = 0u;
+        dist = sn_player_probe_right(tctx, &box, 0, rot, (sn_s32 *)0);
+        if (dist < 0 && dist > -20) {
+            p->qWorldX += SN_Q(dist);
+            if (p->qSpeedAirX > 0) p->qSpeedAirX = 0;
+            if (p->qSpeedGround > 0) p->qSpeedGround = 0;
+        }
+    } else {
+        if (p->qSpeedAirX > 0) {
+            dist = sn_player_probe_right(tctx, &box, 0, rot, (sn_s32 *)0);
+            if (dist < 0 && dist > -14) {
+                p->qWorldX += SN_Q(dist);
+                p->qSpeedAirX = 0;
+                p->qSpeedGround = 0;
+                if (pad_held & SN_IN_RIGHT) {
+                    p->pushing = 1u;
+                }
+            }
+        } else if (p->qSpeedAirX < 0) {
+            dist = sn_player_probe_left(tctx, &box, 0, rot, (sn_s32 *)0);
+            if (dist < 0 && dist > -14) {
+                p->qWorldX -= SN_Q(dist);
+                p->qSpeedAirX = 0;
+                p->qSpeedGround = 0;
+                if (pad_held & SN_IN_LEFT) {
+                    p->pushing = 1u;
+                }
+            }
+        }
+    }
+}
+
 void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 pad_pressed,
                     const sn_u16 *ring_x, const sn_u16 *ring_y, sn_u16 ring_total) {
     SnPlayerProbeBox box;
@@ -1014,32 +1073,8 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
         return;
     }
 
-    /* ---- WALL COLLISION (when airborne or on flat ground; skipped on active slopes) ---- */
-    if (p->in_air || (p->ground_mode == 0u && (p->rotation <= 0x08u || p->rotation >= 0xF8u))) {
-        fill_probe_box(p, &box);
-        box.offY = 2; /* upper-waist probe so flat-to-slope seams never snag */
-        if (p->qSpeedAirX > 0) {
-            dist = sn_player_probe_right(tctx, &box, 0, rot, (sn_s32 *)0);
-            if (dist < 0 && dist > -14) {
-                p->qWorldX += SN_Q(dist);
-                p->qSpeedAirX = 0;
-                p->qSpeedGround = 0;
-                if (!p->in_air && (pad_held & SN_IN_RIGHT)) {
-                    p->pushing = 1u;
-                }
-            }
-        } else if (p->qSpeedAirX < 0) {
-            dist = sn_player_probe_left(tctx, &box, 0, rot, (sn_s32 *)0);
-            if (dist < 0 && dist > -14) {
-                p->qWorldX -= SN_Q(dist);
-                p->qSpeedAirX = 0;
-                p->qSpeedGround = 0;
-                if (!p->in_air && (pad_held & SN_IN_LEFT)) {
-                    p->pushing = 1u;
-                }
-            }
-        }
-    }
+    /* ---- WALL COLLISION (exact retail sub_80223BC both-sides offX+3 push-out) ---- */
+    resolve_wall_collision(p, tctx, pad_held);
 
     /* ---- CEILING & 4-QUADRANT LOOP FLOOR COLLISION ---- */
     fill_probe_box(p, &box);

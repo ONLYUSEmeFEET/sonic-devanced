@@ -1294,8 +1294,8 @@ def main() -> int:
         ("push_1",       12,  0, 3),  # 61: authentic wall push 1
         ("hurt_0",       19,  0, 0),  # 62: hurt knockback 0
         ("hurt_1",       19,  0, 1),  # 63: hurt knockback 1
-        ("victory_0",    41,  0, 0),  # 64: act clear victory 0
-        ("victory_1",    41,  0, 1),  # 65: act clear victory 1
+        ("victory_0",    22,  0, 6),  # 64: authentic act clear peace-sign victory 0
+        ("victory_1",    22,  0, 7),  # 65: authentic act clear peace-sign victory 1
         ("death",        21,  0, 0),  # 66: death shock
         ("hang_0",       38,  0, 0),  # 67: retail CHARSTATE_38 arms-up hang 0 (Hook Rail / Swing / Crane)
         ("hang_1",       43,  0, 0),  # 68: retail arms-up hang sway 1
@@ -1344,7 +1344,7 @@ def main() -> int:
     # aspect-preserving scales to stay crisp within K2GE's 64-sprite OAM & 112-tile object cache.
     obj_sprite_specs = [
         ("spring_up",    455, 0, 0,  4, "bottom",  0,  0),  #  0: 1:1 26x17
-        ("spring_right", 455, 2, 0,  4, "center",  0,  0),  #  1: 1:1 19x26
+        ("spring_right", 455, 2, 0,  4, "bottom",  0,  0),  #  1: 1:1 19x26 (bottom-anchored on floor)
         ("spring_diag",  455, 4, 0,  4, "bottom",  0,  0),  #  2: 1:1 21x24
         ("booster",      471, 0, 0,  4, "bottom",  0,  0),  #  3: 1:1 32x14 (red drums + black/white)
         ("spikes_up",    454, 2, 0, 12, "bottom", 24, 24),  #  4: TRUE retail vertical UP spikes (steel)
@@ -1451,7 +1451,7 @@ def main() -> int:
         ("trampoline",       461, 0, 0, 14, "bottom", 40, 15),  # 29: blue frame + gold canvas trampoline
         ("kiki_1",           401, 0, 1,  6, "bottom",  0,  0),  # 30: 1:1 Kiki throw frame
         ("spring_up_ext",    455, 1, 1,  4, "bottom", 26, 32),  # 31: TRUE full extended up spring
-        ("spring_right_ext", 455, 3, 1,  4, "center",  0,  0),  # 32: TRUE full extended right spring (v3 f1!)
+        ("spring_right_ext", 455, 3, 1,  4, "bottom",  0,  0),  # 32: TRUE full extended right spring (v3 f1!)
         ("spring_diag_ext",  455, 5, 1,  4, "bottom",  0,  0),  # 33: TRUE full extended diag spring (v5 f1!)
         ("checkpoint_on0",   452, 2, 0, 14, "bottom", 15, 38),  # 34: Activated Checkpoint blue orb
         ("checkpoint_on1",   452, 2, 1,  4, "bottom", 15, 38),  # 35: Activated Checkpoint bright flash

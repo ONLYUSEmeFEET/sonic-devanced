@@ -176,8 +176,8 @@ static void start_boss_z1(void)
 
 static void start_boss_z2(void)
 {
-    /* Secret Base Zone Act 2 Boss 2 Egg Press chamber entrance (floor y = 1440) */
-    start_act_at(SN_ACT_SBZ_2, 8752, 1424, 50u);
+    /* Approach just left of SBZ Act 2 Boss 2 chamber so Egg Press intro & drop play cleanly */
+    start_act_at(SN_ACT_SBZ_2, 8704, 1424, 50u);
 }
 
 static void save_progress_on_clear(void)
@@ -444,10 +444,20 @@ void main(void)
         }
 
         /* ---- ACTIVE GAMEPLAY STEP ---- */
-        sn_player_step(
-            &g_player, &g_terrain, pad, pressed,
-            g_cur_act->ring_x, g_cur_act->ring_y, g_cur_act->ring_count
-        );
+        {
+            sn_u8 was_dead = g_player.dead_timer;
+            sn_player_step(
+                &g_player, &g_terrain, pad, pressed,
+                g_cur_act->ring_x, g_cur_act->ring_y, g_cur_act->ring_count
+            );
+            /* Always reset active boss HP & intro cleanly whenever Sonic respawns from death */
+            if (was_dead > 0u && g_player.dead_timer == 0u && !g_player.game_over) {
+                sn_boss_z1_init(&g_boss1, g_cur_act);
+                sn_boss_z2_init(&g_boss2, g_cur_act);
+                g_invinc_bgm_active = 0u;
+                sn_bgm_play(g_cur_act->bgm_id);
+            }
+        }
         /* Queue Boss ahead of particles/shields so Boss sprites never flicker or lose OAM slots */
         sn_entities_begin_frame(&g_world);
         step_active_boss();

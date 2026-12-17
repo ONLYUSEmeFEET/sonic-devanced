@@ -498,6 +498,47 @@ static void step_active_ride(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_tick
             w->ride_cooldown = 20u;
             p->ia_override = 0u;
         }
+    } else if (w->ride_kind == 9u) {
+        /* Exact retail red_flag_and_pole.c Task_8077D1C (WallPole / Bouncy Bar):
+         *   Frames 0..6: bend down (+1 px/f)
+         *   Frame 7: whip up -16 px; Frames 8..13: whip up -7 px/f (58 px total lift!)
+         *   Frame 14: launch straight UP at -Q(7.5) (-0x0780) */
+        sn_s16 bar_y = w->ride_oy;
+        sn_s16 bar_x = (w->ride_substate != 0u) ? (sn_s16)(w->ride_ox - 14) : (sn_s16)(w->ride_ox + 14);
+        if (w->ride_timer < 7u) {
+            p->qWorldY += SN_Q(1);
+            bar_y = (sn_s16)(w->ride_oy + (sn_s16)w->ride_timer);
+        } else if (w->ride_timer == 7u) {
+            p->qWorldY -= SN_Q(16);
+            bar_y = (sn_s16)(w->ride_oy - 4);
+        } else {
+            p->qWorldY -= SN_Q(7);
+            bar_y = (sn_s16)(w->ride_oy - 4);
+        }
+        p->qSpeedAirX = 0;
+        p->qSpeedAirY = 0;
+        p->qSpeedGround = 0;
+        p->in_air = 0u;
+        p->hanging = 1u;
+        p->rolling = 0u;
+        p->grinding = 0u;
+        sn_entities_add_draw(w, bar_x, bar_y, OBJ_SPR_BOUNCY_BAR, w->ride_substate);
+        w->ride_timer++;
+        if (w->ride_timer >= 14u) {
+            w->ride_kind = 0u;
+            w->ride_cooldown = 16u;
+            p->ia_override = 0u;
+            p->hanging = 0u;
+            p->in_air = 1u;
+            p->jumping = 0u;
+            p->on_platform = 0u;
+            p->spring_state = 2u;
+            p->rolling = 0u;
+            p->qSpeedAirX = 0;
+            p->qSpeedAirY = -0x0780;
+            p->qSpeedGround = 0;
+            sn_sfx_play(SN_SFX_SPRING);
+        }
     } else {
         w->ride_kind = 0u;
         p->ia_override = 0u;
@@ -715,7 +756,8 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                 break;
 
             case SN_IA_SPRING_RIGHT:
-                if (dx >= -14 && dx <= 18 && dy >= -18 && dy <= 18) {
+                /* Bottom-anchored horizontal spring protruding RIGHT from wall at ix */
+                if (dx >= -10 && dx <= 28 && dy >= -32 && dy <= 8) {
                     sn_s16 acc = spring_accel(act->ia_d0[idx], act->ia_d1[idx]);
                     p->qSpeedGround = acc;
                     p->qSpeedAirX = acc;
@@ -728,12 +770,13 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                 if (on_screen) {
                     sn_u8 ext = (sn_u8)(w->anim_ia_idx == (sn_u8)idx &&
                         (w->anim_ia_timer >= 7u || (w->anim_ia_timer >= 2u && w->anim_ia_timer <= 4u)));
-                    sn_entities_add_draw(w, ix, iy, ext ? OBJ_SPR_SPRING_RIGHT_EXT : OBJ_SPR_SPRING_RIGHT, 0u);
+                    sn_entities_add_draw(w, (sn_s16)(ix + 8), iy, ext ? OBJ_SPR_SPRING_RIGHT_EXT : OBJ_SPR_SPRING_RIGHT, 0u);
                 }
                 break;
 
             case SN_IA_SPRING_LEFT:
-                if (dx >= -18 && dx <= 14 && dy >= -18 && dy <= 18) {
+                /* Bottom-anchored horizontal spring protruding LEFT from wall at ix */
+                if (dx >= -28 && dx <= 10 && dy >= -32 && dy <= 8) {
                     sn_s16 acc = spring_accel(act->ia_d0[idx], act->ia_d1[idx]);
                     p->qSpeedGround = (sn_s16)(-acc);
                     p->qSpeedAirX = (sn_s16)(-acc);
@@ -746,7 +789,7 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                 if (on_screen) {
                     sn_u8 ext = (sn_u8)(w->anim_ia_idx == (sn_u8)idx &&
                         (w->anim_ia_timer >= 7u || (w->anim_ia_timer >= 2u && w->anim_ia_timer <= 4u)));
-                    sn_entities_add_draw(w, ix, iy, ext ? OBJ_SPR_SPRING_RIGHT_EXT : OBJ_SPR_SPRING_RIGHT, 1u);
+                    sn_entities_add_draw(w, (sn_s16)(ix - 8), iy, ext ? OBJ_SPR_SPRING_RIGHT_EXT : OBJ_SPR_SPRING_RIGHT, 1u);
                 }
                 break;
 
@@ -1296,45 +1339,64 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
             }
 
             case SN_IA_WALL_POLE_RIGHT:
-                /* Mounted on right-hand wall (x >= ix), bouncy bar sticks LEFT into open air */
-                if (on_screen) {
-                    sn_s16 by = (w->anim_ia_timer > 0u && w->anim_ia_idx == (sn_u8)idx && (w->anim_ia_timer & 2u))
-                        ? (sn_s16)(iy + 4) : iy;
-                    sn_entities_add_draw(w, ix - 14, by, OBJ_SPR_BOUNCY_BAR, 1u);
+                /* Exact retail red_flag_and_pole.c (IA 45): mounted on right wall, sticks LEFT.
+                 * Grabs Sonic on ANY touch (even while rising/jumping up!), bends 7f, whips up 58px, launches -Q(7.5). */
+                if (on_screen && !(w->ride_kind == 9u && w->ride_ia_idx == (sn_u8)idx)) {
+                    sn_entities_add_draw(w, (sn_s16)(ix - 14), iy, OBJ_SPR_BOUNCY_BAR, 1u);
                 }
-                if (dx >= -28 && dx <= 4 && dy >= -24 && dy <= 10 && (!p->in_air || p->qSpeedAirY >= 0)) {
-                    p->qSpeedAirY = -0x0780;
-                    p->in_air = 1u;
+                if (w->ride_kind == 0u && w->ride_cooldown == 0u && !p->hurt_air && p->dead_timer == 0u &&
+                    dx >= -32 && dx <= 4 && dy >= -22 && dy <= 24) {
+                    w->ride_kind = 9u;
+                    w->ride_ia_idx = (sn_u8)idx;
+                    w->ride_substate = 1u;
+                    w->ride_timer = 0u;
+                    w->ride_ox = ix;
+                    w->ride_oy = iy;
+                    p->ia_override = 1u;
+                    p->hanging = 1u;
+                    p->in_air = 0u;
                     p->jumping = 0u;
                     p->on_platform = 0u;
-                    p->spring_state = 2u;
                     p->rolling = 0u;
+                    p->facing_left = 0u;
                     p->rotation = 0u;
                     p->ground_mode = 0u;
-                    w->anim_ia_idx = (sn_u8)idx;
-                    w->anim_ia_timer = 14u;
+                    p->qWorldX = SN_Q(ix - 10);
+                    p->qWorldY = SN_Q(iy + 16);
+                    p->qSpeedAirX = 0;
+                    p->qSpeedAirY = 0;
+                    p->qSpeedGround = 0;
                     sn_sfx_play(SN_SFX_SPRING);
                 }
                 break;
 
             case SN_IA_WALL_POLE_LEFT:
-                /* Mounted on left-hand wall (x <= ix), bouncy bar sticks RIGHT into open air */
-                if (on_screen) {
-                    sn_s16 by = (w->anim_ia_timer > 0u && w->anim_ia_idx == (sn_u8)idx && (w->anim_ia_timer & 2u))
-                        ? (sn_s16)(iy + 4) : iy;
-                    sn_entities_add_draw(w, ix + 14, by, OBJ_SPR_BOUNCY_BAR, 0u);
+                /* Exact retail red_flag_and_pole.c (IA 44): mounted on left wall, sticks RIGHT. */
+                if (on_screen && !(w->ride_kind == 9u && w->ride_ia_idx == (sn_u8)idx)) {
+                    sn_entities_add_draw(w, (sn_s16)(ix + 14), iy, OBJ_SPR_BOUNCY_BAR, 0u);
                 }
-                if (dx >= -4 && dx <= 28 && dy >= -24 && dy <= 10 && (!p->in_air || p->qSpeedAirY >= 0)) {
-                    p->qSpeedAirY = -0x0780;
-                    p->in_air = 1u;
+                if (w->ride_kind == 0u && w->ride_cooldown == 0u && !p->hurt_air && p->dead_timer == 0u &&
+                    dx >= -4 && dx <= 32 && dy >= -22 && dy <= 24) {
+                    w->ride_kind = 9u;
+                    w->ride_ia_idx = (sn_u8)idx;
+                    w->ride_substate = 0u;
+                    w->ride_timer = 0u;
+                    w->ride_ox = ix;
+                    w->ride_oy = iy;
+                    p->ia_override = 1u;
+                    p->hanging = 1u;
+                    p->in_air = 0u;
                     p->jumping = 0u;
                     p->on_platform = 0u;
-                    p->spring_state = 2u;
                     p->rolling = 0u;
+                    p->facing_left = 1u;
                     p->rotation = 0u;
                     p->ground_mode = 0u;
-                    w->anim_ia_idx = (sn_u8)idx;
-                    w->anim_ia_timer = 14u;
+                    p->qWorldX = SN_Q(ix + 10);
+                    p->qWorldY = SN_Q(iy + 16);
+                    p->qSpeedAirX = 0;
+                    p->qSpeedAirY = 0;
+                    p->qSpeedGround = 0;
                     sn_sfx_play(SN_SFX_SPRING);
                 }
                 break;
@@ -1726,9 +1788,9 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                     py >= iy && py <= (sn_s16)(iy + bh)) {
                     if (act->ia_d0[idx] != 0) {
                         p->dead_timer = 1u;
-                    } else if (p->invinc_timer == 0u) {
+                    } else if (p->invinc_timer == 0u && !p->hurt_air) {
                         sn_entities_hurt_player(w, p, ix);
-                        if (p->dead_timer == 0u) {
+                        if (p->dead_timer == 0u && p->hurt_air) {
                             p->qSpeedAirY = -0x0580;
                             p->in_air = 1u;
                         }
@@ -2049,15 +2111,18 @@ static void spawn_nearby_enemies(SnEntityWorld *w, sn_s16 cam_x, sn_s16 cam_y, s
     }
 }
 
+/* Dual-layer enemy floor snap using 3-tile raycast:
+ *   - Treats d >= 24 as empty air on layer 1 and cleanly falls back to layer 0
+ *     (fixes NGHZ Act 2 x=5856..8544 forest floor where layer 1 is empty air). */
 static void snap_enemy_to_floor(SnTerrainCtx *tctx, SnActiveEnemy *e) {
-    sn_s32 d = sn_coll_probe_1tile(tctx, e->y, e->x, 1u, 1, SN_PROBE_HEIGHT_Y);
-    if (d < -8 || d > 12) {
-        sn_s32 d0 = sn_coll_probe_1tile(tctx, e->y, e->x, 0u, 1, SN_PROBE_HEIGHT_Y);
-        if (d0 >= -8 && d0 <= 12) {
+    sn_s32 d = sn_coll_raycast_3tile_rot(tctx, e->y, e->x, 1u, 1, (sn_u8 *)0, SN_PROBE_HEIGHT_Y);
+    if (d >= 24 || d < -16) {
+        sn_s32 d0 = sn_coll_raycast_3tile_rot(tctx, e->y, e->x, 0u, 1, (sn_u8 *)0, SN_PROBE_HEIGHT_Y);
+        if (d0 >= -16 && d0 < 24) {
             d = d0;
         }
     }
-    if (d >= -8 && d <= 12) {
+    if (d >= -16 && d < 24) {
         e->y = (sn_s16)(e->y + d);
     }
 }
@@ -2235,12 +2300,12 @@ static sn_u8 step_enemy_kerokero(SnActiveEnemy *e, SnTerrainCtx *tctx, sn_s16 px
     if (e->x > e->max_x) e->x = e->max_x;
     e->vy++;
     if (e->vy > 0) {
-        sn_s32 fd = sn_coll_probe_1tile(tctx, e->y, e->x, 1u, 1, SN_PROBE_HEIGHT_Y);
-        if (fd < -8 || fd > 6) {
-            fd = sn_coll_probe_1tile(tctx, e->y, e->x, 0u, 1, SN_PROBE_HEIGHT_Y);
+        sn_s32 fd = sn_coll_raycast_3tile_rot(tctx, e->y, e->x, 1u, 1, (sn_u8 *)0, SN_PROBE_HEIGHT_Y);
+        if (fd >= 24 || fd < -16) {
+            fd = sn_coll_raycast_3tile_rot(tctx, e->y, e->x, 0u, 1, (sn_u8 *)0, SN_PROBE_HEIGHT_Y);
         }
-        if ((fd >= -8 && fd <= 6) || e->y >= (sn_s16)(e->home_y + 24)) {
-            if (fd >= -8 && fd <= 6) e->y = (sn_s16)(e->y + fd);
+        if ((fd >= -12 && fd <= 6) || e->y >= (sn_s16)(e->home_y + 24)) {
+            if (fd >= -12 && fd <= 6) e->y = (sn_s16)(e->y + fd);
             else e->y = e->home_y;
             e->vy = 0;
             e->state = 0u;
