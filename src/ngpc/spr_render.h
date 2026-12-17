@@ -2,17 +2,20 @@
 #define SN_SPR_RENDER_H
 
 #include "../core/sn_types.h"
+#include "../core/sn_player.h"
+#include "../core/sn_entities.h"
 
 /*
  * K2GE hardware sprite renderer for Sonic Devanced (native 160x152):
- *   - Dual-layer 6-color Sonic (VRAM slots 448..479, peak 29 cells)
- *   - 4-frame animated Gold Rings (VRAM slots 480..495, all 4 frames resident)
- *   - Crisp 8x8 HUD ring counter (VRAM slots 496..506, 4 sprites)
+ *   - Dual-layer 6-color Sonic (VRAM slots 384..415, peak 29 cells)
+ *   - Dynamic object/badnik/VFX cache (VRAM slots 416..463, 48 tiles)
+ *   - 4-frame animated Gold Rings (VRAM slots 464..479, all 4 frames resident)
+ *   - Compact 10-sprite HUD + Pause font (VRAM slots 480..511, 32 tiles):
+ *       Top-left: Rings (4), Top-right: Timer M:SS (4), Bottom-left: Lives (2)
  */
 
 void spr_render_init(void);
-void spr_render_frame(sn_s16 cam_x, sn_s16 cam_y,
-                      sn_s16 sonic_wx, sn_s16 sonic_wy, sn_u8 sonic_frame, sn_u8 facing_left,
-                      const sn_u8 *ring_collected_bits, sn_u16 ring_count, sn_u8 anim_tick);
+void spr_render_hide_gameplay(void);
+void spr_render_frame(const SnPlayerState *p, const SnEntityWorld *world, sn_u8 anim_tick);
 
 #endif /* SN_SPR_RENDER_H */

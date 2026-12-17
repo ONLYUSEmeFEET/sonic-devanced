@@ -64,10 +64,19 @@ OFF_METATILES    = 0x06CE70  # SonicN LZ/RLE -> 50,976 bytes (177 metatiles x 12
 OFF_MAP_FRONT    = 0x070210  # SonicN LZ/RLE -> 1,904 bytes (136x14)
 OFF_MAP_BACK     = 0x070330  # SonicN LZ/RLE -> 1,904 bytes (136x14)
 OFF_COLL_FLAGS   = 0x070590  # SonicN LZ/RLE -> 246 bytes
+OFF_ENEMIES_ACT1 = 0x13C440  # SonicN LZ/RLE -> 1,451 bytes (51x6 regions, 27 enemies)
+OFF_ITEMS_ACT1   = 0x13C590  # SonicN LZ/RLE -> 1,288 bytes (51x6 regions, 13 itemboxes)
+OFF_IAS_ACT1     = 0x13C630  # SonicN LZ/RLE -> 2,103 bytes (51x6 regions, 115 interactables)
 OFF_RINGS_ENTITY = 0x13CA60  # SonicN LZ/RLE -> 1,886 bytes (51x6 regions, 291 rings)
 
 OFF_SONIC_PAL    = 0x013D20  # 32 bytes (16 BGR555 colors)
 OFF_RING_PAL     = 0x013C80  # 32 bytes (16 BGR555 colors)
+
+# Verified canonical retail sonicn.app (v1.0.14) gRefSpriteTables @ VA 0x10123FF0
+VA_SPR_ANIMS     = 0x100ED808
+VA_SPR_DIMS      = 0x10116CC4
+VA_SPR_OAM       = 0x10124008
+VA_SPR_PALS      = 0x10133B28
 
 # Verified retail action_char4.bin offsets for Sonic & Ring frames
 SONIC_FRAMES_SPEC = [
@@ -101,11 +110,13 @@ PX_HEIGHT  = 0x0540  # 1,344
 # K2GE hardware limits (Option A: solid sky backdrop = 0 BG tiles)
 K2GE_MAX_TILES     = 512
 K2GE_MAX_PALS      = 16
-VRAM_FG_CACHE_BASE = 1    # Tile 0 = blank transparent; 1..447 = 447 dynamic FG cache slots
-VRAM_FG_CACHE_SIZE = 447  # 3x headroom over peak ~145 unique FG tiles visible on 160x120
-VRAM_SONIC_BASE    = 448  # 32 dynamic Sonic slots (peak 29 cells/frame)
-VRAM_RING_BASE     = 480  # 16 resident Ring slots (480..495: all 4 animation frames)
-VRAM_HUD_BASE      = 496  # 16 HUD/font slots (496..511)
+VRAM_FG_CACHE_BASE = 1    # Tile 0 = blank transparent; 1..383 = 383 dynamic FG cache slots
+VRAM_FG_CACHE_SIZE = 383  # >3.2x headroom over peak 118 unique FG tiles on 160x152
+VRAM_SONIC_BASE    = 384  # 32 dynamic Sonic slots (384..415)
+VRAM_OBJ_BASE      = 416  # 48 dynamic object/badnik/VFX slots (416..463)
+VRAM_OBJ_SIZE      = 48
+VRAM_RING_BASE     = 464  # 16 resident Ring slots (464..479: all 4 animation frames)
+VRAM_HUD_BASE      = 480  # 32 resident HUD + Pause font slots (480..511)
 
 BG_SKY_BACKDROP_K2GE = 0x0FC0  # Clean tropical blue sky (0, 204, 255) from etcdata.bin[0x064340]
 
@@ -323,15 +334,12 @@ def prune_detached_specks(grid: List[List[int]], max_speck_px: int = 3) -> int:
     return removed
 
 
-def extract_dual_layer_sonic_frame(
-    chr4: bytes,
-    off: int,
-    w: int,
-    h: int,
+def extract_dual_layer_sonic_grid(
+    grid: List[List[int]],
     sonic_pal12: Sequence[int],
 ) -> Dict:
     """
-    Split a retail 4bpp Sonic frame into K2GE Dual-Layer 6-Color sprites:
+    Split a decoded 4bpp Sonic pixel grid into K2GE Dual-Layer 6-Color sprites:
       - Layer A (PAL_SPR 0): Navy/Outline (idx 1), Sonic Blue (idx 2), White gloves/eyes (idx 3)
       - Layer B (PAL_SPR 1): Dark brown/shadow (idx 1), Peach skin (idx 2), Red shoe (idx 3)
     Prunes disconnected <= 3px speed-blur dust specks and anchors feet at y = +15 px.
@@ -346,7 +354,8 @@ def extract_dual_layer_sonic_frame(
         6: 2, 7: 2, 8: 1, 9: 2, 10: 1, 11: 3,
     }
 
-    grid = decode_sprite_frame_4bpp(chr4, off, w, h)
+    h = len(grid)
+    w = len(grid[0])
     specks_pruned = prune_detached_specks(grid, max_speck_px=3)
 
     min_x, max_x, min_y, max_y = w, -1, h, -1
@@ -402,6 +411,197 @@ def extract_dual_layer_sonic_frame(
         "specks_pruned": specks_pruned,
         "bbox": (cx0 - anchor_x, cy0 - anchor_y, cx1 - cx0, cy1 - cy0),
     }
+
+
+def extract_dual_layer_sonic_frame(
+    chr4: bytes,
+    off: int,
+    w: int,
+    h: int,
+    sonic_pal12: Sequence[int],
+) -> Dict:
+    grid = decode_sprite_frame_4bpp(chr4, off, w, h)
+    return extract_dual_layer_sonic_grid(grid, sonic_pal12)
+
+
+OAM_DIMS_TABLE = {
+    (0, 0): (8, 8),   (0, 1): (16, 16), (0, 2): (32, 32), (0, 3): (64, 64),
+    (1, 0): (16, 8),  (1, 1): (32, 8),  (1, 2): (32, 16), (1, 3): (64, 32),
+    (2, 0): (8, 16),  (2, 1): (8, 32),  (2, 2): (16, 32), (2, 3): (32, 64),
+}
+
+
+def decode_sonicn_oam_sprite(
+    app: bytes,
+    code_off: int,
+    chr4: bytes,
+    aid: int,
+    variant: int = 0,
+    frame_idx: int = 0,
+) -> Tuple[List[List[int]], List[int]]:
+    """
+    Assemble a retail SonicN GBA OAM sprite frame directly from canonical sonicn.app
+    (gRefSpriteTables) and action_char4.bin. Returns (4bpp pixel grid, 16-entry K2GE palette).
+    """
+    def rd_va(va: int, fmt: str):
+        return struct.unpack_from(fmt, app, code_off + (va - 0x10000000))
+
+    vtab_va = rd_va(VA_SPR_ANIMS + aid * 4, "<I")[0]
+    scr_va = rd_va(vtab_va + variant * 4, "<I")[0]
+    cmds = rd_va(scr_va, "<48I")
+    tile_idx = 0
+    pal_id = 0
+    frames = []
+    i = 0
+    while i < 44:
+        c = cmds[i]
+        if c == 0xFFFFFFFF:
+            tile_idx = cmds[i + 1]
+            i += 3
+        elif c == 0xFFFFFFFE:
+            pal_id = cmds[i + 1]
+            i += 3
+        elif c == 0xFFFFFFFA:
+            i += 3
+        elif c >= 0xFFFFFFF0:
+            break
+        else:
+            frames.append((tile_idx, pal_id, cmds[i + 1]))
+            i += 2
+    t_idx, p_id, oam_fi = frames[min(frame_idx, len(frames) - 1)]
+
+    dim_tab_va = rd_va(VA_SPR_DIMS + aid * 4, "<I")[0]
+    oam_idx_f, num_sub, w, h = rd_va(dim_tab_va + oam_fi * 8, "<4H")
+    oam_idx = oam_idx_f & 0x3FFF
+    oam_tab_va = rd_va(VA_SPR_OAM + aid * 4, "<I")[0]
+
+    grid = [[0] * w for _ in range(h)]
+    for s in range(num_sub):
+        a0, a1, a2 = rd_va(oam_tab_va + (oam_idx + s) * 6, "<3H")
+        sw, sh = OAM_DIMS_TABLE[((a0 >> 14) & 3, (a1 >> 14) & 3)]
+        oy = a0 & 0xFF
+        ox = a1 & 0x1FF
+        hflip = (a1 >> 12) & 1
+        vflip = (a1 >> 13) & 1
+        rel_tile = a2 & 0x3FF
+        tx_n, ty_n = sw // 8, sh // 8
+        for ty in range(ty_n):
+            for tx in range(tx_n):
+                ti = t_idx + rel_tile + ty * tx_n + tx
+                toff = ti * 32
+                for r in range(8):
+                    for c2 in range(4):
+                        b = chr4[toff + r * 4 + c2]
+                        for nib, ci in enumerate((b & 0xF, b >> 4)):
+                            if ci == 0:
+                                continue
+                            lx = tx * 8 + c2 * 2 + nib
+                            ly = ty * 8 + r
+                            if hflip:
+                                lx = sw - 1 - lx
+                            if vflip:
+                                ly = sh - 1 - ly
+                            gx, gy = ox + lx, oy + ly
+                            if 0 <= gx < w and 0 <= gy < h:
+                                grid[gy][gx] = ci
+
+    pal_raw = rd_va(VA_SPR_PALS + p_id * 32, "<16H")
+    pal16_k2ge = [bgr555_to_k2ge(c) for c in pal_raw]
+    return grid, pal16_k2ge
+
+
+def extract_single_layer_obj_frame(
+    grid: List[List[int]],
+    src_pal12: Sequence[int],
+    dst_pal4: Tuple[int, int, int, int],
+    pal_slot: int,
+    anchor_mode: str = "center",
+) -> Dict:
+    """
+    Quantize a retail 4bpp object/badnik sprite onto a dedicated 3-color + transparent
+    K2GE sprite palette (PAL_SPR 2..9) and pack only non-empty 8x8 cells.
+    """
+    h = len(grid)
+    w = len(grid[0])
+    prune_detached_specks(grid, max_speck_px=2)
+
+    dst_rgb = [k2ge_to_rgb8(c) for c in dst_pal4]
+    col_map = {0: 0}
+    for ci in range(1, 16):
+        sr, sg, sb = k2ge_to_rgb8(src_pal12[ci])
+        best_i = 1
+        best_d = 10**9
+        for di in (1, 2, 3):
+            dr = sr - dst_rgb[di][0]
+            dg = sg - dst_rgb[di][1]
+            db = sb - dst_rgb[di][2]
+            d = dr * dr + dg * dg + db * db
+            if d < best_d:
+                best_d = d
+                best_i = di
+        col_map[ci] = best_i
+
+    min_x, max_x, min_y, max_y = w, -1, h, -1
+    for y in range(h):
+        for x in range(w):
+            if grid[y][x] != 0:
+                if x < min_x: min_x = x
+                if x > max_x: max_x = x
+                if y < min_y: min_y = y
+                if y > max_y: max_y = y
+
+    if max_x < min_x:
+        return {"cells": [], "pal": pal_slot}
+
+    cx0 = (min_x // 8) * 8
+    cy0 = (min_y // 8) * 8
+    cx1 = ((max_x // 8) + 1) * 8
+    cy1 = ((max_y // 8) + 1) * 8
+    ax = (min_x + max_x + 1) // 2
+    ay = (max_y + 1) if anchor_mode == "bottom" else ((min_y + max_y + 1) // 2)
+
+    cells = []
+    for ty in range(cy0, cy1, 8):
+        for tx in range(cx0, cx1, 8):
+            idx = [0] * 64
+            non_zero = False
+            for r in range(8):
+                for c in range(8):
+                    gy = ty + r
+                    gx = tx + c
+                    if 0 <= gy < h and 0 <= gx < w:
+                        v = col_map[grid[gy][gx]]
+                        idx[r * 8 + c] = v
+                        if v != 0:
+                            non_zero = True
+            if non_zero:
+                cells.append({
+                    "dx": tx - ax,
+                    "dy": ty - ay,
+                    "pal": pal_slot,
+                    "words": encode_k2ge_tile(idx),
+                })
+    return {"cells": cells, "pal": pal_slot}
+
+
+def parse_etc_entity_grid(dec: bytes, stride: int) -> List[Tuple[int, int, bytes]]:
+    """Decode SonicN / SA1 region-indexed entity table (interactables, enemies, itemboxes)."""
+    _sz, gw, gh = struct.unpack_from("<III", dec, 0)
+    ptrs = struct.unpack_from(f"<{gw * gh}I", dec, 12)
+    out: List[Tuple[int, int, bytes]] = []
+    for idx, rel in enumerate(ptrs):
+        if rel == 0:
+            continue
+        rx, ry = idx % gw, idx // gw
+        p = rel + 4
+        while p < len(dec) and dec[p] != 0xFF:
+            raw = dec[p : p + stride]
+            wx = rx * 256 + raw[0] * 8
+            wy = ry * 256 + raw[1] * 8
+            out.append((wx, wy, raw[2:]))
+            p += stride
+    out.sort(key=lambda t: (t[0], t[1]))
+    return out
 
 
 def extract_ring_frame(chr4: bytes, off: int, ring_pal12: Sequence[int]) -> Dict:
@@ -552,9 +752,10 @@ def main() -> int:
 
     # 1. Canonical SHA-256 verification against manifests/canonical_sonicn_v1.0.14.sha256
     canon = load_canonical_manifest(repo)
-    _app, sha_app = verify_and_load(retail_root, "system/apps/sonicn/sonicn.app", canon)
+    app, sha_app = verify_and_load(retail_root, "system/apps/sonicn/sonicn.app", canon)
     etc, sha_etc = verify_and_load(retail_root, "system/apps/sonicn/etcdata.bin", canon)
     chr4, sha_chr4 = verify_and_load(retail_root, "system/apps/sonicn/action_char4.bin", canon)
+    app_code_off = struct.unpack_from("<I", app, 25 * 4)[0]
     print("[extract] Canonical SHA-256 verified (sonicn.app, etcdata.bin, action_char4.bin)")
 
     # 2. Decompress exact NGHZ Act 1 collision & map structures from etcdata.bin
@@ -565,6 +766,16 @@ def main() -> int:
     map_back  = sn_etc_decomp(etc, OFF_MAP_BACK)
     coll_flags_raw = sn_etc_decomp(etc, OFF_COLL_FLAGS)
     rings_raw = sn_etc_decomp(etc, OFF_RINGS_ENTITY)
+    ias_raw   = sn_etc_decomp(etc, OFF_IAS_ACT1)
+    items_raw = sn_etc_decomp(etc, OFF_ITEMS_ACT1)
+    enems_raw = sn_etc_decomp(etc, OFF_ENEMIES_ACT1)
+
+    act1_ias   = parse_etc_entity_grid(ias_raw, 7)
+    act1_items = parse_etc_entity_grid(items_raw, 3)
+    act1_enems = parse_etc_entity_grid(enems_raw, 7)
+    assert len(act1_ias) == 115, f"Expected 115 NGHZ Act 1 interactables, got {len(act1_ias)}"
+    assert len(act1_items) == 13, f"Expected 13 NGHZ Act 1 itemboxes, got {len(act1_items)}"
+    assert len(act1_enems) == 27, f"Expected 27 NGHZ Act 1 enemies, got {len(act1_enems)}"
 
     # Parse all 291 exact NGHZ Act 1 ring positions sorted by world X
     _rw0, ring_rw, ring_rh = struct.unpack_from("<III", rings_raw, 0)
@@ -747,6 +958,27 @@ def main() -> int:
             if cnt > max_sonic_per_scanline:
                 max_sonic_per_scanline = cnt
 
+    # Phase 4 extra Sonic frames decoded directly from sonicn.app OAM tables
+    extra_sonic_spec = [
+        ("crouch",     3,  0),
+        ("spindash",   7,  0),
+        ("somersault", 51, 0),
+        ("airdash",    52, 0),
+        ("hurt",       19, 0),
+    ]
+    for name, aid, var in extra_sonic_spec:
+        sgrid, _spal = decode_sonicn_oam_sprite(app, app_code_off, chr4, aid, var, 0)
+        fr = extract_dual_layer_sonic_grid(sgrid, sonic_pal12)
+        fr["name"] = name
+        sonic_frames.append(fr)
+        total_specks_pruned += fr["specks_pruned"]
+        if len(fr["cells"]) > max_sonic_cells:
+            max_sonic_cells = len(fr["cells"])
+        for scan_y in range(-64, 64):
+            cnt = sum(1 for c in fr["cells"] if c["dy"] <= scan_y < c["dy"] + 8)
+            if cnt > max_sonic_per_scanline:
+                max_sonic_per_scanline = cnt
+
     ring_frames = []
     for name, off, rw, rh in RING_FRAMES_SPEC:
         fr = extract_ring_frame(chr4, off, ring_pal12)
@@ -755,17 +987,91 @@ def main() -> int:
         ring_frames.append(fr)
 
     spr_pals = [
-        sonic_frames[0]["pal_a"],
-        sonic_frames[0]["pal_b"],
-        ring_frames[0]["pal"],
-        (0, 0x0222, 0x00BF, 0x0FFF),  # PAL_SPR 3: HUD text/digits
+        sonic_frames[0]["pal_a"],         # PAL_SPR 0: Sonic Navy / Blue / White
+        sonic_frames[0]["pal_b"],         # PAL_SPR 1: Sonic Brown / Peach / Red
+        ring_frames[0]["pal"],            # PAL_SPR 2: Gold Rings / Goal / Booster
+        (0, 0x0222, 0x00BF, 0x0FFF),      # PAL_SPR 3: HUD & Pause UI text/digits
+        (0, 0x0223, 0x011F, 0x0EEE),      # PAL_SPR 4: Springs / Spikes / Checkpoint / Monitor
+        (0, 0x0820, 0x0FD2, 0x0FFF),      # PAL_SPR 5: Shield / Magnetic / Insta-Shield sparks
+        (0, 0x0521, 0x027F, 0x0EDB),      # PAL_SPR 6: Kiki & Gamigami
+        (0, 0x0142, 0x02DE, 0x0FFF),      # PAL_SPR 7: Buzzer & Stinger
+        (0, 0x0118, 0x017F, 0x03FF),      # PAL_SPR 8: Rhinotank / Bomb / Explosion
+        (0, 0x0615, 0x0A3F, 0x0FE6),      # PAL_SPR 9: Kerokero frog
     ]
+
+    # Phase 4 Object & Badnik sprite frames (single-layer 3-color + transparent on PAL_SPR 2..9)
+    obj_sprite_specs = [
+        ("spring_up",    455, 0, 4, "bottom"),
+        ("spring_right", 455, 2, 4, "center"),
+        ("spring_diag",  455, 4, 4, "bottom"),
+        ("booster",      471, 0, 2, "bottom"),
+        ("spikes_up",    454, 0, 4, "bottom"),
+        ("spikes_left",  454, 2, 4, "center"),
+        ("checkpoint",   452, 0, 4, "bottom"),
+        ("itembox",      705, 0, 4, "bottom"),
+        ("goal",         453, 0, 2, "bottom"),
+        ("kiki",         401, 0, 6, "bottom"),
+        ("buzzer",       403, 0, 7, "center"),
+        ("gamigami",     404, 0, 6, "bottom"),
+        ("rhinotank",    405, 0, 8, "bottom"),
+        ("kerokero",     406, 0, 9, "bottom"),
+        ("proj_bomb",    408, 0, 8, "center"),
+        ("proj_sting",   409, 0, 7, "center"),
+        ("explosion",    402, 0, 8, "center"),
+    ]
+    obj_frames = []
+    obj_cell_dx: List[int] = []
+    obj_cell_dy: List[int] = []
+    obj_cell_pal: List[int] = []
+    obj_tile_words: List[int] = []
+    obj_frame_start: List[int] = []
+    obj_frame_count: List[int] = []
+    for oname, aid, var, pal_slot, anchor in obj_sprite_specs:
+        ogrid, opal16 = decode_sonicn_oam_sprite(app, app_code_off, chr4, aid, var, 0)
+        ofr = extract_single_layer_obj_frame(ogrid, opal16, spr_pals[pal_slot], pal_slot, anchor)
+        ofr["name"] = oname
+        obj_frames.append(ofr)
+        obj_frame_start.append(len(obj_cell_dx))
+        obj_frame_count.append(len(ofr["cells"]))
+        for cell in ofr["cells"]:
+            obj_cell_dx.append(cell["dx"])
+            obj_cell_dy.append(cell["dy"])
+            obj_cell_pal.append(cell["pal"])
+            obj_tile_words.extend(cell["words"])
+
+    # Add a compact 16x16 shield/insta-shield spark ring (OBJ_SPR_SHIELD = 17, 4 cells, pal 5)
+    shield_grid = [[0] * 16 for _ in range(16)]
+    for sy in range(16):
+        for sx in range(16):
+            dx = sx - 7.5
+            dy = sy - 7.5
+            d2 = dx * dx + dy * dy
+            if 38.0 <= d2 <= 60.0:
+                shield_grid[sy][sx] = 3 if ((sx + sy) & 1) else 2
+            elif 30.0 <= d2 < 38.0:
+                shield_grid[sy][sx] = 1
+    obj_frame_start.append(len(obj_cell_dx))
+    sh_cells = 0
+    for ty in (0, 8):
+        for tx in (0, 8):
+            idx = [shield_grid[ty + r][tx + c] for r in range(8) for c in range(8)]
+            obj_cell_dx.append(tx - 8)
+            obj_cell_dy.append(ty - 8)
+            obj_cell_pal.append(5)
+            obj_tile_words.extend(encode_k2ge_tile(idx))
+            sh_cells += 1
+    obj_frame_count.append(sh_cells)
+    obj_frames.append({"name": "shield", "cells": [{}] * sh_cells})
 
     assert max_sonic_cells <= 32, f"Sonic dual-layer sprite count {max_sonic_cells} exceeds 32-tile slot!"
     assert max_sonic_per_scanline <= 16, f"Sonic per-scanline sprites {max_sonic_per_scanline} exceeds 16!"
     print(
         f"[extract] Peak simultaneous FG tiles across full act: {peak_screen_fg} / {VRAM_FG_CACHE_SIZE} cache slots "
-        f"| Sonic peak: {max_sonic_cells} cells, {max_sonic_per_scanline}/16 per scanline ({total_specks_pruned} dust px pruned)"
+        f"| Sonic: {len(sonic_frames)} frames (peak {max_sonic_cells} cells, {max_sonic_per_scanline}/16 scanline, {total_specks_pruned} dust px pruned)"
+    )
+    print(
+        f"[extract] Phase 4 entities: {len(act1_ias)} interactables, {len(act1_items)} itemboxes, "
+        f"{len(act1_enems)} enemies | {len(obj_frames)} object/badnik sprites ({len(obj_cell_dx)} cells total)"
     )
 
     # 5. Emit build/gen_assets/nghz_act1_coll.{h,c}
@@ -869,6 +1175,8 @@ extern const SnCollisionMap g_nghz1_coll_map;
 #define NGHZ1_SONIC_VRAM_BASE   {VRAM_SONIC_BASE}u
 #define NGHZ1_SONIC_MAX_CELLS   {max_sonic_cells}u
 #define NGHZ1_SONIC_FRAME_COUNT {len(sonic_frames)}u
+#define NGHZ1_OBJ_VRAM_BASE     {VRAM_OBJ_BASE}u
+#define NGHZ1_OBJ_VRAM_SIZE     {VRAM_OBJ_SIZE}u
 #define NGHZ1_RING_VRAM_BASE    {VRAM_RING_BASE}u
 #define NGHZ1_HUD_VRAM_BASE     {VRAM_HUD_BASE}u
 #define NGHZ1_RING_SPAWN_COUNT  {len(ring_coords)}u
@@ -913,6 +1221,116 @@ extern const sn_u16 g_nghz1_ring_spawn_y[{len(ring_y_u16)}];
             format_c_array_u16("g_nghz1_ring_spawn_y", ring_y_u16),
         ]) + "\n")
 
+    # 6b. Emit build/gen_assets/nghz_act1_entities.{h,c}
+    ia_x_u16 = [e[0] for e in act1_ias]
+    ia_y_u16 = [e[1] for e in act1_ias]
+    ia_type_u8 = [e[2][0] for e in act1_ias]
+    ia_d0_s8 = bytes([e[2][1] for e in act1_ias])
+    ia_d1_s8 = bytes([e[2][2] for e in act1_ias])
+    ia_d2_u8 = [e[2][3] for e in act1_ias]
+    ia_d3_u8 = [e[2][4] for e in act1_ias]
+
+    item_x_u16 = [e[0] for e in act1_items]
+    item_y_u16 = [e[1] for e in act1_items]
+    item_type_u8 = [e[2][0] for e in act1_items]
+
+    en_x_u16 = [e[0] for e in act1_enems]
+    en_y_u16 = [e[1] for e in act1_enems]
+    en_type_u8 = [e[2][0] for e in act1_enems]
+    en_d0_s8 = bytes([e[2][1] for e in act1_enems])
+    en_d2_u8 = [e[2][3] for e in act1_enems]
+
+    with open(out_gen / "nghz_act1_entities.h", "w", encoding="utf-8", newline="\n") as f:
+        f.write(f"""#ifndef NGHZ_ACT1_ENTITIES_H
+#define NGHZ_ACT1_ENTITIES_H
+
+/*
+ * Generated by tools/extract_nghz_assets.py from canonical SonicN Retail v1.0.14.
+ *   etcdata.bin      SHA-256: {sha_etc}
+ *   action_char4.bin SHA-256: {sha_chr4}
+ *   sonicn.app       SHA-256: {sha_app}
+ * Do NOT edit by hand. Do NOT commit generated data to public Git.
+ */
+#include "../../src/core/sn_types.h"
+
+#define NGHZ1_IA_COUNT          {len(act1_ias)}u
+#define NGHZ1_ITEMBOX_COUNT     {len(act1_items)}u
+#define NGHZ1_ENEMY_COUNT       {len(act1_enems)}u
+#define NGHZ1_OBJ_SPR_COUNT     {len(obj_frames)}u
+
+#define OBJ_SPR_SPRING_UP       0u
+#define OBJ_SPR_SPRING_RIGHT    1u
+#define OBJ_SPR_SPRING_DIAG     2u
+#define OBJ_SPR_BOOSTER         3u
+#define OBJ_SPR_SPIKES_UP       4u
+#define OBJ_SPR_SPIKES_LEFT     5u
+#define OBJ_SPR_CHECKPOINT      6u
+#define OBJ_SPR_ITEMBOX         7u
+#define OBJ_SPR_GOAL            8u
+#define OBJ_SPR_KIKI            9u
+#define OBJ_SPR_BUZZER          10u
+#define OBJ_SPR_GAMIGAMI        11u
+#define OBJ_SPR_RHINOTANK       12u
+#define OBJ_SPR_KEROKERO        13u
+#define OBJ_SPR_PROJ_BOMB       14u
+#define OBJ_SPR_PROJ_STING      15u
+#define OBJ_SPR_EXPLOSION       16u
+#define OBJ_SPR_SHIELD          17u
+
+extern const sn_u16 g_nghz1_ia_x[{len(ia_x_u16)}];
+extern const sn_u16 g_nghz1_ia_y[{len(ia_y_u16)}];
+extern const sn_u8  g_nghz1_ia_type[{len(ia_type_u8)}];
+extern const sn_s8  g_nghz1_ia_d0[{len(ia_d0_s8)}];
+extern const sn_s8  g_nghz1_ia_d1[{len(ia_d1_s8)}];
+extern const sn_u8  g_nghz1_ia_d2[{len(ia_d2_u8)}];
+extern const sn_u8  g_nghz1_ia_d3[{len(ia_d3_u8)}];
+
+extern const sn_u16 g_nghz1_item_x[{len(item_x_u16)}];
+extern const sn_u16 g_nghz1_item_y[{len(item_y_u16)}];
+extern const sn_u8  g_nghz1_item_type[{len(item_type_u8)}];
+
+extern const sn_u16 g_nghz1_enemy_x[{len(en_x_u16)}];
+extern const sn_u16 g_nghz1_enemy_y[{len(en_y_u16)}];
+extern const sn_u8  g_nghz1_enemy_type[{len(en_type_u8)}];
+extern const sn_s8  g_nghz1_enemy_d0[{len(en_d0_s8)}];
+extern const sn_u8  g_nghz1_enemy_d2[{len(en_d2_u8)}];
+
+extern const sn_u16 g_nghz1_obj_frame_start[{len(obj_frame_start)}];
+extern const sn_u8  g_nghz1_obj_frame_count[{len(obj_frame_count)}];
+extern const sn_s8  g_nghz1_obj_cell_dx[{len(obj_cell_dx)}];
+extern const sn_s8  g_nghz1_obj_cell_dy[{len(obj_cell_dy)}];
+extern const sn_u8  g_nghz1_obj_cell_pal[{len(obj_cell_pal)}];
+extern const sn_u16 g_nghz1_obj_tiles[{len(obj_tile_words)}];
+
+#endif /* NGHZ_ACT1_ENTITIES_H */
+""")
+
+    with open(out_gen / "nghz_act1_entities.c", "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n\n".join([
+            '#include "nghz_act1_entities.h"',
+            format_c_array_u16("g_nghz1_ia_x", ia_x_u16),
+            format_c_array_u16("g_nghz1_ia_y", ia_y_u16),
+            format_c_array_u8("g_nghz1_ia_type", ia_type_u8),
+            format_c_array_s8("g_nghz1_ia_d0", ia_d0_s8),
+            format_c_array_s8("g_nghz1_ia_d1", ia_d1_s8),
+            format_c_array_u8("g_nghz1_ia_d2", ia_d2_u8),
+            format_c_array_u8("g_nghz1_ia_d3", ia_d3_u8),
+            format_c_array_u16("g_nghz1_item_x", item_x_u16),
+            format_c_array_u16("g_nghz1_item_y", item_y_u16),
+            format_c_array_u8("g_nghz1_item_type", item_type_u8),
+            format_c_array_u16("g_nghz1_enemy_x", en_x_u16),
+            format_c_array_u16("g_nghz1_enemy_y", en_y_u16),
+            format_c_array_u8("g_nghz1_enemy_type", en_type_u8),
+            format_c_array_s8("g_nghz1_enemy_d0", en_d0_s8),
+            format_c_array_u8("g_nghz1_enemy_d2", en_d2_u8),
+            format_c_array_u16("g_nghz1_obj_frame_start", obj_frame_start),
+            format_c_array_u8("g_nghz1_obj_frame_count", obj_frame_count),
+            format_c_array_s8("g_nghz1_obj_cell_dx", struct.pack(f"<{len(obj_cell_dx)}b", *obj_cell_dx)),
+            format_c_array_s8("g_nghz1_obj_cell_dy", struct.pack(f"<{len(obj_cell_dy)}b", *obj_cell_dy)),
+            format_c_array_u8("g_nghz1_obj_cell_pal", obj_cell_pal),
+            format_c_array_u16("g_nghz1_obj_tiles", obj_tile_words),
+        ]) + "\n")
+
     # 7. Write audit manifest JSON
     manifest = {
         "mode": "option_a_solid_sky_dynamic_fg",
@@ -932,8 +1350,9 @@ extern const sn_u16 g_nghz1_ring_spawn_y[{len(ring_y_u16)}];
             "sonic_peak_cells_per_frame": max_sonic_cells,
             "sonic_peak_per_scanline": max_sonic_per_scanline,
             "sonic_dust_px_pruned": total_specks_pruned,
+            "obj_slot_tiles": VRAM_OBJ_SIZE,
             "ring_slot_tiles": 16,
-            "hud_slot_tiles": 16,
+            "hud_slot_tiles": 32,
         },
         "palettes": {
             "scr1_count": len(SCR1_MATERIAL_PALS),

@@ -1,0 +1,136 @@
+#ifndef SN_ENTITIES_H
+#define SN_ENTITIES_H
+
+#include "sn_types.h"
+#include "sn_player.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Verified retail SonicN / SA1 Interactable IDs used in NGHZ Act 1 */
+#define SN_IA_STAGE_GOAL            0u
+#define SN_IA_SPIKES_UP             1u
+#define SN_IA_SPIKES_LEFT           3u
+#define SN_IA_CHECKPOINT            7u
+#define SN_IA_SPRING_UP             8u
+#define SN_IA_SPRING_RIGHT          11u
+#define SN_IA_SPRING_BIG_UPRIGHT    13u
+#define SN_IA_SPRING_SMALL_UPLEFT   14u
+#define SN_IA_SPRING_SMALL_UPRIGHT  15u
+#define SN_IA_TOGGLE_LAYER_FRONT    17u
+#define SN_IA_TOGGLE_LAYER_BACK     18u
+#define SN_IA_GRIND_RAIL_START      19u
+#define SN_IA_GRIND_RAIL_END        20u
+#define SN_IA_PLATFORM_THIN         21u
+#define SN_IA_PLATFORM_FALLING      22u
+#define SN_IA_TRAMPOLINE            23u
+#define SN_IA_PLATFORM_CRUMBLING    24u
+#define SN_IA_BOUNCE_BLOCK          25u
+#define SN_IA_INCLINE_RAMP          26u
+#define SN_IA_HALFPIPE_START        28u
+#define SN_IA_HALFPIPE_END          29u
+#define SN_IA_BOOSTER               31u
+#define SN_IA_BOOSTER_SLIGHT_RIGHT  33u
+#define SN_IA_WALL_POLE_RIGHT       45u
+#define SN_IA_FORCED_SLIDE          46u
+#define SN_IA_SPECIAL_SPRING        102u
+
+/* Verified retail Item Box IDs */
+#define SN_ITEM_ONE_UP              0u
+#define SN_ITEM_SHIELD              1u
+#define SN_ITEM_SHIELD_MAGNETIC     2u
+#define SN_ITEM_INVINCIBILITY       3u
+#define SN_ITEM_SPEED_UP            4u
+#define SN_ITEM_RINGS_RANDOM        5u
+#define SN_ITEM_RINGS_5             6u
+#define SN_ITEM_RINGS_10            7u
+
+/* Verified retail Zone 1 Enemy IDs */
+#define SN_ENEMY_KIKI               0u
+#define SN_ENEMY_BUZZER             1u
+#define SN_ENEMY_GAMIGAMI           2u
+#define SN_ENEMY_RHINOTANK          3u
+#define SN_ENEMY_KEROKERO           4u
+
+/* Fixed-RAM pool limits (compact for 11 KiB NGPC user RAM) */
+#define SN_MAX_ACTIVE_ENEMIES       8u
+#define SN_MAX_PROJS                4u
+#define SN_MAX_SCATTER_RINGS        16u
+#define SN_MAX_PARTICLES            6u
+#define SN_MAX_DRAW_OBJS            20u
+
+typedef struct SnActiveEnemy {
+    sn_u8  active;
+    sn_u8  spawn_idx;
+    sn_u8  type;
+    sn_u8  facing_left;
+    sn_s16 x;
+    sn_s16 y;
+    sn_s16 vx;
+    sn_s16 vy;
+    sn_s16 home_x;
+    sn_s16 home_y;
+    sn_s16 min_x;
+    sn_s16 max_x;
+    sn_u8  timer;
+    sn_u8  state;
+} SnActiveEnemy;
+
+typedef struct SnProj {
+    sn_u8  active;
+    sn_u8  spr_id;
+    sn_u8  gravity;
+    sn_u8  timer;
+    sn_s16 x;
+    sn_s16 y;
+    sn_s16 vx;
+    sn_s16 vy;
+} SnProj;
+
+typedef struct SnScatterRing {
+    sn_u8  active;
+    sn_u8  timer;
+    sn_s32 qx;
+    sn_s32 qy;
+    sn_s16 vx;
+    sn_s16 vy;
+} SnScatterRing;
+
+typedef struct SnParticle {
+    sn_u8  active;
+    sn_u8  spr_id;
+    sn_u8  timer;
+    sn_s16 x;
+    sn_s16 y;
+} SnParticle;
+
+typedef struct SnDrawObj {
+    sn_s16 x;
+    sn_s16 y;
+    sn_u8  spr_id;
+    sn_u8  hflip;
+} SnDrawObj;
+
+typedef struct SnEntityWorld {
+    SnActiveEnemy enemies[SN_MAX_ACTIVE_ENEMIES];
+    SnProj        projs[SN_MAX_PROJS];
+    SnScatterRing scatter[SN_MAX_SCATTER_RINGS];
+    SnParticle    particles[SN_MAX_PARTICLES];
+    SnDrawObj     draw_objs[SN_MAX_DRAW_OBJS];
+    sn_u8         draw_count;
+
+    sn_u8         item_broken[2];     /* 13 itemboxes */
+    sn_u8         enemy_dead[4];      /* 27 enemies */
+    sn_u8         checkpoint_hit[15]; /* 115 interactables */
+} SnEntityWorld;
+
+void sn_entities_init(SnEntityWorld *w);
+void sn_entities_spawn_scatter(SnEntityWorld *w, sn_s16 wx, sn_s16 wy, sn_u8 count);
+void sn_entities_step(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 anim_tick);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* SN_ENTITIES_H */

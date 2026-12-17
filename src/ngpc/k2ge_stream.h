@@ -7,7 +7,7 @@
  * Dynamic K2GE 2bpp FG tile streamer for Neo Green Hill Zone Act 1 (Option A).
  *
  * Uses K2GE hardware backdrop (HW_PAL_BG[0] = 0x0FC0) for the sky (0 BG tiles)
- * and manages a 447-slot dynamic VRAM cache (tiles 1..447) for lossless 2bpp
+ * and manages a 383-slot dynamic VRAM cache (tiles 1..383) for lossless 2bpp
  * FG tiles streamed from ROM into HW_SCR1_MAP on scroll.
  */
 

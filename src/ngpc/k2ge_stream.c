@@ -4,10 +4,10 @@
 #include "../../build/gen_assets/nghz_act1_gfx.h"
 
 /*
- * Static RAM footprint (~3.3 KiB of 11 KiB NGPC user RAM):
- *   s_rom_to_vram[787] : 1,574 bytes (O(1) ROM tile -> K2GE VRAM slot 1..447)
- *   s_slot_rom[448]    :   896 bytes (reverse map: VRAM slot -> ROM tile)
- *   s_slot_ref[448]    :   896 bytes (exact reference count in live 32x32 HW_SCR1_MAP)
+ * Static RAM footprint (~3.0 KiB of 11 KiB NGPC user RAM):
+ *   s_rom_to_vram[787] : 1,574 bytes (O(1) ROM tile -> K2GE VRAM slot 1..383)
+ *   s_slot_rom[384]    :   768 bytes (reverse map: VRAM slot -> ROM tile)
+ *   s_slot_ref[384]    :   768 bytes (exact reference count in live 32x32 HW_SCR1_MAP)
  * Old slot IDs are read directly from HW_SCR1_MAP[cell] & 0x01FFu in VBlank (zero shadow RAM).
  */
 static sn_u16 s_rom_to_vram[NGHZ1_ROM_FG_TILE_COUNT];
@@ -238,6 +238,12 @@ void k2ge_stream_init(void) {
         HW_PAL_SPR[i] = g_nghz1_spr_pals[i];
     }
 
+    /* SCR2 palette 0 for crisp Pause & Act Clear overlays (dark panel, gold, white) */
+    HW_PAL_SCR2[0] = 0x0000u;
+    HW_PAL_SCR2[1] = 0x0410u; /* deep navy panel fill */
+    HW_PAL_SCR2[2] = 0x00DFu; /* bright gold accent */
+    HW_PAL_SCR2[3] = 0x0FFFu; /* crisp white text */
+
     /* Reset dynamic FG VRAM cache and reference counts */
     for (i = 0u; i < NGHZ1_ROM_FG_TILE_COUNT; ++i) {
         s_rom_to_vram[i] = 0u;
@@ -256,7 +262,21 @@ void k2ge_stream_reset_view(sn_s16 cam_x, sn_s16 cam_y) {
     sn_s16 tx0 = cam_x >> 3;
     sn_s16 ty0 = cam_y >> 3;
     sn_s16 rows = 20; /* 152 px / 8 = 19 rows + 1 partial scroll row */
+    sn_u16 i;
     sn_s16 c;
+
+    /* Clear all 1,024 SCR1 cells and reset cache tables so stale off-screen cells never pin slots */
+    for (i = 0u; i < (sn_u16)(SCR_MAP_W * SCR_MAP_H); ++i) {
+        HW_SCR1_MAP[i] = 0u;
+    }
+    for (i = 0u; i < NGHZ1_ROM_FG_TILE_COUNT; ++i) {
+        s_rom_to_vram[i] = 0u;
+    }
+    for (i = 0u; i < (sn_u16)(NGHZ1_FG_CACHE_BASE + NGHZ1_FG_CACHE_SIZE); ++i) {
+        s_slot_rom[i] = 0u;
+        s_slot_ref[i] = 0u;
+    }
+    s_clock_hand = NGHZ1_FG_CACHE_BASE;
 
     for (c = -1; c < 22; ++c) {
         draw_column(tx0 + c, ty0 - 1, rows + 2);
