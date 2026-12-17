@@ -825,7 +825,7 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_ti
                 }
                 /* Draw signpost once (strictly the bottom-most goal entity in the sorted column) */
                 if (on_screen && (idx + 1u == act->ia_count || act->ia_type[idx + 1u] != SN_IA_STAGE_GOAL)) {
-                    sn_u8 gspr = OBJ_SPR_GOAL;
+                    sn_u8 gspr = p->act_cleared ? OBJ_SPR_GOAL_SONIC : OBJ_SPR_GOAL;
                     if (w->goal_spin_timer > 0u) {
                         sn_u8 ph = (sn_u8)((w->goal_spin_timer >> 2) & 3u);
                         if (ph == 1u || ph == 3u) gspr = OBJ_SPR_GOAL_SPIN1;
@@ -889,7 +889,14 @@ static void step_itemboxes(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_tick) 
                 idx++;
                 continue;
             }
-            sn_entities_add_draw(w, ix, iy, OBJ_SPR_ITEMBOX, 0u);
+            {
+                sn_u8 kind = act->item_type[idx];
+                sn_u8 ispr = OBJ_SPR_ITEMBOX;
+                if (kind == SN_ITEM_ONE_UP) ispr = OBJ_SPR_ITEMBOX_1UP;
+                else if (kind == SN_ITEM_SHIELD || kind == SN_ITEM_SHIELD_MAGNETIC) ispr = OBJ_SPR_ITEMBOX_SHIELD;
+                else if (kind == SN_ITEM_SPEED_UP || kind == SN_ITEM_INVINCIBILITY) ispr = OBJ_SPR_ITEMBOX_SHOES;
+                sn_entities_add_draw(w, ix, iy, ispr, 0u);
+            }
             dx = px - ix;
             dy = py - (iy - 14);
             if (dx >= -18 && dx <= 18 && dy >= -22 && dy <= 18) {

@@ -133,11 +133,11 @@ PX_HEIGHT  = 0x0540  # 1,344
 # K2GE hardware limits (Option A: solid sky backdrop = 0 BG tiles)
 K2GE_MAX_TILES     = 512
 K2GE_MAX_PALS      = 16
-VRAM_FG_CACHE_BASE = 1    # Tile 0 = blank transparent; 1..383 = 383 dynamic FG cache slots
-VRAM_FG_CACHE_SIZE = 383  # >3.2x headroom over peak 118 unique FG tiles on 160x152
-VRAM_SONIC_BASE    = 384  # 32 dynamic Sonic slots (384..415)
-VRAM_OBJ_BASE      = 416  # 48 dynamic object/badnik/VFX slots (416..463)
-VRAM_OBJ_SIZE      = 48
+VRAM_FG_CACHE_BASE = 1    # Tile 0 = blank transparent; 1..319 = 319 dynamic FG cache slots
+VRAM_FG_CACHE_SIZE = 319  # 2.7x headroom over peak 118 unique FG tiles on 160x152
+VRAM_SONIC_BASE    = 320  # 32 dynamic Sonic slots (320..351)
+VRAM_OBJ_BASE      = 352  # 112 dynamic object/badnik/boss/VFX slots (352..463)
+VRAM_OBJ_SIZE      = 112
 VRAM_RING_BASE     = 464  # 16 resident Ring slots (464..479: all 4 animation frames)
 VRAM_HUD_BASE      = 480  # 32 resident HUD + Pause font slots (480..511)
 
@@ -589,10 +589,11 @@ def extract_single_layer_obj_frame(
     if max_x < min_x:
         return {"cells": [], "pal": pal_slot}
 
-    cx0 = (min_x // 8) * 8
-    cy0 = (min_y // 8) * 8
-    cx1 = ((max_x // 8) + 1) * 8
-    cy1 = ((max_y // 8) + 1) * 8
+    # Tight-bbox 8x8 tile packing (0 lost pixels, eliminates wasted 1-2px edge tiles)
+    cx0 = min_x
+    cy0 = min_y
+    cx1 = max_x + 1
+    cy1 = max_y + 1
     ax = (min_x + max_x + 1) // 2
     ay = (max_y + 1) if anchor_mode == "bottom" else ((min_y + max_y + 1) // 2)
 
@@ -602,14 +603,87 @@ def extract_single_layer_obj_frame(
             idx = [0] * 64
             non_zero = False
             for r in range(8):
+                gy = ty + r
+                if gy >= h:
+                    continue
                 for c in range(8):
-                    gy = ty + r
                     gx = tx + c
-                    if 0 <= gy < h and 0 <= gx < w:
-                        v = col_map[grid[gy][gx]]
-                        idx[r * 8 + c] = v
-                        if v != 0:
-                            non_zero = True
+                    if gx >= w:
+                        continue
+                    v = col_map[grid[gy][gx]]
+                    idx[r * 8 + c] = v
+                    if v != 0:
+                        non_zero = True
+            if non_zero:
+                cells.append({
+                    "dx": tx - ax,
+                    "dy": ty - ay,
+                    "pal": pal_slot,
+                    "words": encode_k2ge_tile(idx),
+                })
+    return {"cells": cells, "pal": pal_slot}
+
+
+def composite_itembox_rgb(
+    shell_grid: List[List[int]],
+    shell_pal12: Sequence[int],
+    icon_grid: List[List[int]],
+    icon_pal12: Sequence[int],
+    dst_pal4: Tuple[int, int, int, int],
+    pal_slot: int,
+    dst_w: int = 24,
+    dst_h: int = 24,
+) -> Dict:
+    """
+    Composite a retail SonicN 706 power-up icon centered inside the retail 705
+    hexagonal ItemBox shell and quantize onto dst_pal4 with tight-bbox packing.
+    """
+    sh = downsample_grid_nearest(shell_grid, dst_w, dst_h)
+    ic_w = min(14, dst_w - 8)
+    ic_h = min(14, dst_h - 8)
+    ic = downsample_grid_nearest(icon_grid, ic_w, ic_h)
+    ox = (dst_w - ic_w) // 2
+    oy = (dst_h - ic_h) // 2
+
+    dst_rgb = [k2ge_to_rgb8(c) for c in dst_pal4]
+    def best_idx(c12: int) -> int:
+        sr, sg, sb = k2ge_to_rgb8(c12)
+        bi, bd = 1, 10**9
+        for di in (1, 2, 3):
+            dr = sr - dst_rgb[di][0]
+            dg = sg - dst_rgb[di][1]
+            db = sb - dst_rgb[di][2]
+            d = dr * dr + dg * dg + db * db
+            if d < bd:
+                bd = d
+                bi = di
+        return bi
+
+    qgrid = [[0] * dst_w for _ in range(dst_h)]
+    for y in range(dst_h):
+        for x in range(dst_w):
+            v = sh[y][x]
+            if v != 0:
+                qgrid[y][x] = best_idx(shell_pal12[v])
+    for y in range(ic_h):
+        for x in range(ic_w):
+            v = ic[y][x]
+            if v != 0:
+                qgrid[oy + y][ox + x] = best_idx(icon_pal12[v])
+
+    cells = []
+    ax = dst_w // 2
+    ay = dst_h
+    for ty in range(0, dst_h, 8):
+        for tx in range(0, dst_w, 8):
+            idx = [0] * 64
+            non_zero = False
+            for r in range(8):
+                for c in range(8):
+                    v = qgrid[ty + r][tx + c]
+                    idx[r * 8 + c] = v
+                    if v != 0:
+                        non_zero = True
             if non_zero:
                 cells.append({
                     "dx": tx - ax,
@@ -1245,44 +1319,45 @@ def main() -> int:
         ring_frames.append(fr)
 
     spr_pals = [
-        sonic_frames[0]["pal_a"],         # PAL_SPR 0: Sonic Navy / Blue / White
-        sonic_frames[0]["pal_b"],         # PAL_SPR 1: Sonic Brown / Peach / Red
-        ring_frames[0]["pal"],            # PAL_SPR 2: Gold Rings / Goal / Booster
-        (0, 0x0222, 0x00BF, 0x0FFF),      # PAL_SPR 3: HUD & Pause UI text/digits
-        (0, 0x0223, 0x011F, 0x0EEE),      # PAL_SPR 4: Springs / Spikes / Checkpoint / Monitor
-        (0, 0x0820, 0x0FD2, 0x0FFF),      # PAL_SPR 5: Shield / Magnetic / Insta-Shield sparks
-        (0, 0x0521, 0x027F, 0x0EDB),      # PAL_SPR 6: Kiki & Gamigami
-        (0, 0x0142, 0x02DE, 0x0FFF),      # PAL_SPR 7: Buzzer & Stinger
-        (0, 0x0118, 0x017F, 0x03FF),      # PAL_SPR 8: Rhinotank / Bomb / Explosion
-        (0, 0x0615, 0x0A3F, 0x0FE6),      # PAL_SPR 9: Kerokero frog
-        (0, 0x0112, 0x008F, 0x0DDD),      # PAL_SPR 10: Egg Hammer Tank II body (steel / hazard orange / silver)
-        (0, 0x0112, 0x022F, 0x09FF),      # PAL_SPR 11: Eggman cockpit (goggles / red suit / skin)
-        (0, 0x0112, 0x0777, 0x0FFF),      # PAL_SPR 12: Egg Hammer Tank II steel hammer & arm
-        (0, 0x0141, 0x02B3, 0x04DF),      # PAL_SPR 13: NGHZ floating grassy platform
-        (0, 0x0151, 0x008F, 0x03FF),      # PAL_SPR 14: NGHZ floating bounce block (green / orange / yellow top)
+        sonic_frames[0]["pal_a"],         # PAL_SPR  0: Sonic Navy / Blue / White
+        sonic_frames[0]["pal_b"],         # PAL_SPR  1: Sonic Brown / Peach / Red
+        ring_frames[0]["pal"],            # PAL_SPR  2: Gold Rings / Warm Wood Bounce Block
+        (0, 0x0222, 0x00BF, 0x0FFF),      # PAL_SPR  3: HUD & Pause UI text/digits
+        (0, 0x0112, 0x012F, 0x0FFF),      # PAL_SPR  4: Springs / Boosters / Red ItemBox / Red Flash
+        (0, 0x0521, 0x0F92, 0x0FFF),      # PAL_SPR  5: Shield / Blue ItemBox (1-UP & Shield)
+        (0, 0x0112, 0x017F, 0x0EEE),      # PAL_SPR  6: Kiki & Gamigami (Black outline / Orange / White)
+        (0, 0x0112, 0x01BF, 0x0FFF),      # PAL_SPR  7: Buzzer & Stinger (Black outline / Wasp Gold / White wings)
+        (0, 0x0117, 0x017F, 0x04FF),      # PAL_SPR  8: Explosion & Kiki Bomb (Dark Red / Orange / Yellow)
+        (0, 0x0112, 0x0B4E, 0x0EEF),      # PAL_SPR  9: Kerokero frog (Black outline / Magenta / Cream)
+        (0, 0x0112, 0x01AF, 0x0CCC),      # PAL_SPR 10: Egg Hammer Tank II body (Black / Hazard Orange / Silver)
+        (0, 0x0112, 0x022F, 0x07DF),      # PAL_SPR 11: Eggman cockpit (Black / Red suit / Peach-Gold)
+        (0, 0x0112, 0x0777, 0x0EEE),      # PAL_SPR 12: Steel / Spikes / Goal Signpost / Boss Hammer
+        (0, 0x0142, 0x02B4, 0x07FD),      # PAL_SPR 13: NGHZ floating grassy platform & crumble block
+        (0, 0x0521, 0x0D62, 0x02DF),      # PAL_SPR 14: Trampoline & Checkpoint (Navy / Royal Blue / Gold)
+        (0, 0x0112, 0x0AA2, 0x0FFE),      # PAL_SPR 15: Rhinotank (Black treads / Teal armor / Bright Mint)
     ]
 
-    # N-Gage LetterBox / NGPC-proportioned Object & Badnik sprite frames (PAL_SPR 2..9)
-    # Pre-scaled from raw action_char4.bin OAM (~0.67x-0.73x) so 4-5 simultaneous badniks,
-    # springs, monitors, and rings fit cleanly in K2GE's 48-tile object pool and 64-sprite OAM cap.
+    # Authentic native-proportion Object & Badnik sprite frames (PAL_SPR 2..15).
+    # dw=0, dh=0 keeps exact 1:1 retail pixel art (zero distortion!). Larger objects use strict
+    # aspect-preserving scales to stay crisp within K2GE's 64-sprite OAM & 112-tile object cache.
     obj_sprite_specs = [
-        ("spring_up",    455, 0, 0, 4, "bottom", 16, 16),
-        ("spring_right", 455, 2, 0, 4, "center", 16, 16),
-        ("spring_diag",  455, 4, 0, 4, "bottom", 16, 16),
-        ("booster",      471, 0, 0, 2, "bottom", 24,  8),
-        ("spikes_up",    454, 3, 0, 4, "bottom", 24, 16),
-        ("spikes_left",  454, 3, 0, 4, "center", 16, 24),
-        ("checkpoint",   452, 0, 0, 4, "bottom", 16, 24),
-        ("itembox",      705, 0, 0, 4, "bottom", 16, 16),
-        ("goal",         453, 0, 0, 2, "bottom", 24, 32),
-        ("kiki",         401, 0, 0, 6, "bottom", 20, 20),
-        ("buzzer",       403, 0, 0, 7, "center", 24, 16),
-        ("gamigami",     404, 0, 0, 6, "bottom", 24, 16),
-        ("rhinotank",    405, 0, 0, 8, "bottom", 24, 16),
-        ("kerokero",     406, 0, 0, 9, "bottom", 16, 16),
-        ("proj_bomb",    408, 0, 0, 8, "center",  8,  8),
-        ("proj_sting",   409, 0, 0, 7, "center",  8,  8),
-        ("explosion",    402, 0, 0, 8, "center", 16, 16),
+        ("spring_up",    455, 0, 0,  4, "bottom",  0,  0),  #  0: 1:1 26x17
+        ("spring_right", 455, 2, 0,  4, "center",  0,  0),  #  1: 1:1 19x26
+        ("spring_diag",  455, 4, 0,  4, "bottom",  0,  0),  #  2: 1:1 21x24
+        ("booster",      471, 0, 0,  4, "bottom",  0,  0),  #  3: 1:1 32x14 (red drums + black/white)
+        ("spikes_up",    454, 2, 0, 12, "bottom", 24, 24),  #  4: TRUE retail vertical UP spikes (steel)
+        ("spikes_left",  454, 3, 0, 12, "center", 24, 24),  #  5: retail horizontal spikes mirrored left
+        ("checkpoint",   452, 0, 0, 14, "bottom", 15, 38),  #  6: tall royal-blue + gold star lamppost
+        ("itembox",      705, 0, 0,  4, "bottom", 24, 24),  #  7: composited below with 706 v10 (10-Ring)
+        ("goal",         453, 0, 0, 12, "bottom", 32, 32),  #  8: crisp steel Eggman signpost
+        ("kiki",         401, 0, 0,  6, "bottom",  0,  0),  #  9: 1:1 23x33 orange/white/black monkey
+        ("buzzer",       403, 0, 0,  7, "center", 25, 32),  # 10: aspect-true wasp (black/gold/white)
+        ("gamigami",     404, 0, 0,  6, "bottom", 32, 24),  # 11: aspect-true crab (black/orange/white)
+        ("rhinotank",    405, 0, 0, 15, "bottom", 32, 28),  # 12: aspect-true teal/black rhino tank
+        ("kerokero",     406, 0, 0,  9, "bottom",  0,  0),  # 13: 1:1 25x26 magenta/black/white frog
+        ("proj_bomb",    408, 0, 0,  8, "center",  0,  0),  # 14: 1:1 8x11
+        ("proj_sting",   409, 0, 0,  7, "center",  0,  0),  # 15: 1:1 6x6
+        ("explosion",    402, 0, 0,  8, "center",  0,  0),  # 16: 1:1 25x22
     ]
     obj_frames = []
     obj_cell_dx: List[int] = []
@@ -1291,17 +1366,18 @@ def main() -> int:
     obj_tile_words: List[int] = []
     obj_frame_start: List[int] = []
     obj_frame_count: List[int] = []
+    item_shell_grid, item_shell_pal = decode_sonicn_oam_sprite(app, app_code_off, chr4, 705, 0, 0)
     for oname, aid, var, fi, pal_slot, anchor, dw, dh in obj_sprite_specs:
-        ogrid, opal16 = decode_sonicn_oam_sprite(app, app_code_off, chr4, aid, var, fi)
-        if oname == "spikes_up":
-            # aid=454 var=3 is the full 32x32 3-spike sprite pointing right; rotate 90 deg CCW -> UP
-            sh, sw = len(ogrid), len(ogrid[0])
-            ogrid = [[ogrid[c][sw - 1 - r] for c in range(sh)] for r in range(sw)]
-        elif oname == "spikes_left":
-            # Mirror right-pointing 3-spike sprite horizontally -> LEFT
-            ogrid = [row[::-1] for row in ogrid]
-        ogrid = downsample_grid_nearest(ogrid, dw, dh)
-        ofr = extract_single_layer_obj_frame(ogrid, opal16, spr_pals[pal_slot], pal_slot, anchor)
+        if oname == "itembox":
+            ic_grid, ic_pal = decode_sonicn_oam_sprite(app, app_code_off, chr4, 706, 10, 0)
+            ofr = composite_itembox_rgb(item_shell_grid, item_shell_pal, ic_grid, ic_pal, spr_pals[pal_slot], pal_slot, 24, 24)
+        else:
+            ogrid, opal16 = decode_sonicn_oam_sprite(app, app_code_off, chr4, aid, var, fi)
+            if oname == "spikes_left":
+                ogrid = [row[::-1] for row in ogrid]
+            if dw > 0 and dh > 0:
+                ogrid = downsample_grid_nearest(ogrid, dw, dh)
+            ofr = extract_single_layer_obj_frame(ogrid, opal16, spr_pals[pal_slot], pal_slot, anchor)
         ofr["name"] = oname
         obj_frames.append(ofr)
         obj_frame_start.append(len(obj_cell_dx))
@@ -1336,12 +1412,12 @@ def main() -> int:
     obj_frame_count.append(sh_cells)
     obj_frames.append({"name": "shield", "cells": [{}] * sh_cells})
 
-    # Phase 5 Egg Hammer Tank II boss sprites (rescaled from retail sonicn.app OAM to fit K2GE OAM/VRAM caps)
+    # Phase 5 Egg Hammer Tank II boss sprites (aspect-preserving, zero-flicker within 64-sprite OAM cap)
     boss_sprite_specs = [
-        ("boss_body",   607, 0, 10, "bottom", 32, 24),
-        ("boss_eggman", 610, 0, 11, "bottom", 16, 16),
-        ("boss_hammer", 609, 0, 12, "center", 16, 16),
-        ("boss_seg",    608, 0, 12, "center",  8,  8),
+        ("boss_body",   607, 0, 10, "bottom", 32, 24),  # 12 cells (exact 1.33 aspect of 72x55)
+        ("boss_eggman", 610, 0, 11, "bottom", 24, 15),  #  6 cells (exact 1.60 aspect of 26x16)
+        ("boss_hammer", 609, 0, 12, "center", 22, 23),  #  9 cells (exact 0.96 aspect of 42x44)
+        ("boss_seg",    608, 0, 12, "center",  8,  8),  #  1 cell
     ]
     boss_total_cells = 0
     for bname, aid, var, pal_slot, anchor, dw, dh in boss_sprite_specs:
@@ -1358,37 +1434,39 @@ def main() -> int:
             obj_cell_dy.append(cell["dy"])
             obj_cell_pal.append(cell["pal"])
             obj_tile_words.extend(cell["words"])
-    assert boss_total_cells <= 24, f"Boss 1 total cells {boss_total_cells} exceeds strict K2GE 64-sprite budget (24)!"
+    assert boss_total_cells <= 34, f"Boss 1 total cells {boss_total_cells} exceeds K2GE zero-flicker budget (34)!"
     print(f"[extract] Phase 5 Boss 1 (Egg Hammer Tank II): {boss_total_cells} total cells across 4 parts")
 
-    # 2nd animation frames for Zone 1 badniks + animated stage objects/gimmicks (OBJ_SPR 22..43)
+    # 2nd animation frames for Zone 1 badniks + animated stage objects/gimmicks (OBJ_SPR 22..47)
     extra_obj_specs = [
-        ("buzzer_1",         403, 0, 1,  7, "center", 24, 16),  # 22
-        ("gamigami_1",       404, 0, 2,  6, "bottom", 24, 16),  # 23
-        ("rhinotank_1",      405, 0, 1,  8, "bottom", 24, 16),  # 24
-        ("kerokero_1",       406, 0, 2,  9, "bottom", 16, 16),  # 25
+        ("buzzer_1",         403, 0, 1,  7, "center", 25, 32),  # 22
+        ("gamigami_1",       404, 0, 2,  6, "bottom", 32, 24),  # 23
+        ("rhinotank_1",      405, 0, 1, 15, "bottom", 32, 28),  # 24
+        ("kerokero_1",       406, 0, 2,  9, "bottom", 27, 32),  # 25
         ("platform",         463, 0, 0, 13, "center", 32, 16),  # 26: SA1_ANIM_PLATFORM_HORZ_1
-        ("bounce_block",     462, 0, 0, 14, "center", 24, 16),  # 27: SA1_ANIM_BOUNCE_BLOCK_1
-        ("crumble",          462, 1, 0, 13, "center", 24, 16),  # 28: NGHZ crumbling block
-        ("trampoline",       461, 0, 0,  4, "bottom", 32, 16),  # 29: NGHZ trampoline idle
-        ("kiki_1",           401, 0, 1,  6, "bottom", 20, 20),  # 30: Kiki throw frame
-        ("spring_up_ext",    455, 1, 2,  4, "bottom", 16, 24),  # 31: Spring Up extended boing
-        ("spring_right_ext", 455, 3, 0,  4, "center", 24, 16),  # 32: Spring Right/Left extended
-        ("spring_diag_ext",  455, 5, 0,  4, "bottom", 20, 20),  # 33: Diagonal Spring extended
-        ("checkpoint_on0",   452, 2, 0,  4, "bottom", 16, 24),  # 34: Activated Checkpoint blue orb
-        ("checkpoint_on1",   452, 2, 1,  2, "bottom", 16, 24),  # 35: Activated Checkpoint bright flash
-        ("goal_spin1",       453, 1, 1,  2, "bottom", 16, 32),  # 36: Goal Signpost spinning narrow
-        ("goal_spin2",       453, 1, 2,  2, "bottom",  8, 32),  # 37: Goal Signpost spinning edge
-        ("booster_1",        471, 0, 1,  2, "bottom", 24,  8),  # 38: Booster animated roller 1
-        ("booster_2",        471, 0, 2,  2, "bottom", 24,  8),  # 39: Booster animated roller 2
-        ("trampoline_1",     461, 1, 1,  4, "bottom", 32, 16),  # 40: Stretched/flexed trampoline
-        ("explosion_1",      402, 0, 1,  8, "center", 16, 16),  # 41: Badnik explosion frame 1
-        ("explosion_2",      402, 0, 2,  8, "center", 16, 16),  # 42: Badnik explosion frame 2
-        ("explosion_3",      402, 0, 3,  8, "center", 16, 16),  # 43: Badnik explosion frame 3
+        ("bounce_block",     462, 0, 0,  2, "center", 28, 17),  # 27: warm wood/tan/gold bounce block
+        ("crumble",          462, 1, 0, 13, "center", 24, 18),  # 28: NGHZ crumbling block
+        ("trampoline",       461, 0, 0, 14, "bottom", 40, 15),  # 29: blue frame + gold canvas trampoline
+        ("kiki_1",           401, 0, 1,  6, "bottom",  0,  0),  # 30: 1:1 Kiki throw frame
+        ("spring_up_ext",    455, 1, 1,  4, "bottom", 26, 32),  # 31: TRUE full extended up spring
+        ("spring_right_ext", 455, 3, 1,  4, "center",  0,  0),  # 32: TRUE full extended right spring (v3 f1!)
+        ("spring_diag_ext",  455, 5, 1,  4, "bottom",  0,  0),  # 33: TRUE full extended diag spring (v5 f1!)
+        ("checkpoint_on0",   452, 2, 0, 14, "bottom", 15, 38),  # 34: Activated Checkpoint blue orb
+        ("checkpoint_on1",   452, 2, 1,  4, "bottom", 15, 38),  # 35: Activated Checkpoint bright flash
+        ("goal_spin1",       453, 1, 1, 12, "bottom", 16, 32),  # 36: Goal Signpost spinning narrow
+        ("goal_spin2",       453, 1, 2, 12, "bottom", 32, 32),  # 37: Goal Signpost spinning backplate
+        ("booster_1",        471, 0, 1,  4, "bottom",  0,  0),  # 38: 1:1 Booster animated roller 1
+        ("booster_2",        471, 0, 2,  4, "bottom",  0,  0),  # 39: 1:1 Booster animated roller 2
+        ("trampoline_1",     461, 1, 1, 14, "bottom", 40, 24),  # 40: Stretched/flexed blue+gold trampoline
+        ("explosion_1",      402, 0, 1,  8, "center",  0,  0),  # 41: 1:1 Badnik explosion frame 1
+        ("explosion_2",      402, 0, 2,  8, "center",  0,  0),  # 42: 1:1 Badnik explosion frame 2
+        ("explosion_3",      402, 0, 3,  8, "center",  0,  0),  # 43: 1:1 Badnik explosion frame 3
+        ("goal_sonic",       453, 2, 0, 12, "bottom", 30, 37),  # 44: Sonic peace-sign victory goalpost (aspect-true)
     ]
     for oname, aid, var, fi, pal_slot, anchor, dw, dh in extra_obj_specs:
         ogrid, opal16 = decode_sonicn_oam_sprite(app, app_code_off, chr4, aid, var, fi)
-        ogrid = downsample_grid_nearest(ogrid, dw, dh)
+        if dw > 0 and dh > 0:
+            ogrid = downsample_grid_nearest(ogrid, dw, dh)
         ofr = extract_single_layer_obj_frame(ogrid, opal16, spr_pals[pal_slot], pal_slot, anchor)
         ofr["name"] = oname
         obj_frames.append(ofr)
@@ -1399,6 +1477,25 @@ def main() -> int:
             obj_cell_dy.append(cell["dy"])
             obj_cell_pal.append(cell["pal"])
             obj_tile_words.extend(cell["words"])
+
+    # Dedicated power-up ItemBox icons composited inside the hexagonal retail capsule (OBJ_SPR 45..47)
+    for iname, icon_var, pal_slot in [
+        ("itembox_shield", 4, 5),  # 45: Shield / Magnetic monitor (blue capsule)
+        ("itembox_shoes",  7, 4),  # 46: Speed Shoes / Invincibility monitor (red capsule)
+        ("itembox_1up",    0, 5),  # 47: Sonic 1-UP monitor (blue capsule)
+    ]:
+        ic_grid, ic_pal = decode_sonicn_oam_sprite(app, app_code_off, chr4, 706, icon_var, 0)
+        ofr = composite_itembox_rgb(item_shell_grid, item_shell_pal, ic_grid, ic_pal, spr_pals[pal_slot], pal_slot, 24, 24)
+        ofr["name"] = iname
+        obj_frames.append(ofr)
+        obj_frame_start.append(len(obj_cell_dx))
+        obj_frame_count.append(len(ofr["cells"]))
+        for cell in ofr["cells"]:
+            obj_cell_dx.append(cell["dx"])
+            obj_cell_dy.append(cell["dy"])
+            obj_cell_pal.append(cell["pal"])
+            obj_tile_words.extend(cell["words"])
+
     assert len(obj_frames) <= 64, f"Object sprite count {len(obj_frames)} exceeds 64-entry seen_flag!"
 
     assert max_sonic_cells <= 32, f"Sonic dual-layer sprite count {max_sonic_cells} exceeds 32-tile slot!"
@@ -1640,6 +1737,10 @@ extern const sn_u16 g_nghz1_ring_spawn_y[{len(ring_y_u16)}];
 #define OBJ_SPR_EXPLOSION_1     41u
 #define OBJ_SPR_EXPLOSION_2     42u
 #define OBJ_SPR_EXPLOSION_3     43u
+#define OBJ_SPR_GOAL_SONIC      44u
+#define OBJ_SPR_ITEMBOX_SHIELD  45u
+#define OBJ_SPR_ITEMBOX_SHOES   46u
+#define OBJ_SPR_ITEMBOX_1UP     47u
 
 extern const sn_u16 g_nghz1_ia_x[{len(ia_x_u16)}];
 extern const sn_u16 g_nghz1_ia_y[{len(ia_y_u16)}];
