@@ -53,7 +53,9 @@ const SnActDesc g_sn_acts[SN_ACT_COUNT] = {
         g_nghz1_enemy_y,
         g_nghz1_enemy_type,
         g_nghz1_enemy_d0,
+        g_nghz1_enemy_d1,
         g_nghz1_enemy_d2,
+        g_nghz1_enemy_d3,
         NGHZ1_ENEMY_COUNT
     },
     /* Neo Green Hill Zone Act 2 (Egg Hammer Tank II arena, retail maxY=0x2F8 -> cam_y=608 on 152px NGPC) */
@@ -95,7 +97,9 @@ const SnActDesc g_sn_acts[SN_ACT_COUNT] = {
         g_nghz2_enemy_y,
         g_nghz2_enemy_type,
         g_nghz2_enemy_d0,
+        g_nghz2_enemy_d1,
         g_nghz2_enemy_d2,
+        g_nghz2_enemy_d3,
         NGHZ2_ENEMY_COUNT
     },
     /* Secret Base Zone Act 1 (retail spawn 104, 126) */
@@ -137,7 +141,9 @@ const SnActDesc g_sn_acts[SN_ACT_COUNT] = {
         g_sbz_act1_enemy_y,
         g_sbz_act1_enemy_type,
         g_sbz_act1_enemy_d0,
+        g_sbz_act1_enemy_d1,
         g_sbz_act1_enemy_d2,
+        g_sbz_act1_enemy_d3,
         SBZ1_ENEMY_COUNT
     },
     /* Secret Base Zone Act 2 (retail spawn 104, 1618; Boss 2 Egg Press at x=8848..9008, floor y=1440) */
@@ -179,7 +185,9 @@ const SnActDesc g_sn_acts[SN_ACT_COUNT] = {
         g_sbz_act2_enemy_y,
         g_sbz_act2_enemy_type,
         g_sbz_act2_enemy_d0,
+        g_sbz_act2_enemy_d1,
         g_sbz_act2_enemy_d2,
+        g_sbz_act2_enemy_d3,
         SBZ2_ENEMY_COUNT
     }
 };

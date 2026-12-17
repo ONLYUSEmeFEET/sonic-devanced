@@ -313,7 +313,9 @@ extern const sn_u16 g_{prefix}_ring_spawn_y[{len(ring_y)}];
     en_y = [e[1] for e in enemies]
     en_t = [e[2][0] for e in enemies]
     en_d0 = bytes([e[2][1] for e in enemies])
+    en_d1 = bytes([e[2][2] for e in enemies])
     en_d2 = [e[2][3] for e in enemies]
+    en_d3 = [e[2][4] for e in enemies]
 
     with open(out_gen / f"{prefix}_entities.h", "w", encoding="utf-8", newline="\n") as f:
         f.write(f"""#ifndef {upper}_ENTITIES_H
@@ -342,7 +344,9 @@ extern const sn_u16 g_{prefix}_enemy_x[{len(en_x)}];
 extern const sn_u16 g_{prefix}_enemy_y[{len(en_y)}];
 extern const sn_u8  g_{prefix}_enemy_type[{len(en_t)}];
 extern const sn_s8  g_{prefix}_enemy_d0[{len(en_d0)}];
+extern const sn_s8  g_{prefix}_enemy_d1[{len(en_d1)}];
 extern const sn_u8  g_{prefix}_enemy_d2[{len(en_d2)}];
+extern const sn_u8  g_{prefix}_enemy_d3[{len(en_d3)}];
 
 #endif /* {upper}_ENTITIES_H */
 """)
@@ -364,7 +368,9 @@ extern const sn_u8  g_{prefix}_enemy_d2[{len(en_d2)}];
             ex.format_c_array_u16(f"g_{prefix}_enemy_y", en_y),
             ex.format_c_array_u8(f"g_{prefix}_enemy_type", en_t),
             ex.format_c_array_s8(f"g_{prefix}_enemy_d0", en_d0),
+            ex.format_c_array_s8(f"g_{prefix}_enemy_d1", en_d1),
             ex.format_c_array_u8(f"g_{prefix}_enemy_d2", en_d2),
+            ex.format_c_array_u8(f"g_{prefix}_enemy_d3", en_d3),
         ]) + "\n")
 
     print(

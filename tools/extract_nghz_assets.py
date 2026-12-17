@@ -1822,7 +1822,9 @@ extern const sn_u16 g_nghz1_ring_spawn_y[{len(ring_y_u16)}];
     en_y_u16 = [e[1] for e in act1_enems]
     en_type_u8 = [e[2][0] for e in act1_enems]
     en_d0_s8 = bytes([e[2][1] for e in act1_enems])
+    en_d1_s8 = bytes([e[2][2] for e in act1_enems])
     en_d2_u8 = [e[2][3] for e in act1_enems]
+    en_d3_u8 = [e[2][4] for e in act1_enems]
 
     with open(out_gen / "nghz_act1_entities.h", "w", encoding="utf-8", newline="\n") as f:
         f.write(f"""#ifndef NGHZ_ACT1_ENTITIES_H
@@ -1951,7 +1953,9 @@ extern const sn_u16 g_nghz1_enemy_x[{len(en_x_u16)}];
 extern const sn_u16 g_nghz1_enemy_y[{len(en_y_u16)}];
 extern const sn_u8  g_nghz1_enemy_type[{len(en_type_u8)}];
 extern const sn_s8  g_nghz1_enemy_d0[{len(en_d0_s8)}];
+extern const sn_s8  g_nghz1_enemy_d1[{len(en_d1_s8)}];
 extern const sn_u8  g_nghz1_enemy_d2[{len(en_d2_u8)}];
+extern const sn_u8  g_nghz1_enemy_d3[{len(en_d3_u8)}];
 
 extern const sn_u16 g_nghz1_obj_frame_start[{len(obj_frame_start)}];
 extern const sn_u8  g_nghz1_obj_frame_count[{len(obj_frame_count)}];
@@ -1980,7 +1984,9 @@ extern const sn_u16 g_nghz1_obj_tiles[{len(obj_tile_words)}];
             format_c_array_u16("g_nghz1_enemy_y", en_y_u16),
             format_c_array_u8("g_nghz1_enemy_type", en_type_u8),
             format_c_array_s8("g_nghz1_enemy_d0", en_d0_s8),
+            format_c_array_s8("g_nghz1_enemy_d1", en_d1_s8),
             format_c_array_u8("g_nghz1_enemy_d2", en_d2_u8),
+            format_c_array_u8("g_nghz1_enemy_d3", en_d3_u8),
             format_c_array_u16("g_nghz1_obj_frame_start", obj_frame_start),
             format_c_array_u8("g_nghz1_obj_frame_count", obj_frame_count),
             format_c_array_s8("g_nghz1_obj_cell_dx", struct.pack(f"<{len(obj_cell_dx)}b", *obj_cell_dx)),
@@ -2097,7 +2103,9 @@ extern const sn_u16 g_nghz2_ring_spawn_y[{len(a2_ring_y_u16)}];
     a2_en_y_u16 = [e[1] for e in act2_enems]
     a2_en_type_u8 = [e[2][0] for e in act2_enems]
     a2_en_d0_s8 = bytes([e[2][1] for e in act2_enems])
+    a2_en_d1_s8 = bytes([e[2][2] for e in act2_enems])
     a2_en_d2_u8 = [e[2][3] for e in act2_enems]
+    a2_en_d3_u8 = [e[2][4] for e in act2_enems]
 
     with open(out_gen / "nghz_act2_entities.h", "w", encoding="utf-8", newline="\n") as f:
         f.write(f"""#ifndef NGHZ_ACT2_ENTITIES_H
@@ -2129,7 +2137,9 @@ extern const sn_u16 g_nghz2_enemy_x[{len(a2_en_x_u16)}];
 extern const sn_u16 g_nghz2_enemy_y[{len(a2_en_y_u16)}];
 extern const sn_u8  g_nghz2_enemy_type[{len(a2_en_type_u8)}];
 extern const sn_s8  g_nghz2_enemy_d0[{len(a2_en_d0_s8)}];
+extern const sn_s8  g_nghz2_enemy_d1[{len(a2_en_d1_s8)}];
 extern const sn_u8  g_nghz2_enemy_d2[{len(a2_en_d2_u8)}];
+extern const sn_u8  g_nghz2_enemy_d3[{len(a2_en_d3_u8)}];
 
 #endif /* NGHZ_ACT2_ENTITIES_H */
 """)
@@ -2151,7 +2161,9 @@ extern const sn_u8  g_nghz2_enemy_d2[{len(a2_en_d2_u8)}];
             format_c_array_u16("g_nghz2_enemy_y", a2_en_y_u16),
             format_c_array_u8("g_nghz2_enemy_type", a2_en_type_u8),
             format_c_array_s8("g_nghz2_enemy_d0", a2_en_d0_s8),
+            format_c_array_s8("g_nghz2_enemy_d1", a2_en_d1_s8),
             format_c_array_u8("g_nghz2_enemy_d2", a2_en_d2_u8),
+            format_c_array_u8("g_nghz2_enemy_d3", a2_en_d3_u8),
         ]) + "\n")
 
     # 7. Write audit manifest JSON

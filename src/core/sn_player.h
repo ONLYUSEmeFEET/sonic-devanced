@@ -74,6 +74,7 @@ extern "C" {
 #define SN_ATK_INSTASHIELD  2u
 #define SN_ATK_SLIDE        3u
 #define SN_ATK_AIRDASH      4u
+#define SN_ATK_ROLL         5u
 
 /* Lookahead camera targets on native 160x152 NGPC display:
  *   Facing right -> Sonic at X = 52 (108 px forward visibility)
@@ -116,6 +117,8 @@ typedef struct SnPlayerState {
     sn_u8  grinding;        /* 1 if locked on a grind rail */
     sn_u8  attack_kind;     /* SN_ATK_* */
     sn_u8  attack_timer;    /* remaining attack frames */
+    sn_u8  combo_stage;     /* retail player_sonic.c ground A combo: 0=none, 1=roll, 2=somersault, 3=slide */
+    sn_u8  combo_next;      /* queued follow-up during somersault: 0=none, 1=slide, 2=backjump */
     sn_u8  airdash_used;    /* 1 once mid-air B dash used this jump */
     sn_u8  control_lock;    /* horizontal lock frames after slope slip / hurt */
     sn_u8  hurt_air;        /* 1 while in knockback hurt arc */

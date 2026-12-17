@@ -122,8 +122,11 @@ typedef struct SnActiveEnemy {
     sn_s16 home_y;
     sn_s16 min_x;
     sn_s16 max_x;
+    sn_s16 min_y;
+    sn_s16 max_y;
     sn_u8  timer;
     sn_u8  state;
+    sn_u8  sub;
 } SnActiveEnemy;
 
 typedef struct SnProj {

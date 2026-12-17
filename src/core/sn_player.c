@@ -14,14 +14,13 @@
 
 #define PHYS_TOP_SPEED      0x0480  /* exact 0x100BB070: 4.5 px/frame standard run cap */
 #define PHYS_SHOES_SPEED    0x0900  /* exact 0x100BB070: 2x speed shoes cap (9.0 px/f) */
-#define PHYS_MAX_SPEED      0x0980  /* downhill / booster / spindash cap */
+#define PHYS_MAX_SPEED      0x0C00  /* exact retail 12.0 px/f cap (boosters, springs, shoes spindash) */
 #define PHYS_ACCEL          0x0008  /* exact 0x100BB070: ground acceleration (8/256) */
 #define PHYS_SHOES_ACCEL    0x0010  /* exact 0x100BB070: 2x speed shoes acceleration */
 #define PHYS_AIR_ACCEL      0x0010  /* exact 0x100BA87C: 2x ground accel in air (16/256) */
 #define PHYS_DECEL          0x0060  /* exact 0x100BB070: braking deceleration (96/256) */
 #define PHYS_FRICTION       0x0008  /* exact 0x100BB75C: coasting friction (8/256) */
 #define PHYS_ROLL_FRICTION  0x0004  /* exact 0x100B9AD4: rolling friction (accel >> 1) */
-#define PHYS_SLOPE_FACTOR   0x0016  /* slope gravity factor */
 #define PHYS_GRAVITY        0x002A  /* exact 0x100B9D10: downward air gravity (42/256) */
 #define PHYS_HURT_GRAVITY   0x002A  /* exact retail Player_Hurt uses PLAYER_GRAVITY (0x2A) */
 #define PHYS_JUMP_SPEED    -0x04E0  /* exact 0x100BA3A8: jump impulse (-4.875 px/f) */
@@ -220,6 +219,8 @@ sn_u8 sn_player_apply_damage(SnPlayerState *p, sn_s16 hazard_x) {
     p->grinding = 0u;
     p->attack_kind = SN_ATK_NONE;
     p->attack_timer = 0u;
+    p->combo_stage = 0u;
+    p->combo_next = 0u;
     p->crouching = 0u;
     p->rotation = 0u;
     p->ground_mode = 0u;
@@ -293,6 +294,8 @@ void sn_player_respawn(SnPlayerState *p, SnTerrainCtx *tctx) {
     p->grinding        = 0u;
     p->attack_kind     = SN_ATK_NONE;
     p->attack_timer    = 0u;
+    p->combo_stage     = 0u;
+    p->combo_next      = 0u;
     p->airdash_used    = 0u;
     p->control_lock    = 0u;
     p->hurt_air        = 0u;
@@ -423,8 +426,8 @@ static void update_animation(SnPlayerState *p) {
         p->anim_frame = (p->attack_timer & 4u) ? SN_FRAME_SOMERSAULT : SN_FRAME_SOMERSAULT1;
         return;
     }
-    if (p->attack_kind == SN_ATK_AIRDASH || p->attack_kind == SN_ATK_INSTASHIELD) {
-        /* Retail SonicN 0x100C864C Insta-Shield: fast curled spin ball + burst ring */
+    if (p->attack_kind == SN_ATK_ROLL || p->attack_kind == SN_ATK_AIRDASH || p->attack_kind == SN_ATK_INSTASHIELD) {
+        /* Retail SonicN 0x100C864C Insta-Shield & Stage-1 Ground Roll: fast spin ball */
         p->anim_accum = (sn_u16)(p->anim_accum + 0x00C0u);
         p->anim_frame = (sn_u8)(SN_FRAME_SPIN0 + ((p->anim_accum >> 8) & 3u));
         return;
@@ -540,6 +543,141 @@ static void update_animation(SnPlayerState *p) {
     }
 }
 
+/* Exact retail SonicN 0x1013EBC8 (normal) and 0x1013EBDA (Speed Shoes) spindash release tables */
+static sn_s16 spindash_release_speed(sn_s16 charge, sn_u8 has_shoes) {
+    static const sn_s16 k_sd_norm[9] = {
+        0x0600, 0x0660, 0x06C0, 0x0720, 0x0780, 0x07E0, 0x0840, 0x08A0, 0x0900
+    };
+    static const sn_s16 k_sd_shoes[9] = {
+        0x0840, 0x08A0, 0x0900, 0x0960, 0x09C0, 0x0A20, 0x0A80, 0x0AE0, 0x0B40
+    };
+    sn_s16 idx = (sn_s16)(charge >> 8);
+    if (idx < 0) idx = 0;
+    if (idx > 8) idx = 8;
+    return has_shoes ? k_sd_shoes[idx] : k_sd_norm[idx];
+}
+
+/* Exact retail SonicN 0x100B94EC (normal) and 0x100B95A0 (rolling asymmetric downhill/uphill) slope gravity */
+static void apply_slope_gravity(SnPlayerState *p) {
+    sn_u8 r = (sn_u8)(p->rotation + 0x60u);
+    sn_s32 sin_r;
+    sn_s32 slope_acc;
+    if (r >= 0xC0u) {
+        return; /* ceiling quadrant 0x60..0x9F */
+    }
+    if (p->qSpeedGround == 0 && (p->rotation < 0x10u || p->rotation > 0xF0u)) {
+        return;
+    }
+    sin_r = SN_SIN_24_8(p->rotation);
+    if (p->rolling) {
+        sn_s32 raw = sin_r * 60;
+        sn_s32 down = raw >> 8;
+        sn_s32 up = raw >> 10;
+        if (p->qSpeedGround < 0) {
+            slope_acc = (down >= 0) ? up : down;
+        } else {
+            slope_acc = (down <= 0) ? up : down;
+        }
+    } else {
+        slope_acc = (sin_r * 3) >> 5;
+    }
+    p->qSpeedGround = clamp_s16((sn_s32)p->qSpeedGround + slope_acc, -PHYS_MAX_SPEED, PHYS_MAX_SPEED);
+}
+
+/* Exact retail SonicN player_sonic.c 3-stage ground A combo:
+ *   Stage 1 (A): Forward Roll +/-Q(2.0), decel 8/256
+ *   Stage 2 (A): Somersault +/-Q(3.0), decel 8/256
+ *   Stage 3 (A queued in Stage 2): Slide +/-Q(4.0), decel 32/256 until 0
+ *   Backjump (B queued in Stage 2): vx = -vx, vy = -Q(4.875) curled jump */
+static sn_u8 step_ground_combo(SnPlayerState *p, sn_u8 pad_pressed, sn_u8 atk_mask, sn_u8 jump_mask) {
+    sn_s16 dec;
+    if (p->combo_stage == 0u) {
+        if (!p->spindashing && !p->rolling && p->ground_mode == 0u &&
+            (p->rotation <= 0x3Fu || p->rotation >= 0xC1u) && (pad_pressed & atk_mask)) {
+            p->combo_stage = 1u;
+            p->combo_next = 0u;
+            p->attack_kind = SN_ATK_ROLL;
+            p->attack_timer = 16u;
+            p->qSpeedGround = p->facing_left ? -0x0200 : 0x0200;
+            p->qSpeedAirX = 0;
+            sn_sfx_play(SN_SFX_ATTACK);
+            return 1u;
+        }
+        return 0u;
+    }
+
+    dec = (p->combo_stage == 3u) ? 0x0020 : 0x0008;
+    if (p->qSpeedGround > dec) p->qSpeedGround = (sn_s16)(p->qSpeedGround - dec);
+    else if (p->qSpeedGround < -dec) p->qSpeedGround = (sn_s16)(p->qSpeedGround + dec);
+    else p->qSpeedGround = 0;
+
+    if (p->combo_stage == 1u) {
+        if (pad_pressed & atk_mask) {
+            p->combo_stage = 2u;
+            p->combo_next = 0u;
+            p->attack_kind = SN_ATK_SOMERSAULT;
+            p->attack_timer = 18u;
+            p->qSpeedGround = p->facing_left ? -0x0300 : 0x0300;
+            sn_sfx_play(SN_SFX_ATTACK);
+            return 1u;
+        }
+        if (p->attack_timer == 0u || p->qSpeedGround == 0) {
+            p->combo_stage = 0u;
+            p->attack_kind = SN_ATK_NONE;
+            p->attack_timer = 0u;
+            return 0u;
+        }
+    } else if (p->combo_stage == 2u) {
+        if (p->combo_next == 0u) {
+            if (pad_pressed & atk_mask) {
+                p->combo_next = 1u;
+            } else if (pad_pressed & jump_mask) {
+                p->combo_next = 2u;
+            }
+        }
+        if (p->attack_timer == 0u) {
+            if (p->combo_next == 1u) {
+                p->combo_stage = 3u;
+                p->combo_next = 0u;
+                p->attack_kind = SN_ATK_SLIDE;
+                p->attack_timer = 32u;
+                p->qSpeedGround = p->facing_left ? -0x0400 : 0x0400;
+                sn_sfx_play(SN_SFX_ATTACK);
+                return 1u;
+            } else if (p->combo_next == 2u) {
+                p->combo_stage = 0u;
+                p->combo_next = 0u;
+                p->attack_kind = SN_ATK_NONE;
+                p->attack_timer = 0u;
+                p->qSpeedAirX = (sn_s16)(-p->qSpeedGround);
+                p->qSpeedAirY = PHYS_JUMP_SPEED;
+                p->in_air = 1u;
+                p->jumping = 0u; /* fixed-height backflip (no variable jump-cut) */
+                p->rolling = 1u;
+                p->on_platform = 0u;
+                p->rotation = 0u;
+                p->ground_mode = 0u;
+                sn_sfx_play(SN_SFX_JUMP);
+                return 1u;
+            } else {
+                p->combo_stage = 0u;
+                p->attack_kind = SN_ATK_NONE;
+                return 0u;
+            }
+        }
+    } else {
+        /* Stage 3: Slide decelerates at 32/256 until speed reaches 0 */
+        if (p->qSpeedGround == 0 || p->attack_timer == 0u) {
+            p->combo_stage = 0u;
+            p->combo_next = 0u;
+            p->attack_kind = SN_ATK_NONE;
+            p->attack_timer = 0u;
+            return 0u;
+        }
+    }
+    return 1u;
+}
+
 void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 pad_pressed,
                     const sn_u16 *ring_x, const sn_u16 *ring_y, sn_u16 ring_total) {
     SnPlayerProbeBox box;
@@ -551,7 +689,6 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
     sn_s32 dist;
     sn_s32 sin_r;
     sn_s32 cos_r;
-    sn_s32 slope_acc;
     sn_s32 min_x;
     sn_s32 max_x;
     sn_s32 max_y;
@@ -622,7 +759,7 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
     if (p->control_lock > 0u) p->control_lock--;
     if (p->attack_timer > 0u) {
         p->attack_timer--;
-        if (p->attack_timer == 0u) {
+        if (p->attack_timer == 0u && p->combo_stage == 0u) {
             p->attack_kind = SN_ATK_NONE;
         }
     }
@@ -655,24 +792,27 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
         p->balancing = 0u;
 
         if (p->spindashing) {
+            /* Exact retail 0x100BA168 spindash charge decay (charge -= charge >> 5) + +0x200 rev up to 0x800 */
+            if (p->spindash_charge > 0) {
+                sn_s16 decay = (sn_s16)(p->spindash_charge >> 5);
+                p->spindash_charge = (sn_s16)(p->spindash_charge - decay);
+                if (p->spindash_charge < 0) p->spindash_charge = 0;
+            }
             if (pad_pressed & jump_mask) {
-                p->spindash_charge = clamp_s16((sn_s32)p->spindash_charge + 0x0180, 0x0500, 0x0880);
+                p->spindash_charge = clamp_s16((sn_s32)p->spindash_charge + 0x0200, 0, 0x0800);
                 sn_sfx_play(SN_SFX_SPINDASH_REV);
             }
             if (!(pad_held & SN_IN_DOWN)) {
+                sn_s16 rel = spindash_release_speed(p->spindash_charge, (sn_u8)(p->speed_timer > 0u));
                 p->spindashing = 0u;
                 p->rolling = 1u;
                 p->cam_delay = 10u; /* exact retail 0x100BA168 spindash camera lag */
-                p->qSpeedGround = p->facing_left ? (sn_s16)(-p->spindash_charge) : p->spindash_charge;
+                p->qSpeedGround = p->facing_left ? (sn_s16)(-rel) : rel;
                 sn_sfx_play(SN_SFX_SPINDASH_REL);
             }
         } else {
-            /* Slope gravity on steeper inclines & loops */
-            if (p->rotation >= 0x10u && p->rotation <= 0xF0u) {
-                sin_r = SN_SIN_24_8(p->rotation);
-                slope_acc = (sin_r * PHYS_SLOPE_FACTOR) >> 8;
-                p->qSpeedGround = clamp_s16((sn_s32)p->qSpeedGround + slope_acc, -PHYS_MAX_SPEED, PHYS_MAX_SPEED);
-            }
+            /* Exact retail slope gravity (0x100B94EC normal, 0x100B95A0 rolling) */
+            apply_slope_gravity(p);
 
             /* Detach if too slow on walls or ceiling (modes 1, 2, 3) */
             if (p->ground_mode != 0u &&
@@ -683,122 +823,111 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
                 p->control_lock = 30u;
             }
 
-            /* Crouch / Spindash / Roll */
-            if (!p->in_air && (pad_held & SN_IN_DOWN) && p->ground_mode == 0u) {
-                if (p->qSpeedGround > -0x0080 && p->qSpeedGround < 0x0080) {
-                    p->crouching = 1u;
-                    if (pad_pressed & jump_mask) {
-                        p->spindashing = 1u;
-                        p->crouching = 0u;
-                        p->spindash_charge = 0x05C0;
-                        p->qSpeedGround = 0;
-                        pad_pressed &= (sn_u8)(~jump_mask);
-                        sn_sfx_play(SN_SFX_SPINDASH_REV);
-                    }
-                } else if (!p->rolling && (p->qSpeedGround >= 0x0100 || p->qSpeedGround <= -0x0100)) {
-                    p->rolling = 1u;
-                }
-            }
-
-            /* Look Up when stationary */
-            if (!p->in_air && !p->crouching && (pad_held & SN_IN_UP) && p->ground_mode == 0u &&
-                p->qSpeedGround > -0x0040 && p->qSpeedGround < 0x0040) {
-                p->looking_up = 1u;
-            }
-
-            /* Ground Attack: Slide Kick when moving fast, Somersault when slow/still (A button) */
-            if (!p->in_air && !p->spindashing && p->attack_kind == SN_ATK_NONE && (pad_pressed & atk_mask)) {
-                if (p->qSpeedGround >= 0x0240 || p->qSpeedGround <= -0x0240) {
-                    p->attack_kind = SN_ATK_SLIDE;
-                    p->attack_timer = 20u;
-                } else {
-                    p->attack_kind = SN_ATK_SOMERSAULT;
-                    p->attack_timer = 18u;
-                }
-                p->rolling = 0u;
-                if (p->facing_left) {
-                    if (p->qSpeedGround > -0x0380) p->qSpeedGround = -0x0380;
-                } else {
-                    if (p->qSpeedGround < 0x0380) p->qSpeedGround = 0x0380;
-                }
-                sn_sfx_play(SN_SFX_ATTACK);
-            }
-
-            if (!p->in_air) {
-                if (p->rolling) {
-                    if (p->qSpeedGround > 0) {
-                        if (pad_held & SN_IN_LEFT) p->qSpeedGround -= 0x0020;
-                        p->qSpeedGround -= PHYS_ROLL_FRICTION;
-                        if (p->qSpeedGround <= 0x0040) {
+            /* Retail player_sonic.c 3-stage ground A combo (Roll -> Somersault -> Slide / Backjump) */
+            if (!p->in_air && step_ground_combo(p, pad_pressed, atk_mask, jump_mask)) {
+                /* Active ground combo owns ground movement this frame */
+            } else {
+                /* Crouch / Spindash / Roll */
+                if (!p->in_air && (pad_held & SN_IN_DOWN) && p->ground_mode == 0u) {
+                    if (p->qSpeedGround > -0x0080 && p->qSpeedGround < 0x0080) {
+                        p->crouching = 1u;
+                        if (pad_pressed & jump_mask) {
+                            p->spindashing = 1u;
+                            p->crouching = 0u;
+                            p->spindash_charge = 0;
                             p->qSpeedGround = 0;
-                            p->rolling = 0u;
+                            pad_pressed &= (sn_u8)(~jump_mask);
+                            sn_sfx_play(SN_SFX_SPINDASH_REV);
                         }
-                    } else if (p->qSpeedGround < 0) {
-                        if (pad_held & SN_IN_RIGHT) p->qSpeedGround += 0x0020;
-                        p->qSpeedGround += PHYS_ROLL_FRICTION;
-                        if (p->qSpeedGround >= -0x0040) {
-                            p->qSpeedGround = 0;
-                            p->rolling = 0u;
-                        }
-                    } else {
-                        p->rolling = 0u;
+                    } else if (!p->rolling && (p->qSpeedGround >= 0x0100 || p->qSpeedGround <= -0x0100)) {
+                        p->rolling = 1u;
                     }
-                } else if (!p->crouching && !p->looking_up && p->control_lock == 0u) {
-                    if (p->ground_mode == 2u) {
-                        /* Ceiling loop cruise: never let inverted left/right input brake Sonic off the ceiling */
-                        if (p->qSpeedGround > 0 && p->qSpeedGround < top_spd) {
-                            p->qSpeedGround += accel;
-                        } else if (p->qSpeedGround < 0 && p->qSpeedGround > -top_spd) {
-                            p->qSpeedGround -= accel;
-                        }
-                    } else if (pad_held & SN_IN_RIGHT) {
-                        p->facing_left = 0u;
-                        if (p->qSpeedGround < 0) {
-                            if (p->qSpeedGround <= -0x0180) p->skidding = 1u;
-                            p->qSpeedGround += PHYS_DECEL;
-                            if (p->qSpeedGround > 0) p->qSpeedGround = 0x0040;
-                        } else if (p->qSpeedGround < top_spd) {
-                            p->qSpeedGround += accel;
-                            if (p->qSpeedGround > top_spd) p->qSpeedGround = top_spd;
-                        }
-                    } else if (pad_held & SN_IN_LEFT) {
-                        p->facing_left = 1u;
+                }
+
+                /* Look Up when stationary */
+                if (!p->in_air && !p->crouching && (pad_held & SN_IN_UP) && p->ground_mode == 0u &&
+                    p->qSpeedGround > -0x0040 && p->qSpeedGround < 0x0040) {
+                    p->looking_up = 1u;
+                }
+
+                if (!p->in_air) {
+                    if (p->rolling) {
                         if (p->qSpeedGround > 0) {
-                            if (p->qSpeedGround >= 0x0180) p->skidding = 1u;
-                            p->qSpeedGround -= PHYS_DECEL;
-                            if (p->qSpeedGround < 0) p->qSpeedGround = -0x0040;
-                        } else if (p->qSpeedGround > -top_spd) {
-                            p->qSpeedGround -= accel;
-                            if (p->qSpeedGround < -top_spd) p->qSpeedGround = -top_spd;
+                            if (pad_held & SN_IN_LEFT) p->qSpeedGround -= 0x0020;
+                            p->qSpeedGround -= PHYS_ROLL_FRICTION;
+                            if (p->qSpeedGround <= 0x0040) {
+                                p->qSpeedGround = 0;
+                                p->rolling = 0u;
+                            }
+                        } else if (p->qSpeedGround < 0) {
+                            if (pad_held & SN_IN_RIGHT) p->qSpeedGround += 0x0020;
+                            p->qSpeedGround += PHYS_ROLL_FRICTION;
+                            if (p->qSpeedGround >= -0x0040) {
+                                p->qSpeedGround = 0;
+                                p->rolling = 0u;
+                            }
+                        } else {
+                            p->rolling = 0u;
+                        }
+                    } else if (!p->crouching && !p->looking_up && p->control_lock == 0u) {
+                        if (p->ground_mode == 2u) {
+                            /* Ceiling loop cruise: never let inverted left/right input brake Sonic off the ceiling */
+                            if (p->qSpeedGround > 0 && p->qSpeedGround < top_spd) {
+                                p->qSpeedGround += accel;
+                            } else if (p->qSpeedGround < 0 && p->qSpeedGround > -top_spd) {
+                                p->qSpeedGround -= accel;
+                            }
+                        } else if (pad_held & SN_IN_RIGHT) {
+                            p->facing_left = 0u;
+                            if (p->qSpeedGround < 0) {
+                                if (p->qSpeedGround <= -0x0180) p->skidding = 1u;
+                                p->qSpeedGround += PHYS_DECEL;
+                                if (p->qSpeedGround > 0) p->qSpeedGround = 0x0040;
+                            } else if (p->qSpeedGround < top_spd) {
+                                p->qSpeedGround += accel;
+                                if (p->qSpeedGround > top_spd) p->qSpeedGround = top_spd;
+                            }
+                        } else if (pad_held & SN_IN_LEFT) {
+                            p->facing_left = 1u;
+                            if (p->qSpeedGround > 0) {
+                                if (p->qSpeedGround >= 0x0180) p->skidding = 1u;
+                                p->qSpeedGround -= PHYS_DECEL;
+                                if (p->qSpeedGround < 0) p->qSpeedGround = -0x0040;
+                            } else if (p->qSpeedGround > -top_spd) {
+                                p->qSpeedGround -= accel;
+                                if (p->qSpeedGround < -top_spd) p->qSpeedGround = -top_spd;
+                            }
+                        } else {
+                            if (p->qSpeedGround > PHYS_FRICTION) p->qSpeedGround -= PHYS_FRICTION;
+                            else if (p->qSpeedGround < -PHYS_FRICTION) p->qSpeedGround += PHYS_FRICTION;
+                            else p->qSpeedGround = 0;
                         }
                     } else {
                         if (p->qSpeedGround > PHYS_FRICTION) p->qSpeedGround -= PHYS_FRICTION;
                         else if (p->qSpeedGround < -PHYS_FRICTION) p->qSpeedGround += PHYS_FRICTION;
                         else p->qSpeedGround = 0;
                     }
-                } else {
-                    if (p->qSpeedGround > PHYS_FRICTION) p->qSpeedGround -= PHYS_FRICTION;
-                    else if (p->qSpeedGround < -PHYS_FRICTION) p->qSpeedGround += PHYS_FRICTION;
-                    else p->qSpeedGround = 0;
-                }
 
-                /* Jump takeoff along surface normal (B button by default) */
-                if (pad_pressed & jump_mask) {
-                    cos_r = SN_COS_24_8(p->rotation);
-                    sin_r = SN_SIN_24_8(p->rotation);
-                    p->qSpeedAirX = (sn_s16)((((sn_s32)p->qSpeedGround * cos_r) >> 8) - ((PHYS_JUMP_SPEED * sin_r) >> 8));
-                    p->qSpeedAirY = (sn_s16)((((sn_s32)p->qSpeedGround * sin_r) >> 8) + ((PHYS_JUMP_SPEED * cos_r) >> 8));
-                    p->in_air = 1u;
-                    p->jumping = 1u;
-                    p->spring_state = 0u;
-                    p->on_platform = 0u;
-                    p->rolling = 1u;
-                    p->grinding = 0u;
-                    p->attack_kind = SN_ATK_NONE;
-                    p->attack_timer = 0u;
-                    p->rotation = 0u;
-                    p->ground_mode = 0u;
-                    sn_sfx_play(SN_SFX_JUMP);
+                    /* Jump takeoff along surface normal (B button by default) */
+                    if (pad_pressed & jump_mask) {
+                        cos_r = SN_COS_24_8(p->rotation);
+                        sin_r = SN_SIN_24_8(p->rotation);
+                        p->qSpeedAirX = (sn_s16)((((sn_s32)p->qSpeedGround * cos_r) >> 8) - ((PHYS_JUMP_SPEED * sin_r) >> 8));
+                        p->qSpeedAirY = (sn_s16)((((sn_s32)p->qSpeedGround * sin_r) >> 8) + ((PHYS_JUMP_SPEED * cos_r) >> 8));
+                        p->in_air = 1u;
+                        p->jumping = 1u;
+                        p->spring_state = 0u;
+                        p->on_platform = 0u;
+                        p->rolling = 1u;
+                        p->grinding = 0u;
+                        p->attack_kind = SN_ATK_NONE;
+                        p->attack_timer = 0u;
+                        p->combo_stage = 0u;
+                        p->combo_next = 0u;
+                        p->rotation = 0u;
+                        p->ground_mode = 0u;
+                        sn_sfx_play(SN_SFX_JUMP);
+                    }
                 }
             }
         }

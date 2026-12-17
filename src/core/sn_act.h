@@ -66,7 +66,9 @@ typedef struct SnActDesc {
     const sn_u16 *enemy_y;
     const sn_u8  *enemy_type;
     const sn_s8  *enemy_d0;
+    const sn_s8  *enemy_d1;
     const sn_u8  *enemy_d2;
+    const sn_u8  *enemy_d3;
     sn_u16        enemy_count;
 } SnActDesc;
 
