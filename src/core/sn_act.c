@@ -56,7 +56,7 @@ const SnActDesc g_sn_acts[SN_ACT_COUNT] = {
         g_nghz1_enemy_d2,
         NGHZ1_ENEMY_COUNT
     },
-    /* Neo Green Hill Zone Act 2 (with Egg Hammer Tank II arena at x = 10816..10976, floor y = 744) */
+    /* Neo Green Hill Zone Act 2 (Egg Hammer Tank II arena, retail maxY=0x2F8 -> cam_y=608 on 152px NGPC) */
     {
         SN_ACT_NGHZ_2,
         SN_ZONE_NGHZ,
@@ -67,7 +67,7 @@ const SnActDesc g_sn_acts[SN_ACT_COUNT] = {
         g_nghz1_scr1_pals,
         g_nghz1_spr_pals,
         112, 680,
-        10544, 10816, 624, 10944, 744,
+        10544, 10816, 608, 10944, 744,
         &g_nghz2_coll_map,
         g_nghz2_rom_fg_tiles,
         NGHZ2_ROM_FG_TILE_COUNT,

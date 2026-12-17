@@ -1900,10 +1900,11 @@ static void init_enemy_slot(SnActiveEnemy *e, sn_u8 spawn_idx, sn_u8 etype,
 
 static void spawn_nearby_enemies(SnEntityWorld *w, sn_s16 cam_x, sn_s16 cam_y) {
     const SnActDesc *act = w->act;
-    sn_s16 min_x = cam_x - 32;
-    sn_s16 max_x = cam_x + SN_VIEW_W + 40;
-    sn_s16 min_y = cam_y - 56;
-    sn_s16 max_y = cam_y + SN_VIEW_H + 56;
+    /* Retail SonicN 0x1006B0E0 wide spawn margin so fast Sonic never outruns badniks */
+    sn_s16 min_x = cam_x - 80;
+    sn_s16 max_x = cam_x + SN_VIEW_W + 96;
+    sn_s16 min_y = cam_y - 96;
+    sn_s16 max_y = cam_y + SN_VIEW_H + 96;
     sn_u16 idx = bsearch_x(act->enemy_x, act->enemy_count, min_x);
 
     while (idx < act->enemy_count) {
@@ -2011,9 +2012,9 @@ static void step_enemies(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx *tctx,
         if (!e->active) {
             continue;
         }
-        /* Despawn cleanly if far off-screen horizontally OR vertically */
-        if (e->x < p->cam_x - 80 || e->x > p->cam_x + SN_VIEW_W + 96 ||
-            e->y < p->cam_y - 96 || e->y > p->cam_y + SN_VIEW_H + 96) {
+        /* Exact retail SonicN 0x1008CC38 +/-128 px (0x80) despawn margin */
+        if (e->x < p->cam_x - 128 || e->x > p->cam_x + SN_VIEW_W + 128 ||
+            e->y < p->cam_y - 128 || e->y > p->cam_y + SN_VIEW_H + 128) {
             e->active = 0u;
             continue;
         }

@@ -12,20 +12,20 @@
  * decel=0x60, gravity=0x2A).
  */
 
-#define PHYS_TOP_SPEED      0x0480  /* 4.5 px/frame standard run cap */
-#define PHYS_SHOES_SPEED    0x0640  /* 6.25 px/frame speed shoes cap */
-#define PHYS_MAX_SPEED      0x0980  /* 9.5 px/frame downhill / booster / spindash cap */
-#define PHYS_ACCEL          0x0010  /* ground acceleration */
-#define PHYS_SHOES_ACCEL    0x0018  /* speed shoes acceleration */
-#define PHYS_AIR_ACCEL      0x0014  /* air control acceleration */
-#define PHYS_DECEL          0x0060  /* braking deceleration (exact 0x100B727C) */
-#define PHYS_FRICTION       0x000C  /* coasting friction */
-#define PHYS_ROLL_FRICTION  0x0005  /* rolling friction */
+#define PHYS_TOP_SPEED      0x0480  /* exact 0x100BB070: 4.5 px/frame standard run cap */
+#define PHYS_SHOES_SPEED    0x0900  /* exact 0x100BB070: 2x speed shoes cap (9.0 px/f) */
+#define PHYS_MAX_SPEED      0x0980  /* downhill / booster / spindash cap */
+#define PHYS_ACCEL          0x0008  /* exact 0x100BB070: ground acceleration (8/256) */
+#define PHYS_SHOES_ACCEL    0x0010  /* exact 0x100BB070: 2x speed shoes acceleration */
+#define PHYS_AIR_ACCEL      0x0010  /* exact 0x100BA87C: 2x ground accel in air (16/256) */
+#define PHYS_DECEL          0x0060  /* exact 0x100BB070: braking deceleration (96/256) */
+#define PHYS_FRICTION       0x0008  /* exact 0x100BB75C: coasting friction (8/256) */
+#define PHYS_ROLL_FRICTION  0x0004  /* exact 0x100B9AD4: rolling friction (accel >> 1) */
 #define PHYS_SLOPE_FACTOR   0x0016  /* slope gravity factor */
-#define PHYS_GRAVITY        0x002A  /* downward air gravity */
-#define PHYS_HURT_GRAVITY   0x0022  /* knockback gravity */
-#define PHYS_JUMP_SPEED    -0x0560  /* jump impulse */
-#define PHYS_JUMP_CUT      -0x0300  /* exact retail PLAYER_MAX_NOT_HELD_JUMP_FORCE (-3.0) */
+#define PHYS_GRAVITY        0x002A  /* exact 0x100B9D10: downward air gravity (42/256) */
+#define PHYS_HURT_GRAVITY   0x002A  /* exact retail Player_Hurt uses PLAYER_GRAVITY (0x2A) */
+#define PHYS_JUMP_SPEED    -0x04E0  /* exact 0x100BA3A8: jump impulse (-4.875 px/f) */
+#define PHYS_JUMP_CUT      -0x0300  /* exact 0x100BA9E4: jump cut threshold (-3.0 px/f) */
 #define PHYS_MAX_FALL       0x0800  /* terminal fall velocity */
 #define PHYS_LOOP_MIN_SPD   0x0240  /* min speed to stay adhered to wall/ceiling */
 #define PHYS_OFF_X          6       /* exact 0x100B7240 */
@@ -98,21 +98,56 @@ static void update_camera(SnPlayerState *p, const SnCollisionMap *m, int snap) {
     }
 
     if (snap) {
+        p->cam_delay = 0u;
+        p->cam_air_dead_y = 0u;
         p->cam_x = target_x;
         p->cam_y = target_y;
     } else {
+        sn_s16 diff_x;
+        sn_s16 dead_y;
+        /* Retail SonicN 0x100A8FA8 / 0x100BA168: 10-frame spindash release camera lag */
+        if (p->cam_delay > 0u && !p->cam_lock_active) {
+            p->cam_delay--;
+            return;
+        }
+        diff_x = target_x - p->cam_x;
         if (p->cam_lock_active) {
-            sn_s16 diff_x = target_x - p->cam_x;
             if (diff_x > 4) diff_x = 4;
             else if (diff_x < -4) diff_x = -4;
-            p->cam_x = (sn_s16)(p->cam_x + diff_x);
         } else {
-            p->cam_x = target_x;
+            /* Retail SonicN 0x100A8FA8 max horizontal camera step = 16 px/f */
+            if (diff_x > 16) diff_x = 16;
+            else if (diff_x < -16) diff_x = -16;
         }
+        p->cam_x = (sn_s16)(p->cam_x + diff_x);
+
+        /* Retail SonicN 0x100A8FA8 dynamic airborne vertical deadzone (0..24 px, +/-4/f) */
+        if (p->in_air && !p->cam_lock_active) {
+            if (p->cam_air_dead_y < 24u) {
+                p->cam_air_dead_y = (sn_u8)(p->cam_air_dead_y + 4u);
+                if (p->cam_air_dead_y > 24u) p->cam_air_dead_y = 24u;
+            }
+        } else {
+            if (p->cam_air_dead_y >= 4u) p->cam_air_dead_y = (sn_u8)(p->cam_air_dead_y - 4u);
+            else p->cam_air_dead_y = 0u;
+        }
+        dead_y = (sn_s16)p->cam_air_dead_y;
         diff_y = target_y - p->cam_y;
-        if (diff_y > 8) diff_y = 8;
-        else if (diff_y < -8) diff_y = -8;
-        p->cam_y = (sn_s16)(p->cam_y + diff_y);
+        if (diff_y > dead_y) {
+            sn_s16 sy = (sn_s16)(diff_y - dead_y);
+            if (sy > 12) sy = 12;
+            p->cam_y = (sn_s16)(p->cam_y + sy);
+        } else if (diff_y < -dead_y) {
+            sn_s16 sy = (sn_s16)(diff_y + dead_y);
+            if (sy < -12) sy = -12;
+            p->cam_y = (sn_s16)(p->cam_y + sy);
+        }
+        if (!p->cam_lock_active) {
+            if (p->cam_x < 0) p->cam_x = 0;
+            else if (p->cam_x > max_cam_x) p->cam_x = max_cam_x;
+            if (p->cam_y < 0) p->cam_y = 0;
+            else if (p->cam_y > max_cam_y) p->cam_y = max_cam_y;
+        }
     }
 }
 
@@ -213,8 +248,9 @@ sn_u8 sn_player_apply_damage(SnPlayerState *p, sn_s16 hazard_x) {
     p->hurt_air = 1u;
     p->invuln_timer = 120u;
     p->control_lock = 30u;
-    p->qSpeedAirX = (px < hazard_x) ? -0x0200 : 0x0200;
-    p->qSpeedAirY = -0x03C0;
+    /* Retail SonicN player.c:7861-7885 knockback (+/-1.5 px/f X, -3.0 px/f Y) */
+    p->qSpeedAirX = (px < hazard_x) ? -0x0180 : 0x0180;
+    p->qSpeedAirY = -0x0300;
     p->qSpeedGround = 0;
     p->anim_frame = SN_FRAME_HURT0;
     return drop;
@@ -387,14 +423,10 @@ static void update_animation(SnPlayerState *p) {
         p->anim_frame = (p->attack_timer & 4u) ? SN_FRAME_SOMERSAULT : SN_FRAME_SOMERSAULT1;
         return;
     }
-    if (p->attack_kind == SN_ATK_AIRDASH) {
-        /* Authentic Sonic mid-air spin ball attack (not an outstretched Knuckles glide!) */
+    if (p->attack_kind == SN_ATK_AIRDASH || p->attack_kind == SN_ATK_INSTASHIELD) {
+        /* Retail SonicN 0x100C864C Insta-Shield: fast curled spin ball + burst ring */
         p->anim_accum = (sn_u16)(p->anim_accum + 0x00C0u);
         p->anim_frame = (sn_u8)(SN_FRAME_SPIN0 + ((p->anim_accum >> 8) & 3u));
-        return;
-    }
-    if (p->attack_kind == SN_ATK_INSTASHIELD) {
-        p->anim_frame = (p->attack_timer & 2u) ? SN_FRAME_INSTASHIELD : SN_FRAME_INSTASHIELD1;
         return;
     }
 
@@ -495,10 +527,11 @@ static void update_animation(SnPlayerState *p) {
     }
 
     p->idle_timer = 0u;
-    if (abs_spd >= 0x0580u) {
+    /* Retail SonicN 0x100BCE7C: switches Run -> Peelout/Dash at maxSpeed (0x0480) */
+    if (abs_spd >= 0x0480u) {
         p->anim_accum = (sn_u16)(p->anim_accum + 0x0078u + (abs_spd >> 3));
         p->anim_frame = (sn_u8)(SN_FRAME_PEELOUT0 + ((p->anim_accum >> 8) & 3u));
-    } else if (abs_spd >= 0x0340u) {
+    } else if (abs_spd >= 0x0280u) {
         p->anim_accum = (sn_u16)(p->anim_accum + 0x0060u + (abs_spd >> 3));
         p->anim_frame = (sn_u8)(SN_FRAME_RUN0 + ((p->anim_accum >> 8) & 3u));
     } else {
@@ -629,6 +662,7 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
             if (!(pad_held & SN_IN_DOWN)) {
                 p->spindashing = 0u;
                 p->rolling = 1u;
+                p->cam_delay = 10u; /* exact retail 0x100BA168 spindash camera lag */
                 p->qSpeedGround = p->facing_left ? (sn_s16)(-p->spindash_charge) : p->spindash_charge;
                 sn_sfx_play(SN_SFX_SPINDASH_REL);
             }
@@ -796,24 +830,27 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
                 }
             }
 
-            /* Mid-air Insta-Shield / Air Spin Attack (A button by default) */
-            if (p->attack_kind == SN_ATK_NONE && (pad_pressed & atk_mask)) {
-                p->attack_kind = SN_ATK_INSTASHIELD;
-                p->attack_timer = 10u;
-                sn_sfx_play(SN_SFX_ATTACK);
+            /* Retail SonicN 0x100BA87C rising-apex air drag: vx -= (vx >> 5) while -4.0 < vy < 0 */
+            if (p->qSpeedAirY < 0 && p->qSpeedAirY > -0x0400) {
+                sn_s16 drag = (sn_s16)(p->qSpeedAirX >> 5);
+                if (drag != 0) {
+                    p->qSpeedAirX = (sn_s16)(p->qSpeedAirX - drag);
+                }
             }
 
-            /* Mid-air Spin Attack once per jump (B button pressed again in mid-air) */
-            if (!p->airdash_used && p->qSpeedAirY > -0x0280 && (pad_pressed & jump_mask)) {
-                p->airdash_used = 1u;
-                p->jumping = 0u;
-                p->rolling = 1u;
-                p->spring_state = 0u;
-                p->qSpeedAirX = p->facing_left ? -0x0480 : 0x0480;
-                p->qSpeedAirY = -0x0180;
-                p->attack_kind = SN_ATK_AIRDASH;
-                p->attack_timer = 14u;
-                sn_sfx_play(SN_SFX_ATTACK);
+            /* Retail SonicN 0x100BA9E4 -> 0x100C864C:
+             * Pressing Jump (B) a second time in mid-air (vy >= -0x0300) OR Attack (A)
+             * triggers Sonic's Insta-Shield spin-ball burst (no horizontal Knuckles glide!). */
+            if (p->attack_kind == SN_ATK_NONE && !p->airdash_used) {
+                if ((pad_pressed & atk_mask) ||
+                    (p->qSpeedAirY >= PHYS_JUMP_CUT && (pad_pressed & jump_mask))) {
+                    p->airdash_used = 1u;
+                    p->rolling = 1u;
+                    p->spring_state = 0u;
+                    p->attack_kind = SN_ATK_INSTASHIELD;
+                    p->attack_timer = 10u;
+                    sn_sfx_play(SN_SFX_ATTACK);
+                }
             }
 
             /* Variable jump height on release: ONLY on manual jumps, NEVER springs/ramps/bounces */

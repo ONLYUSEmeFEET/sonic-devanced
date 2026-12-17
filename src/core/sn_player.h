@@ -76,13 +76,14 @@ extern "C" {
 #define SN_ATK_AIRDASH      4u
 
 /* Lookahead camera targets on native 160x152 NGPC display:
- *   Facing right -> Sonic at X = 48 (112 px forward visibility)
- *   Facing left  -> Sonic at X = 112 (112 px leftward visibility) */
+ *   Facing right -> Sonic at X = 52 (108 px forward visibility)
+ *   Facing left  -> Sonic at X = 108 (108 px leftward visibility)
+ *   Vertical anchor = 86 (retail DISPLAY_HEIGHT/2 + 10 = 76 + 10, 66 px below Sonic) */
 #define SN_VIEW_W            160
 #define SN_VIEW_H            152
-#define SN_CAM_ANCHOR_RIGHT  48
-#define SN_CAM_ANCHOR_LEFT   112
-#define SN_CAM_ANCHOR_Y      108
+#define SN_CAM_ANCHOR_RIGHT  52
+#define SN_CAM_ANCHOR_LEFT   108
+#define SN_CAM_ANCHOR_Y      86
 
 typedef struct SnPlayerState {
     sn_s32 qWorldX;         /* Q24.8 world X */
@@ -149,7 +150,9 @@ typedef struct SnPlayerState {
     /* Extended lookahead camera state (+ optional boss arena lock) */
     sn_s16 cam_x;
     sn_s16 cam_y;
-    sn_s16 cam_anchor_x;    /* smoothly pans between 48 (right) and 112 (left) */
+    sn_s16 cam_anchor_x;    /* smoothly pans between 52 (right) and 108 (left) */
+    sn_u8  cam_delay;       /* retail 10-frame spindash release lag (0x100BA168) */
+    sn_u8  cam_air_dead_y;  /* retail 0..24 px dynamic airborne vertical deadzone (0x100A8FA8) */
     sn_u8  cam_lock_active; /* 1 while locked inside boss arena */
     sn_s16 cam_lock_x;
     sn_s16 cam_lock_y;
