@@ -1666,8 +1666,8 @@ def main() -> int:
         ("cpz_hanabii_0",      415, 0, 0,  6, "bottom", 24, 24, False),  #  92: Hanabii idle
         ("cpz_hanabii_1",      415, 1, 0,  6, "bottom", 24, 30, False),  #  93: Hanabii firing
         ("cpz_hanabii_proj",   419, 0, 0,  8, "center",  0,  0, False),  #  94: 1:1 16x16 firework shot
-        ("cpz_slot_0",         417, 0, 0,  7, "bottom", 24, 32, False),  #  95: Slot idle
-        ("cpz_slot_1",         417, 1, 0,  7, "bottom", 24, 32, False),  #  96: Slot spinning
+        ("cpz_slot_0",         417, 0, 0,  7, "bottom", 32, 22, True),   #  95: Slot bat idle (mirrored full wings)
+        ("cpz_slot_1",         417, 1, 0,  7, "bottom", 32, 16, True),   #  96: Slot bat bomb drop (mirrored full wings)
         ("cpz_slot_proj",      420, 0, 0,  2, "center",  0,  0, False),  #  97: 1:1 16x16 slot coin shot
         ("cpz_pierrot_0",      418, 0, 0,  9, "bottom", 28, 28, False),  #  98: Pierrot rolling 0
         ("cpz_pierrot_1",      418, 0, 2,  9, "bottom", 24, 32, False),  #  99: Pierrot rolling 1
@@ -1690,7 +1690,7 @@ def main() -> int:
         ("cpz_gate_h",         497, 0, 0, 12, "center", 32, 16, False),  # 116: Panel gate horizontal
         ("cpz_bowl",           486, 0, 0, 14, "center", 40, 18, False),  # 117: Casino spinning bowl
         ("cpz_carousel",       487, 0, 0, 15, "center", 40, 18, False),  # 118: Casino carousel ride
-        ("cpz_ship",           491, 0, 0, 10, "center", 32, 26, False),  # 119: Pirate ship swing
+        ("cpz_ship",           491, 0, 0, 10, "center", 40, 16, True),   # 119: Pirate ship swing (mirrored full hull)
         ("boss3_pipe",         593, 0, 0, 14, "center", 16,  8, False),  # 120: Egg Ball floor/ceil pipe (royal blue & gold, 2 cells)
         ("boss3_mobile",       624, 0, 0, 10, "center", 24, 24, False),  # 121: Egg Ball pod (9 cells)
         ("boss3_eggman",       622, 0, 0, 11, "bottom", 16, 14, False),  # 122: Boss 3 Eggman normal (4 cells)

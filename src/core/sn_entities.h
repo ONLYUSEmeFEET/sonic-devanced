@@ -233,6 +233,7 @@ typedef struct SnEntityWorld {
 } SnEntityWorld;
 
 void sn_entities_init(SnEntityWorld *w, const SnActDesc *act);
+void sn_entities_on_respawn(SnEntityWorld *w);
 void sn_entities_begin_frame(SnEntityWorld *w);
 void sn_entities_mark_prio_end(SnEntityWorld *w);
 void sn_entities_add_draw(SnEntityWorld *w, sn_s16 x, sn_s16 y, sn_u8 spr_id, sn_u8 hflip);

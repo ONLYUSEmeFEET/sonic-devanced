@@ -63,6 +63,7 @@ static sn_u8           g_title_zone;
 static sn_u8           g_clear_started;
 static sn_u8           g_clear_delay;
 static sn_u8           g_invinc_bgm_active;
+static sn_u16          g_respawn_rings;
 
 /* --------------------------------------------------------------------------
  * BIOS calls
@@ -144,6 +145,7 @@ static void start_act_at(sn_u8 act_index, sn_s16 spawn_x, sn_s16 spawn_y, sn_u16
     g_clear_started = 0u;
     g_clear_delay = 0u;
     g_invinc_bgm_active = 0u;
+    g_respawn_rings = start_rings;
 
     g_terrain.map = g_cur_act->coll_map;
     sn_div12_caches_clear(&g_terrain);
@@ -491,8 +493,10 @@ void main(void)
                 &g_player, &g_terrain, pad, pressed,
                 g_cur_act->ring_x, g_cur_act->ring_y, g_cur_act->ring_count
             );
-            /* Always reset active boss HP & intro cleanly whenever Sonic respawns from death */
+            /* Always reset stage rings/entities & active boss HP/intro cleanly whenever Sonic respawns from death */
             if (was_dead > 0u && g_player.dead_timer == 0u && !g_player.game_over) {
+                g_player.ring_count = g_respawn_rings;
+                sn_entities_on_respawn(&g_world);
                 sn_boss_z1_init(&g_boss1, g_cur_act);
                 sn_boss_z2_init(&g_boss2, g_cur_act);
                 sn_boss_z3_init(&g_boss3, g_cur_act);
