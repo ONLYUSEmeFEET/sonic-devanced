@@ -17,37 +17,49 @@ extern "C" {
 #define SN_IN_B      0x20u  /* Physical right button on NGPC (default: Jump/Air-Dash/Spindash) */
 #define SN_IN_OPTION 0x40u  /* Pause */
 
-/* Animation frame indices into NGHZ1 Sonic sprite table (46 frames) */
-#define SN_FRAME_IDLE         0u
-#define SN_FRAME_WALK0        1u   /* 1..8: full 8-frame retail Walk */
-#define SN_FRAME_RUN0         9u   /* 9..12: 4-frame retail Run */
-#define SN_FRAME_SPIN0        13u  /* 13..16: 4-frame retail Spin */
-#define SN_FRAME_WALL_RUN0    17u  /* 17..20: 4-frame 90-deg CCW wall run for loops */
-#define SN_FRAME_IDLE1        21u
-#define SN_FRAME_IDLE2        22u
-#define SN_FRAME_CROUCH       23u
-#define SN_FRAME_LOOKUP       24u
-#define SN_FRAME_SPINDASH     25u
-#define SN_FRAME_SPINDASH1    26u
-#define SN_FRAME_SOMERSAULT   27u
-#define SN_FRAME_SOMERSAULT1  28u
-#define SN_FRAME_AIRDASH      29u
-#define SN_FRAME_AIRDASH1     30u
-#define SN_FRAME_SKID         31u
-#define SN_FRAME_SKID1        32u
-#define SN_FRAME_SPRING_UP0   33u
-#define SN_FRAME_SPRING_UP1   34u
-#define SN_FRAME_SPRING_SPIN0 35u
-#define SN_FRAME_SPRING_SPIN1 36u
-#define SN_FRAME_AIR_RISE     37u
-#define SN_FRAME_AIR_FALL     38u
-#define SN_FRAME_GRIND        39u
-#define SN_FRAME_GRIND1       40u
-#define SN_FRAME_BALANCE      41u
-#define SN_FRAME_PUSH         42u
-#define SN_FRAME_HURT         43u
-#define SN_FRAME_VICTORY      44u
-#define SN_FRAME_DEATH        45u
+/* Animation frame indices into NGHZ1 Sonic sprite table (67 verified frames) */
+#define SN_FRAME_IDLE          0u
+#define SN_FRAME_WALK0         1u   /* 1..8: full 8-frame retail Walk */
+#define SN_FRAME_RUN0          9u   /* 9..12: 4-frame retail Run */
+#define SN_FRAME_SPIN0         13u  /* 13..16: 4-frame retail Spin */
+#define SN_FRAME_WALL_RUN0     17u  /* 17..20: 4-frame 90-deg CCW wall run for loops */
+#define SN_FRAME_PEELOUT0      21u  /* 21..24: 4-frame top-speed figure-8 peel-out run */
+#define SN_FRAME_IDLE_EXCL     25u  /* impatient idle '!' alert */
+#define SN_FRAME_IDLE_TAP0     26u  /* impatient idle foot tap 0 */
+#define SN_FRAME_IDLE_TAP1     27u  /* impatient idle foot tap 1 */
+#define SN_FRAME_CROUCH        28u
+#define SN_FRAME_LOOKUP        29u
+#define SN_FRAME_SPINDASH      30u
+#define SN_FRAME_SPINDASH1     31u
+#define SN_FRAME_SOMERSAULT    32u
+#define SN_FRAME_SOMERSAULT1   33u
+#define SN_FRAME_SLIDE         34u
+#define SN_FRAME_SLIDE1        35u
+#define SN_FRAME_AIRDASH       36u
+#define SN_FRAME_AIRDASH1      37u
+#define SN_FRAME_INSTASHIELD   38u
+#define SN_FRAME_INSTASHIELD1  39u
+#define SN_FRAME_SKID          40u
+#define SN_FRAME_SKID1         41u
+#define SN_FRAME_SPRING_UP0    42u
+#define SN_FRAME_SPRING_UP1    43u
+#define SN_FRAME_SPRING_FLIP0  44u  /* 44..47: 4-frame mid-air spring/ramp flip */
+#define SN_FRAME_SPRING_SPIN0  48u  /* 48..51: 4-frame 360-deg spring twirl */
+#define SN_FRAME_AIR_FALL0     52u
+#define SN_FRAME_AIR_FALL1     53u
+#define SN_FRAME_GRIND         54u
+#define SN_FRAME_GRIND1        55u
+#define SN_FRAME_BALANCE_FWD0  56u
+#define SN_FRAME_BALANCE_FWD1  57u
+#define SN_FRAME_BALANCE_BWD0  58u
+#define SN_FRAME_BALANCE_BWD1  59u
+#define SN_FRAME_PUSH0         60u
+#define SN_FRAME_PUSH1         61u
+#define SN_FRAME_HURT0         62u
+#define SN_FRAME_HURT1         63u
+#define SN_FRAME_VICTORY0      64u
+#define SN_FRAME_VICTORY1      65u
+#define SN_FRAME_DEATH         66u
 
 /* Shield types */
 #define SN_SHIELD_NONE      0u
@@ -58,6 +70,8 @@ extern "C" {
 #define SN_ATK_NONE         0u
 #define SN_ATK_SOMERSAULT   1u
 #define SN_ATK_INSTASHIELD  2u
+#define SN_ATK_SLIDE        3u
+#define SN_ATK_AIRDASH      4u
 
 /* Lookahead camera targets on native 160x152 NGPC display:
  *   Facing right -> Sonic at X = 48 (112 px forward visibility)
@@ -79,9 +93,10 @@ typedef struct SnPlayerState {
     sn_u8  layer;           /* 1 = map_back (spawn layer), 0 = map_front */
     sn_u8  in_air;          /* 1 if airborne */
     sn_u8  jumping;         /* 1 ONLY on manual jump takeoff (guards variable jump-cut) */
-    sn_u8  spring_state;    /* 0=none, 1=spring up launch, 2=spring twirl */
+    sn_u8  spring_state;    /* 0=none, 1=spring up, 2=spring twirl 4f, 3=spring/ramp flip 4f */
     sn_u8  on_platform;     /* 1 while standing on a dynamic floating platform */
     sn_u8  pushing;         /* 1 while pressing against a solid wall */
+    sn_u8  balancing;       /* 0=none, 1=forward edge balance, 2=backward edge balance */
     sn_u8  halfpipe_mode;   /* 1 while inside Act 1 halfpipe */
     sn_u8  idle_timer;      /* stationary frames for idle impatience anim */
     sn_u8  rolling;         /* 1 if curled/jumping/rolling */

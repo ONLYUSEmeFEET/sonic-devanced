@@ -460,21 +460,21 @@ void spr_render_frame(const SnPlayerState *p, const SnEntityWorld *world, const 
     /* 3. Dynamic Stage Objects, Badniks, Boss, and VFX (48-tile cache + priority OAM rotation) */
     if (world) {
         sn_u16 pending_tiles = (sn_u16)s_obj_vram_used;
-        sn_u32 seen_mask = 0u;
+        sn_u8  seen_flag[NGHZ1_OBJ_SPR_COUNT];
         sn_u8  prio_cnt = world->prio_draw_count;
         sn_u8  dyn_cnt;
 
+        for (i = 0u; i < NGHZ1_OBJ_SPR_COUNT; ++i) {
+            seen_flag[i] = 0u;
+        }
         if (prio_cnt > world->draw_count) {
             prio_cnt = world->draw_count;
         }
         for (i = 0u; i < world->draw_count; ++i) {
             sn_u8 sid = world->draw_objs[i].spr_id;
-            if (sid < NGHZ1_OBJ_SPR_COUNT && s_obj_vram_base[sid] == 0u) {
-                sn_u32 bit = (sn_u32)1u << sid;
-                if ((seen_mask & bit) == 0u) {
-                    seen_mask |= bit;
-                    pending_tiles = (sn_u16)(pending_tiles + (sn_u16)g_nghz1_obj_frame_count[sid]);
-                }
+            if (sid < NGHZ1_OBJ_SPR_COUNT && s_obj_vram_base[sid] == 0u && seen_flag[sid] == 0u) {
+                seen_flag[sid] = 1u;
+                pending_tiles = (sn_u16)(pending_tiles + (sn_u16)g_nghz1_obj_frame_count[sid]);
             }
         }
         if (pending_tiles > NGHZ1_OBJ_VRAM_SIZE) {

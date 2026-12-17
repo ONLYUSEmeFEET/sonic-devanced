@@ -392,10 +392,10 @@ def extract_dual_layer_sonic_grid(
                 if y < min_y: min_y = y
                 if y > max_y: max_y = y
 
-    cx0 = (min_x // 8) * 8
-    cy0 = (min_y // 8) * 8
-    cx1 = ((max_x // 8) + 1) * 8
-    cy1 = ((max_y // 8) + 1) * 8
+    cx0 = min_x
+    cy0 = min_y
+    cx1 = max_x + 1
+    cy1 = max_y + 1
     if anchor_mode == "wall_right":
         anchor_x = (max_x + 1) - 15
         anchor_y = (min_y + max_y + 1) // 2
@@ -411,8 +411,14 @@ def extract_dual_layer_sonic_grid(
             has_a = False
             has_b = False
             for r in range(8):
+                gy = ty + r
+                if gy >= h:
+                    continue
                 for c in range(8):
-                    p = grid[ty + r][tx + c]
+                    gx = tx + c
+                    if gx >= w:
+                        continue
+                    p = grid[gy][gx]
                     if p in layer_a_map:
                         idx_a[r * 8 + c] = layer_a_map[p]
                         has_a = True
@@ -1168,34 +1174,55 @@ def main() -> int:
             if cnt > max_sonic_per_scanline:
                 max_sonic_per_scanline = cnt
 
-    # Expanded Sonic frames (46 total) decoded directly from canonical sonicn.app OAM tables
-    # Verified visually against sonicn.app VA_SPR_ANIMS / 12-byte VA_SPR_DIMS
+    # Expanded Sonic frames (67 total) decoded directly from canonical sonicn.app OAM tables.
+    # Every single aid/var/fi below was visually verified on contact sheets from sonicn.app.
     extra_sonic_spec = [
-        ("idle_1",       0,  0, 1),  # 21: idle blink/shift
-        ("idle_2",       0,  2, 0),  # 22: idle impatient look
-        ("crouch",       36, 0, 0),  # 23: low crouch
-        ("lookup",       1,  0, 0),  # 24: look up
-        ("spindash_0",   49, 0, 0),  # 25: spindash charge 0
-        ("spindash_1",   49, 0, 1),  # 26: spindash charge 1
-        ("somersault_0", 51, 0, 0),  # 27: somersault 0
-        ("somersault_1", 51, 0, 1),  # 28: somersault 1
-        ("airdash_0",    55, 0, 0),  # 29: air dash 0
-        ("airdash_1",    55, 0, 1),  # 30: air dash 1
-        ("skid_0",       9,  1, 0),  # 31: skid/brake 0
-        ("skid_1",       9,  1, 1),  # 32: skid/brake 1
-        ("spring_up_0",  10, 0, 0),  # 33: spring launch up 0
-        ("spring_up_1",  10, 0, 1),  # 34: spring launch up 1
-        ("spring_spin_0",25, 0, 0),  # 35: spring twirl 0
-        ("spring_spin_1",25, 0, 1),  # 36: spring twirl 1
-        ("air_rise",     11, 0, 0),  # 37: air rise
-        ("air_fall",     14, 0, 0),  # 38: air fall
-        ("grind_0",      44, 0, 0),  # 39: grind rail 0
-        ("grind_1",      44, 0, 1),  # 40: grind rail 1
-        ("balance",      12, 0, 0),  # 41: edge balance
-        ("push",         22, 0, 0),  # 42: wall push
-        ("hurt",         19, 0, 0),  # 43: hurt knockback
-        ("victory",      41, 0, 0),  # 44: act clear victory
-        ("death",        21, 0, 0),  # 45: death shock
+        ("peelout_0",     5,  0, 0),  # 21: top-speed peel-out / figure-8 run 0
+        ("peelout_1",     5,  0, 1),  # 22: top-speed peel-out / figure-8 run 1
+        ("peelout_2",     5,  0, 2),  # 23: top-speed peel-out / figure-8 run 2
+        ("peelout_3",     5,  0, 3),  # 24: top-speed peel-out / figure-8 run 3
+        ("idle_excl",     1,  0, 2),  # 25: impatient idle '!' alert pop
+        ("idle_tap0",     1,  0, 3),  # 26: impatient idle foot tap 0
+        ("idle_tap1",     1,  0, 5),  # 27: impatient idle foot tap 1
+        ("crouch",        3,  0, 2),  # 28: full low crouch
+        ("lookup",        2,  0, 2),  # 29: look up with raised fist
+        ("spindash_0",   18,  0, 0),  # 30: authentic squashed spindash rev 0
+        ("spindash_1",   18,  0, 2),  # 31: authentic squashed spindash rev 1
+        ("somersault_0", 51,  0, 0),  # 32: ground somersault roll 0
+        ("somersault_1", 51,  0, 1),  # 33: ground somersault roll 1
+        ("slide_0",      53,  0, 0),  # 34: ground fast slide kick 0
+        ("slide_1",      53,  0, 1),  # 35: ground fast slide kick 1
+        ("airdash_0",    52,  0, 0),  # 36: forward air-dash lunge 0
+        ("airdash_1",    52,  0, 1),  # 37: forward air-dash lunge 1
+        ("instashield_0",55,  0, 0),  # 38: mid-air insta-shield spin slash 0
+        ("instashield_1",55,  0, 1),  # 39: mid-air insta-shield spin slash 1
+        ("skid_0",        7,  0, 0),  # 40: authentic brake/skid 0
+        ("skid_1",        7,  0, 1),  # 41: authentic brake/skid 1
+        ("spring_up_0",  10,  0, 0),  # 42: vertical spring launch up 0
+        ("spring_up_1",  10,  0, 2),  # 43: vertical spring launch up 1
+        ("spring_flip_0",11,  0, 0),  # 44: mid-air spring/ramp flip 0
+        ("spring_flip_1",11,  0, 1),  # 45: mid-air spring/ramp flip 1
+        ("spring_flip_2",11,  0, 2),  # 46: mid-air spring/ramp flip 2
+        ("spring_flip_3",11,  0, 3),  # 47: mid-air spring/ramp flip 3
+        ("spring_spin_0",25,  0, 0),  # 48: 360-deg spring twirl 0
+        ("spring_spin_1",25,  0, 1),  # 49: 360-deg spring twirl 1
+        ("spring_spin_2",25,  0, 2),  # 50: 360-deg spring twirl 2
+        ("spring_spin_3",25,  0, 3),  # 51: 360-deg spring twirl 3
+        ("air_fall_0",    9,  0, 1),  # 52: authentic air fall 0
+        ("air_fall_1",    9,  0, 2),  # 53: authentic air fall 1
+        ("grind_0",      44,  0, 0),  # 54: grind rail 0
+        ("grind_1",      44,  0, 1),  # 55: grind rail 1
+        ("balance_fwd0", 13,  0, 1),  # 56: forward edge balance 0
+        ("balance_fwd1", 13,  0, 2),  # 57: forward edge balance 1
+        ("balance_bwd0", 14,  0, 1),  # 58: backward edge balance 0
+        ("balance_bwd1", 14,  0, 2),  # 59: backward edge balance 1
+        ("push_0",       12,  0, 1),  # 60: authentic wall push 0
+        ("push_1",       12,  0, 3),  # 61: authentic wall push 1
+        ("hurt_0",       19,  0, 0),  # 62: hurt knockback 0
+        ("hurt_1",       19,  0, 1),  # 63: hurt knockback 1
+        ("victory_0",    41,  0, 0),  # 64: act clear victory 0
+        ("victory_1",    41,  0, 1),  # 65: act clear victory 1
+        ("death",        21,  0, 0),  # 66: death shock
     ]
     for name, aid, var, fi in extra_sonic_spec:
         sgrid, _spal = decode_sonicn_oam_sprite(app, app_code_off, chr4, aid, var, fi)
@@ -1334,17 +1361,30 @@ def main() -> int:
     assert boss_total_cells <= 24, f"Boss 1 total cells {boss_total_cells} exceeds strict K2GE 64-sprite budget (24)!"
     print(f"[extract] Phase 5 Boss 1 (Egg Hammer Tank II): {boss_total_cells} total cells across 4 parts")
 
-    # 2nd animation frames for Zone 1 badniks + real retail NGHZ floating platforms/bounce blocks (OBJ_SPR 22..30)
+    # 2nd animation frames for Zone 1 badniks + animated stage objects/gimmicks (OBJ_SPR 22..43)
     extra_obj_specs = [
-        ("buzzer_1",     403, 0, 1,  7, "center", 24, 16),  # 22
-        ("gamigami_1",   404, 0, 2,  6, "bottom", 24, 16),  # 23
-        ("rhinotank_1",  405, 0, 1,  8, "bottom", 24, 16),  # 24
-        ("kerokero_1",   406, 0, 2,  9, "bottom", 16, 16),  # 25
-        ("platform",     463, 0, 0, 13, "center", 32, 16),  # 26: SA1_ANIM_PLATFORM_HORZ_1
-        ("bounce_block", 462, 0, 0, 14, "center", 24, 16),  # 27: SA1_ANIM_BOUNCE_BLOCK_1
-        ("crumble",      462, 1, 0, 13, "center", 24, 16),  # 28: NGHZ crumbling block
-        ("trampoline",   461, 0, 0,  4, "bottom", 32, 16),  # 29: NGHZ trampoline
-        ("kiki_1",       401, 0, 1,  6, "bottom", 20, 20),  # 30: Kiki 2nd frame
+        ("buzzer_1",         403, 0, 1,  7, "center", 24, 16),  # 22
+        ("gamigami_1",       404, 0, 2,  6, "bottom", 24, 16),  # 23
+        ("rhinotank_1",      405, 0, 1,  8, "bottom", 24, 16),  # 24
+        ("kerokero_1",       406, 0, 2,  9, "bottom", 16, 16),  # 25
+        ("platform",         463, 0, 0, 13, "center", 32, 16),  # 26: SA1_ANIM_PLATFORM_HORZ_1
+        ("bounce_block",     462, 0, 0, 14, "center", 24, 16),  # 27: SA1_ANIM_BOUNCE_BLOCK_1
+        ("crumble",          462, 1, 0, 13, "center", 24, 16),  # 28: NGHZ crumbling block
+        ("trampoline",       461, 0, 0,  4, "bottom", 32, 16),  # 29: NGHZ trampoline idle
+        ("kiki_1",           401, 0, 1,  6, "bottom", 20, 20),  # 30: Kiki throw frame
+        ("spring_up_ext",    455, 1, 2,  4, "bottom", 16, 24),  # 31: Spring Up extended boing
+        ("spring_right_ext", 455, 3, 0,  4, "center", 24, 16),  # 32: Spring Right/Left extended
+        ("spring_diag_ext",  455, 5, 0,  4, "bottom", 20, 20),  # 33: Diagonal Spring extended
+        ("checkpoint_on0",   452, 2, 0,  4, "bottom", 16, 24),  # 34: Activated Checkpoint blue orb
+        ("checkpoint_on1",   452, 2, 1,  2, "bottom", 16, 24),  # 35: Activated Checkpoint bright flash
+        ("goal_spin1",       453, 1, 1,  2, "bottom", 16, 32),  # 36: Goal Signpost spinning narrow
+        ("goal_spin2",       453, 1, 2,  2, "bottom",  8, 32),  # 37: Goal Signpost spinning edge
+        ("booster_1",        471, 0, 1,  2, "bottom", 24,  8),  # 38: Booster animated roller 1
+        ("booster_2",        471, 0, 2,  2, "bottom", 24,  8),  # 39: Booster animated roller 2
+        ("trampoline_1",     461, 1, 1,  4, "bottom", 32, 16),  # 40: Stretched/flexed trampoline
+        ("explosion_1",      402, 0, 1,  8, "center", 16, 16),  # 41: Badnik explosion frame 1
+        ("explosion_2",      402, 0, 2,  8, "center", 16, 16),  # 42: Badnik explosion frame 2
+        ("explosion_3",      402, 0, 3,  8, "center", 16, 16),  # 43: Badnik explosion frame 3
     ]
     for oname, aid, var, fi, pal_slot, anchor, dw, dh in extra_obj_specs:
         ogrid, opal16 = decode_sonicn_oam_sprite(app, app_code_off, chr4, aid, var, fi)
@@ -1359,7 +1399,7 @@ def main() -> int:
             obj_cell_dy.append(cell["dy"])
             obj_cell_pal.append(cell["pal"])
             obj_tile_words.extend(cell["words"])
-    assert len(obj_frames) <= 32, f"Object sprite count {len(obj_frames)} exceeds 32-bit seen_mask!"
+    assert len(obj_frames) <= 64, f"Object sprite count {len(obj_frames)} exceeds 64-entry seen_flag!"
 
     assert max_sonic_cells <= 32, f"Sonic dual-layer sprite count {max_sonic_cells} exceeds 32-tile slot!"
     assert max_sonic_per_scanline <= 16, f"Sonic per-scanline sprites {max_sonic_per_scanline} exceeds 16!"
@@ -1587,6 +1627,19 @@ extern const sn_u16 g_nghz1_ring_spawn_y[{len(ring_y_u16)}];
 #define OBJ_SPR_CRUMBLE         28u
 #define OBJ_SPR_TRAMPOLINE      29u
 #define OBJ_SPR_KIKI_1          30u
+#define OBJ_SPR_SPRING_UP_EXT   31u
+#define OBJ_SPR_SPRING_RIGHT_EXT 32u
+#define OBJ_SPR_SPRING_DIAG_EXT 33u
+#define OBJ_SPR_CHECKPOINT_ON0  34u
+#define OBJ_SPR_CHECKPOINT_ON1  35u
+#define OBJ_SPR_GOAL_SPIN1      36u
+#define OBJ_SPR_GOAL_SPIN2      37u
+#define OBJ_SPR_BOOSTER_1       38u
+#define OBJ_SPR_BOOSTER_2       39u
+#define OBJ_SPR_TRAMPOLINE_1    40u
+#define OBJ_SPR_EXPLOSION_1     41u
+#define OBJ_SPR_EXPLOSION_2     42u
+#define OBJ_SPR_EXPLOSION_3     43u
 
 extern const sn_u16 g_nghz1_ia_x[{len(ia_x_u16)}];
 extern const sn_u16 g_nghz1_ia_y[{len(ia_y_u16)}];

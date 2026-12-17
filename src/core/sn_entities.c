@@ -29,6 +29,9 @@ static sn_u16 bsearch_x(const sn_u16 *xs, sn_u16 count, sn_s16 target_x) {
 void sn_entities_begin_frame(SnEntityWorld *w) {
     w->draw_count = 0u;
     w->prio_draw_count = 0u;
+    w->anim_ia_idx = 0xFFu;
+    w->anim_ia_timer = 0u;
+    w->goal_spin_timer = 0u;
 }
 
 void sn_entities_mark_prio_end(SnEntityWorld *w) {
@@ -91,6 +94,9 @@ void sn_entities_init(SnEntityWorld *w, const SnActDesc *act) {
     for (i = 0u; i < 24u; ++i)                   w->checkpoint_hit[i] = 0u;
     w->draw_count = 0u;
     w->prio_draw_count = 0u;
+    w->anim_ia_idx = 0xFFu;
+    w->anim_ia_timer = 0u;
+    w->goal_spin_timer = 0u;
 }
 
 void sn_entities_spawn_scatter(SnEntityWorld *w, sn_s16 wx, sn_s16 wy, sn_u8 count) {
@@ -175,6 +181,16 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_ti
     sn_u16 idx = bsearch_x(act->ia_x, act->ia_count, (sn_s16)(min_x - 256));
     sn_u8  stood_on_any = 0u;
     sn_u8  pi;
+    sn_u8  boost_spr;
+
+    if (w->anim_ia_timer > 0u) w->anim_ia_timer--;
+    if (w->goal_spin_timer > 0u) w->goal_spin_timer--;
+    {
+        sn_u8 bt = (sn_u8)((anim_tick >> 2) & 3u);
+        if (bt == 1u) boost_spr = OBJ_SPR_BOOSTER_1;
+        else if (bt == 2u) boost_spr = OBJ_SPR_BOOSTER_2;
+        else boost_spr = OBJ_SPR_BOOSTER;
+    }
 
     /* Reset dynamic falling/crumbling platforms once scrolled far off-screen */
     for (pi = 0u; pi < SN_MAX_PLATS; ++pi) {
@@ -241,7 +257,6 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_ti
 
             case SN_IA_SPRING_UP:
             case SN_IA_SPECIAL_SPRING:
-                if (on_screen) sn_entities_add_draw(w, ix, iy, OBJ_SPR_SPRING_UP, 0u);
                 if (dx >= -14 && dx <= 14 && dy >= -22 && dy <= 10) {
                     sn_s16 acc = (itype == SN_IA_SPECIAL_SPRING)
                         ? 0x0A80
@@ -250,17 +265,23 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_ti
                     p->in_air = 1u;
                     p->jumping = 0u;
                     p->on_platform = 0u;
-                    p->spring_state = ((act->ia_d0[idx] & 1) != 0) ? 2u : 1u;
+                    p->spring_state = (itype == SN_IA_SPECIAL_SPRING || (act->ia_d0[idx] & 1) != 0) ? 2u : 1u;
                     p->rolling = 0u;
                     p->grinding = 0u;
                     p->rotation = 0u;
                     p->ground_mode = 0u;
+                    w->anim_ia_idx = (sn_u8)idx;
+                    w->anim_ia_timer = 14u;
                     sn_sfx_play(SN_SFX_SPRING);
+                }
+                if (on_screen) {
+                    sn_u8 ext = (sn_u8)(w->anim_ia_idx == (sn_u8)idx &&
+                        (w->anim_ia_timer >= 7u || (w->anim_ia_timer >= 2u && w->anim_ia_timer <= 4u)));
+                    sn_entities_add_draw(w, ix, iy, ext ? OBJ_SPR_SPRING_UP_EXT : OBJ_SPR_SPRING_UP, 0u);
                 }
                 break;
 
             case SN_IA_SPRING_DOWN:
-                if (on_screen) sn_entities_add_draw(w, ix, iy, OBJ_SPR_SPRING_UP, 0u);
                 if (dx >= -14 && dx <= 14 && dy >= -8 && dy <= 22) {
                     sn_s16 acc = spring_accel(act->ia_d0[idx], act->ia_d1[idx]);
                     p->qSpeedAirY = acc;
@@ -271,37 +292,55 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_ti
                     p->rolling = 0u;
                     p->rotation = 0u;
                     p->ground_mode = 0u;
+                    w->anim_ia_idx = (sn_u8)idx;
+                    w->anim_ia_timer = 14u;
                     sn_sfx_play(SN_SFX_SPRING);
+                }
+                if (on_screen) {
+                    sn_u8 ext = (sn_u8)(w->anim_ia_idx == (sn_u8)idx &&
+                        (w->anim_ia_timer >= 7u || (w->anim_ia_timer >= 2u && w->anim_ia_timer <= 4u)));
+                    sn_entities_add_draw(w, ix, iy, ext ? OBJ_SPR_SPRING_UP_EXT : OBJ_SPR_SPRING_UP, 0u);
                 }
                 break;
 
             case SN_IA_SPRING_RIGHT:
-                if (on_screen) sn_entities_add_draw(w, ix, iy, OBJ_SPR_SPRING_RIGHT, 0u);
                 if (dx >= -14 && dx <= 18 && dy >= -18 && dy <= 18) {
                     sn_s16 acc = spring_accel(act->ia_d0[idx], act->ia_d1[idx]);
                     p->qSpeedGround = acc;
                     p->qSpeedAirX = acc;
                     p->facing_left = 0u;
                     p->control_lock = 16u;
+                    w->anim_ia_idx = (sn_u8)idx;
+                    w->anim_ia_timer = 14u;
                     sn_sfx_play(SN_SFX_SPRING);
+                }
+                if (on_screen) {
+                    sn_u8 ext = (sn_u8)(w->anim_ia_idx == (sn_u8)idx &&
+                        (w->anim_ia_timer >= 7u || (w->anim_ia_timer >= 2u && w->anim_ia_timer <= 4u)));
+                    sn_entities_add_draw(w, ix, iy, ext ? OBJ_SPR_SPRING_RIGHT_EXT : OBJ_SPR_SPRING_RIGHT, 0u);
                 }
                 break;
 
             case SN_IA_SPRING_LEFT:
-                if (on_screen) sn_entities_add_draw(w, ix, iy, OBJ_SPR_SPRING_RIGHT, 1u);
                 if (dx >= -18 && dx <= 14 && dy >= -18 && dy <= 18) {
                     sn_s16 acc = spring_accel(act->ia_d0[idx], act->ia_d1[idx]);
                     p->qSpeedGround = (sn_s16)(-acc);
                     p->qSpeedAirX = (sn_s16)(-acc);
                     p->facing_left = 1u;
                     p->control_lock = 16u;
+                    w->anim_ia_idx = (sn_u8)idx;
+                    w->anim_ia_timer = 14u;
                     sn_sfx_play(SN_SFX_SPRING);
+                }
+                if (on_screen) {
+                    sn_u8 ext = (sn_u8)(w->anim_ia_idx == (sn_u8)idx &&
+                        (w->anim_ia_timer >= 7u || (w->anim_ia_timer >= 2u && w->anim_ia_timer <= 4u)));
+                    sn_entities_add_draw(w, ix, iy, ext ? OBJ_SPR_SPRING_RIGHT_EXT : OBJ_SPR_SPRING_RIGHT, 1u);
                 }
                 break;
 
             case SN_IA_SPRING_BIG_UPRIGHT:
             case SN_IA_SPRING_SMALL_UPRIGHT:
-                if (on_screen) sn_entities_add_draw(w, ix, iy, OBJ_SPR_SPRING_DIAG, 0u);
                 if (dx >= -16 && dx <= 16 && dy >= -20 && dy <= 12) {
                     sn_s16 acc = spring_accel(act->ia_d0[idx], act->ia_d1[idx]);
                     if (itype == SN_IA_SPRING_SMALL_UPRIGHT) {
@@ -312,18 +351,24 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_ti
                     p->in_air = 1u;
                     p->jumping = 0u;
                     p->on_platform = 0u;
-                    p->spring_state = ((act->ia_d0[idx] & 1) != 0) ? 2u : 1u;
+                    p->spring_state = 3u;
                     p->rolling = 0u;
                     p->facing_left = 0u;
                     p->rotation = 0u;
                     p->ground_mode = 0u;
+                    w->anim_ia_idx = (sn_u8)idx;
+                    w->anim_ia_timer = 14u;
                     sn_sfx_play(SN_SFX_SPRING);
+                }
+                if (on_screen) {
+                    sn_u8 ext = (sn_u8)(w->anim_ia_idx == (sn_u8)idx &&
+                        (w->anim_ia_timer >= 7u || (w->anim_ia_timer >= 2u && w->anim_ia_timer <= 4u)));
+                    sn_entities_add_draw(w, ix, iy, ext ? OBJ_SPR_SPRING_DIAG_EXT : OBJ_SPR_SPRING_DIAG, 0u);
                 }
                 break;
 
             case SN_IA_SPRING_BIG_UPLEFT:
             case SN_IA_SPRING_SMALL_UPLEFT:
-                if (on_screen) sn_entities_add_draw(w, ix, iy, OBJ_SPR_SPRING_DIAG, 1u);
                 if (dx >= -16 && dx <= 16 && dy >= -20 && dy <= 12) {
                     sn_s16 acc = spring_accel(act->ia_d0[idx], act->ia_d1[idx]);
                     if (itype == SN_IA_SPRING_SMALL_UPLEFT) {
@@ -334,19 +379,26 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_ti
                     p->in_air = 1u;
                     p->jumping = 0u;
                     p->on_platform = 0u;
-                    p->spring_state = ((act->ia_d0[idx] & 1) != 0) ? 2u : 1u;
+                    p->spring_state = 3u;
                     p->rolling = 0u;
                     p->facing_left = 1u;
                     p->rotation = 0u;
                     p->ground_mode = 0u;
+                    w->anim_ia_idx = (sn_u8)idx;
+                    w->anim_ia_timer = 14u;
                     sn_sfx_play(SN_SFX_SPRING);
+                }
+                if (on_screen) {
+                    sn_u8 ext = (sn_u8)(w->anim_ia_idx == (sn_u8)idx &&
+                        (w->anim_ia_timer >= 7u || (w->anim_ia_timer >= 2u && w->anim_ia_timer <= 4u)));
+                    sn_entities_add_draw(w, ix, iy, ext ? OBJ_SPR_SPRING_DIAG_EXT : OBJ_SPR_SPRING_DIAG, 1u);
                 }
                 break;
 
             case SN_IA_BOOSTER:
             case SN_IA_BOOSTER_SLIGHT_RIGHT:
                 if (on_screen) {
-                    sn_entities_add_draw(w, ix, iy, OBJ_SPR_BOOSTER, 0u);
+                    sn_entities_add_draw(w, ix, iy, boost_spr, 0u);
                 }
                 if (dx >= -18 && dx <= 18 && dy >= -16 && dy <= 12) {
                     if (p->qSpeedGround < 0x0780) {
@@ -359,7 +411,7 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_ti
                 break;
 
             case SN_IA_BOOSTER_SLIGHT_LEFT:
-                if (on_screen) sn_entities_add_draw(w, ix, iy, OBJ_SPR_BOOSTER, 1u);
+                if (on_screen) sn_entities_add_draw(w, ix, iy, boost_spr, 1u);
                 if (dx >= -18 && dx <= 18 && dy >= -16 && dy <= 12) {
                     if (p->qSpeedGround > -0x0780) {
                         p->qSpeedGround = -0x0780;
@@ -382,12 +434,13 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_ti
             }
 
             case SN_IA_MINILOOP_START_BOOST: {
-                /* Exact retail sa1/mini_loop.c: boost grounded speed to +Q(9.0) */
+                /* Exact retail sa1/mini_loop.c: boost grounded floor entry speed to +Q(9.0) */
                 sn_s16 bl = (sn_s16)(ix + (sn_s16)act->ia_d0[idx] * 8);
                 sn_s16 bt = (sn_s16)(iy + (sn_s16)act->ia_d1[idx] * 8);
                 sn_s16 br = (sn_s16)(bl + (sn_s16)act->ia_d2[idx] * 8);
                 sn_s16 bb = (sn_s16)(bt + (sn_s16)act->ia_d3[idx] * 8);
-                if (px >= bl && px <= br && py >= bt && py <= bb && !p->in_air) {
+                if (px >= bl && px <= br && py >= bt && py <= bb &&
+                    !p->in_air && p->ground_mode == 0u && p->qSpeedGround >= 0) {
                     p->qSpeedGround = 0x0900;
                     p->rolling = 1u;
                 }
@@ -395,29 +448,31 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_ti
             }
 
             case SN_IA_MINILOOP_EXIT: {
-                /* Exact retail sa1/mini_loop.c: exit velocity -Q(7.25) */
+                /* Keep strong clockwise exit speed (-Q(8.0)) through bottom/left exit wall */
                 sn_s16 bl = (sn_s16)(ix + (sn_s16)act->ia_d0[idx] * 8);
                 sn_s16 bt = (sn_s16)(iy + (sn_s16)act->ia_d1[idx] * 8);
                 sn_s16 br = (sn_s16)(bl + (sn_s16)act->ia_d2[idx] * 8);
                 sn_s16 bb = (sn_s16)(bt + (sn_s16)act->ia_d3[idx] * 8);
-                if (px >= bl && px <= br && py >= bt && py <= bb && !p->in_air && p->ground_mode == 2u) {
-                    p->qSpeedGround = -0x0740;
+                if (px >= bl && px <= br && py >= bt && py <= bb && !p->in_air &&
+                    (p->ground_mode == 0u || p->ground_mode == 1u) && p->qSpeedGround < 0) {
+                    if (p->qSpeedGround > -0x0800) {
+                        p->qSpeedGround = -0x0800;
+                    }
                 }
                 break;
             }
 
             case SN_IA_MINILOOP_ENTRANCE: {
-                /* Exact retail sa1/mini_loop.c: flip onto ceiling angle 0x80 */
+                /* Flip entering floor runner onto ceiling (0x80) clockwise around mini-loop */
                 sn_s16 bl = (sn_s16)(ix + (sn_s16)act->ia_d0[idx] * 8);
                 sn_s16 bt = (sn_s16)(iy + (sn_s16)act->ia_d1[idx] * 8);
                 sn_s16 br = (sn_s16)(bl + (sn_s16)act->ia_d2[idx] * 8);
                 sn_s16 bb = (sn_s16)(bt + (sn_s16)act->ia_d3[idx] * 8);
-                if (px >= bl && px <= br && py >= bt && py <= bb && !p->in_air) {
-                    if (p->ground_mode != 2u) {
-                        p->rotation = 0x80u;
-                        p->ground_mode = 2u;
-                        p->qSpeedGround = (sn_s16)(-p->qSpeedGround);
-                    }
+                if (px >= bl && px <= br && py >= bt && py <= bb &&
+                    !p->in_air && p->ground_mode == 0u && p->qSpeedGround > 0) {
+                    p->rotation = 0x80u;
+                    p->ground_mode = 2u;
+                    p->qSpeedGround = (sn_s16)(-p->qSpeedGround);
                 }
                 break;
             }
@@ -454,7 +509,11 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_ti
             }
 
             case SN_IA_TRAMPOLINE:
-                if (on_screen) sn_entities_add_draw(w, ix, iy, OBJ_SPR_TRAMPOLINE, 0u);
+                if (on_screen) {
+                    sn_u8 tspr = (w->anim_ia_timer > 0u && w->anim_ia_idx == (sn_u8)idx)
+                        ? OBJ_SPR_TRAMPOLINE_1 : OBJ_SPR_TRAMPOLINE;
+                    sn_entities_add_draw(w, ix, iy, tspr, 0u);
+                }
                 if (dx >= -18 && dx <= 18 && dy >= -22 && dy <= 8 && (!p->in_air || p->qSpeedAirY >= 0)) {
                     p->qSpeedAirY = -0x0740;
                     p->in_air = 1u;
@@ -464,23 +523,35 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_ti
                     p->rolling = 0u;
                     p->rotation = 0u;
                     p->ground_mode = 0u;
+                    w->anim_ia_idx = (sn_u8)idx;
+                    w->anim_ia_timer = 14u;
                     sn_sfx_play(SN_SFX_SPRING);
                 }
                 break;
 
             case SN_IA_BOUNCE_BLOCK:
-                /* Real retail Zone 1 floating bounce block (SA1_ANIM_BOUNCE_BLOCK_1) */
-                if (on_screen) sn_entities_add_draw(w, ix, iy, OBJ_SPR_BOUNCE_BLOCK, 0u);
+                /* Real retail Zone 1 floating bounce block (SA1_ANIM_BOUNCE_BLOCK_1) with recoil */
+                if (on_screen) {
+                    sn_s16 by = iy;
+                    if (w->anim_ia_timer > 0u && w->anim_ia_idx == (sn_u8)idx) {
+                        if (w->anim_ia_timer > 9u) by = (sn_s16)(iy + 3);
+                        else if (w->anim_ia_timer > 4u) by = (sn_s16)(iy - 2);
+                        else by = (sn_s16)(iy + 1);
+                    }
+                    sn_entities_add_draw(w, ix, by, OBJ_SPR_BOUNCE_BLOCK, 0u);
+                }
                 if (dx >= -16 && dx <= 16 && dy >= -24 && dy <= 4 && (!p->in_air || p->qSpeedAirY >= 0)) {
                     p->qWorldY = SN_Q(iy - 22);
                     p->qSpeedAirY = -0x0580;
                     p->in_air = 1u;
                     p->jumping = 0u;
                     p->on_platform = 0u;
-                    p->spring_state = 1u;
+                    p->spring_state = 3u;
                     p->rolling = 0u;
                     p->rotation = 0u;
                     p->ground_mode = 0u;
+                    w->anim_ia_idx = (sn_u8)idx;
+                    w->anim_ia_timer = 14u;
                     sn_sfx_play(SN_SFX_SPRING);
                 }
                 break;
@@ -492,7 +563,7 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_ti
                     p->in_air = 1u;
                     p->jumping = 0u;
                     p->on_platform = 0u;
-                    p->spring_state = 1u;
+                    p->spring_state = 3u;
                     p->rotation = 0u;
                     p->ground_mode = 0u;
                     sn_sfx_play(SN_SFX_SPRING);
@@ -518,7 +589,7 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_ti
                         bx = (sn_s16)(bx + 32);
                     }
                 }
-                if (px >= bl && px <= br && dy >= -24 && dy <= -2 && (!p->in_air || p->qSpeedAirY >= 0)) {
+                if (px >= bl && px <= br && dy >= -26 && dy <= 4 && (!p->in_air || p->qSpeedAirY >= 0)) {
                     p->qWorldY = SN_Q(iy - 22);
                     if (p->in_air) {
                         p->qSpeedGround = p->qSpeedAirX;
@@ -544,10 +615,12 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_ti
                 sn_s16 ox = 0;
                 sn_s16 oy = 0;
                 sn_s16 pox = 0;
+                sn_s16 poy = 0;
                 sn_s16 cur_x;
                 sn_s16 cur_y;
                 sn_s16 pdx;
                 sn_s16 pdy;
+                sn_s16 prev_pdy;
                 if (u2 > u3 && u2 > 2u) {
                     sn_s16 amp = (sn_s16)((sn_u16)u2 << 2);
                     sn_u8  ang = (sn_u8)(anim_tick << 1);
@@ -557,7 +630,9 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_ti
                 } else if (u3 > 2u) {
                     sn_s16 amp = (sn_s16)((sn_u16)u3 << 2);
                     sn_u8  ang = (sn_u8)(anim_tick << 1);
+                    sn_u8  pang = (sn_u8)((sn_u8)(anim_tick - 1u) << 1);
                     oy = (sn_s16)(((sn_s32)amp * SN_SIN_24_8(ang)) >> 8);
+                    poy = (sn_s16)(((sn_s32)amp * SN_SIN_24_8(pang)) >> 8);
                 }
                 cur_x = (sn_s16)(ix + ox);
                 cur_y = (sn_s16)(iy + oy);
@@ -566,7 +641,9 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_ti
                 }
                 pdx = (sn_s16)(px - cur_x);
                 pdy = (sn_s16)(py - cur_y);
-                if ((!p->in_air || p->qSpeedAirY >= 0) && pdx >= -20 && pdx <= 20 && pdy >= -26 && pdy <= -4) {
+                prev_pdy = (sn_s16)(py - (iy + poy));
+                if ((!p->in_air || p->qSpeedAirY >= 0) && pdx >= -22 && pdx <= 22 &&
+                    ((pdy >= -28 && pdy <= 2) || (p->on_platform && prev_pdy >= -28 && prev_pdy <= 2))) {
                     p->qWorldX += SN_Q(ox - pox);
                     p->qWorldY = SN_Q(cur_y - 22);
                     if (p->in_air) {
@@ -620,7 +697,7 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_ti
                     sn_entities_add_draw(w, draw_x, cur_y, spr, 0u);
                 }
                 pdy = (sn_s16)(py - cur_y);
-                if (solid && (!p->in_air || p->qSpeedAirY >= 0) && dx >= -18 && dx <= 18 && pdy >= -26 && pdy <= -4) {
+                if (solid && (!p->in_air || p->qSpeedAirY >= 0) && dx >= -20 && dx <= 20 && pdy >= -28 && pdy <= 2) {
                     p->qWorldY = SN_Q(cur_y - 22);
                     if (p->in_air) {
                         p->qSpeedGround = p->qSpeedAirX;
@@ -716,12 +793,14 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_ti
                 }
                 break;
 
-            case SN_IA_CHECKPOINT:
-                if (on_screen) sn_entities_add_draw(w, ix, iy, OBJ_SPR_CHECKPOINT, 0u);
-                if (dx >= -12 && dx <= 12 && dy >= -36 && dy <= 10 && (idx >> 3) < 24u) {
+            case SN_IA_CHECKPOINT: {
+                sn_u8 cp_hit = 0u;
+                if ((idx >> 3) < 24u) {
                     sn_u8 mask = (sn_u8)(1u << (idx & 7u));
-                    if (!(w->checkpoint_hit[idx >> 3] & mask)) {
+                    cp_hit = (sn_u8)((w->checkpoint_hit[idx >> 3] & mask) != 0u);
+                    if (dx >= -12 && dx <= 12 && dy >= -36 && dy <= 10 && !cp_hit) {
                         w->checkpoint_hit[idx >> 3] |= mask;
+                        cp_hit = 1u;
                         p->respawn_x = ix;
                         p->respawn_y = iy - 16;
                         p->respawn_layer = p->layer;
@@ -729,7 +808,15 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_ti
                         sn_sfx_play(SN_SFX_CHECKPOINT);
                     }
                 }
+                if (on_screen) {
+                    sn_u8 cspr = OBJ_SPR_CHECKPOINT;
+                    if (cp_hit) {
+                        cspr = (anim_tick & 8u) ? OBJ_SPR_CHECKPOINT_ON1 : OBJ_SPR_CHECKPOINT_ON0;
+                    }
+                    sn_entities_add_draw(w, ix, iy, cspr, 0u);
+                }
                 break;
+            }
 
             case SN_IA_STAGE_GOAL:
                 /* Boss acts clear on boss defeat, not by crossing an end-of-act goal marker */
@@ -738,10 +825,17 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_ti
                 }
                 /* Draw signpost once (strictly the bottom-most goal entity in the sorted column) */
                 if (on_screen && (idx + 1u == act->ia_count || act->ia_type[idx + 1u] != SN_IA_STAGE_GOAL)) {
-                    sn_entities_add_draw(w, ix, iy, OBJ_SPR_GOAL, 0u);
+                    sn_u8 gspr = OBJ_SPR_GOAL;
+                    if (w->goal_spin_timer > 0u) {
+                        sn_u8 ph = (sn_u8)((w->goal_spin_timer >> 2) & 3u);
+                        if (ph == 1u || ph == 3u) gspr = OBJ_SPR_GOAL_SPIN1;
+                        else if (ph == 2u) gspr = OBJ_SPR_GOAL_SPIN2;
+                    }
+                    sn_entities_add_draw(w, ix, iy, gspr, 0u);
                 }
                 if (!p->act_cleared && px >= ix) {
                     p->act_cleared = 1u;
+                    w->goal_spin_timer = 90u;
                     if (p->ring_count >= 50u) {
                         p->emerald_awarded = 1u;
                         p->emeralds_mask |= act->emerald_bit;
@@ -1124,11 +1218,19 @@ static void step_projs_scatter_particles(SnEntityWorld *w, SnPlayerState *p, SnT
         }
     }
 
-    /* Explosion / spark VFX particles */
+    /* Explosion / spark VFX particles (full 4-frame retail badnik pop animation) */
     for (i = 0u; i < SN_MAX_PARTICLES; ++i) {
         SnParticle *pt = &w->particles[i];
+        sn_u8 pspr;
         if (!pt->active) continue;
-        sn_entities_add_draw(w, pt->x, pt->y, pt->spr_id, 0u);
+        pspr = pt->spr_id;
+        if (pspr == OBJ_SPR_EXPLOSION) {
+            if (pt->timer > 12u) pspr = OBJ_SPR_EXPLOSION;
+            else if (pt->timer > 8u) pspr = OBJ_SPR_EXPLOSION_1;
+            else if (pt->timer > 4u) pspr = OBJ_SPR_EXPLOSION_2;
+            else pspr = OBJ_SPR_EXPLOSION_3;
+        }
+        sn_entities_add_draw(w, pt->x, pt->y, pspr, 0u);
         pt->timer--;
         if (pt->timer == 0u) {
             pt->active = 0u;

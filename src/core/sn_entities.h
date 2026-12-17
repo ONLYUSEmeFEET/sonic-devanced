@@ -151,6 +151,9 @@ typedef struct SnEntityWorld {
     sn_u8         item_broken[2];     /* up to 16 itemboxes */
     sn_u8         enemy_dead[4];      /* up to 32 enemies */
     sn_u8         checkpoint_hit[24]; /* up to 192 interactables */
+    sn_u8         anim_ia_idx;        /* last triggered spring/trampoline/bounce block IA index */
+    sn_u8         anim_ia_timer;      /* remaining boing/recoil animation frames */
+    sn_u8         goal_spin_timer;    /* remaining signpost spin frames after act clear */
 } SnEntityWorld;
 
 void sn_entities_init(SnEntityWorld *w, const SnActDesc *act);
