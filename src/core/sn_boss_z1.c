@@ -88,6 +88,7 @@ void sn_boss_z1_step(SnBossZ1 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
             b->timer = 30u;
             b->facing_left = 1u;
             update_hammer_pos(b);
+            sn_bgm_play(SN_BGM_BOSS_1);
         }
         return;
     }
@@ -95,6 +96,7 @@ void sn_boss_z1_step(SnBossZ1 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
     /* If Sonic died and respawned back at a checkpoint before the arena, reset the boss cleanly */
     if (b->state < SN_BOSS_EXPLODE && !p->cam_lock_active && px < (sn_s16)(act->boss_trigger_x - 64)) {
         sn_boss_z1_init(b, act);
+        sn_bgm_play(SN_BGM_NGHZ_2);
         return;
     }
 

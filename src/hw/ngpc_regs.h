@@ -27,6 +27,12 @@ typedef void __interrupt Isr(void);
 #define HW_WATCHDOG     (*(volatile u8 *)0x006F)
 #define WATCHDOG_CLEAR  0x4E
 
+/* Internal 8-bit timer registers (Timer 3 drives Z80 IM 1 60.000 Hz audio clock) */
+#define HW_TRUN         (*(volatile u8 *)0x0020)
+#define HW_TFFCR        (*(volatile u8 *)0x0025)
+#define HW_TREG3        (*(volatile u8 *)0x0027)
+#define HW_T23MOD       (*(volatile u8 *)0x0028)
+
 /* MicroDMA start vector registers */
 #define HW_DMA0V        (*(volatile u8 *)0x007C)
 #define HW_DMA1V        (*(volatile u8 *)0x007D)

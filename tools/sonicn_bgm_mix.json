@@ -1,0 +1,96 @@
+{
+  "_comment": "Per-track SonicN KCMA -> NGPC T6W28 channel role mapping and tuning for Zone 1",
+  "tracks": {
+    "title_fanfare": {
+      "file": "snd000.bin",
+      "song_id": 2,
+      "lead_chs": [2, 1, 5],
+      "harmony_chs": [3, 1, 5],
+      "bass_chs": [4],
+      "drum_chs": [0],
+      "ch_transpose": { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0 },
+      "lead_env": "brass",
+      "harmony_env": "pluck",
+      "bass_env": "bass",
+      "loop_fade_sec": 0
+    },
+    "nghz_act1": {
+      "file": "snd001.bin",
+      "song_id": 12,
+      "lead_chs": [7, 6, 2, 4],
+      "harmony_chs": [6, 4, 3, 5],
+      "bass_chs": [1],
+      "drum_chs": [0],
+      "ch_transpose": { "1": 12, "2": 12, "3": 0, "4": 0, "5": 0, "6": -12, "7": -24 },
+      "lead_env": "lead_bright",
+      "harmony_env": "steel_pluck",
+      "bass_env": "bass_punch",
+      "loop_fade_sec": 76
+    },
+    "nghz_act2": {
+      "file": "snd001.bin",
+      "song_id": 13,
+      "lead_chs": [2, 3, 4],
+      "harmony_chs": [4, 3],
+      "bass_chs": [1],
+      "drum_chs": [0],
+      "ch_transpose": { "1": 12, "2": 0, "3": -12, "4": 0 },
+      "lead_env": "lead_bright",
+      "harmony_env": "pluck",
+      "bass_env": "bass_punch",
+      "loop_fade_sec": 82
+    },
+    "boss_fight": {
+      "file": "snd001.bin",
+      "song_id": 29,
+      "lead_chs": [0, 8, 5, 3],
+      "harmony_chs": [3, 1, 7, 9],
+      "bass_chs": [2, 6],
+      "drum_chs": [4],
+      "ch_transpose": { "0": 0, "1": 0, "2": 0, "3": -12, "5": 0, "6": 12, "7": 0, "8": 0, "9": 0 },
+      "lead_env": "brass",
+      "harmony_env": "arp_sharp",
+      "bass_env": "bass_punch",
+      "loop_fade_sec": 56
+    },
+    "invincibility": {
+      "file": "snd001.bin",
+      "song_id": 28,
+      "lead_chs": [0, 5, 4],
+      "harmony_chs": [5, 4, 2],
+      "bass_chs": [1],
+      "drum_chs": [3],
+      "ch_transpose": { "0": 12, "1": 0, "2": 0, "4": 0, "5": 0 },
+      "lead_env": "lead_bright",
+      "harmony_env": "arp_sharp",
+      "bass_env": "bass_punch",
+      "loop_fade_sec": 22
+    },
+    "act_clear": {
+      "file": "snd001.bin",
+      "song_id": 33,
+      "lead_chs": [0],
+      "harmony_chs": [3, 1],
+      "bass_chs": [1],
+      "drum_chs": [9],
+      "ch_transpose": { "0": 12, "1": 0, "3": 0 },
+      "lead_env": "brass",
+      "harmony_env": "pluck",
+      "bass_env": "bass",
+      "loop_fade_sec": 0
+    },
+    "boss_clear": {
+      "file": "snd001.bin",
+      "song_id": 34,
+      "lead_chs": [1, 0],
+      "harmony_chs": [3, 0],
+      "bass_chs": [3],
+      "drum_chs": [9],
+      "ch_transpose": { "0": 0, "1": 12, "3": 0 },
+      "lead_env": "brass",
+      "harmony_env": "pluck",
+      "bass_env": "bass",
+      "loop_fade_sec": 0
+    }
+  }
+}

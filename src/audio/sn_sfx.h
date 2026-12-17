@@ -7,12 +7,22 @@
 extern "C" {
 #endif
 
-/* Audio is deferred to a dedicated post-parity phase; set to 1 to re-enable Z80 PSG SFX */
+/* True-Stereo Z80 T6W28 BGM + SFX Driver (Smart Hybrid SonicN KCMA port) */
 #ifndef SN_AUDIO_ENABLED
-#define SN_AUDIO_ENABLED 0
+#define SN_AUDIO_ENABLED 1
 #endif
 
-/* Phase 5 T6W28 PSG Sound Effects (SFX-only; BGM deferred to dedicated audio phase) */
+/* Zone 1 Smart Hybrid BGM tracks (matches build/gen_assets/zone1_audio_bank.h) */
+#define SN_BGM_NONE          0u
+#define SN_BGM_TITLE         1u
+#define SN_BGM_NGHZ_1        2u
+#define SN_BGM_NGHZ_2        3u
+#define SN_BGM_BOSS_1        4u
+#define SN_BGM_INVINC        5u
+#define SN_BGM_ACT_CLEAR     6u
+#define SN_BGM_BOSS_CLEAR    7u
+
+/* Resident Z80 T6W28 PSG Sound Effects (1..18) */
 #define SN_SFX_NONE          0u
 #define SN_SFX_JUMP          1u
 #define SN_SFX_ATTACK        2u
@@ -37,6 +47,10 @@ void sn_sfx_init(void);
 void sn_sfx_play(sn_u8 sfx_id);
 void sn_sfx_update(void);
 void sn_sfx_mute(void);
+
+void sn_bgm_play(sn_u8 bgm_id);
+void sn_bgm_stop(void);
+void sn_bgm_pause(sn_u8 paused);
 
 #ifdef __cplusplus
 }

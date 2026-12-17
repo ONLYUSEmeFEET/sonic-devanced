@@ -97,6 +97,7 @@ static void wait_vblank(void)
 static void enter_title(sn_u8 cursor)
 {
     g_state = STATE_TITLE;
+    sn_bgm_play(SN_BGM_TITLE);
     wait_vblank();
     k2ge_stream_clear_scr1();
     spr_render_hide_all();
@@ -121,6 +122,7 @@ static void start_act_at(sn_u8 act_index, sn_s16 spawn_x, sn_s16 spawn_y, sn_u16
     sn_boss_z1_step(&g_boss, &g_player, &g_world, g_cur_act);
     sn_entities_mark_prio_end(&g_world);
     sn_entities_step(&g_world, &g_player, &g_terrain, 0u);
+    sn_bgm_play((g_act_idx == SN_ACT_NGHZ_1) ? SN_BGM_NGHZ_1 : SN_BGM_NGHZ_2);
 
     /* Blank display window across full tilemap reset so VRAM writes never tear active scanlines */
     wait_vblank();
@@ -304,6 +306,7 @@ void main(void)
             if (pressed & PAD_OPTION) {
                 g_state = STATE_PLAYING;
                 sn_sfx_play(SN_SFX_MENU_SELECT);
+                sn_bgm_pause(0u);
                 wait_vblank();
                 ui_overlay_clear();
                 spr_render_invalidate_obj_cache();
@@ -316,6 +319,7 @@ void main(void)
                 sn_sfx_play(SN_SFX_MENU_SELECT);
                 if (menu_cursor == 0u) {
                     g_state = STATE_PLAYING;
+                    sn_bgm_pause(0u);
                     wait_vblank();
                     ui_overlay_clear();
                     spr_render_invalidate_obj_cache();
@@ -350,6 +354,7 @@ void main(void)
         if (pressed & PAD_OPTION) {
             g_state = STATE_PAUSED;
             menu_cursor = 0u;
+            sn_bgm_pause(1u);
             sn_sfx_play(SN_SFX_MENU_SELECT);
             wait_vblank();
             spr_render_hide_gameplay();
@@ -373,6 +378,7 @@ void main(void)
         if (g_player.act_cleared) {
             g_state = STATE_ACT_CLEAR;
             clear_lock = 30u;
+            sn_bgm_play((g_act_idx == SN_ACT_NGHZ_1) ? SN_BGM_ACT_CLEAR : SN_BGM_BOSS_CLEAR);
             save_progress_on_clear();
             wait_vblank();
             spr_render_hide_gameplay();

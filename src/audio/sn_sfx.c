@@ -8,355 +8,252 @@
 
 void sn_sfx_init(void) {
 #if !defined(SN_HOST_BUILD)
-    /* Keep Z80 cleanly halted while audio is deferred */
     HW_SOUNDCPU_CTRL = Z80_STOP;
 #endif
 }
 void sn_sfx_play(sn_u8 sfx_id) { (void)sfx_id; }
 void sn_sfx_update(void) { }
 void sn_sfx_mute(void) { }
+void sn_bgm_play(sn_u8 bgm_id) { (void)bgm_id; }
+void sn_bgm_stop(void) { }
+void sn_bgm_pause(sn_u8 paused) { (void)paused; }
 
-#else /* NGPC hardware Z80 + T6W28 PSG */
+#else /* NGPC Hardware: True-Stereo Z80 T6W28 BGM + SFX Driver */
 
 #include "../hw/ngpc_regs.h"
+#include "../../build/gen_assets/z80_stereo_drv.h"
+#include "../../build/gen_assets/zone1_audio_bank.h"
 
 /*
- * Minimal MIT-licensed Z80 polling driver (65 bytes, from NgpCraft_base_template).
- * Shared RAM (Z80 0x0003..0x0012 / Main CPU 0x7003..0x7012):
- *   0x7003 = command count (1..5), cleared to 0 by Z80 after flushing to T6W28
- *   0x7004 = 3-byte T6W28 packets written to both left (0x4001) and right (0x4000)
+ * Z80 Shared RAM Map (TLCS-900 view 0x7000..0x7FFF <-> Z80 0x0000..0x0FFF):
+ *   0x7000..0x77BF : True-Stereo Z80 driver + Note/Env/Pan LUTs
+ *   0x7800..0x79FF : Resident 18-SFX bank (346 / 512 B)
+ *   0x7A00..0x7DFF : 4 x 256 B page-aligned lock-free BGM ring buffers (Ch0..Ch3)
+ *   0x7E00         : VAR_TICK_CNT   (incremented by 60.000 Hz Timer 3 IM 1 ISR)
+ *   0x7E01         : VAR_BGM_ACTIVE (0=stopped/paused, 1=playing)
+ *   0x7E04..0x7E07 : VAR_RING_RD[4] (Z80 consumer read index 0..255)
+ *   0x7E08..0x7E0B : VAR_RING_WR[4] (TLCS-900 producer write index 0..255)
  */
-static const sn_u8 s_z80_psg_drv[65] = {
-    0xC3u, 0x13u, 0x00u,        /* jp 0x0013           */
-    0x00u,                      /* count               */
-    0x00u, 0x00u, 0x00u,        /* buf[0..2]           */
-    0x00u, 0x00u, 0x00u,        /* buf[3..5]           */
-    0x00u, 0x00u, 0x00u,        /* buf[6..8]           */
-    0x00u, 0x00u, 0x00u,        /* buf[9..11]          */
-    0x00u, 0x00u, 0x00u,        /* buf[12..14]         */
-    0xF3u,                      /* di                  */
-    0x31u, 0x00u, 0x10u,        /* ld sp, 0x1000       */
-    0x3Au, 0x03u, 0x00u,        /* ld a, (0x0003)      */
-    0xB7u,                      /* or a                */
-    0x28u, 0xFAu,               /* jr z, -6            */
-    0x47u,                      /* ld b, a             */
-    0x21u, 0x04u, 0x00u,        /* ld hl, 0x0004       */
-    0x7Eu,                      /* ld a, (hl)          */
-    0x32u, 0x01u, 0x40u,        /* ld (0x4001), a      */
-    0x32u, 0x00u, 0x40u,        /* ld (0x4000), a      */
-    0x23u,                      /* inc hl              */
-    0x7Eu,                      /* ld a, (hl)          */
-    0x32u, 0x01u, 0x40u,        /* ld (0x4001), a      */
-    0x32u, 0x00u, 0x40u,        /* ld (0x4000), a      */
-    0x23u,                      /* inc hl              */
-    0x7Eu,                      /* ld a, (hl)          */
-    0x32u, 0x01u, 0x40u,        /* ld (0x4001), a      */
-    0x32u, 0x00u, 0x40u,        /* ld (0x4000), a      */
-    0x23u,                      /* inc hl              */
-    0x10u, 0xE6u,               /* djnz -26            */
-    0xAFu,                      /* xor a               */
-    0x32u, 0x03u, 0x00u,        /* ld (0x0003), a      */
-    0x18u, 0xD6u                /* jr -42              */
-};
+#define Z80_SFX_ADDR       ((volatile u8 *)0x7800)
+#define Z80_RING_CH0       ((volatile u8 *)0x7A00)
+#define Z80_BGM_ACTIVE     (*(volatile u8 *)0x7E01)
+#define Z80_RING_RD        ((volatile u8 *)0x7E04)
+#define Z80_RING_WR        ((volatile u8 *)0x7E08)
 
-#define SN_SND_COUNT (*(volatile u8 *)0x7003)
-#define SN_SND_BUF   ((volatile u8 *)0x7004)
+#define Z80_CMD_BGM_STOP   0x80u
+#define Z80_CMD_BGM_START  0x81u
+#define Z80_CMD_BGM_PAUSE  0x82u
+#define Z80_CMD_BGM_RESUME 0x83u
+#define Z80_CMD_MUTE_ALL   0x84u
 
-/* T6W28 divider = 96000 / Hz (3072000 / (32 * n)) */
-typedef struct SnSfxVoice {
-    sn_u8  active;
-    sn_u8  timer;
-    sn_u16 div;
-    sn_s16 div_step;
-    sn_u8  attn;
-    sn_u8  decay_rate;
-    sn_u8  decay_cnt;
-    sn_u8  noise_cfg;
-    sn_u8  seq_kind;
-    sn_u8  seq_step;
-    sn_u8  dirty;
-} SnSfxVoice;
+/* BSS-only TLCS-900 stream cursors (zero .data, ~36 bytes total RAM!) */
+static sn_u8  s_audio_ready;
+static sn_u8  s_cur_bgm;
+static sn_u8  s_bgm_streaming;
+static sn_u8  s_ch_done[4];
+static sn_u16 s_ch_base[4];
+static sn_u16 s_ch_len[4];
+static sn_u16 s_ch_loop[4];
+static sn_u16 s_ch_pos[4];
 
-/* 0..2 = Tone channels 0..2, 3 = Noise channel (zero-initialized in BSS) */
-static SnSfxVoice s_voices[4];
-static sn_u8      s_ring_alt;
-static sn_u8      s_spindash_pitch;
-
-static void start_tone(sn_u8 ch, sn_u16 div, sn_s16 step, sn_u8 attn, sn_u8 dur, sn_u8 decay_rate, sn_u8 seq_kind) {
-    SnSfxVoice *v = &s_voices[ch];
-    v->active = 1u;
-    v->timer = dur;
-    v->div = div;
-    v->div_step = step;
-    v->attn = attn;
-    v->decay_rate = decay_rate;
-    v->decay_cnt = decay_rate;
-    v->noise_cfg = 0u;
-    v->seq_kind = seq_kind;
-    v->seq_step = 0u;
-    v->dirty = 1u;
+static void z80_send_cmd(sn_u8 cmd) {
+    HW_Z80_COMM = cmd;
+    HW_Z80_NMI = 1u;
 }
 
-static void start_noise(sn_u8 cfg, sn_u8 attn, sn_u8 dur, sn_u8 decay_rate) {
-    SnSfxVoice *v = &s_voices[3];
-    v->active = 1u;
-    v->timer = dur;
-    v->div = 0u;
-    v->div_step = 0;
-    v->attn = attn;
-    v->decay_rate = decay_rate;
-    v->decay_cnt = decay_rate;
-    v->noise_cfg = (sn_u8)(cfg & 7u);
-    v->seq_kind = 0u;
-    v->seq_step = 1u; /* trigger noise LFSR once on first frame */
-    v->dirty = 1u;
-}
+static void bgm_fill_channel(sn_u8 ch, sn_u8 count) {
+    volatile u8 *ring_base;
+    sn_u8 wr;
+    sn_u8 i;
+    sn_u16 base;
+    sn_u16 len;
+    sn_u16 loop_off;
+    sn_u16 pos;
 
-void sn_sfx_mute(void) {
-    sn_u8 ch;
-    for (ch = 0u; ch < 4u; ++ch) {
-        s_voices[ch].active = 0u;
-        s_voices[ch].timer = 0u;
-        s_voices[ch].attn = 15u;
-        s_voices[ch].dirty = 1u;
+    if (s_ch_done[ch]) {
+        return;
     }
+
+    ring_base = Z80_RING_CH0 + ((u16)ch << 8);
+    wr = Z80_RING_WR[ch];
+    base = s_ch_base[ch];
+    len = s_ch_len[ch];
+    loop_off = s_ch_loop[ch];
+    pos = s_ch_pos[ch];
+
+    for (i = 0u; i < count; ++i) {
+        sn_u8 b;
+        if (pos >= len) {
+            if (loop_off != 0xFFFFu && loop_off < len) {
+                pos = loop_off;
+            } else {
+                ring_base[wr] = 0x00u; /* OP_END for one-shot tracks */
+                wr = (sn_u8)(wr + 1u);
+                s_ch_done[ch] = 1u;
+                break;
+            }
+        }
+        b = g_z1_bgm_blob[(u16)(base + pos)];
+        pos++;
+        /* Never send trailing OP_END on looping channels; wrap immediately at loop_off */
+        if (b == 0x00u && loop_off != 0xFFFFu && pos >= len) {
+            pos = loop_off;
+            b = g_z1_bgm_blob[(u16)(base + pos)];
+            pos++;
+        }
+        ring_base[wr] = b;
+        wr = (sn_u8)(wr + 1u);
+    }
+
+    s_ch_pos[ch] = pos;
+    Z80_RING_WR[ch] = wr;
 }
 
 void sn_sfx_init(void) {
     sn_u16 i;
-    sn_u8  ch;
-    volatile u8 *ram = HW_Z80_RAM;
 
+    s_audio_ready = 0u;
+    s_cur_bgm = SN_BGM_NONE;
+    s_bgm_streaming = 0u;
+    for (i = 0u; i < 4u; ++i) {
+        s_ch_done[i] = 1u;
+        s_ch_base[i] = 0u;
+        s_ch_len[i] = 0u;
+        s_ch_loop[i] = 0xFFFFu;
+        s_ch_pos[i] = 0u;
+    }
+
+    /* 1. Halt Z80 cleanly before loading shared RAM */
     HW_SOUNDCPU_CTRL = Z80_STOP;
-    for (i = 0u; i < 65u; ++i) {
-        ram[i] = s_z80_psg_drv[i];
+
+    /* 2. Zero Z80 shared RAM (4 KB) so no stale state survives warm resets */
+    for (i = 0u; i < 4096u; ++i) {
+        HW_Z80_RAM[i] = 0u;
     }
-    SN_SND_COUNT = 0u;
+
+    /* 3. Upload True-Stereo Z80 T6W28 driver + LUTs (0x7000..0x77BA) */
+    for (i = 0u; i < Z80_STEREO_DRV_LEN; ++i) {
+        HW_Z80_RAM[i] = g_z80_stereo_drv[i];
+    }
+
+    /* 4. Upload resident 18-SFX PSG bank (0x7800..0x79FF) */
+    for (i = 0u; i < SN_Z80_SFX_LEN; ++i) {
+        Z80_SFX_ADDR[i] = g_z1_sfx_z80_blob[i];
+    }
+
+    /*
+     * 5. Configure Timer 3 -> exact 60.000 Hz Z80 IM 1 clock:
+     *    Prescaler T16 (t3.mode = 2 -> bits 3..2 = 10 -> 0x08) = 6,144,000 / 2048 = 3,000 Hz.
+     *    TREG3 = 25 -> 120.000 Hz compare -> TO3 flip-flop rising edges = 60.000 Hz exact!
+     *    Prescaler bit 7 in HW_TRUN is kept set (never stop prescaler!).
+     */
+    HW_T23MOD = (u8)((HW_T23MOD & 0x33u) | 0x08u);
+    HW_TFFCR  = (u8)((HW_TFFCR  & 0x0Fu) | 0xB0u);
+    HW_TREG3  = 25u;
+    HW_TRUN  |= 0x88u;
+
+    /* 6. Enable T6W28 PSG + release Z80 from reset */
     HW_SOUNDCPU_CTRL = Z80_START;
-
-    for (ch = 0u; ch < 4u; ++ch) {
-        s_voices[ch].active = 0u;
-        s_voices[ch].timer = 0u;
-        s_voices[ch].div = 128u;
-        s_voices[ch].div_step = 0;
-        s_voices[ch].attn = 15u;
-        s_voices[ch].decay_rate = 0u;
-        s_voices[ch].decay_cnt = 0u;
-        s_voices[ch].noise_cfg = 4u;
-        s_voices[ch].seq_kind = 0u;
-        s_voices[ch].seq_step = 0u;
-        s_voices[ch].dirty = 1u;
-    }
-
-    s_ring_alt = 0u;
-    s_spindash_pitch = 0u;
-    sn_sfx_update();
+    s_audio_ready = 1u;
 }
 
-void sn_sfx_play(sn_u8 sfx_id) {
-    switch (sfx_id) {
-        case SN_SFX_JUMP:
-            /* Classic rising Sonic jump sweep (~260 Hz -> 900 Hz) */
-            start_tone(0u, 360u, -16, 2u, 15u, 4u, 0u);
+void sn_bgm_stop(void) {
+    sn_u16 wait;
+    if (!s_audio_ready) {
+        return;
+    }
+    s_bgm_streaming = 0u;
+    s_cur_bgm = SN_BGM_NONE;
+    z80_send_cmd(Z80_CMD_BGM_STOP);
+    for (wait = 0u; wait < 2000u; ++wait) {
+        if (Z80_BGM_ACTIVE == 0u) {
             break;
-
-        case SN_SFX_ATTACK:
-            /* Crisp somersault / insta-shield whoosh */
-            start_tone(0u, 220u, -10, 3u, 10u, 3u, 0u);
-            start_noise(4u, 5u, 8u, 2u);
-            break;
-
-        case SN_SFX_RING:
-            /* High metallic 2-note ring chime (alternates slight pitch on consecutive rings) */
-            s_ring_alt = (sn_u8)(s_ring_alt ^ 1u);
-            start_tone(1u, s_ring_alt ? 48u : 52u, 0, 2u, 16u, 3u, 1u);
-            break;
-
-        case SN_SFX_SPINDASH_REV:
-            if (s_spindash_pitch < 6u) {
-                s_spindash_pitch++;
-            }
-            start_tone(0u, (sn_u16)(260u - (sn_u16)s_spindash_pitch * 24u), -8, 2u, 10u, 3u, 0u);
-            break;
-
-        case SN_SFX_SPINDASH_REL:
-            s_spindash_pitch = 0u;
-            start_tone(0u, 160u, 14, 1u, 18u, 3u, 0u);
-            start_noise(5u, 3u, 14u, 2u);
-            break;
-
-        case SN_SFX_SPRING:
-            /* Boing upward pitch bounce */
-            start_tone(0u, 380u, -24, 1u, 18u, 4u, 2u);
-            break;
-
-        case SN_SFX_BOOSTER:
-            /* Dash panel bright zip */
-            start_tone(0u, 180u, -10, 1u, 14u, 3u, 0u);
-            start_noise(4u, 4u, 10u, 2u);
-            break;
-
-        case SN_SFX_POP:
-            /* Badnik / itembox pop */
-            start_tone(2u, 140u, 20, 2u, 10u, 2u, 0u);
-            start_noise(5u, 2u, 12u, 2u);
-            break;
-
-        case SN_SFX_HURT_SCATTER:
-            /* Ring scatter descending warble + noise hit */
-            start_tone(2u, 96u, 22, 1u, 24u, 3u, 0u);
-            start_noise(6u, 2u, 16u, 2u);
-            break;
-
-        case SN_SFX_CHECKPOINT:
-            /* Star post 2-note ding-dong */
-            start_tone(1u, 120u, 0, 2u, 20u, 4u, 3u);
-            break;
-
-        case SN_SFX_GOAL_CLEAR:
-            /* 4-note victory chime */
-            start_tone(1u, 182u, 0, 1u, 36u, 8u, 4u);
-            break;
-
-        case SN_SFX_EMERALD:
-            /* Rising Chaos Emerald shimmer */
-            start_tone(1u, 144u, 0, 1u, 42u, 9u, 5u);
-            start_tone(2u, 288u, -3, 4u, 36u, 6u, 0u);
-            break;
-
-        case SN_SFX_1UP:
-            start_tone(1u, 160u, 0, 1u, 30u, 7u, 4u);
-            break;
-
-        case SN_SFX_BOSS_HIT:
-            /* Metallic clang on Egg Hammer Tank II */
-            start_tone(2u, 110u, 18, 1u, 18u, 3u, 0u);
-            start_noise(5u, 1u, 16u, 3u);
-            break;
-
-        case SN_SFX_BOSS_SLAM:
-            /* Heavy hammer ground thud */
-            start_tone(2u, 440u, 28, 1u, 16u, 3u, 0u);
-            start_noise(6u, 1u, 20u, 3u);
-            break;
-
-        case SN_SFX_BOSS_EXPLODE:
-            /* Deep boss explosion rumble */
-            start_tone(2u, 320u, 24, 1u, 26u, 4u, 0u);
-            start_noise(6u, 0u, 28u, 4u);
-            break;
-
-        case SN_SFX_MENU_MOVE:
-            start_tone(0u, 90u, 0, 4u, 4u, 2u, 0u);
-            break;
-
-        case SN_SFX_MENU_SELECT:
-            start_tone(1u, 80u, -6, 2u, 10u, 3u, 0u);
-            break;
-
-        default:
-            break;
+        }
     }
 }
 
-void sn_sfx_update(void) {
+void sn_bgm_play(sn_u8 bgm_id) {
+    const SnBgmSongDesc *song;
     sn_u8 ch;
-    sn_u8 cmd_cnt = 0u;
-    volatile u8 *buf = SN_SND_BUF;
+    sn_u16 wait;
 
-    if (SN_SND_COUNT != 0u) {
+    if (!s_audio_ready) {
+        return;
+    }
+    if (bgm_id == SN_BGM_NONE || bgm_id > SN_BGM_COUNT) {
+        sn_bgm_stop();
         return;
     }
 
-    for (ch = 0u; ch < 4u; ++ch) {
-        SnSfxVoice *v = &s_voices[ch];
-        if (v->active) {
-            /* Handle multi-note chimes on tone channels */
-            if (v->seq_kind == 1u && v->timer == 11u) {
-                /* Ring 2nd harmonic jump */
-                v->div = 36u;
-                v->dirty = 1u;
-            } else if (v->seq_kind == 2u && (v->timer == 12u || v->timer == 6u)) {
-                /* Spring pitch bounce */
-                v->div = (sn_u16)(v->div + 90u);
-                v->dirty = 1u;
-            } else if (v->seq_kind == 3u && v->timer == 11u) {
-                /* Checkpoint 2nd tone */
-                v->div = 80u;
-                v->attn = 2u;
-                v->dirty = 1u;
-            } else if (v->seq_kind == 4u) {
-                /* Goal Clear / 1-Up 4-note arpeggio (C5-E5-G5-C6) */
-                if (v->timer == 28u) { v->div = 145u; v->attn = 1u; v->dirty = 1u; }
-                else if (v->timer == 20u) { v->div = 122u; v->attn = 1u; v->dirty = 1u; }
-                else if (v->timer == 12u) { v->div = 91u;  v->attn = 1u; v->dirty = 1u; }
-            } else if (v->seq_kind == 5u) {
-                /* Chaos Emerald 5-note rising sparkle */
-                if (v->timer == 34u) { v->div = 121u; v->attn = 1u; v->dirty = 1u; }
-                else if (v->timer == 26u) { v->div = 96u;  v->attn = 1u; v->dirty = 1u; }
-                else if (v->timer == 18u) { v->div = 72u;  v->attn = 1u; v->dirty = 1u; }
-                else if (v->timer == 10u) { v->div = 54u;  v->attn = 1u; v->dirty = 1u; }
-            }
-
-            if (v->div_step != 0 && ch < 3u) {
-                sn_s16 nd = (sn_s16)v->div + v->div_step;
-                if (nd < 24) nd = 24;
-                if (nd > 1000) nd = 1000;
-                v->div = (sn_u16)nd;
-                v->dirty = 1u;
-            }
-
-            if (v->decay_rate > 0u) {
-                if (v->decay_cnt > 0u) {
-                    v->decay_cnt--;
-                } else {
-                    v->decay_cnt = v->decay_rate;
-                    if (v->attn < 15u) {
-                        v->attn++;
-                        v->dirty = 1u;
-                    }
-                }
-            }
-
-            if (v->timer > 0u) {
-                v->timer--;
-            }
-            if (v->timer == 0u || v->attn >= 15u) {
-                v->active = 0u;
-                v->attn = 15u;
-                v->dirty = 1u;
-            }
-        }
-
-        if (v->dirty && cmd_cnt < 5u) {
-            sn_u8 off = (sn_u8)(cmd_cnt * 3u);
-            if (ch < 3u) {
-                sn_u8 reg = (sn_u8)(ch << 5);
-                sn_u16 d = v->div;
-                if (d < 16u) d = 16u;
-                if (d > 1023u) d = 1023u;
-                buf[off + 0u] = (sn_u8)(0x80u | reg | (sn_u8)(d & 0x0Fu));
-                buf[off + 1u] = (sn_u8)((d >> 4) & 0x3Fu);
-                buf[off + 2u] = (sn_u8)(0x90u | reg | (sn_u8)(v->attn & 0x0Fu));
-            } else {
-                sn_u8 natt = (sn_u8)(0xF0u | (v->attn & 0x0Fu));
-                if (v->seq_step != 0u) {
-                    buf[off + 0u] = (sn_u8)(0xE0u | (v->noise_cfg & 7u));
-                    v->seq_step = 0u;
-                } else {
-                    buf[off + 0u] = natt;
-                }
-                buf[off + 1u] = natt;
-                buf[off + 2u] = natt;
-            }
-            cmd_cnt++;
-            v->dirty = 0u;
+    /* Stop any running BGM cleanly so Z80 stops reading 0x7A00..0x7DFF */
+    s_bgm_streaming = 0u;
+    z80_send_cmd(Z80_CMD_BGM_STOP);
+    for (wait = 0u; wait < 2000u; ++wait) {
+        if (Z80_BGM_ACTIVE == 0u) {
+            break;
         }
     }
 
-    if (cmd_cnt > 0u) {
-        SN_SND_COUNT = cmd_cnt;
+    /* Load ROM cursors and pre-fill 192 bytes into each 256-byte page ring */
+    song = &g_z1_bgm_songs[(sn_u8)(bgm_id - 1u)];
+    for (ch = 0u; ch < 4u; ++ch) {
+        s_ch_base[ch] = song->ch[ch].off;
+        s_ch_len[ch]  = song->ch[ch].len;
+        s_ch_loop[ch] = song->ch[ch].loop_off;
+        s_ch_pos[ch]  = 0u;
+        s_ch_done[ch] = 0u;
+        Z80_RING_RD[ch] = 0u;
+        Z80_RING_WR[ch] = 0u;
+        bgm_fill_channel(ch, 192u);
+    }
+
+    s_cur_bgm = bgm_id;
+    s_bgm_streaming = 1u;
+    z80_send_cmd(Z80_CMD_BGM_START);
+}
+
+void sn_bgm_pause(sn_u8 paused) {
+    if (!s_audio_ready || s_cur_bgm == SN_BGM_NONE) {
+        return;
+    }
+    z80_send_cmd(paused ? Z80_CMD_BGM_PAUSE : Z80_CMD_BGM_RESUME);
+}
+
+void sn_sfx_play(sn_u8 sfx_id) {
+    if (!s_audio_ready || sfx_id == SN_SFX_NONE || sfx_id > SN_SFX_MENU_SELECT) {
+        return;
+    }
+    z80_send_cmd(sfx_id);
+}
+
+void sn_sfx_mute(void) {
+    if (!s_audio_ready) {
+        return;
+    }
+    s_bgm_streaming = 0u;
+    s_cur_bgm = SN_BGM_NONE;
+    z80_send_cmd(Z80_CMD_MUTE_ALL);
+}
+
+/*
+ * Called once per VBlank (~< 0.02% TLCS-900 CPU average):
+ * Checks the 4 Z80 ring buffers and tops up 32 bytes only when free >= 48.
+ */
+void sn_sfx_update(void) {
+    sn_u8 ch;
+    if (!s_audio_ready || !s_bgm_streaming) {
+        return;
+    }
+    for (ch = 0u; ch < 4u; ++ch) {
+        if (!s_ch_done[ch]) {
+            sn_u8 rd = Z80_RING_RD[ch];
+            sn_u8 wr = Z80_RING_WR[ch];
+            sn_u8 free_b = (sn_u8)(rd - wr - 1u);
+            if (free_b >= 48u) {
+                bgm_fill_channel(ch, 32u);
+            }
+        }
     }
 }
 
-#endif /* SN_HOST_BUILD */
+#endif /* NGPC Hardware */
