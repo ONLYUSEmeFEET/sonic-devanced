@@ -34,6 +34,8 @@ typedef struct SnBossZ1 {
     sn_u8  timer;
     sn_u8  facing_left;
     sn_u8  anim_tick;
+    sn_u8  arm_angle;       /* 0..255 continuous swinging hammer arm angle (0=up, +0x52=floor slam) */
+    sn_u8  slam_impacted;   /* 1 once hammer head strikes bridge floor during SN_BOSS_SLAM */
     sn_s16 x;
     sn_s16 y;
     sn_s16 vx;

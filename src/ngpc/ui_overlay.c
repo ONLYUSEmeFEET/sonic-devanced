@@ -165,6 +165,27 @@ static void draw_u16(sn_u8 x, sn_u8 y, sn_u16 val, sn_u8 pal) {
     draw_text_pal(x, y, buf, pal);
 }
 
+static void draw_u32(sn_u8 x, sn_u8 y, sn_u32 val, sn_u8 pal) {
+    static const sn_u32 k_pow10[6] = { 100000u, 10000u, 1000u, 100u, 10u, 1u };
+    char buf[7];
+    sn_u8 i = 0u;
+    sn_u8 p;
+    if (val > 999999u) val = 999999u;
+    for (p = 0u; p < 6u; ++p) {
+        sn_u32 unit = k_pow10[p];
+        sn_u8 d = 0u;
+        while (val >= unit) {
+            val -= unit;
+            d++;
+        }
+        if (i > 0u || d > 0u || p == 5u) {
+            buf[i++] = (char)('0' + d);
+        }
+    }
+    buf[i] = '\0';
+    draw_text_pal(x, y, buf, pal);
+}
+
 static sn_u8 count_emeralds(sn_u8 mask) {
     sn_u8 c = 0u;
     sn_u8 i;
@@ -253,9 +274,9 @@ void ui_overlay_draw_pause(sn_u8 cursor, sn_u8 control_swap, sn_u8 act_index) {
     draw_text(4u, 13u, (cursor == 3u) ? "> TITLE" : "  TITLE");
 }
 
-void ui_overlay_draw_act_clear(sn_u8 act_index, sn_u16 ring_count, sn_u16 timer_secs, sn_u8 emerald_awarded) {
+void ui_overlay_draw_act_clear(sn_u8 act_index, sn_u16 ring_count, sn_u16 timer_secs, sn_u8 emerald_awarded, sn_u32 score) {
     sn_u16 time_bonus = 500u;
-    sn_u16 ring_bonus = (sn_u16)(ring_count * 10u);
+    sn_u16 ring_bonus = (sn_u16)(ring_count * 100u);
 
     if (timer_secs < 45u)      time_bonus = 5000u;
     else if (timer_secs < 60u) time_bonus = 3000u;
@@ -266,34 +287,56 @@ void ui_overlay_draw_act_clear(sn_u8 act_index, sn_u16 ring_count, sn_u16 timer_
     clear_scr2_keep_font();
     HW_SCR_PRIO = 0x80u;
 
-    draw_box(1u, 3u, 18u, 13u, 0u);
+    draw_box(1u, 2u, 18u, 15u, 0u);
     if (act_index == 0u) {
-        draw_text_pal(3u, 4u, "Z1 ACT 1 CLEAR", 1u);
+        draw_text_pal(3u, 3u, "Z1 ACT 1 CLEAR", 1u);
     } else if (act_index == 1u) {
-        draw_text_pal(4u, 4u, "ZONE 1 CLEAR", 1u);
+        draw_text_pal(4u, 3u, "ZONE 1 CLEAR", 1u);
     } else if (act_index == 2u) {
-        draw_text_pal(3u, 4u, "Z2 ACT 1 CLEAR", 1u);
+        draw_text_pal(3u, 3u, "Z2 ACT 1 CLEAR", 1u);
     } else {
-        draw_text_pal(4u, 4u, "ZONE 2 CLEAR", 1u);
+        draw_text_pal(4u, 3u, "ZONE 2 CLEAR", 1u);
     }
 
-    draw_text(3u, 7u, "TIME:");
-    draw_u16(10u, 7u, time_bonus, 0u);
+    draw_text(3u, 6u, "TIME:");
+    draw_u16(10u, 6u, time_bonus, 0u);
 
-    draw_text(3u, 9u, "RING:");
-    draw_u16(10u, 9u, ring_bonus, 0u);
+    draw_text(3u, 8u, "RING:");
+    draw_u16(10u, 8u, ring_bonus, 0u);
+
+    draw_text_pal(3u, 10u, "SCORE:", 2u);
+    draw_u32(10u, 10u, score, 2u);
 
     if (emerald_awarded) {
-        draw_text_pal(3u, 11u, "CHAOS EMERALD", 2u);
+        draw_text_pal(3u, 12u, "CHAOS EMERALD", 2u);
     } else {
-        draw_text(3u, 11u, "50 RING:EMRLD");
+        draw_text(3u, 12u, "50 RING:EMRLD");
     }
 
     if (act_index == 0u || act_index == 2u) {
-        draw_text_pal(5u, 14u, "B: NEXT ACT", 1u);
+        draw_text_pal(5u, 15u, "B: NEXT ACT", 1u);
     } else if (act_index == 1u) {
-        draw_text_pal(5u, 14u, "B: ZONE 2", 1u);
+        draw_text_pal(5u, 15u, "B: ZONE 2", 1u);
     } else {
-        draw_text_pal(5u, 14u, "B: TITLE", 1u);
+        draw_text_pal(5u, 15u, "B: TITLE", 1u);
     }
+}
+
+void ui_overlay_draw_game_over(sn_u8 is_time_over, sn_u32 score) {
+    load_ext_font();
+    clear_scr2_keep_font();
+    HW_SCR_PRIO = 0x80u;
+
+    draw_box(2u, 4u, 16u, 11u, 0u);
+    if (is_time_over) {
+        draw_text_pal(5u, 6u, "TIME OVER", 1u);
+    } else {
+        draw_text_pal(5u, 6u, "GAME OVER", 1u);
+    }
+
+    draw_text_pal(3u, 9u, "SCORE:", 2u);
+    draw_u32(10u, 9u, score, 2u);
+
+    draw_text(4u, 12u, "B: RETRY ACT");
+    draw_text(4u, 13u, "A: TITLE");
 }

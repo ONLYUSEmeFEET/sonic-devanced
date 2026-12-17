@@ -117,6 +117,32 @@
       "harmony_env": "pluck",
       "bass_env": "bass_punch",
       "loop_fade_sec": 78
+    },
+    "boss_intro": {
+      "file": "snd001.bin",
+      "song_id": 30,
+      "lead_chs": [4, 6, 7, 3],
+      "harmony_chs": [1, 5, 3],
+      "bass_chs": [0],
+      "drum_chs": [2],
+      "ch_transpose": { "0": 0, "1": 0, "3": 0, "4": 0, "5": 0, "6": 0, "7": 0 },
+      "lead_env": "brass",
+      "harmony_env": "arp_sharp",
+      "bass_env": "bass_punch",
+      "loop_fade_sec": 56
+    },
+    "game_over": {
+      "file": "snd001.bin",
+      "song_id": 37,
+      "lead_chs": [1],
+      "harmony_chs": [3],
+      "bass_chs": [2],
+      "drum_chs": [0],
+      "ch_transpose": { "1": 0, "2": 12, "3": 0 },
+      "lead_env": "brass",
+      "harmony_env": "pluck",
+      "bass_env": "bass",
+      "loop_fade_sec": 0
     }
   }
 }

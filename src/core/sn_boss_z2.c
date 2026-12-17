@@ -360,7 +360,15 @@ void sn_boss_z2_step(SnBossZ2 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
         sn_s16 body_cy = (sn_s16)(by - 24);
         dx = (sn_s16)(px - bx);
         dy = (sn_s16)(py - body_cy);
-        if (dx >= -22 && dx <= 22 && dy >= -24 && dy <= 22) {
+        /* Retail underside spring-piston hazard while airborne (cannot hit Egg Press from directly below!) */
+        if ((b->state == SN_B2_HOP || b->state == SN_B2_HIGH_JUMP) &&
+            dx >= -16 && dx <= 16 && py >= (sn_s16)(by - 14) && py <= (sn_s16)(by + 10)) {
+            if (b->invuln == 0u) {
+                sn_entities_hurt_player(w, p, bx);
+                b->egg_face = 1u;
+                b->face_timer = 36u;
+            }
+        } else if (dx >= -22 && dx <= 22 && dy >= -24 && dy <= 22) {
             if (sn_player_is_attacking(p) && b->invuln == 0u) {
                 if (b->hp > 0u) {
                     b->hp--;
@@ -382,6 +390,7 @@ void sn_boss_z2_step(SnBossZ2 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
                     b->qvy = -0x0200;
                     b->egg_face = 2u;
                     b->face_timer = 120u;
+                    sn_player_add_score(p, 1000u);
                     sn_sfx_play(SN_SFX_BOSS_EXPLODE);
                 } else {
                     sn_sfx_play(SN_SFX_BOSS_HIT);

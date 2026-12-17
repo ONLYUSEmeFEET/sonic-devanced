@@ -25,7 +25,7 @@
 #define PHYS_GRAVITY        0x002A  /* downward air gravity */
 #define PHYS_HURT_GRAVITY   0x0022  /* knockback gravity */
 #define PHYS_JUMP_SPEED    -0x0560  /* jump impulse */
-#define PHYS_JUMP_CUT      -0x0280  /* short-hop release cap */
+#define PHYS_JUMP_CUT      -0x0300  /* exact retail PLAYER_MAX_NOT_HELD_JUMP_FORCE (-3.0) */
 #define PHYS_MAX_FALL       0x0800  /* terminal fall velocity */
 #define PHYS_LOOP_MIN_SPD   0x0240  /* min speed to stay adhered to wall/ceiling */
 #define PHYS_OFF_X          6       /* exact 0x100B7240 */
@@ -133,6 +133,21 @@ void sn_player_add_rings(SnPlayerState *p, sn_u16 amount) {
     sn_sfx_play(got_1up ? SN_SFX_1UP : SN_SFX_RING);
 }
 
+void sn_player_add_score(SnPlayerState *p, sn_u16 points) {
+    sn_u32 total = p->score + (sn_u32)points;
+    if (total > 999999u) {
+        total = 999999u;
+    }
+    p->score = total;
+    while (p->score >= p->next_1up_score && p->next_1up_score > 0u) {
+        if (p->lives < 9u) {
+            p->lives++;
+        }
+        p->next_1up_score += 50000u;
+        sn_sfx_play(SN_SFX_1UP);
+    }
+}
+
 int sn_player_is_attacking(const SnPlayerState *p) {
     if (p->hurt_air || p->dead_timer > 0u) {
         return 0;
@@ -163,6 +178,9 @@ sn_u8 sn_player_apply_damage(SnPlayerState *p, sn_s16 hazard_x) {
     p->balancing = 0u;
     p->halfpipe_mode = 0u;
     p->ia_override = 0u;
+    p->hanging = 0u;
+    p->hidden = 0u;
+    p->enemy_chain = 0u;
     p->spindashing = 0u;
     p->grinding = 0u;
     p->attack_kind = SN_ATK_NONE;
@@ -224,6 +242,9 @@ void sn_player_respawn(SnPlayerState *p, SnTerrainCtx *tctx) {
     p->balancing       = 0u;
     p->halfpipe_mode   = 0u;
     p->ia_override     = 0u;
+    p->hanging         = 0u;
+    p->hidden          = 0u;
+    p->enemy_chain     = 0u;
     p->last_pad_held   = 0u;
     p->last_pad_pressed = 0u;
     p->idle_timer      = 0u;
@@ -275,6 +296,11 @@ void sn_player_init(SnPlayerState *p, SnTerrainCtx *tctx, sn_s16 spawn_x, sn_s16
     p->control_swap    = keep_swap;
     p->emeralds_mask   = keep_emeralds;
     p->lives           = 3u;
+    p->game_over       = 0u;
+    p->time_over       = 0u;
+    p->enemy_chain     = 0u;
+    p->score           = 0u;
+    p->next_1up_score  = 50000u;
     p->act_cleared     = 0u;
     p->emerald_awarded = 0u;
     p->timer_sub       = 0u;
@@ -373,6 +399,12 @@ static void update_animation(SnPlayerState *p) {
     if (p->spindashing) {
         p->anim_accum = (sn_u16)(p->anim_accum + 0x0080u);
         p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_FRAME_SPINDASH1 : SN_FRAME_SPINDASH;
+        return;
+    }
+
+    if (p->hanging) {
+        p->anim_accum = (sn_u16)(p->anim_accum + 0x0024u);
+        p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_FRAME_HANG1 : SN_FRAME_HANG0;
         return;
     }
 
@@ -491,7 +523,10 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
 
     rot[0] = 0u;
 
-    /* Death bounce-out & checkpoint respawn */
+    /* Death bounce-out & checkpoint respawn (or Game Over at 0 lives) */
+    if (p->game_over) {
+        return;
+    }
     if (p->dead_timer > 0u) {
         p->dead_timer--;
         p->qSpeedAirY = clamp_s16((sn_s32)p->qSpeedAirY + PHYS_GRAVITY, -0x0900, PHYS_MAX_FALL);
@@ -500,16 +535,16 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
         if (p->dead_timer == 0u) {
             if (p->lives > 1u) {
                 p->lives--;
+                if (p->time_over) {
+                    p->time_over = 0u;
+                    p->timer_sub = 0u;
+                    p->timer_secs = 0u;
+                }
+                sn_player_respawn(p, tctx);
             } else {
-                p->lives = 3u;
-                p->respawn_x = p->spawn_x;
-                p->respawn_y = p->spawn_y;
-                p->respawn_layer = 1u;
-                p->cam_lock_active = 0u;
-                p->timer_sub = 0u;
-                p->timer_secs = 0u;
+                p->lives = 0u;
+                p->game_over = 1u;
             }
-            sn_player_respawn(p, tctx);
         }
         return;
     }
@@ -518,8 +553,23 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
         p->timer_sub++;
         if (p->timer_sub >= 60u) {
             p->timer_sub = 0u;
-            if (p->timer_secs < 599u) {
+            if (p->timer_secs < 600u) {
                 p->timer_secs++;
+                if (p->timer_secs >= 600u) {
+                    /* Retail 10:00 Time Over */
+                    p->time_over = 1u;
+                    p->in_air = 1u;
+                    p->ia_override = 0u;
+                    p->hanging = 0u;
+                    p->hidden = 0u;
+                    p->dead_timer = 90u;
+                    p->qSpeedAirX = 0;
+                    p->qSpeedAirY = -0x0480;
+                    p->qSpeedGround = 0;
+                    p->anim_frame = SN_FRAME_DEATH;
+                    sn_sfx_play(SN_SFX_HURT_SCATTER);
+                    return;
+                }
             }
         }
     } else {
@@ -906,6 +956,7 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
                 p->grinding = 0u;
                 p->hurt_air = 0u;
                 p->airdash_used = 0u;
+                p->enemy_chain = 0u;
             }
         }
     } else {

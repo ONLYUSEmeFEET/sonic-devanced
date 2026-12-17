@@ -932,6 +932,8 @@ def export_c_bank(compiled_tracks: List[Dict[str, Any]], compiled_sfx: List[Dict
         ("SN_BGM_BOSS_CLEAR", "boss_clear"),
         ("SN_BGM_SBZ_1",      "sbz_act1"),
         ("SN_BGM_SBZ_2",      "sbz_act2"),
+        ("SN_BGM_BOSS_INTRO", "boss_intro"),
+        ("SN_BGM_GAME_OVER",  "game_over"),
     ]
     tmap = {t["name"]: t for t in compiled_tracks}
     smap = {s["name"]: s for s in compiled_sfx}

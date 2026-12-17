@@ -430,7 +430,7 @@ void spr_render_frame(const SnPlayerState *p, const SnEntityWorld *world, const 
             vf = 0u;
         }
 
-        flags = (sn_u8)SPR_FRONT;
+        flags = p->hidden ? (sn_u8)SPR_BEHIND : (sn_u8)SPR_FRONT;
         if (hf) flags = (sn_u8)(flags | SPR_HFLIP);
         if (vf) flags = (sn_u8)(flags | SPR_VFLIP);
 

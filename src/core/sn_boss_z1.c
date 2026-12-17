@@ -1,4 +1,5 @@
 #include "sn_boss_z1.h"
+#include "sn_math.h"
 #include "../audio/sn_sfx.h"
 #include "../../build/gen_assets/nghz_act1_entities.h"
 
@@ -18,6 +19,8 @@ void sn_boss_z1_init(SnBossZ1 *b, const SnActDesc *act) {
     b->timer = 0u;
     b->facing_left = 1u;
     b->anim_tick = 0u;
+    b->arm_angle = 0x10u;
+    b->slam_impacted = 0u;
     if (act && act->has_boss) {
         /* Start Eggman hovering in his Egg Mobile at the retail EN[23] intro trigger (x=10544) */
         b->x = act->boss_trigger_x;
@@ -35,31 +38,12 @@ void sn_boss_z1_init(SnBossZ1 *b, const SnActDesc *act) {
 
 static void update_hammer_pos(SnBossZ1 *b) {
     sn_s16 dir = b->facing_left ? -1 : 1;
-    switch (b->state) {
-        case SN_BOSS_WINDUP:
-            /* Raised high behind/over cockpit as clear telegraph */
-            b->ham_x = (sn_s16)(b->x - dir * 10);
-            b->ham_y = (sn_s16)(b->y - 46);
-            break;
-
-        case SN_BOSS_SLAM:
-            /* Heavy forward slam onto the beach floor */
-            b->ham_x = (sn_s16)(b->x + dir * 32);
-            b->ham_y = (sn_s16)(b->y - 8);
-            break;
-
-        case SN_BOSS_RECOVER:
-            /* Lifting hammer back up to mid-arc */
-            b->ham_x = (sn_s16)(b->x + dir * 20);
-            b->ham_y = (sn_s16)(b->y - 34);
-            break;
-
-        default:
-            /* Patrol carry posture above tank */
-            b->ham_x = (sn_s16)(b->x + dir * 8);
-            b->ham_y = (sn_s16)(b->y - 40);
-            break;
-    }
+    sn_s16 sx = b->x;
+    sn_s16 sy = (sn_s16)(b->y - 22);
+    sn_s32 ox = (36 * SN_SIN_24_8(b->arm_angle)) >> 8;
+    sn_s32 oy = (36 * SN_COS_24_8(b->arm_angle)) >> 8;
+    b->ham_x = (sn_s16)(sx + dir * (sn_s16)ox);
+    b->ham_y = (sn_s16)(sy - (sn_s16)oy);
 }
 
 void sn_boss_z1_step(SnBossZ1 *b, SnPlayerState *p, SnEntityWorld *w, const SnActDesc *act) {
@@ -95,7 +79,7 @@ void sn_boss_z1_step(SnBossZ1 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
             b->state = SN_BOSS_CHASE_SHOCK;
             b->timer = 32u;
             b->facing_left = 1u;
-            sn_bgm_play(SN_BGM_BOSS_1);
+            sn_bgm_play(SN_BGM_BOSS_INTRO);
         }
         return;
     }
@@ -138,6 +122,9 @@ void sn_boss_z1_step(SnBossZ1 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
             b->y = (sn_s16)(act->boss_floor_y - 64);
             b->timer = 28u;
             b->facing_left = 1u;
+            b->arm_angle = 0x10u;
+            b->slam_impacted = 0u;
+            sn_bgm_play(SN_BGM_BOSS_1);
             update_hammer_pos(b);
         }
         return;
@@ -191,6 +178,8 @@ void sn_boss_z1_step(SnBossZ1 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
                 b->x = max_bx;
                 b->vx = -1;
             }
+            /* Gentle idle hammer bob around +0x10 */
+            b->arm_angle = (sn_u8)(0x10u + ((b->anim_tick & 16u) ? 3u : 0u));
             if (b->timer > 0u) {
                 b->timer--;
             } else {
@@ -202,27 +191,53 @@ void sn_boss_z1_step(SnBossZ1 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
         }
 
         case SN_BOSS_WINDUP:
+            /* Continuously cock the 2-segment hammer arm back behind cockpit toward 0xDC (-36) */
+            if ((sn_s8)b->arm_angle > -36) {
+                sn_s8 na = (sn_s8)((sn_s8)b->arm_angle - 3);
+                if (na < -36) na = -36;
+                b->arm_angle = (sn_u8)na;
+            }
             if (b->timer > 0u) {
                 b->timer--;
             } else {
                 b->state = SN_BOSS_SLAM;
-                b->timer = 24u;
-                update_hammer_pos(b);
-                sn_sfx_play(SN_SFX_BOSS_SLAM);
-                sn_entities_spawn_particle(w, b->ham_x, act->boss_floor_y - 4, OBJ_SPR_EXPLOSION, 10u);
+                b->timer = 28u;
+                b->slam_impacted = 0u;
             }
             break;
 
-        case SN_BOSS_SLAM:
-            if (b->timer > 0u) {
+        case SN_BOSS_SLAM: {
+            /* Fast continuous downward hammer swing (0xDC -> 0x00 -> 0x52) with floor impact! */
+            sn_s8 cur_a = (sn_s8)b->arm_angle;
+            sn_s8 step_a = (b->hp <= 3u) ? 10 : 8;
+            if (!b->slam_impacted) {
+                cur_a = (sn_s8)(cur_a + step_a);
+                if (cur_a >= 0x52) {
+                    cur_a = 0x52;
+                    b->slam_impacted = 1u;
+                    b->arm_angle = (sn_u8)cur_a;
+                    update_hammer_pos(b);
+                    sn_sfx_play(SN_SFX_BOSS_SLAM);
+                    sn_entities_spawn_particle(w, b->ham_x, act->boss_floor_y - 4, OBJ_SPR_EXPLOSION, 10u);
+                } else {
+                    b->arm_angle = (sn_u8)cur_a;
+                }
+            } else if (b->timer > 0u) {
                 b->timer--;
             } else {
                 b->state = SN_BOSS_RECOVER;
                 b->timer = 20u;
             }
             break;
+        }
 
         case SN_BOSS_RECOVER:
+            /* Smoothly lift hammer arm back up from 0x52 to 0x10 */
+            if ((sn_s8)b->arm_angle > 0x10) {
+                sn_s8 na = (sn_s8)((sn_s8)b->arm_angle - 4);
+                if (na < 0x10) na = 0x10;
+                b->arm_angle = (sn_u8)na;
+            }
             if (b->timer > 0u) {
                 b->timer--;
             } else {
@@ -335,8 +350,8 @@ void sn_boss_z1_step(SnBossZ1 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
 
     /* Combat hitboxes while fight is live */
     if (b->state >= SN_BOSS_PATROL && b->state <= SN_BOSS_RECOVER && p->dead_timer == 0u) {
-        /* 1. Hammer head hazard during active ground slam */
-        if (b->state == SN_BOSS_SLAM) {
+        /* 1. Hammer head hazard during active downward swing and ground slam */
+        if (b->state == SN_BOSS_SLAM && (sn_s8)b->arm_angle >= 0x18) {
             dx = px - b->ham_x;
             dy = py - b->ham_y;
             if (dx >= -14 && dx <= 14 && dy >= -14 && dy <= 14) {
@@ -359,6 +374,7 @@ void sn_boss_z1_step(SnBossZ1 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
                     if (b->hp == 0u) {
                         b->state = SN_BOSS_EXPLODE;
                         b->timer = 88u;
+                        sn_player_add_score(p, 1000u);
                         sn_sfx_play(SN_SFX_BOSS_EXPLODE);
                     } else {
                         sn_sfx_play(SN_SFX_BOSS_HIT);

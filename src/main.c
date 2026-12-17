@@ -42,6 +42,7 @@ const long  cart_reserved[4]  = { 0, 0, 0, 0 };
 #define STATE_PLAYING    1u
 #define STATE_PAUSED     2u
 #define STATE_ACT_CLEAR  3u
+#define STATE_GAME_OVER  4u
 
 /* --------------------------------------------------------------------------
  * Global state (kept compact inside 11 KiB NGPC user RAM, zero .data)
@@ -59,6 +60,7 @@ static sn_u8           g_act_idx;
 static sn_u8           g_title_zone;
 static sn_u8           g_clear_started;
 static sn_u8           g_clear_delay;
+static sn_u8           g_invinc_bgm_active;
 
 /* --------------------------------------------------------------------------
  * BIOS calls
@@ -130,6 +132,7 @@ static void start_act_at(sn_u8 act_index, sn_s16 spawn_x, sn_s16 spawn_y, sn_u16
     g_state = STATE_PLAYING;
     g_clear_started = 0u;
     g_clear_delay = 0u;
+    g_invinc_bgm_active = 0u;
 
     g_terrain.map = g_cur_act->coll_map;
     sn_div12_caches_clear(&g_terrain);
@@ -320,14 +323,46 @@ void main(void)
             wait_vblank();
             sn_sfx_update();
             if (clear_lock == 0u && (pressed & (PAD_B | PAD_A | PAD_OPTION))) {
+                sn_u32 keep_score = g_player.score;
+                sn_u32 keep_next1up = g_player.next_1up_score;
+                sn_u8  keep_lives = g_player.lives;
                 sn_sfx_play(SN_SFX_MENU_SELECT);
                 if (g_act_idx == SN_ACT_NGHZ_1) {
                     start_act(SN_ACT_NGHZ_2);
+                    g_player.score = keep_score;
+                    g_player.next_1up_score = keep_next1up;
+                    g_player.lives = keep_lives;
                 } else if (g_act_idx == SN_ACT_NGHZ_2) {
                     start_act(SN_ACT_SBZ_1);
+                    g_player.score = keep_score;
+                    g_player.next_1up_score = keep_next1up;
+                    g_player.lives = keep_lives;
                 } else if (g_act_idx == SN_ACT_SBZ_1) {
                     start_act(SN_ACT_SBZ_2);
+                    g_player.score = keep_score;
+                    g_player.next_1up_score = keep_next1up;
+                    g_player.lives = keep_lives;
                 } else {
+                    menu_cursor = 1u;
+                    enter_title(1u);
+                }
+            }
+            continue;
+        }
+
+        /* ---- GAME OVER / TIME OVER OVERLAY ---- */
+        if (g_state == STATE_GAME_OVER) {
+            if (clear_lock > 0u) {
+                clear_lock--;
+            }
+            wait_vblank();
+            sn_sfx_update();
+            if (clear_lock == 0u) {
+                if (pressed & (PAD_B | PAD_OPTION)) {
+                    sn_sfx_play(SN_SFX_MENU_SELECT);
+                    start_act(g_act_idx);
+                } else if (pressed & PAD_A) {
+                    sn_sfx_play(SN_SFX_MENU_SELECT);
                     menu_cursor = 1u;
                     enter_title(1u);
                 }
@@ -420,21 +455,59 @@ void main(void)
         sn_entities_step(&g_world, &g_player, &g_terrain, anim_tick);
         anim_tick++;
 
+        /* Restore stage/boss BGM cleanly when Invincibility expires */
+        if (g_player.invinc_timer > 0u) {
+            g_invinc_bgm_active = 1u;
+        } else if (g_invinc_bgm_active && !g_player.act_cleared && !g_player.game_over) {
+            sn_u8 resume_bgm = g_cur_act->bgm_id;
+            g_invinc_bgm_active = 0u;
+            if (g_cur_act->has_boss) {
+                if (g_cur_act->zone_id == SN_ZONE_SBZ && g_boss2.state >= SN_B2_INTRO_DROP && g_boss2.state < SN_B2_EXPLODE) {
+                    resume_bgm = SN_BGM_BOSS_1;
+                } else if (g_cur_act->zone_id == SN_ZONE_NGHZ && g_boss1.state >= SN_BOSS_INTRO && g_boss1.state < SN_BOSS_EXPLODE) {
+                    resume_bgm = SN_BGM_BOSS_1;
+                } else if (g_cur_act->zone_id == SN_ZONE_NGHZ && (g_boss1.state == SN_BOSS_CHASE_SHOCK || g_boss1.state == SN_BOSS_CHASE_FLEE)) {
+                    resume_bgm = SN_BGM_BOSS_INTRO;
+                }
+            }
+            sn_bgm_play(resume_bgm);
+        }
+
+        if (g_player.game_over) {
+            g_state = STATE_GAME_OVER;
+            clear_lock = 45u;
+            g_invinc_bgm_active = 0u;
+            sn_bgm_play(SN_BGM_GAME_OVER);
+            wait_vblank();
+            spr_render_hide_gameplay();
+            ui_overlay_draw_game_over(g_player.time_over, g_player.score);
+            sn_sfx_update();
+            continue;
+        }
+
         if (g_player.act_cleared) {
             if (!g_clear_started) {
                 g_clear_started = 1u;
                 g_clear_delay = g_cur_act->has_boss ? 110u : 135u;
+                g_invinc_bgm_active = 0u;
                 sn_bgm_play(g_cur_act->has_boss ? SN_BGM_BOSS_CLEAR : SN_BGM_ACT_CLEAR);
             } else if (g_clear_delay > 0u) {
                 g_clear_delay--;
             } else {
+                sn_u16 tb = 500u;
+                sn_u16 rb = (sn_u16)(g_player.ring_count * 100u);
+                if (g_player.timer_secs < 45u) tb = 5000u;
+                else if (g_player.timer_secs < 60u) tb = 3000u;
+                else if (g_player.timer_secs < 90u) tb = 2000u;
+                else if (g_player.timer_secs < 120u) tb = 1000u;
+                sn_player_add_score(&g_player, (sn_u16)(tb + rb));
                 g_state = STATE_ACT_CLEAR;
                 clear_lock = 30u;
                 save_progress_on_clear();
                 wait_vblank();
                 spr_render_hide_gameplay();
                 ui_overlay_draw_act_clear(
-                    g_act_idx, g_player.ring_count, g_player.timer_secs, g_player.emerald_awarded
+                    g_act_idx, g_player.ring_count, g_player.timer_secs, g_player.emerald_awarded, g_player.score
                 );
                 sn_sfx_update();
                 continue;

@@ -60,6 +60,8 @@ extern "C" {
 #define SN_FRAME_VICTORY0      64u
 #define SN_FRAME_VICTORY1      65u
 #define SN_FRAME_DEATH         66u
+#define SN_FRAME_HANG0         67u  /* retail CHARSTATE_38 arms-up hang (Hook Rail/Swing/Crane) */
+#define SN_FRAME_HANG1         68u  /* retail arms-up hang sway */
 
 /* Shield types */
 #define SN_SHIELD_NONE      0u
@@ -99,6 +101,8 @@ typedef struct SnPlayerState {
     sn_u8  balancing;       /* 0=none, 1=forward edge balance, 2=backward edge balance */
     sn_u8  halfpipe_mode;   /* 1 while inside Act 1 halfpipe */
     sn_u8  ia_override;     /* 1 while an interactable owns player movement */
+    sn_u8  hanging;         /* 1 while hanging from Hook Rail / Swinging Hook / Crane */
+    sn_u8  hidden;          /* 1 while behind FG pipe via IA 70 TOGGLE_VISIBILITY */
     sn_u8  last_pad_held;   /* pad_held snapshot for interactable controls */
     sn_u8  last_pad_pressed;/* pad_pressed snapshot for interactable controls */
     sn_u8  idle_timer;      /* stationary frames for idle impatience anim */
@@ -126,6 +130,11 @@ typedef struct SnPlayerState {
     sn_u8  control_swap;    /* 0 = NGPC default (B=Jump, A=Attack), 1 = swapped (A=Jump, B=Attack) */
     sn_u8  lives;           /* starts at 3, max 9 */
     sn_u8  dead_timer;      /* >0 while dying/respawning */
+    sn_u8  game_over;       /* 1 once lives reach 0 after death */
+    sn_u8  time_over;       /* 1 if act timer reaches 10:00 (600s) */
+    sn_u8  enemy_chain;     /* airborne/rolling badnik chain counter (100/200/500/1000) */
+    sn_u32 score;           /* cumulative stage score (0..999999) */
+    sn_u32 next_1up_score;  /* 50000, 100000, ... */
     sn_u8  act_cleared;     /* 1 once Goal Ring crossed */
     sn_u8  emerald_awarded; /* 1 if cleared with >= 50 rings */
     sn_u8  emeralds_mask;   /* bitmask of earned Chaos Emeralds (bits 0..6) */
@@ -154,6 +163,7 @@ typedef struct SnPlayerState {
 void sn_player_init(SnPlayerState *p, SnTerrainCtx *tctx, sn_s16 spawn_x, sn_s16 spawn_y);
 void sn_player_respawn(SnPlayerState *p, SnTerrainCtx *tctx);
 void sn_player_add_rings(SnPlayerState *p, sn_u16 amount);
+void sn_player_add_score(SnPlayerState *p, sn_u16 points);
 int  sn_player_is_attacking(const SnPlayerState *p);
 sn_u8 sn_player_apply_damage(SnPlayerState *p, sn_s16 hazard_x);
 

@@ -1297,6 +1297,8 @@ def main() -> int:
         ("victory_0",    41,  0, 0),  # 64: act clear victory 0
         ("victory_1",    41,  0, 1),  # 65: act clear victory 1
         ("death",        21,  0, 0),  # 66: death shock
+        ("hang_0",       38,  0, 0),  # 67: retail CHARSTATE_38 arms-up hang 0 (Hook Rail / Swing / Crane)
+        ("hang_1",       43,  0, 0),  # 68: retail arms-up hang sway 1
     ]
     for name, aid, var, fi in extra_sonic_spec:
         sgrid, _spal = decode_sonicn_oam_sprite(app, app_code_off, chr4, aid, var, fi)
@@ -1613,6 +1615,33 @@ def main() -> int:
             obj_cell_pal.append(cell["pal"])
             obj_tile_words.extend(cell["words"])
 
+    # Add distinct electric-gold Magnetic Shield orb (OBJ_SPR_MAG_SHIELD = 91, 4 cells, pal 2)
+    mag_grid = [[0] * 16 for _ in range(16)]
+    for sy in range(16):
+        for sx in range(16):
+            dx = sx - 7.5
+            dy = sy - 7.5
+            d2 = dx * dx + dy * dy
+            if 40.0 <= d2 <= 62.0:
+                mag_grid[sy][sx] = 3 if ((sx ^ sy) & 2) else 2
+            elif (abs(sx - 7 - (1 if (sy & 2) else -1)) <= 0 and 2 <= sy <= 13) or \
+                 (abs(sy - 7 - (1 if (sx & 2) else -1)) <= 0 and 2 <= sx <= 13):
+                mag_grid[sy][sx] = 3
+            elif 30.0 <= d2 < 40.0 and ((sx + sy) & 3) == 0:
+                mag_grid[sy][sx] = 1
+    obj_frame_start.append(len(obj_cell_dx))
+    mg_cells = 0
+    for ty in (0, 8):
+        for tx in (0, 8):
+            idx = [mag_grid[ty + r][tx + c] for r in range(8) for c in range(8)]
+            obj_cell_dx.append(tx - 8)
+            obj_cell_dy.append(ty - 8)
+            obj_cell_pal.append(2)
+            obj_tile_words.extend(encode_k2ge_tile(idx))
+            mg_cells += 1
+    obj_frame_count.append(mg_cells)
+    obj_frames.append({"name": "mag_shield", "cells": [{}] * mg_cells})
+
     assert len(obj_frames) <= 96, f"Object sprite count {len(obj_frames)} exceeds 96-entry seen_flag!"
 
     assert max_sonic_cells <= 32, f"Sonic dual-layer sprite count {max_sonic_cells} exceeds 32-tile slot!"
@@ -1904,6 +1933,7 @@ extern const sn_u16 g_nghz1_ring_spawn_y[{len(ring_y_u16)}];
 #define OBJ_SPR_BOSS2_EGGMAN    88u
 #define OBJ_SPR_BOSS2_EGG_LAUGH 89u
 #define OBJ_SPR_BOSS2_EGG_HURT  90u
+#define OBJ_SPR_MAG_SHIELD      91u
 
 extern const sn_u16 g_nghz1_ia_x[{len(ia_x_u16)}];
 extern const sn_u16 g_nghz1_ia_y[{len(ia_y_u16)}];
