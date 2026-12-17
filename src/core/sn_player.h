@@ -98,6 +98,9 @@ typedef struct SnPlayerState {
     sn_u8  pushing;         /* 1 while pressing against a solid wall */
     sn_u8  balancing;       /* 0=none, 1=forward edge balance, 2=backward edge balance */
     sn_u8  halfpipe_mode;   /* 1 while inside Act 1 halfpipe */
+    sn_u8  ia_override;     /* 1 while an interactable owns player movement */
+    sn_u8  last_pad_held;   /* pad_held snapshot for interactable controls */
+    sn_u8  last_pad_pressed;/* pad_pressed snapshot for interactable controls */
     sn_u8  idle_timer;      /* stationary frames for idle impatience anim */
     sn_u8  rolling;         /* 1 if curled/jumping/rolling */
     sn_u8  spindashing;     /* 1 if charging spindash */

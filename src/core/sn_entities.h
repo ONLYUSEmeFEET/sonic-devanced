@@ -178,14 +178,20 @@ typedef struct SnEntityWorld {
     sn_u8         anim_ia_idx;        /* last triggered spring/trampoline/bounce block IA index */
     sn_u8         anim_ia_timer;      /* remaining boing/recoil animation frames */
     sn_u8         goal_spin_timer;    /* remaining signpost spin frames after act clear */
-    /* Compact Zone 2 active ride/tube gimmick state (12 bytes) */
-    sn_u8         ride_kind;          /* 0=none, 1=hook_rail, 2=swing_hook, 3=crane, 4=pipe/track */
+    /* Compact Zone 2 active ride/tube/steam state */
+    sn_u8         steam_tick;         /* 0..159 exact retail 160-frame steam cycle */
+    sn_u8         ride_kind;          /* 0=none, 1=hook_t1, 2=swing_hook, 3=crane, 4=pipe, 5=rope, 6=hook_t0, 7=drop, 8=pipe_exit */
     sn_u8         ride_ia_idx;
+    sn_u8         ride_substate;
+    sn_u8         ride_node_order;
     sn_u8         ride_timer;
     sn_u8         ride_cooldown;
-    sn_s16        ride_tx;            /* target X (pipe/crane) or vx */
-    sn_s16        ride_ty;            /* target Y (pipe/crane) or vy */
-    sn_s16        ride_dir;           /* +1 or -1 for hook rail / pipe */
+    sn_s16        ride_ox;            /* anchor / origin X */
+    sn_s16        ride_oy;            /* anchor / origin Y */
+    sn_s16        ride_tx;            /* target X (pipe/crane) or rope right X */
+    sn_s16        ride_ty;            /* target Y (pipe/crane) or exit vy */
+    sn_s32        ride_qvel;          /* Q24.8 distance along hook rail */
+    sn_s16        ride_qacc;          /* Q8.8 speed/accel for hook rail / rope / exit vx */
 } SnEntityWorld;
 
 void sn_entities_init(SnEntityWorld *w, const SnActDesc *act);

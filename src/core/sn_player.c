@@ -162,6 +162,7 @@ sn_u8 sn_player_apply_damage(SnPlayerState *p, sn_s16 hazard_x) {
     p->pushing = 0u;
     p->balancing = 0u;
     p->halfpipe_mode = 0u;
+    p->ia_override = 0u;
     p->spindashing = 0u;
     p->grinding = 0u;
     p->attack_kind = SN_ATK_NONE;
@@ -222,6 +223,9 @@ void sn_player_respawn(SnPlayerState *p, SnTerrainCtx *tctx) {
     p->pushing         = 0u;
     p->balancing       = 0u;
     p->halfpipe_mode   = 0u;
+    p->ia_override     = 0u;
+    p->last_pad_held   = 0u;
+    p->last_pad_pressed = 0u;
     p->idle_timer      = 0u;
     p->rolling         = 0u;
     p->spindashing     = 0u;
@@ -524,6 +528,9 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
         pad_pressed = 0u;
     }
 
+    p->last_pad_held = pad_held;
+    p->last_pad_pressed = pad_pressed;
+
     if (p->invuln_timer > 0u) p->invuln_timer--;
     if (p->invinc_timer > 0u) p->invinc_timer--;
     if (p->speed_timer > 0u)  p->speed_timer--;
@@ -533,6 +540,16 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
         if (p->attack_timer == 0u) {
             p->attack_kind = SN_ATK_NONE;
         }
+    }
+
+    /* Retail MOVESTATE_IA_OVERRIDE: interactable owns position/velocity; still collect rings & track camera */
+    if (p->ia_override != 0u) {
+        if (ring_x && ring_y && ring_total > 0u) {
+            collect_rings(p, ring_x, ring_y, ring_total);
+        }
+        update_animation(p);
+        update_camera(p, tctx->map, 0);
+        return;
     }
 
     /* Physical NGPC button mapping (default: B=Jump, A=Attack; swappable in Pause) */
@@ -978,39 +995,64 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
                 }
             }
         } else if (p->ground_mode == 3u) {
-            /* Right wall (0xA0..0xDF): surface is +X; handoff to ceiling (vg>=0) or floor (vg<0) */
-            box.offX = PHYS_OFF_Y;
-            box.offY = PHYS_OFF_X;
-            dist = sn_player_probe_right(tctx, &box, 0, rot, (sn_s32 *)0);
-            if (dist <= 14 && dist >= -14) {
-                if (rot[0] == 0u) rot[0] = 0xC0u;
-                p->qWorldX += SN_Q(dist);
-                p->rotation = rot[0];
-                p->ground_mode = rot_to_mode(rot[0]);
-            } else if (p->qSpeedGround >= 0) {
+            /* Right wall (0xA0..0xDF): surface is +X; check concave 90-deg floor/ceiling corner first */
+            sn_u8 corner_hit = 0u;
+            if (p->qSpeedGround < 0) {
                 fill_probe_box(p, &box);
-                dist = sn_player_probe_ceil(tctx, &box, 0, rot, (sn_s32 *)0);
-                if (dist <= 14 && dist >= -14) {
-                    if (rot[0] == 0u) rot[0] = 0x80u;
-                    p->qWorldY -= SN_Q(dist);
-                    p->rotation = rot[0];
-                    p->ground_mode = rot_to_mode(rot[0]);
-                } else {
-                    p->in_air = 1u;
-                    p->rotation = 0u;
-                    p->ground_mode = 0u;
-                }
-            } else {
-                fill_probe_box(p, &box);
+                box.offX = 2; /* stay clear of +X right wall */
                 dist = sn_player_probe_floor(tctx, &box, 0, rot, (sn_s32 *)0);
-                if (dist <= 14 && dist >= -14) {
+                if (dist <= 0 && dist >= -16 && (rot[0] <= 0x20u || rot[0] >= 0xE0u)) {
                     p->qWorldY += SN_Q(dist);
                     p->rotation = rot[0];
-                    p->ground_mode = rot_to_mode(rot[0]);
-                } else {
-                    p->in_air = 1u;
-                    p->rotation = 0u;
                     p->ground_mode = 0u;
+                    corner_hit = 1u;
+                }
+            } else if (p->qSpeedGround > 0) {
+                fill_probe_box(p, &box);
+                box.offX = 2;
+                dist = sn_player_probe_ceil(tctx, &box, 0, rot, (sn_s32 *)0);
+                if (dist <= 0 && dist >= -14 && rot[0] >= 0x60u && rot[0] <= 0xA0u) {
+                    p->qWorldY -= SN_Q(dist);
+                    p->rotation = rot[0];
+                    p->ground_mode = 2u;
+                    corner_hit = 1u;
+                }
+            }
+            if (!corner_hit) {
+                fill_probe_box(p, &box);
+                box.offX = PHYS_OFF_Y;
+                box.offY = PHYS_OFF_X;
+                dist = sn_player_probe_right(tctx, &box, 0, rot, (sn_s32 *)0);
+                if (dist <= 14 && dist >= -14) {
+                    if (rot[0] == 0u) rot[0] = 0xC0u;
+                    p->qWorldX += SN_Q(dist);
+                    p->rotation = rot[0];
+                    p->ground_mode = rot_to_mode(rot[0]);
+                } else if (p->qSpeedGround >= 0) {
+                    fill_probe_box(p, &box);
+                    dist = sn_player_probe_ceil(tctx, &box, 0, rot, (sn_s32 *)0);
+                    if (dist <= 14 && dist >= -14) {
+                        if (rot[0] == 0u) rot[0] = 0x80u;
+                        p->qWorldY -= SN_Q(dist);
+                        p->rotation = rot[0];
+                        p->ground_mode = rot_to_mode(rot[0]);
+                    } else {
+                        p->in_air = 1u;
+                        p->rotation = 0u;
+                        p->ground_mode = 0u;
+                    }
+                } else {
+                    fill_probe_box(p, &box);
+                    dist = sn_player_probe_floor(tctx, &box, 0, rot, (sn_s32 *)0);
+                    if (dist <= 14 && dist >= -14) {
+                        p->qWorldY += SN_Q(dist);
+                        p->rotation = rot[0];
+                        p->ground_mode = rot_to_mode(rot[0]);
+                    } else {
+                        p->in_air = 1u;
+                        p->rotation = 0u;
+                        p->ground_mode = 0u;
+                    }
                 }
             }
         } else if (p->ground_mode == 2u) {
@@ -1051,39 +1093,76 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
                 }
             }
         } else {
-            /* Left wall (0x21..0x5F): surface is -X; handoff to floor (vg>=0) or ceiling (vg<0) */
-            box.offX = PHYS_OFF_Y;
-            box.offY = PHYS_OFF_X;
-            dist = sn_player_probe_left(tctx, &box, 0, rot, (sn_s32 *)0);
-            if (dist <= 14 && dist >= -14) {
-                if (rot[0] == 0u) rot[0] = 0x40u;
-                p->qWorldX -= SN_Q(dist);
-                p->rotation = rot[0];
-                p->ground_mode = rot_to_mode(rot[0]);
-            } else if (p->qSpeedGround >= 0) {
+            /* Left wall (0x21..0x5F): surface is -X; check concave 90-deg floor/ceiling corner first
+             * so SBZ straight vertical left loop shafts snap onto the bottom floor instead of tunneling! */
+            sn_u8 corner_hit = 0u;
+            if (p->qSpeedGround > 0) {
                 fill_probe_box(p, &box);
+                box.offX = 2; /* stay clear of -X left wall */
                 dist = sn_player_probe_floor(tctx, &box, 0, rot, (sn_s32 *)0);
-                if (dist <= 14 && dist >= -14) {
+                if (dist <= 0 && dist >= -16 && (rot[0] <= 0x20u || rot[0] >= 0xE0u)) {
                     p->qWorldY += SN_Q(dist);
                     p->rotation = rot[0];
-                    p->ground_mode = rot_to_mode(rot[0]);
-                } else {
-                    p->in_air = 1u;
-                    p->rotation = 0u;
                     p->ground_mode = 0u;
+                    corner_hit = 1u;
+                } else {
+                    /* Also check alternate layer when descending a loop shaft onto a single-layer exit floor */
+                    box.layer = (sn_u8)(1u - p->layer);
+                    dist = sn_player_probe_floor(tctx, &box, 0, rot, (sn_s32 *)0);
+                    if (dist <= 0 && dist >= -16 && (rot[0] <= 0x20u || rot[0] >= 0xE0u)) {
+                        p->layer = box.layer;
+                        p->qWorldY += SN_Q(dist);
+                        p->rotation = rot[0];
+                        p->ground_mode = 0u;
+                        corner_hit = 1u;
+                    }
                 }
-            } else {
+            } else if (p->qSpeedGround < 0) {
                 fill_probe_box(p, &box);
+                box.offX = 2;
                 dist = sn_player_probe_ceil(tctx, &box, 0, rot, (sn_s32 *)0);
-                if (dist <= 14 && dist >= -14) {
-                    if (rot[0] == 0u) rot[0] = 0x80u;
+                if (dist <= 0 && dist >= -14 && rot[0] >= 0x60u && rot[0] <= 0xA0u) {
                     p->qWorldY -= SN_Q(dist);
                     p->rotation = rot[0];
+                    p->ground_mode = 2u;
+                    corner_hit = 1u;
+                }
+            }
+            if (!corner_hit) {
+                fill_probe_box(p, &box);
+                box.offX = PHYS_OFF_Y;
+                box.offY = PHYS_OFF_X;
+                dist = sn_player_probe_left(tctx, &box, 0, rot, (sn_s32 *)0);
+                if (dist <= 14 && dist >= -14) {
+                    if (rot[0] == 0u) rot[0] = 0x40u;
+                    p->qWorldX -= SN_Q(dist);
+                    p->rotation = rot[0];
                     p->ground_mode = rot_to_mode(rot[0]);
+                } else if (p->qSpeedGround >= 0) {
+                    fill_probe_box(p, &box);
+                    dist = sn_player_probe_floor(tctx, &box, 0, rot, (sn_s32 *)0);
+                    if (dist <= 14 && dist >= -14) {
+                        p->qWorldY += SN_Q(dist);
+                        p->rotation = rot[0];
+                        p->ground_mode = rot_to_mode(rot[0]);
+                    } else {
+                        p->in_air = 1u;
+                        p->rotation = 0u;
+                        p->ground_mode = 0u;
+                    }
                 } else {
-                    p->in_air = 1u;
-                    p->rotation = 0u;
-                    p->ground_mode = 0u;
+                    fill_probe_box(p, &box);
+                    dist = sn_player_probe_ceil(tctx, &box, 0, rot, (sn_s32 *)0);
+                    if (dist <= 14 && dist >= -14) {
+                        if (rot[0] == 0u) rot[0] = 0x80u;
+                        p->qWorldY -= SN_Q(dist);
+                        p->rotation = rot[0];
+                        p->ground_mode = rot_to_mode(rot[0]);
+                    } else {
+                        p->in_air = 1u;
+                        p->rotation = 0u;
+                        p->ground_mode = 0u;
+                    }
                 }
             }
         }
