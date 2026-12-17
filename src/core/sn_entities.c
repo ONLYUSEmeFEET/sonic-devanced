@@ -573,31 +573,73 @@ static void step_active_ride(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_tick
             p->rolling = 1u;
         }
     } else if (w->ride_kind == 11u) {
-        /* Retail bowl.c (IA 62): spin inside casino bowl for 28 frames, then fire up & out */
-        sn_u8  ang = (sn_u8)(w->ride_timer * 18u);
-        sn_s16 bx = (sn_s16)(w->ride_ox + ((14 * SN_COS_24_8(ang)) >> 8));
-        sn_s16 by = (sn_s16)(w->ride_oy - 4 + ((4 * SN_SIN_24_8(ang)) >> 8));
-        p->qWorldX = SN_Q(bx);
-        p->qWorldY = SN_Q(by);
-        p->qSpeedAirX = 0;
-        p->qSpeedAirY = 0;
-        p->qSpeedGround = 0;
-        p->in_air = 1u;
-        p->rolling = 1u;
-        w->ride_timer++;
-        if (w->ride_timer >= 28u) {
-            sn_s16 evx = (w->ride_substate != 0u) ? -0x0380 : 0x0380;
-            w->ride_kind = 0u;
-            w->ride_cooldown = 20u;
-            p->ia_override = 0u;
+        /* Exact retail bowl.c (IA 62): accelerating 2-frame spinning teacup descends 108 px,
+         * tightens Sonic smoothly into center funnel, and drops spinball out bottom spout! */
+        sn_s16 cup_y;
+        sn_u8  ang;
+        sn_u8  cup_spr;
+        if (w->ride_substate == 0u) {
+            sn_s16 drop_px;
+            if (w->ride_qacc < 0x0480) {
+                w->ride_qacc = (sn_s16)(w->ride_qacc + 6);
+            }
+            w->ride_qvel += (sn_s32)(w->ride_qacc >> 1);
+            drop_px = (sn_s16)(w->ride_qvel >> 8);
+            if (drop_px >= 108) {
+                drop_px = 108;
+                w->ride_qvel = SN_Q(108);
+                w->ride_substate = 1u;
+                w->ride_timer = 0u;
+            }
+            w->ride_tx = (sn_s16)((w->ride_tx + (w->ride_qacc >> 5)) & 0xFF);
+            ang = (sn_u8)w->ride_tx;
+            cup_y = (sn_s16)(w->ride_oy + drop_px);
+            cup_spr = ((ang >> 5) & 1u) ? OBJ_SPR_CPZ_BOWL_1 : OBJ_SPR_CPZ_BOWL;
+            sn_entities_add_draw(w, w->ride_ox, cup_y, cup_spr, 0u);
+            p->qWorldX = SN_Q(w->ride_ox + ((18 * SN_COS_24_8(ang)) >> 8));
+            p->qWorldY = SN_Q(cup_y - 12 + ((4 * SN_SIN_24_8(ang)) >> 8));
+            p->facing_left = (SN_SIN_24_8(ang) > 0) ? 1u : 0u;
+            p->qSpeedAirX = 0;
+            p->qSpeedAirY = 0;
+            p->qSpeedGround = 0;
             p->in_air = 1u;
             p->rolling = 1u;
-            p->qWorldX = SN_Q(w->ride_ox);
-            p->qWorldY = SN_Q(w->ride_oy - 12);
-            p->qSpeedAirX = evx;
-            p->qSpeedAirY = -0x0780;
-            p->qSpeedGround = evx;
-            sn_sfx_play(SN_SFX_SPRING);
+        } else {
+            sn_s16 rad = (sn_s16)((18 * (24 - (sn_s16)w->ride_timer)) / 24);
+            sn_s16 y_ease = (sn_s16)((22 * (sn_s16)w->ride_timer) / 24);
+            w->ride_tx = (sn_s16)((w->ride_tx + 20) & 0xFF);
+            ang = (sn_u8)w->ride_tx;
+            cup_y = (sn_s16)(w->ride_oy + 108);
+            cup_spr = ((ang >> 5) & 1u) ? OBJ_SPR_CPZ_BOWL_1 : OBJ_SPR_CPZ_BOWL;
+            sn_entities_add_draw(w, w->ride_ox, cup_y, cup_spr, 0u);
+            p->qWorldX = SN_Q(w->ride_ox + ((rad * SN_COS_24_8(ang)) >> 8));
+            p->qWorldY = SN_Q(cup_y - 12 + y_ease);
+            p->facing_left = (SN_SIN_24_8(ang) > 0) ? 1u : 0u;
+            p->qSpeedAirX = 0;
+            p->qSpeedAirY = 0;
+            p->qSpeedGround = 0;
+            p->in_air = 1u;
+            p->rolling = 1u;
+            w->ride_timer++;
+            if (w->ride_timer >= 24u) {
+                SnPlatState *pl = find_or_alloc_plat(w, w->ride_ia_idx);
+                if (pl) {
+                    pl->state = 2u;
+                    pl->fall_y = 108;
+                }
+                w->ride_kind = 0u;
+                w->ride_cooldown = 24u;
+                p->ia_override = 0u;
+                p->in_air = 1u;
+                p->rolling = 1u;
+                p->jumping = 0u;
+                p->qWorldX = SN_Q(w->ride_ox);
+                p->qWorldY = SN_Q(cup_y + 10);
+                p->qSpeedAirX = 0;
+                p->qSpeedAirY = 0x0500;
+                p->qSpeedGround = 0;
+                sn_sfx_play(SN_SFX_SPRING);
+            }
         }
     } else if (w->ride_kind == 12u) {
         /* Retail 107.c (IA 107): 4-way pinball spin cannon, launches smoothly after brief spin */
@@ -959,22 +1001,44 @@ static sn_u8 step_cpz_interactable(SnEntityWorld *w, SnPlayerState *p, sn_u16 id
             return stand_on_cpz_plat(p, px, py, cx, cy, pcx, pcy, 24, 18);
         }
 
-        case SN_IA_BOWL:
-            /* Retail bowl.c (IA 62): spinning bowl captures and launches Sonic */
+        case SN_IA_BOWL: {
+            /* Exact retail bowl.c (IA 62): spinning teacup descends 108 px and drains Sonic smoothly */
+            SnPlatState *pl = find_or_alloc_plat(w, idx);
+            if (w->ride_kind == 11u && w->ride_ia_idx == idx) {
+                return 0u;
+            }
+            if (pl && pl->state == 2u) {
+                sn_s16 by = (sn_s16)(iy + 108);
+                if (ix >= min_x && ix <= max_x && by >= min_y && by <= max_y) {
+                    sn_entities_add_draw(w, ix, by, OBJ_SPR_CPZ_BOWL, 0u);
+                }
+                return 0u;
+            }
             if (on_screen) sn_entities_add_draw(w, ix, iy, OBJ_SPR_CPZ_BOWL, 0u);
             if (w->ride_kind == 0u && w->ride_cooldown == 0u && !p->hurt_air &&
-                dx >= -20 && dx <= 20 && dy >= -14 && dy <= 14) {
+                dx >= -24 && dx <= 24 && dy >= -18 && dy <= 14) {
+                sn_s16 ang0 = (sn_s16)(64 - (dx * 2));
+                if (ang0 < 0) ang0 = 0;
+                if (ang0 > 128) ang0 = 128;
                 w->ride_kind = 11u;
                 w->ride_ia_idx = idx;
-                w->ride_substate = p->facing_left;
+                w->ride_substate = 0u;
                 w->ride_ox = ix;
                 w->ride_oy = iy;
+                w->ride_tx = ang0;
+                w->ride_qvel = 0;
+                w->ride_qacc = 0x0180;
                 w->ride_timer = 0u;
                 p->ia_override = 1u;
+                p->in_air = 1u;
                 p->rolling = 1u;
+                p->jumping = 0u;
+                p->on_platform = 0u;
+                p->grinding = 0u;
                 sn_sfx_play(SN_SFX_BOOSTER);
             }
             return 0u;
+        }
 
         case SN_IA_PANEL_GATE_V: {
             /* Retail panel_gate.c (IA 63): one-way vertical casino gate */

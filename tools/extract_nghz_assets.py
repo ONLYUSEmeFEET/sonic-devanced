@@ -1691,12 +1691,14 @@ def main() -> int:
         ("cpz_bowl",           486, 0, 0, 14, "center", 40, 18, False),  # 117: Casino spinning bowl
         ("cpz_carousel",       487, 0, 0, 15, "center", 40, 18, False),  # 118: Casino carousel ride
         ("cpz_ship",           491, 0, 0, 10, "center", 32, 26, False),  # 119: Pirate ship swing
-        ("boss3_pipe",         593, 0, 0, 12, "center", 16,  8, False),  # 120: Egg Ball extendable pipe (2 cells)
+        ("boss3_pipe",         593, 0, 0, 14, "center", 16,  8, False),  # 120: Egg Ball floor/ceil pipe (royal blue & gold, 2 cells)
         ("boss3_mobile",       624, 0, 0, 10, "center", 24, 24, False),  # 121: Egg Ball pod (9 cells)
-        ("boss3_eggman",       622, 0, 0, 11, "bottom", 24, 14, False),  # 122: Boss 3 Eggman normal (6 cells)
-        ("boss3_eggman_laugh", 622, 1, 0, 11, "bottom", 24, 14, False),  # 123: Boss 3 Eggman laugh (6 cells)
-        ("boss3_eggman_hurt",  622, 2, 0, 11, "bottom", 24, 14, False),  # 124: Boss 3 Eggman hurt (6 cells)
-        ("boss3_spikeball",    625, 0, 0,  6, "center", 16, 16, False),  # 125: Boss 3 spiked pinball (4 cells)
+        ("boss3_eggman",       622, 0, 0, 11, "bottom", 16, 14, False),  # 122: Boss 3 Eggman normal (4 cells)
+        ("boss3_eggman_laugh", 622, 1, 0, 11, "bottom", 16, 14, False),  # 123: Boss 3 Eggman laugh (4 cells)
+        ("boss3_eggman_hurt",  622, 2, 0, 11, "bottom", 16, 14, False),  # 124: Boss 3 Eggman hurt (4 cells)
+        ("boss3_spikeball",    625, 0, 0,  6, "center", 16, 16, False),  # 125: Boss 3 spiked decoy ball (4 cells)
+        ("cpz_bowl_1",         486, 0, 1, 14, "center", 40, 18, False),  # 126: Casino spinning bowl frame 1
+        ("boss3_pipe_v",       593, 1, 0, 14, "center",  8, 16, False),  # 127: Egg Ball left/right wall pipe (royal blue & gold, 2 cells)
     ]
     for oname, aid, var, fi, pal_slot, anchor, dw, dh, do_mirror in z3_specs:
         ogrid, opal16 = decode_sonicn_oam_sprite(app, app_code_off, chr4, aid, var, fi)
@@ -2046,6 +2048,8 @@ extern const sn_u16 g_nghz1_ring_spawn_y[{len(ring_y_u16)}];
 #define OBJ_SPR_BOSS3_EGG_LAUGH 123u
 #define OBJ_SPR_BOSS3_EGG_HURT  124u
 #define OBJ_SPR_BOSS3_SPIKEBALL 125u
+#define OBJ_SPR_CPZ_BOWL_1      126u
+#define OBJ_SPR_BOSS3_PIPE_V    127u
 
 extern const sn_u16 g_nghz1_ia_x[{len(ia_x_u16)}];
 extern const sn_u16 g_nghz1_ia_y[{len(ia_y_u16)}];
