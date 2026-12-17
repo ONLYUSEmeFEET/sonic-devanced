@@ -12,6 +12,12 @@
 #include "../../build/gen_assets/sbz_act2_coll.h"
 #include "../../build/gen_assets/sbz_act2_gfx.h"
 #include "../../build/gen_assets/sbz_act2_entities.h"
+#include "../../build/gen_assets/cpz_act1_coll.h"
+#include "../../build/gen_assets/cpz_act1_gfx.h"
+#include "../../build/gen_assets/cpz_act1_entities.h"
+#include "../../build/gen_assets/cpz_act2_coll.h"
+#include "../../build/gen_assets/cpz_act2_gfx.h"
+#include "../../build/gen_assets/cpz_act2_entities.h"
 
 const SnActDesc g_sn_acts[SN_ACT_COUNT] = {
     /* Neo Green Hill Zone Act 1 */
@@ -189,6 +195,94 @@ const SnActDesc g_sn_acts[SN_ACT_COUNT] = {
         g_sbz_act2_enemy_d2,
         g_sbz_act2_enemy_d3,
         SBZ2_ENEMY_COUNT
+    },
+    /* Casino Paradise Zone Act 1 (retail spawn 104, 180) */
+    {
+        SN_ACT_CPZ_1,
+        SN_ZONE_CPZ,
+        0x10u,
+        0u,
+        SN_BGM_CPZ_1,
+        CPZ_BG_BACKDROP_COLOR,
+        g_cpz_scr1_pals,
+        g_cpz_spr_pals,
+        104, 180,
+        0, 0, 0, 0, 0,
+        &g_cpz_act1_coll_map,
+        g_cpz_act1_rom_fg_tiles,
+        CPZ1_ROM_FG_TILE_COUNT,
+        g_cpz_act1_fg_meta_tid,
+        g_cpz_act1_fg_meta_pal,
+        g_cpz_act1_comp_map,
+        CPZ1_MAP_W_META,
+        CPZ1_MAP_H_META,
+        g_cpz_act1_ring_spawn_x,
+        g_cpz_act1_ring_spawn_y,
+        CPZ1_RING_SPAWN_COUNT,
+        g_cpz_act1_ia_x,
+        g_cpz_act1_ia_y,
+        g_cpz_act1_ia_type,
+        g_cpz_act1_ia_d0,
+        g_cpz_act1_ia_d1,
+        g_cpz_act1_ia_d2,
+        g_cpz_act1_ia_d3,
+        CPZ1_IA_COUNT,
+        g_cpz_act1_item_x,
+        g_cpz_act1_item_y,
+        g_cpz_act1_item_type,
+        CPZ1_ITEMBOX_COUNT,
+        g_cpz_act1_enemy_x,
+        g_cpz_act1_enemy_y,
+        g_cpz_act1_enemy_type,
+        g_cpz_act1_enemy_d0,
+        g_cpz_act1_enemy_d1,
+        g_cpz_act1_enemy_d2,
+        g_cpz_act1_enemy_d3,
+        CPZ1_ENEMY_COUNT
+    },
+    /* Casino Paradise Zone Act 2 (retail spawn 104, 656; Boss 3 Egg Ball at x=7504..7664, floor y=2260) */
+    {
+        SN_ACT_CPZ_2,
+        SN_ZONE_CPZ,
+        0x20u,
+        1u,
+        SN_BGM_CPZ_2,
+        CPZ_BG_BACKDROP_COLOR,
+        g_cpz_scr1_pals,
+        g_cpz_spr_pals,
+        104, 656,
+        7408, 7504, 2128, 7584, 2260,
+        &g_cpz_act2_coll_map,
+        g_cpz_act2_rom_fg_tiles,
+        CPZ2_ROM_FG_TILE_COUNT,
+        g_cpz_act2_fg_meta_tid,
+        g_cpz_act2_fg_meta_pal,
+        g_cpz_act2_comp_map,
+        CPZ2_MAP_W_META,
+        CPZ2_MAP_H_META,
+        g_cpz_act2_ring_spawn_x,
+        g_cpz_act2_ring_spawn_y,
+        CPZ2_RING_SPAWN_COUNT,
+        g_cpz_act2_ia_x,
+        g_cpz_act2_ia_y,
+        g_cpz_act2_ia_type,
+        g_cpz_act2_ia_d0,
+        g_cpz_act2_ia_d1,
+        g_cpz_act2_ia_d2,
+        g_cpz_act2_ia_d3,
+        CPZ2_IA_COUNT,
+        g_cpz_act2_item_x,
+        g_cpz_act2_item_y,
+        g_cpz_act2_item_type,
+        CPZ2_ITEMBOX_COUNT,
+        g_cpz_act2_enemy_x,
+        g_cpz_act2_enemy_y,
+        g_cpz_act2_enemy_type,
+        g_cpz_act2_enemy_d0,
+        g_cpz_act2_enemy_d1,
+        g_cpz_act2_enemy_d2,
+        g_cpz_act2_enemy_d3,
+        CPZ2_ENEMY_COUNT
     }
 };
 

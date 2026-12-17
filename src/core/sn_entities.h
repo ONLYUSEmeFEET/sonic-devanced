@@ -12,9 +12,11 @@ extern "C" {
 /* Verified retail SonicN / SA1 Interactable IDs used in NGHZ Act 1 & Act 2 */
 #define SN_IA_STAGE_GOAL            0u
 #define SN_IA_SPIKES_UP             1u
+#define SN_IA_SPIKES_DOWN           2u
 #define SN_IA_SPIKES_LEFT           3u
 #define SN_IA_SPIKES_RIGHT          4u
 #define SN_IA_SPIKES_HIDING_UP      5u
+#define SN_IA_SPIKES_HIDING_DOWN    6u
 #define SN_IA_CHECKPOINT            7u
 #define SN_IA_SPRING_UP             8u
 #define SN_IA_SPRING_DOWN           9u
@@ -48,26 +50,55 @@ extern "C" {
 #define SN_IA_MINILOOP_EXIT         37u
 #define SN_IA_MINILOOP_ENTRANCE     38u
 #define SN_IA_WATER_BRIDGE          40u
+#define SN_IA_RED_FLAG              42u
 #define SN_IA_WATER_BRIDGE_SPLASH   43u
 #define SN_IA_WALL_POLE_LEFT        44u
 #define SN_IA_WALL_POLE_RIGHT       45u
 #define SN_IA_FORCED_SLIDE          46u
+/* Verified retail Zone 3 (Casino Paradise Zone) Interactable IDs */
+#define SN_IA_BUMPER_HEX            48u
+#define SN_IA_BUMPER_ROUND_LIN      49u
+#define SN_IA_BUMPER_ROUND_CIRC     50u
+#define SN_IA_BUMPER_TRI_H          51u
+#define SN_IA_BUMPER_TRI_V          52u
+#define SN_IA_BUMPER_TRI_BIG        53u
+#define SN_IA_FLIPPER               54u
+#define SN_IA_PLATFORM_SQUARE       55u
+#define SN_IA_FLIPPER_VERT          56u
+#define SN_IA_BARREL_MINI           57u
+#define SN_IA_SEGA_LETTER           58u
+#define SN_IA_PARTY_BALLOON         59u
+#define SN_IA_SHIP_SWING            60u
+#define SN_IA_PLATFORM_SPIKED       61u
+#define SN_IA_BOWL                  62u
+#define SN_IA_PANEL_GATE_V          63u
+#define SN_IA_PANEL_GATE_H          64u
+#define SN_IA_MARBLE_TRACK_DIR      65u
 /* Verified retail Zone 2 (Secret Base Zone) Interactable IDs */
 #define SN_IA_SBZ_DROP_PIPE         66u
+#define SN_IA_MARBLE_TRACK_ENT      67u
+#define SN_IA_MARBLE_TRACK_EXIT     68u
 #define SN_IA_CONVEYOR_BELT         69u
 #define SN_IA_TOGGLE_VISIBILITY     70u
+#define SN_IA_WALL_BUMPER           71u
+#define SN_IA_TELEPORT_ORB          72u
+#define SN_IA_FLIPPER_BLUE          73u
+#define SN_IA_CAROUSEL              74u
 #define SN_IA_HOOK_RAIL             75u
 #define SN_IA_SWINGING_HOOK         76u
 #define SN_IA_SECURITY_GATE         77u
 #define SN_IA_SWING_ROPE            78u
 #define SN_IA_STEAM_EXHAUST         79u
 #define SN_IA_CRANE_CLAW            80u
+#define SN_IA_FERRIS_WHEEL          91u
 #define SN_IA_SBZ_FORCE_SPIN        96u
 #define SN_IA_SPECIAL_SPRING        102u
 #define SN_IA_LAVA                  105u
 #define SN_IA_TRACK                 106u
+#define SN_IA_LAUNCHER_107          107u
 #define SN_IA_PIPE_ENTRANCE         110u
 #define SN_IA_PIPE_EXIT             111u
+#define SN_IA_BREAKABLE_WALL        114u
 
 /* Verified retail Item Box IDs */
 #define SN_ITEM_ONE_UP              0u
@@ -88,10 +119,14 @@ extern "C" {
 #define SN_ENEMY_SENBON             5u
 #define SN_ENEMY_TENTOU             6u
 #define SN_ENEMY_FIREBALL           7u
+#define SN_ENEMY_HANABII            8u
+#define SN_ENEMY_SLOT               9u
+#define SN_ENEMY_PIERROT            10u
 #define SN_ENEMY_MOLE               15u
 #define SN_ENEMY_BOSS_1_INTRO       21u
 #define SN_ENEMY_EGG_HAMMER_TANK    22u
 #define SN_ENEMY_EGG_PRESS          23u
+#define SN_ENEMY_EGG_BALL           24u
 
 /* Fixed-RAM pool limits (compact for 11 KiB NGPC user RAM) */
 #define SN_MAX_ACTIVE_ENEMIES       8u
@@ -103,7 +138,7 @@ extern "C" {
 
 typedef struct SnPlatState {
     sn_u8  active;
-    sn_u8  ia_idx;
+    sn_u16 ia_idx;
     sn_u8  state;   /* 0=solid, 1=shaking/countdown, 2=falling/broken */
     sn_u8  timer;
     sn_s16 fall_y;
@@ -175,16 +210,16 @@ typedef struct SnEntityWorld {
     sn_u8         draw_count;
     sn_u8         prio_draw_count;    /* high-priority prefix (Boss) that never flickers */
 
-    sn_u8         item_broken[2];     /* up to 16 itemboxes */
-    sn_u8         enemy_dead[4];      /* up to 32 enemies */
-    sn_u8         checkpoint_hit[24]; /* up to 192 interactables */
-    sn_u8         anim_ia_idx;        /* last triggered spring/trampoline/bounce block IA index */
+    sn_u8         item_broken[4];     /* up to 32 itemboxes (CPZ2 has 27) */
+    sn_u8         enemy_dead[6];      /* up to 48 enemies */
+    sn_u8         checkpoint_hit[64]; /* up to 512 interactables (CPZ2 has 452) */
+    sn_u16        anim_ia_idx;        /* last triggered spring/trampoline/bounce block IA index */
     sn_u8         anim_ia_timer;      /* remaining boing/recoil animation frames */
     sn_u8         goal_spin_timer;    /* remaining signpost spin frames after act clear */
-    /* Compact Zone 2 active ride/tube/steam state */
+    /* Compact Zone 2 & Zone 3 active ride/tube/steam/bowl/launcher state */
     sn_u8         steam_tick;         /* 0..159 exact retail 160-frame steam cycle */
-    sn_u8         ride_kind;          /* 0=none, 1=hook_t1, 2=swing_hook, 3=crane, 4=pipe, 5=rope, 6=hook_t0, 7=drop, 8=pipe_exit */
-    sn_u8         ride_ia_idx;
+    sn_u8         ride_kind;          /* 0=none, 1..9=Z1/Z2 rides, 10=marble_track, 11=bowl, 12=launcher107 */
+    sn_u16        ride_ia_idx;
     sn_u8         ride_substate;
     sn_u8         ride_node_order;
     sn_u8         ride_timer;

@@ -228,21 +228,31 @@ void ui_overlay_draw_title(sn_u8 cursor, sn_u8 zone_id, sn_u8 control_swap, sn_u
     /* Top title banner over active Zone backdrop */
     draw_box(1u, 1u, 18u, 4u, 1u);
     draw_text_pal(3u, 2u, "SONIC DEVANCED", 1u);
-    draw_text_pal(3u, 3u, (zone_id == 0u) ? "Z1 GREEN HILL" : "Z2 SECRET BASE", 0u);
+    if (zone_id == 0u) {
+        draw_text_pal(3u, 3u, "Z1 GREEN HILL", 0u);
+    } else if (zone_id == 1u) {
+        draw_text_pal(3u, 3u, "Z2 SECRET BASE", 0u);
+    } else {
+        draw_text_pal(2u, 3u, "Z3 CASINO PRDS", 0u);
+    }
 
-    /* Permanent 5-item Zone & Stage Select menu (Left/Right also toggles Zone) */
+    /* Permanent 5-item Zone & Stage Select menu (Left/Right also cycles Zone) */
     draw_box(1u, 10u, 18u, 8u, 0u);
     if (zone_id == 0u) {
         draw_text_pal(2u, 11u, (cursor == 0u) ? "> ZONE: Z1 NGHZ" : "  ZONE: Z1 NGHZ", 2u);
-    } else {
+    } else if (zone_id == 1u) {
         draw_text_pal(2u, 11u, (cursor == 0u) ? "> ZONE: Z2 SBZ" : "  ZONE: Z2 SBZ", 2u);
+    } else {
+        draw_text_pal(2u, 11u, (cursor == 0u) ? "> ZONE: Z3 CPZ" : "  ZONE: Z3 CPZ", 2u);
     }
     draw_text(2u, 12u, (cursor == 1u) ? "> PLAY ACT 1" : "  PLAY ACT 1");
     draw_text(2u, 13u, (cursor == 2u) ? "> PLAY ACT 2" : "  PLAY ACT 2");
     if (zone_id == 0u) {
         draw_text(2u, 14u, (cursor == 3u) ? "> BOSS: HAMMER" : "  BOSS: HAMMER");
-    } else {
+    } else if (zone_id == 1u) {
         draw_text(2u, 14u, (cursor == 3u) ? "> BOSS: PRESS" : "  BOSS: PRESS");
+    } else {
+        draw_text(2u, 14u, (cursor == 3u) ? "> BOSS: BALL" : "  BOSS: BALL");
     }
     if (control_swap) {
         draw_text(2u, 15u, (cursor == 4u) ? "> CTRL A-JMP" : "  CTRL A-JMP");
@@ -263,7 +273,9 @@ void ui_overlay_draw_pause(sn_u8 cursor, sn_u8 control_swap, sn_u8 act_index) {
     if (act_index == 0u)      draw_text_pal(3u, 5u, "PAUSED - Z1-1", 1u);
     else if (act_index == 1u) draw_text_pal(3u, 5u, "PAUSED - Z1-2", 1u);
     else if (act_index == 2u) draw_text_pal(3u, 5u, "PAUSED - Z2-1", 1u);
-    else                      draw_text_pal(3u, 5u, "PAUSED - Z2-2", 1u);
+    else if (act_index == 3u) draw_text_pal(3u, 5u, "PAUSED - Z2-2", 1u);
+    else if (act_index == 4u) draw_text_pal(3u, 5u, "PAUSED - Z3-1", 1u);
+    else                      draw_text_pal(3u, 5u, "PAUSED - Z3-2", 1u);
     draw_text(4u, 7u,  (cursor == 0u) ? "> RESUME" : "  RESUME");
     draw_text(4u, 9u,  (cursor == 1u) ? "> RESTART ACT" : "  RESTART ACT");
     if (control_swap) {
@@ -294,8 +306,12 @@ void ui_overlay_draw_act_clear(sn_u8 act_index, sn_u16 ring_count, sn_u16 timer_
         draw_text_pal(4u, 3u, "ZONE 1 CLEAR", 1u);
     } else if (act_index == 2u) {
         draw_text_pal(3u, 3u, "Z2 ACT 1 CLEAR", 1u);
-    } else {
+    } else if (act_index == 3u) {
         draw_text_pal(4u, 3u, "ZONE 2 CLEAR", 1u);
+    } else if (act_index == 4u) {
+        draw_text_pal(3u, 3u, "Z3 ACT 1 CLEAR", 1u);
+    } else {
+        draw_text_pal(4u, 3u, "ZONE 3 CLEAR", 1u);
     }
 
     draw_text(3u, 6u, "TIME:");

@@ -17,6 +17,7 @@
 #include "core/sn_entities.h"
 #include "core/sn_boss_z1.h"
 #include "core/sn_boss_z2.h"
+#include "core/sn_boss_z3.h"
 #include "ngpc/k2ge_stream.h"
 #include "ngpc/spr_render.h"
 #include "ngpc/ui_overlay.h"
@@ -53,6 +54,7 @@ static SnPlayerState   g_player;
 static SnEntityWorld   g_world;
 static SnBossZ1        g_boss1;
 static SnBossZ2        g_boss2;
+static SnBossZ3        g_boss3;
 static SnSaveData      g_save;
 static const SnActDesc *g_cur_act;
 static sn_u8           g_state;
@@ -101,9 +103,16 @@ static void wait_vblank(void)
     }
 }
 
+static sn_u8 zone_act1(sn_u8 zone_id)
+{
+    if (zone_id == SN_ZONE_CPZ) return SN_ACT_CPZ_1;
+    if (zone_id == SN_ZONE_SBZ) return SN_ACT_SBZ_1;
+    return SN_ACT_NGHZ_1;
+}
+
 static void enter_title(sn_u8 cursor)
 {
-    const SnActDesc *tact = sn_act_get((g_title_zone == 0u) ? SN_ACT_NGHZ_1 : SN_ACT_SBZ_1);
+    const SnActDesc *tact = sn_act_get(zone_act1(g_title_zone));
     g_state = STATE_TITLE;
     sn_bgm_play(SN_BGM_TITLE);
     wait_vblank();
@@ -117,7 +126,9 @@ static void enter_title(sn_u8 cursor)
 
 static void step_active_boss(void)
 {
-    if (g_cur_act->zone_id == SN_ZONE_SBZ) {
+    if (g_cur_act->zone_id == SN_ZONE_CPZ) {
+        sn_boss_z3_step(&g_boss3, &g_player, &g_world, g_cur_act);
+    } else if (g_cur_act->zone_id == SN_ZONE_SBZ) {
         sn_boss_z2_step(&g_boss2, &g_player, &g_world, g_cur_act);
     } else {
         sn_boss_z1_step(&g_boss1, &g_player, &g_world, g_cur_act);
@@ -141,6 +152,7 @@ static void start_act_at(sn_u8 act_index, sn_s16 spawn_x, sn_s16 spawn_y, sn_u16
     sn_entities_init(&g_world, g_cur_act);
     sn_boss_z1_init(&g_boss1, g_cur_act);
     sn_boss_z2_init(&g_boss2, g_cur_act);
+    sn_boss_z3_init(&g_boss3, g_cur_act);
     sn_entities_begin_frame(&g_world);
     step_active_boss();
     sn_entities_mark_prio_end(&g_world);
@@ -180,6 +192,12 @@ static void start_boss_z2(void)
     start_act_at(SN_ACT_SBZ_2, 8704, 1424, 50u);
 }
 
+static void start_boss_z3(void)
+{
+    /* Approach just left of CPZ Act 2 Boss 3 chamber so Egg Ball pipes & intro play cleanly */
+    start_act_at(SN_ACT_CPZ_2, 7392, 2244, 50u);
+}
+
 static void save_progress_on_clear(void)
 {
     g_save.valid = 1u;
@@ -195,10 +213,17 @@ static void save_progress_on_clear(void)
     } else if (g_act_idx == SN_ACT_SBZ_1) {
         if (g_save.unlocked_act < SN_ACT_SBZ_2) g_save.unlocked_act = SN_ACT_SBZ_2;
         if (g_player.timer_secs < g_save.best_time_sbz1) g_save.best_time_sbz1 = g_player.timer_secs;
-    } else {
-        g_save.unlocked_act = SN_ACT_SBZ_2;
+    } else if (g_act_idx == SN_ACT_SBZ_2) {
+        if (g_save.unlocked_act < SN_ACT_CPZ_1) g_save.unlocked_act = SN_ACT_CPZ_1;
         g_save.zone2_cleared = 1u;
         if (g_player.timer_secs < g_save.best_time_sbz2) g_save.best_time_sbz2 = g_player.timer_secs;
+    } else if (g_act_idx == SN_ACT_CPZ_1) {
+        if (g_save.unlocked_act < SN_ACT_CPZ_2) g_save.unlocked_act = SN_ACT_CPZ_2;
+        if (g_player.timer_secs < g_save.best_time_cpz1) g_save.best_time_cpz1 = g_player.timer_secs;
+    } else {
+        g_save.unlocked_act = SN_ACT_CPZ_2;
+        g_save.zone3_cleared = 1u;
+        if (g_player.timer_secs < g_save.best_time_cpz2) g_save.best_time_cpz2 = g_player.timer_secs;
     }
     ngpc_save_write(&g_save);
 }
@@ -269,8 +294,12 @@ void main(void)
                 menu_cursor = (menu_cursor >= 4u) ? 0u : (u8)(menu_cursor + 1u);
                 sn_sfx_play(SN_SFX_MENU_MOVE);
                 redraw = 1u;
-            } else if (pressed & (PAD_LEFT | PAD_RIGHT)) {
-                g_title_zone = (g_title_zone == SN_ZONE_NGHZ) ? SN_ZONE_SBZ : SN_ZONE_NGHZ;
+            } else if (pressed & PAD_LEFT) {
+                g_title_zone = (g_title_zone == 0u) ? (SN_ZONE_COUNT - 1u) : (sn_u8)(g_title_zone - 1u);
+                sn_sfx_play(SN_SFX_MENU_MOVE);
+                redraw = 1u;
+            } else if (pressed & PAD_RIGHT) {
+                g_title_zone = (sn_u8)((g_title_zone + 1u) % SN_ZONE_COUNT);
                 sn_sfx_play(SN_SFX_MENU_MOVE);
                 redraw = 1u;
             }
@@ -278,19 +307,21 @@ void main(void)
             if (pressed & (PAD_B | PAD_A | PAD_OPTION)) {
                 sn_sfx_play(SN_SFX_MENU_SELECT);
                 if (menu_cursor == 0u) {
-                    g_title_zone = (g_title_zone == SN_ZONE_NGHZ) ? SN_ZONE_SBZ : SN_ZONE_NGHZ;
+                    g_title_zone = (sn_u8)((g_title_zone + 1u) % SN_ZONE_COUNT);
                     redraw = 1u;
                 } else if (menu_cursor == 1u) {
-                    start_act((g_title_zone == SN_ZONE_NGHZ) ? SN_ACT_NGHZ_1 : SN_ACT_SBZ_1);
+                    start_act(zone_act1(g_title_zone));
                     continue;
                 } else if (menu_cursor == 2u) {
-                    start_act((g_title_zone == SN_ZONE_NGHZ) ? SN_ACT_NGHZ_2 : SN_ACT_SBZ_2);
+                    start_act((sn_u8)(zone_act1(g_title_zone) + 1u));
                     continue;
                 } else if (menu_cursor == 3u) {
                     if (g_title_zone == SN_ZONE_NGHZ) {
                         start_boss_z1();
-                    } else {
+                    } else if (g_title_zone == SN_ZONE_SBZ) {
                         start_boss_z2();
+                    } else {
+                        start_boss_z3();
                     }
                     continue;
                 } else {
@@ -306,7 +337,7 @@ void main(void)
             title_frame = (sn_u8)((anim_tick & 64u) ? (SN_FRAME_RUN0 + ((anim_tick >> 2) & 3u)) : SN_FRAME_IDLE);
             wait_vblank();
             if (redraw) {
-                const SnActDesc *tact = sn_act_get((g_title_zone == 0u) ? SN_ACT_NGHZ_1 : SN_ACT_SBZ_1);
+                const SnActDesc *tact = sn_act_get(zone_act1(g_title_zone));
                 HW_PAL_BG[0] = tact->bg_color;
                 ui_overlay_draw_title(menu_cursor, g_title_zone, g_player.control_swap, g_player.emeralds_mask);
             }
@@ -339,6 +370,16 @@ void main(void)
                     g_player.lives = keep_lives;
                 } else if (g_act_idx == SN_ACT_SBZ_1) {
                     start_act(SN_ACT_SBZ_2);
+                    g_player.score = keep_score;
+                    g_player.next_1up_score = keep_next1up;
+                    g_player.lives = keep_lives;
+                } else if (g_act_idx == SN_ACT_SBZ_2) {
+                    start_act(SN_ACT_CPZ_1);
+                    g_player.score = keep_score;
+                    g_player.next_1up_score = keep_next1up;
+                    g_player.lives = keep_lives;
+                } else if (g_act_idx == SN_ACT_CPZ_1) {
+                    start_act(SN_ACT_CPZ_2);
                     g_player.score = keep_score;
                     g_player.next_1up_score = keep_next1up;
                     g_player.lives = keep_lives;
@@ -454,6 +495,7 @@ void main(void)
             if (was_dead > 0u && g_player.dead_timer == 0u && !g_player.game_over) {
                 sn_boss_z1_init(&g_boss1, g_cur_act);
                 sn_boss_z2_init(&g_boss2, g_cur_act);
+                sn_boss_z3_init(&g_boss3, g_cur_act);
                 g_invinc_bgm_active = 0u;
                 sn_bgm_play(g_cur_act->bgm_id);
             }
@@ -472,7 +514,9 @@ void main(void)
             sn_u8 resume_bgm = g_cur_act->bgm_id;
             g_invinc_bgm_active = 0u;
             if (g_cur_act->has_boss) {
-                if (g_cur_act->zone_id == SN_ZONE_SBZ && g_boss2.state >= SN_B2_INTRO_DROP && g_boss2.state < SN_B2_EXPLODE) {
+                if (g_cur_act->zone_id == SN_ZONE_CPZ && g_boss3.state >= SN_B3_INTRO_EXTEND && g_boss3.state < SN_B3_EXPLODE) {
+                    resume_bgm = SN_BGM_BOSS_1;
+                } else if (g_cur_act->zone_id == SN_ZONE_SBZ && g_boss2.state >= SN_B2_INTRO_DROP && g_boss2.state < SN_B2_EXPLODE) {
                     resume_bgm = SN_BGM_BOSS_1;
                 } else if (g_cur_act->zone_id == SN_ZONE_NGHZ && g_boss1.state >= SN_BOSS_INTRO && g_boss1.state < SN_BOSS_EXPLODE) {
                     resume_bgm = SN_BGM_BOSS_1;

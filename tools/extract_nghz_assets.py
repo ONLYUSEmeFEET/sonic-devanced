@@ -1642,7 +1642,80 @@ def main() -> int:
     obj_frame_count.append(mg_cells)
     obj_frames.append({"name": "mag_shield", "cells": [{}] * mg_cells})
 
-    assert len(obj_frames) <= 96, f"Object sprite count {len(obj_frames)} exceeds 96-entry seen_flag!"
+    cpz_spr_pals = [
+        sonic_frames[0]["pal_a"],         # PAL_SPR  0: Sonic Navy / Blue / White
+        sonic_frames[0]["pal_b"],         # PAL_SPR  1: Sonic Brown / Peach / Red
+        ring_frames[0]["pal"],            # PAL_SPR  2: Gold Rings / Yellow Balloon / Slot Token
+        (0, 0x0222, 0x00BF, 0x0FFF),      # PAL_SPR  3: HUD & Pause UI text/digits
+        (0, 0x0112, 0x012F, 0x0FFF),      # PAL_SPR  4: Springs / Red Bumper / Flipper / Red Balloon
+        (0, 0x0521, 0x0F92, 0x0FFF),      # PAL_SPR  5: Shield / Blue Flipper / Blue Balloon
+        (0, 0x0112, 0x016F, 0x0FFF),      # PAL_SPR  6: Hanabii / Egg Ball Spike Ball (Black / Orange-Red / White)
+        (0, 0x0112, 0x00BF, 0x0FFF),      # PAL_SPR  7: Slot Machine badnik (Black / Casino Gold / White)
+        (0, 0x0117, 0x017F, 0x04FF),      # PAL_SPR  8: Explosion & Firework Burst (Dark Red / Orange / Yellow)
+        (0, 0x0112, 0x0C3F, 0x0FFF),      # PAL_SPR  9: Pierrot clown (Black / Neon Magenta / White)
+        (0, 0x0112, 0x00DF, 0x0EEF),      # PAL_SPR 10: Boss 3 Egg Ball pod / Hex Bumper / Ship (Black / Gold / Cream)
+        (0, 0x0112, 0x022F, 0x07DF),      # PAL_SPR 11: Eggman cockpit (Black / Red suit / Peach-Gold)
+        (0, 0x0112, 0x0777, 0x0EEE),      # PAL_SPR 12: Steel / Spikes / Panel Gates / Boss 3 Pipes
+        (0, 0x0416, 0x0B4F, 0x0FFF),      # PAL_SPR 13: CPZ Neon Purple/Pink Casino Platforms
+        (0, 0x0521, 0x0D62, 0x02DF),      # PAL_SPR 14: Checkpoint / Tri Bumpers / Casino Bowl (Navy / Blue / Gold)
+        (0, 0x0142, 0x02C6, 0x07FE),      # PAL_SPR 15: Casino Barrel / Carousel / Emerald Felt
+    ]
+
+    # Zone 3 (Casino Paradise Zone) badniks, pinball/casino gimmicks, & Boss 3 Egg Ball (OBJ_SPR 92..125)
+    z3_specs = [
+        ("cpz_hanabii_0",      415, 0, 0,  6, "bottom", 24, 24, False),  #  92: Hanabii idle
+        ("cpz_hanabii_1",      415, 1, 0,  6, "bottom", 24, 30, False),  #  93: Hanabii firing
+        ("cpz_hanabii_proj",   419, 0, 0,  8, "center",  0,  0, False),  #  94: 1:1 16x16 firework shot
+        ("cpz_slot_0",         417, 0, 0,  7, "bottom", 24, 32, False),  #  95: Slot idle
+        ("cpz_slot_1",         417, 1, 0,  7, "bottom", 24, 32, False),  #  96: Slot spinning
+        ("cpz_slot_proj",      420, 0, 0,  2, "center",  0,  0, False),  #  97: 1:1 16x16 slot coin shot
+        ("cpz_pierrot_0",      418, 0, 0,  9, "bottom", 28, 28, False),  #  98: Pierrot rolling 0
+        ("cpz_pierrot_1",      418, 0, 2,  9, "bottom", 24, 32, False),  #  99: Pierrot rolling 1
+        ("cpz_bumper_hex",     484, 0, 0, 10, "center", 32, 26, False),  # 100: Big hexagon bumper
+        ("cpz_bumper_round",   485, 0, 0,  4, "center", 24, 24, False),  # 101: Round pinball bumper
+        ("cpz_bumper_tri_h",   476, 0, 0, 14, "center", 32, 12, False),  # 102: Horizontal triangle bumper
+        ("cpz_bumper_tri_v",   477, 0, 0, 14, "center", 12, 32, False),  # 103: Vertical triangle bumper
+        ("cpz_bumper_tri_big", 475, 0, 0, 10, "center", 28, 28, False),  # 104: Big right-angle triangle bumper
+        ("cpz_flipper",        478, 0, 0,  4, "center", 32, 16, False),  # 105: Horizontal flipper rest
+        ("cpz_flipper_up",     478, 1, 0,  4, "center", 32, 22, False),  # 106: Horizontal flipper flick
+        ("cpz_flipper_blue",   522, 0, 0,  5, "center", 24, 24, False),  # 107: Small blue launcher flipper
+        ("cpz_balloon_red",    480, 0, 0,  4, "center", 16, 28, False),  # 108: Party balloon red
+        ("cpz_balloon_blue",   479, 0, 0,  5, "center", 16, 28, False),  # 109: Party balloon blue
+        ("cpz_balloon_yel",    481, 0, 0,  2, "center", 16, 28, False),  # 110: Party balloon yellow
+        ("cpz_barrel",         493, 0, 0, 15, "center", 24, 30, False),  # 111: Mini Barrel of Doom
+        ("cpz_plat_sq",        494, 0, 0, 13, "center", 32, 32, False),  # 112: CPZ square moving platform
+        ("cpz_plat_horz",      495, 0, 0, 13, "center", 32, 16, False),  # 113: CPZ thin/ferris platform
+        ("cpz_plat_spiked",    521, 0, 0, 12, "center", 24, 30, False),  # 114: CPZ spiked platform
+        ("cpz_gate_v",         496, 0, 0, 12, "center", 16, 32, False),  # 115: Panel gate vertical
+        ("cpz_gate_h",         497, 0, 0, 12, "center", 32, 16, False),  # 116: Panel gate horizontal
+        ("cpz_bowl",           486, 0, 0, 14, "center", 40, 18, False),  # 117: Casino spinning bowl
+        ("cpz_carousel",       487, 0, 0, 15, "center", 40, 18, False),  # 118: Casino carousel ride
+        ("cpz_ship",           491, 0, 0, 10, "center", 32, 26, False),  # 119: Pirate ship swing
+        ("boss3_pipe",         593, 0, 0, 12, "center", 16,  8, False),  # 120: Egg Ball extendable pipe (2 cells)
+        ("boss3_mobile",       624, 0, 0, 10, "center", 24, 24, False),  # 121: Egg Ball pod (9 cells)
+        ("boss3_eggman",       622, 0, 0, 11, "bottom", 24, 14, False),  # 122: Boss 3 Eggman normal (6 cells)
+        ("boss3_eggman_laugh", 622, 1, 0, 11, "bottom", 24, 14, False),  # 123: Boss 3 Eggman laugh (6 cells)
+        ("boss3_eggman_hurt",  622, 2, 0, 11, "bottom", 24, 14, False),  # 124: Boss 3 Eggman hurt (6 cells)
+        ("boss3_spikeball",    625, 0, 0,  6, "center", 16, 16, False),  # 125: Boss 3 spiked pinball (4 cells)
+    ]
+    for oname, aid, var, fi, pal_slot, anchor, dw, dh, do_mirror in z3_specs:
+        ogrid, opal16 = decode_sonicn_oam_sprite(app, app_code_off, chr4, aid, var, fi)
+        if do_mirror:
+            ogrid = mirror_half_grid_h(ogrid)
+        if dw > 0 and dh > 0:
+            ogrid = downsample_grid_nearest(ogrid, dw, dh)
+        ofr = extract_single_layer_obj_frame(ogrid, opal16, cpz_spr_pals[pal_slot], pal_slot, anchor)
+        ofr["name"] = oname
+        obj_frames.append(ofr)
+        obj_frame_start.append(len(obj_cell_dx))
+        obj_frame_count.append(len(ofr["cells"]))
+        for cell in ofr["cells"]:
+            obj_cell_dx.append(cell["dx"])
+            obj_cell_dy.append(cell["dy"])
+            obj_cell_pal.append(cell["pal"])
+            obj_tile_words.extend(cell["words"])
+
+    assert len(obj_frames) <= 160, f"Object sprite count {len(obj_frames)} exceeds 160-entry seen_flag!"
 
     assert max_sonic_cells <= 32, f"Sonic dual-layer sprite count {max_sonic_cells} exceeds 32-tile slot!"
     assert max_sonic_per_scanline <= 16, f"Sonic per-scanline sprites {max_sonic_per_scanline} exceeds 16!"
@@ -1714,6 +1787,7 @@ extern const SnCollisionMap g_nghz1_coll_map;
     flat_scr1_pals = [c for p in SCR1_MATERIAL_PALS for c in p]
     flat_spr_pals  = [c for p in spr_pals for c in p]
     flat_sbz_spr_pals = [c for p in sbz_spr_pals for c in p]
+    flat_cpz_spr_pals = [c for p in cpz_spr_pals for c in p]
 
     sonic_cell_dx: List[int] = []
     sonic_cell_dy: List[int] = []
@@ -1767,6 +1841,7 @@ extern const sn_u16 g_nghz1_rom_fg_tiles[{len(flat_rom_fg_words)}];
 extern const sn_u16 g_nghz1_scr1_pals[{len(flat_scr1_pals)}];
 extern const sn_u16 g_nghz1_spr_pals[{len(flat_spr_pals)}];
 extern const sn_u16 g_sbz_spr_pals[{len(flat_sbz_spr_pals)}];
+extern const sn_u16 g_cpz_spr_pals[{len(flat_cpz_spr_pals)}];
 extern const sn_u16 g_nghz1_fg_meta_tid[{len(fg_meta_tid_u16)}];
 extern const sn_u8  g_nghz1_fg_meta_pal[{len(fg_meta_pal_u8)}];
 extern const sn_u16 g_nghz1_comp_map[{len(comp_map)}];
@@ -1791,6 +1866,7 @@ extern const sn_u16 g_nghz1_ring_spawn_y[{len(ring_y_u16)}];
             format_c_array_u16("g_nghz1_scr1_pals", flat_scr1_pals, 4),
             format_c_array_u16("g_nghz1_spr_pals", flat_spr_pals, 4),
             format_c_array_u16("g_sbz_spr_pals", flat_sbz_spr_pals, 4),
+            format_c_array_u16("g_cpz_spr_pals", flat_cpz_spr_pals, 4),
             format_c_array_u16("g_nghz1_fg_meta_tid", fg_meta_tid_u16),
             format_c_array_u8("g_nghz1_fg_meta_pal", fg_meta_pal_u8),
             format_c_array_u16("g_nghz1_comp_map", comp_map),
@@ -1936,6 +2012,40 @@ extern const sn_u16 g_nghz1_ring_spawn_y[{len(ring_y_u16)}];
 #define OBJ_SPR_BOSS2_EGG_LAUGH 89u
 #define OBJ_SPR_BOSS2_EGG_HURT  90u
 #define OBJ_SPR_MAG_SHIELD      91u
+#define OBJ_SPR_CPZ_HANABII_0   92u
+#define OBJ_SPR_CPZ_HANABII_1   93u
+#define OBJ_SPR_CPZ_HANABII_PRJ 94u
+#define OBJ_SPR_CPZ_SLOT_0      95u
+#define OBJ_SPR_CPZ_SLOT_1      96u
+#define OBJ_SPR_CPZ_SLOT_PRJ    97u
+#define OBJ_SPR_CPZ_PIERROT_0   98u
+#define OBJ_SPR_CPZ_PIERROT_1   99u
+#define OBJ_SPR_CPZ_BUMPER_HEX  100u
+#define OBJ_SPR_CPZ_BUMPER_RND  101u
+#define OBJ_SPR_CPZ_BUMPER_TH   102u
+#define OBJ_SPR_CPZ_BUMPER_TV   103u
+#define OBJ_SPR_CPZ_BUMPER_TB   104u
+#define OBJ_SPR_CPZ_FLIPPER     105u
+#define OBJ_SPR_CPZ_FLIPPER_UP  106u
+#define OBJ_SPR_CPZ_FLIPPER_BLU 107u
+#define OBJ_SPR_CPZ_BALLOON_R   108u
+#define OBJ_SPR_CPZ_BALLOON_B   109u
+#define OBJ_SPR_CPZ_BALLOON_Y   110u
+#define OBJ_SPR_CPZ_BARREL      111u
+#define OBJ_SPR_CPZ_PLAT_SQ     112u
+#define OBJ_SPR_CPZ_PLAT_HORZ   113u
+#define OBJ_SPR_CPZ_PLAT_SPK    114u
+#define OBJ_SPR_CPZ_GATE_V      115u
+#define OBJ_SPR_CPZ_GATE_H      116u
+#define OBJ_SPR_CPZ_BOWL        117u
+#define OBJ_SPR_CPZ_CAROUSEL    118u
+#define OBJ_SPR_CPZ_SHIP        119u
+#define OBJ_SPR_BOSS3_PIPE      120u
+#define OBJ_SPR_BOSS3_MOBILE    121u
+#define OBJ_SPR_BOSS3_EGGMAN    122u
+#define OBJ_SPR_BOSS3_EGG_LAUGH 123u
+#define OBJ_SPR_BOSS3_EGG_HURT  124u
+#define OBJ_SPR_BOSS3_SPIKEBALL 125u
 
 extern const sn_u16 g_nghz1_ia_x[{len(ia_x_u16)}];
 extern const sn_u16 g_nghz1_ia_y[{len(ia_y_u16)}];

@@ -865,6 +865,7 @@ def main() -> int:
         "snd000.bin": KcmaBank(RETAIL_DIR / "snd000.bin"),
         "snd001.bin": KcmaBank(RETAIL_DIR / "snd001.bin"),
         "snd002.bin": KcmaBank(RETAIL_DIR / "snd002.bin"),
+        "snd003.bin": KcmaBank(RETAIL_DIR / "snd003.bin"),
     }
 
     compiled_tracks = []
@@ -934,6 +935,8 @@ def export_c_bank(compiled_tracks: List[Dict[str, Any]], compiled_sfx: List[Dict
         ("SN_BGM_SBZ_2",      "sbz_act2"),
         ("SN_BGM_BOSS_INTRO", "boss_intro"),
         ("SN_BGM_GAME_OVER",  "game_over"),
+        ("SN_BGM_CPZ_1",      "cpz_act1"),
+        ("SN_BGM_CPZ_2",      "cpz_act2"),
     ]
     tmap = {t["name"]: t for t in compiled_tracks}
     smap = {s["name"]: s for s in compiled_sfx}

@@ -86,17 +86,17 @@ void sn_entities_init(SnEntityWorld *w, const SnActDesc *act) {
     for (i = 0u; i < SN_MAX_SCATTER_RINGS; ++i)  w->scatter[i].active = 0u;
     for (i = 0u; i < SN_MAX_PARTICLES; ++i)      w->particles[i].active = 0u;
     for (i = 0u; i < SN_MAX_PLATS; ++i)          w->plats[i].active = 0u;
-    for (i = 0u; i < 2u; ++i)                    w->item_broken[i] = 0u;
-    for (i = 0u; i < 4u; ++i)                    w->enemy_dead[i] = 0u;
-    for (i = 0u; i < 24u; ++i)                   w->checkpoint_hit[i] = 0u;
+    for (i = 0u; i < 4u; ++i)                    w->item_broken[i] = 0u;
+    for (i = 0u; i < 6u; ++i)                    w->enemy_dead[i] = 0u;
+    for (i = 0u; i < 64u; ++i)                   w->checkpoint_hit[i] = 0u;
     w->draw_count = 0u;
     w->prio_draw_count = 0u;
-    w->anim_ia_idx = 0xFFu;
+    w->anim_ia_idx = 0xFFFFu;
     w->anim_ia_timer = 0u;
     w->goal_spin_timer = 0u;
     w->steam_tick = 0u;
     w->ride_kind = 0u;
-    w->ride_ia_idx = 0xFFu;
+    w->ride_ia_idx = 0xFFFFu;
     w->ride_substate = 0u;
     w->ride_node_order = 0u;
     w->ride_timer = 0u;
@@ -155,7 +155,7 @@ static sn_s16 spring_accel(sn_s8 d0, sn_s8 d1) {
     return 0x0780;
 }
 
-static SnPlatState *find_or_alloc_plat(SnEntityWorld *w, sn_u8 ia_idx) {
+static SnPlatState *find_or_alloc_plat(SnEntityWorld *w, sn_u16 ia_idx) {
     sn_u8 i;
     sn_u8 free_slot = SN_MAX_PLATS;
     for (i = 0u; i < SN_MAX_PLATS; ++i) {
@@ -539,9 +539,639 @@ static void step_active_ride(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_tick
             p->qSpeedGround = 0;
             sn_sfx_play(SN_SFX_SPRING);
         }
+    } else if (w->ride_kind == 10u) {
+        /* Retail marble_track.c (IA 65/67/68): smooth Casino Paradise marble tube transport */
+        sn_s16 cur_x = (sn_s16)(p->qWorldX >> 8);
+        sn_s16 cur_y = (sn_s16)(p->qWorldY >> 8);
+        sn_s16 dx = (sn_s16)(w->ride_tx - cur_x);
+        sn_s16 dy = (sn_s16)(w->ride_ty - cur_y);
+        sn_s16 sx = 0;
+        sn_s16 sy = 0;
+        if (dx > 6) sx = 6;
+        else if (dx < -6) sx = -6;
+        else sx = dx;
+        if (dy > 6) sy = 6;
+        else if (dy < -6) sy = -6;
+        else sy = dy;
+        p->qWorldX = SN_Q(cur_x + sx);
+        p->qWorldY = SN_Q(cur_y + sy);
+        p->qSpeedAirX = (sn_s16)(sx << 8);
+        p->qSpeedAirY = (sn_s16)(sy << 8);
+        p->qSpeedGround = p->qSpeedAirX;
+        p->in_air = 1u;
+        p->rolling = 1u;
+        if (w->ride_timer > 0u) {
+            w->ride_timer--;
+        }
+        if ((dx >= -6 && dx <= 6 && dy >= -6 && dy <= 6) || w->ride_timer == 0u) {
+            p->qWorldX = SN_Q(w->ride_tx);
+            p->qWorldY = SN_Q(w->ride_ty);
+            w->ride_kind = 0u;
+            w->ride_cooldown = 8u;
+            p->ia_override = 0u;
+            p->in_air = 1u;
+            p->rolling = 1u;
+        }
+    } else if (w->ride_kind == 11u) {
+        /* Retail bowl.c (IA 62): spin inside casino bowl for 28 frames, then fire up & out */
+        sn_u8  ang = (sn_u8)(w->ride_timer * 18u);
+        sn_s16 bx = (sn_s16)(w->ride_ox + ((14 * SN_COS_24_8(ang)) >> 8));
+        sn_s16 by = (sn_s16)(w->ride_oy - 4 + ((4 * SN_SIN_24_8(ang)) >> 8));
+        p->qWorldX = SN_Q(bx);
+        p->qWorldY = SN_Q(by);
+        p->qSpeedAirX = 0;
+        p->qSpeedAirY = 0;
+        p->qSpeedGround = 0;
+        p->in_air = 1u;
+        p->rolling = 1u;
+        w->ride_timer++;
+        if (w->ride_timer >= 28u) {
+            sn_s16 evx = (w->ride_substate != 0u) ? -0x0380 : 0x0380;
+            w->ride_kind = 0u;
+            w->ride_cooldown = 20u;
+            p->ia_override = 0u;
+            p->in_air = 1u;
+            p->rolling = 1u;
+            p->qWorldX = SN_Q(w->ride_ox);
+            p->qWorldY = SN_Q(w->ride_oy - 12);
+            p->qSpeedAirX = evx;
+            p->qSpeedAirY = -0x0780;
+            p->qSpeedGround = evx;
+            sn_sfx_play(SN_SFX_SPRING);
+        }
+    } else if (w->ride_kind == 12u) {
+        /* Retail 107.c (IA 107): 4-way pinball spin cannon, launches smoothly after brief spin */
+        sn_u8  ang = (sn_u8)(w->ride_timer * 20u);
+        p->qWorldX = SN_Q(w->ride_ox + ((6 * SN_COS_24_8(ang)) >> 8));
+        p->qWorldY = SN_Q(w->ride_oy + ((6 * SN_SIN_24_8(ang)) >> 8));
+        p->qSpeedAirX = 0;
+        p->qSpeedAirY = 0;
+        p->qSpeedGround = 0;
+        p->in_air = 1u;
+        p->rolling = 1u;
+        w->ride_timer++;
+        if (w->ride_timer >= 18u) {
+            sn_s16 lvx = 0x0700;
+            sn_s16 lvy = -0x0700;
+            if (w->ride_substate == 1u) { lvx = 0x0700; lvy = 0x0600; }
+            else if (w->ride_substate == 2u) { lvx = -0x0700; lvy = -0x0600; }
+            else if (w->ride_substate == 3u) { lvx = 0x0800; lvy = -0x0400; }
+            w->ride_kind = 0u;
+            w->ride_cooldown = 24u;
+            p->ia_override = 0u;
+            p->in_air = 1u;
+            p->rolling = 1u;
+            p->qWorldX = SN_Q(w->ride_ox);
+            p->qWorldY = SN_Q(w->ride_oy);
+            p->qSpeedAirX = lvx;
+            p->qSpeedAirY = lvy;
+            p->qSpeedGround = lvx;
+            sn_sfx_play(SN_SFX_SPRING);
+        }
     } else {
         w->ride_kind = 0u;
         p->ia_override = 0u;
+    }
+}
+
+/* Compact helper: snap Sonic onto a moving Casino Paradise solid platform */
+static sn_u8 stand_on_cpz_plat(SnPlayerState *p, sn_s16 px, sn_s16 py,
+                               sn_s16 cur_x, sn_s16 cur_y, sn_s16 prev_x, sn_s16 prev_y,
+                               sn_s16 hw, sn_s16 top_off) {
+    sn_s16 pdx = (sn_s16)(px - cur_x);
+    sn_s16 pdy = (sn_s16)(py - cur_y);
+    sn_s16 prev_pdy = (sn_s16)(py - prev_y);
+    sn_s16 prev_py = (sn_s16)(py - (p->in_air ? (p->qSpeedAirY >> 8) : 0));
+    if (!p->ia_override && (!p->in_air || p->qSpeedAirY >= 0) &&
+        pdx >= -hw && pdx <= hw &&
+        ((pdy >= (sn_s16)(-top_off - 12) && pdy <= 4) ||
+         (p->in_air && prev_py <= (sn_s16)(cur_y - top_off + 6) && py >= (sn_s16)(cur_y - top_off - 12)) ||
+         (p->on_platform && prev_pdy >= (sn_s16)(-top_off - 14) && prev_pdy <= 8))) {
+        p->qWorldX += SN_Q(cur_x - prev_x);
+        p->qWorldY = SN_Q(cur_y - top_off);
+        if (p->in_air) {
+            p->qSpeedGround = p->qSpeedAirX;
+            p->qSpeedAirY = 0;
+            p->in_air = 0u;
+            p->jumping = 0u;
+            p->spring_state = 0u;
+            p->rolling = 0u;
+            p->hurt_air = 0u;
+        }
+        p->on_platform = 1u;
+        p->rotation = 0u;
+        p->ground_mode = 0u;
+        return 1u;
+    }
+    return 0u;
+}
+
+/* Compact helper: radial pinball bumper impulse matching retail bumpers.c */
+static void apply_bumper_bounce(SnEntityWorld *w, SnPlayerState *p,
+                                sn_s16 bx, sn_s16 by, sn_s16 px, sn_s16 py, sn_s16 spd) {
+    sn_s16 dx = (sn_s16)(px - bx);
+    sn_s16 dy = (sn_s16)(py - by);
+    sn_s16 adx = (dx < 0) ? (sn_s16)(-dx) : dx;
+    sn_s16 ady = (dy < 0) ? (sn_s16)(-dy) : dy;
+    sn_s16 vx = 0;
+    sn_s16 vy = 0;
+    if (adx == 0 && ady == 0) {
+        vy = (sn_s16)(-spd);
+    } else if (adx >= (sn_s16)(ady << 1)) {
+        vx = (dx >= 0) ? spd : (sn_s16)(-spd);
+        vy = -0x0180;
+    } else if (ady >= (sn_s16)(adx << 1)) {
+        vx = (dx >= 0) ? 0x0140 : -0x0140;
+        vy = (dy >= 0) ? spd : (sn_s16)(-spd);
+    } else {
+        sn_s16 diag = (sn_s16)((spd * 3) >> 2);
+        vx = (dx >= 0) ? diag : (sn_s16)(-diag);
+        vy = (dy >= 0) ? diag : (sn_s16)(-diag);
+    }
+    p->qSpeedAirX = vx;
+    p->qSpeedAirY = vy;
+    p->qSpeedGround = vx;
+    p->in_air = 1u;
+    p->jumping = 0u;
+    p->on_platform = 0u;
+    p->rolling = 1u;
+    p->hurt_air = 0u;
+    sn_player_add_score(p, 10u);
+    sn_entities_spawn_particle(w, bx, by, OBJ_SPR_SHIELD, 8u);
+    sn_sfx_play(SN_SFX_SPRING);
+}
+
+/* Isolated Zone 3 (Casino Paradise) interactables dispatcher: keeps step_interactables compact & ngpcraft-safe */
+static sn_u8 step_cpz_interactable(SnEntityWorld *w, SnPlayerState *p, sn_u16 idx,
+                                   sn_u8 itype, sn_s16 ix, sn_s16 iy,
+                                   sn_s16 px, sn_s16 py, sn_s16 dx, sn_s16 dy,
+                                   sn_u8 on_screen, sn_u8 anim_tick) {
+    const SnActDesc *act = w->act;
+    sn_s16 min_x = (sn_s16)(p->cam_x - 32);
+    sn_s16 max_x = (sn_s16)(p->cam_x + SN_VIEW_W + 32);
+    sn_s16 min_y = (sn_s16)(p->cam_y - 32);
+    sn_s16 max_y = (sn_s16)(p->cam_y + SN_VIEW_H + 32);
+
+    switch (itype) {
+        case SN_IA_RED_FLAG:
+            /* Retail red_flag_and_pole.c (IA 42): casino spin-post */
+            if (on_screen) {
+                sn_entities_add_draw(w, ix, iy, OBJ_SPR_BOUNCY_BAR, 0u);
+            }
+            if (dx >= -10 && dx <= 10 && dy >= -24 && dy <= 10 && !p->in_air) {
+                if (p->qSpeedGround > 0x0300 && p->qSpeedGround < 0x0680) p->qSpeedGround = 0x0680;
+                else if (p->qSpeedGround < -0x0300 && p->qSpeedGround > -0x0680) p->qSpeedGround = -0x0680;
+            }
+            return 0u;
+
+        case SN_IA_BUMPER_HEX: {
+            sn_s16 amp_x = (sn_s16)act->ia_d2[idx] * 4;
+            sn_s16 cur_x = ix;
+            if (amp_x > 8) {
+                sn_s16 base_x = (sn_s16)(ix + (sn_s16)act->ia_d0[idx] * 8 + amp_x);
+                cur_x = (sn_s16)(base_x + (((sn_s32)amp_x * SN_SIN_24_8(anim_tick)) >> 8));
+            }
+            if (cur_x >= min_x && cur_x <= max_x && iy >= min_y && iy <= max_y) {
+                sn_entities_add_draw(w, cur_x, iy, OBJ_SPR_CPZ_BUMPER_HEX, 0u);
+            }
+            if (w->anim_ia_timer == 0u || w->anim_ia_idx != idx) {
+                sn_s16 bdx = (sn_s16)(px - cur_x);
+                if (bdx >= -20 && bdx <= 20 && dy >= -18 && dy <= 18) {
+                    w->anim_ia_idx = idx;
+                    w->anim_ia_timer = 8u;
+                    apply_bumper_bounce(w, p, cur_x, iy, px, py, 0x0600);
+                }
+            }
+            return 0u;
+        }
+
+        case SN_IA_BUMPER_ROUND_LIN: {
+            if (on_screen) {
+                sn_entities_add_draw(w, ix, iy, OBJ_SPR_CPZ_BUMPER_RND, 0u);
+            }
+            if (w->anim_ia_timer == 0u || w->anim_ia_idx != idx) {
+                if (dx >= -16 && dx <= 16 && dy >= -16 && dy <= 16) {
+                    w->anim_ia_idx = idx;
+                    w->anim_ia_timer = 8u;
+                    apply_bumper_bounce(w, p, ix, iy, px, py, 0x0580);
+                }
+            }
+            return 0u;
+        }
+
+        case SN_IA_BUMPER_ROUND_CIRC: {
+            sn_s16 rad = (sn_s16)act->ia_d2[idx] * 4;
+            sn_u8  ang = (sn_u8)(anim_tick + (sn_u8)(act->ia_d0[idx] * 32));
+            sn_s16 cur_x = (sn_s16)(ix + (((sn_s32)rad * SN_COS_24_8(ang)) >> 8));
+            sn_s16 cur_y = (sn_s16)(iy + (((sn_s32)rad * SN_SIN_24_8(ang)) >> 8));
+            if (cur_x >= min_x && cur_x <= max_x && cur_y >= min_y && cur_y <= max_y) {
+                sn_entities_add_draw(w, cur_x, cur_y, OBJ_SPR_CPZ_BUMPER_RND, 0u);
+            }
+            if (w->anim_ia_timer == 0u || w->anim_ia_idx != idx) {
+                sn_s16 bdx = (sn_s16)(px - cur_x);
+                sn_s16 bdy = (sn_s16)(py - cur_y);
+                if (bdx >= -16 && bdx <= 16 && bdy >= -16 && bdy <= 16) {
+                    w->anim_ia_idx = idx;
+                    w->anim_ia_timer = 8u;
+                    apply_bumper_bounce(w, p, cur_x, cur_y, px, py, 0x0580);
+                }
+            }
+            return 0u;
+        }
+
+        case SN_IA_BUMPER_TRI_H:
+            if (on_screen) sn_entities_add_draw(w, ix, iy, OBJ_SPR_CPZ_BUMPER_TH, 0u);
+            if (dx >= -22 && dx <= 22 && dy >= -14 && dy <= 14 && (w->anim_ia_timer == 0u || w->anim_ia_idx != idx)) {
+                w->anim_ia_idx = idx;
+                w->anim_ia_timer = 8u;
+                p->qSpeedAirY = (dy <= 0) ? -0x0680 : 0x0580;
+                p->in_air = 1u; p->jumping = 0u; p->on_platform = 0u; p->rolling = 1u;
+                sn_player_add_score(p, 10u);
+                sn_sfx_play(SN_SFX_SPRING);
+            }
+            return 0u;
+
+        case SN_IA_BUMPER_TRI_V:
+            if (on_screen) sn_entities_add_draw(w, ix, iy, OBJ_SPR_CPZ_BUMPER_TV, 0u);
+            if (dx >= -14 && dx <= 14 && dy >= -22 && dy <= 22 && (w->anim_ia_timer == 0u || w->anim_ia_idx != idx)) {
+                w->anim_ia_idx = idx;
+                w->anim_ia_timer = 8u;
+                p->qSpeedAirX = (dx >= 0) ? 0x0600 : -0x0600;
+                p->qSpeedGround = p->qSpeedAirX;
+                p->qSpeedAirY = -0x0300;
+                p->in_air = 1u; p->jumping = 0u; p->on_platform = 0u; p->rolling = 1u;
+                sn_player_add_score(p, 10u);
+                sn_sfx_play(SN_SFX_SPRING);
+            }
+            return 0u;
+
+        case SN_IA_BUMPER_TRI_BIG: {
+            sn_u8 flip = (sn_u8)(act->ia_d0[idx] & 1u);
+            if (on_screen) sn_entities_add_draw(w, ix, iy, OBJ_SPR_CPZ_BUMPER_TB, flip);
+            if (dx >= -18 && dx <= 18 && dy >= -18 && dy <= 18 && (w->anim_ia_timer == 0u || w->anim_ia_idx != idx)) {
+                w->anim_ia_idx = idx;
+                w->anim_ia_timer = 8u;
+                apply_bumper_bounce(w, p, ix, iy, px, py, 0x0600);
+            }
+            return 0u;
+        }
+
+        case SN_IA_FLIPPER: {
+            /* Retail flippers.c (IA 54): horizontal pinball flipper */
+            sn_u8 flip = (sn_u8)(act->ia_d0[idx] & 1u);
+            sn_u8 up = (sn_u8)(w->anim_ia_timer > 0u && w->anim_ia_idx == idx);
+            if (on_screen) {
+                sn_entities_add_draw(w, ix, iy, up ? OBJ_SPR_CPZ_FLIPPER_UP : OBJ_SPR_CPZ_FLIPPER, flip);
+            }
+            if (dx >= -22 && dx <= 22 && dy >= -18 && dy <= 12 && (!p->in_air || p->qSpeedAirY >= 0)) {
+                w->anim_ia_idx = idx;
+                w->anim_ia_timer = 10u;
+                p->qSpeedAirX = flip ? -0x0480 : 0x0480;
+                p->qSpeedGround = p->qSpeedAirX;
+                p->qSpeedAirY = -0x0900;
+                p->in_air = 1u; p->jumping = 0u; p->on_platform = 0u; p->rolling = 1u;
+                sn_sfx_play(SN_SFX_SPRING);
+            }
+            return 0u;
+        }
+
+        case SN_IA_FLIPPER_VERT: {
+            sn_u8 flip = (sn_u8)(act->ia_d0[idx] & 1u);
+            if (on_screen) sn_entities_add_draw(w, ix, iy, OBJ_SPR_CPZ_FLIPPER_UP, flip);
+            if (dx >= -18 && dx <= 18 && dy >= -22 && dy <= 18 && (w->anim_ia_timer == 0u || w->anim_ia_idx != idx)) {
+                w->anim_ia_idx = idx;
+                w->anim_ia_timer = 10u;
+                p->qSpeedAirX = (dx >= 0) ? 0x0780 : -0x0780;
+                p->qSpeedGround = p->qSpeedAirX;
+                p->qSpeedAirY = -0x0580;
+                p->in_air = 1u; p->jumping = 0u; p->on_platform = 0u; p->rolling = 1u;
+                sn_sfx_play(SN_SFX_SPRING);
+            }
+            return 0u;
+        }
+
+        case SN_IA_FLIPPER_BLUE:
+            /* Retail flipper_small_blue.c (IA 73): vertical pinball plunger launcher */
+            if (on_screen) sn_entities_add_draw(w, ix, iy, OBJ_SPR_CPZ_FLIPPER_BLU, 0u);
+            if (dx >= -18 && dx <= 18 && dy >= -20 && dy <= 14 && (!p->in_air || p->qSpeedAirY >= 0)) {
+                p->qSpeedAirX = 0;
+                p->qSpeedGround = 0;
+                p->qSpeedAirY = -0x0A00;
+                p->in_air = 1u; p->jumping = 0u; p->on_platform = 0u; p->rolling = 1u;
+                sn_sfx_play(SN_SFX_SPRING);
+            }
+            return 0u;
+
+        case SN_IA_PLATFORM_SQUARE: {
+            sn_u8  u2 = act->ia_d2[idx];
+            sn_u8  u3 = act->ia_d3[idx];
+            sn_s16 amp_x = (u2 >= 4u) ? (sn_s16)(u2 * 4) : 0;
+            sn_s16 amp_y = (u3 >= 4u) ? (sn_s16)(u3 * 4) : 0;
+            sn_u8  pa = (sn_u8)(anim_tick - 1u);
+            sn_s16 ox = (amp_x > 0) ? (sn_s16)(((sn_s32)amp_x * SN_SIN_24_8(anim_tick)) >> 8) : 0;
+            sn_s16 oy = (amp_y > 0) ? (sn_s16)(((sn_s32)amp_y * SN_SIN_24_8(anim_tick)) >> 8) : 0;
+            sn_s16 pox = (amp_x > 0) ? (sn_s16)(((sn_s32)amp_x * SN_SIN_24_8(pa)) >> 8) : 0;
+            sn_s16 poy = (amp_y > 0) ? (sn_s16)(((sn_s32)amp_y * SN_SIN_24_8(pa)) >> 8) : 0;
+            sn_s16 cx = (sn_s16)(ix + ox);
+            sn_s16 cy = (sn_s16)(iy + oy);
+            if (cx >= min_x && cx <= max_x && cy >= min_y && cy <= max_y) {
+                sn_entities_add_draw(w, cx, cy, OBJ_SPR_CPZ_PLAT_SQ, 0u);
+            }
+            return stand_on_cpz_plat(p, px, py, cx, cy, (sn_s16)(ix + pox), (sn_s16)(iy + poy), 22, 24);
+        }
+
+        case SN_IA_PLATFORM_SPIKED: {
+            sn_u8  u2 = act->ia_d2[idx];
+            sn_s16 amp_x = (u2 >= 4u) ? (sn_s16)(u2 * 4) : 0;
+            sn_u8  pa = (sn_u8)(anim_tick - 1u);
+            sn_s16 ox = (amp_x > 0) ? (sn_s16)(((sn_s32)amp_x * SN_SIN_24_8(anim_tick)) >> 8) : 0;
+            sn_s16 pox = (amp_x > 0) ? (sn_s16)(((sn_s32)amp_x * SN_SIN_24_8(pa)) >> 8) : 0;
+            sn_s16 cx = (sn_s16)(ix + ox);
+            if (cx >= min_x && cx <= max_x && iy >= min_y && iy <= max_y) {
+                sn_entities_add_draw(w, cx, iy, OBJ_SPR_CPZ_PLAT_SPK, 0u);
+            }
+            if (stand_on_cpz_plat(p, px, py, cx, iy, (sn_s16)(ix + pox), iy, 18, 22)) {
+                return 1u;
+            }
+            if ((sn_s16)(px - cx) >= -14 && (sn_s16)(px - cx) <= 14 && dy > 2 && dy <= 22) {
+                sn_entities_hurt_player(w, p, cx);
+            }
+            return 0u;
+        }
+
+        case SN_IA_BARREL_MINI: {
+            sn_s16 oy = (sn_s16)(((sn_s32)16 * SN_SIN_24_8((sn_u8)(anim_tick << 1))) >> 8);
+            sn_s16 poy = (sn_s16)(((sn_s32)16 * SN_SIN_24_8((sn_u8)((anim_tick - 1u) << 1))) >> 8);
+            sn_s16 cy = (sn_s16)(iy + oy);
+            if (on_screen) sn_entities_add_draw(w, ix, cy, OBJ_SPR_CPZ_BARREL, 0u);
+            return stand_on_cpz_plat(p, px, py, ix, cy, ix, (sn_s16)(iy + poy), 18, 22);
+        }
+
+        case SN_IA_SEGA_LETTER:
+            /* Floating bonus casino letter: awards +1 ring on first pass */
+            if ((idx >> 3) < 64u) {
+                sn_u8 mask = (sn_u8)(1u << (idx & 7u));
+                if ((w->checkpoint_hit[idx >> 3] & mask) == 0u) {
+                    if (on_screen) sn_entities_add_draw(w, ix, iy, OBJ_SPR_SHIELD, 0u);
+                    if (dx >= -14 && dx <= 14 && dy >= -16 && dy <= 16) {
+                        w->checkpoint_hit[idx >> 3] |= mask;
+                        sn_player_add_rings(p, 1u);
+                        sn_player_add_score(p, 100u);
+                    }
+                }
+            }
+            return 0u;
+
+        case SN_IA_PARTY_BALLOON:
+            /* Retail party_balloon.c (IA 59): pop for high bounce & +100 pts */
+            if ((idx >> 3) < 64u) {
+                sn_u8 mask = (sn_u8)(1u << (idx & 7u));
+                if ((w->checkpoint_hit[idx >> 3] & mask) == 0u) {
+                    if (on_screen) {
+                        sn_u8 col = (sn_u8)((sn_u8)act->ia_d0[idx] % 3u);
+                        sn_u8 bspr = (col == 1u) ? OBJ_SPR_CPZ_BALLOON_B
+                                   : ((col == 2u) ? OBJ_SPR_CPZ_BALLOON_Y : OBJ_SPR_CPZ_BALLOON_R);
+                        sn_entities_add_draw(w, ix, iy, bspr, 0u);
+                    }
+                    if (dx >= -14 && dx <= 14 && dy >= -18 && dy <= 18) {
+                        w->checkpoint_hit[idx >> 3] |= mask;
+                        p->qSpeedAirY = -0x0680;
+                        p->in_air = 1u; p->jumping = 0u; p->on_platform = 0u; p->rolling = 1u;
+                        sn_player_add_score(p, 100u);
+                        sn_entities_spawn_particle(w, ix, iy, OBJ_SPR_EXPLOSION, 12u);
+                        sn_sfx_play(SN_SFX_POP);
+                    }
+                }
+            }
+            return 0u;
+
+        case SN_IA_SHIP_SWING: {
+            /* Retail ship_swing.c (IA 60): pendulum pirate ship platform */
+            sn_s16 ang = (sn_s16)(SN_SIN_24_8(anim_tick) >> 2);
+            sn_s16 pang = (sn_s16)(SN_SIN_24_8((sn_u8)(anim_tick - 1u)) >> 2);
+            sn_s16 cx = (sn_s16)(ix + ((52 * SN_SIN_24_8((sn_u8)ang)) >> 8));
+            sn_s16 cy = (sn_s16)(iy + ((52 * SN_COS_24_8((sn_u8)ang)) >> 8));
+            sn_s16 pcx = (sn_s16)(ix + ((52 * SN_SIN_24_8((sn_u8)pang)) >> 8));
+            sn_s16 pcy = (sn_s16)(iy + ((52 * SN_COS_24_8((sn_u8)pang)) >> 8));
+            if (cx >= min_x && cx <= max_x && cy >= min_y && cy <= max_y) {
+                sn_entities_add_draw(w, cx, cy, OBJ_SPR_CPZ_SHIP, 0u);
+            }
+            return stand_on_cpz_plat(p, px, py, cx, cy, pcx, pcy, 24, 18);
+        }
+
+        case SN_IA_BOWL:
+            /* Retail bowl.c (IA 62): spinning bowl captures and launches Sonic */
+            if (on_screen) sn_entities_add_draw(w, ix, iy, OBJ_SPR_CPZ_BOWL, 0u);
+            if (w->ride_kind == 0u && w->ride_cooldown == 0u && !p->hurt_air &&
+                dx >= -20 && dx <= 20 && dy >= -14 && dy <= 14) {
+                w->ride_kind = 11u;
+                w->ride_ia_idx = idx;
+                w->ride_substate = p->facing_left;
+                w->ride_ox = ix;
+                w->ride_oy = iy;
+                w->ride_timer = 0u;
+                p->ia_override = 1u;
+                p->rolling = 1u;
+                sn_sfx_play(SN_SFX_BOOSTER);
+            }
+            return 0u;
+
+        case SN_IA_PANEL_GATE_V: {
+            /* Retail panel_gate.c (IA 63): one-way vertical casino gate */
+            sn_u8 flip = (sn_u8)(act->ia_d0[idx] != 0);
+            if (on_screen) sn_entities_add_draw(w, ix, iy, OBJ_SPR_CPZ_GATE_V, flip);
+            if (dx >= -10 && dx <= 10 && dy >= -22 && dy <= 22) {
+                if (!flip && p->qSpeedGround < 0 && dx > 0) {
+                    p->qWorldX = SN_Q(ix + 10); p->qSpeedGround = 0; p->qSpeedAirX = 0;
+                } else if (flip && p->qSpeedGround > 0 && dx < 0) {
+                    p->qWorldX = SN_Q(ix - 10); p->qSpeedGround = 0; p->qSpeedAirX = 0;
+                }
+            }
+            return 0u;
+        }
+
+        case SN_IA_PANEL_GATE_H: {
+            sn_u8 flip = (sn_u8)(act->ia_d0[idx] != 0);
+            if (on_screen) sn_entities_add_draw(w, ix, iy, OBJ_SPR_CPZ_GATE_H, flip);
+            if (!flip) {
+                return stand_on_cpz_plat(p, px, py, ix, iy, ix, iy, 20, 16);
+            }
+            return 0u;
+        }
+
+        case SN_IA_MARBLE_TRACK_ENT:
+            /* Retail marble_track.c (IA 67): enter Casino marble tube */
+            if (w->ride_kind == 0u && w->ride_cooldown == 0u && !p->hurt_air &&
+                dx >= -16 && dx <= 16 && dy >= -16 && dy <= 16) {
+                sn_s16 tx = (sn_s16)(ix + (sn_s16)act->ia_d0[idx] * 4);
+                sn_s16 ty = (sn_s16)(iy + (sn_s16)act->ia_d1[idx] * 4);
+                if (tx == ix && ty == iy) tx = (sn_s16)(ix + 32);
+                w->ride_kind = 10u;
+                w->ride_ia_idx = idx;
+                w->ride_node_order = 0u;
+                w->ride_tx = tx;
+                w->ride_ty = ty;
+                w->ride_timer = 45u;
+                p->ia_override = 1u;
+                p->in_air = 1u;
+                p->rolling = 1u;
+                p->qWorldX = SN_Q(ix);
+                p->qWorldY = SN_Q(iy);
+                sn_sfx_play(SN_SFX_SPRING);
+            }
+            return 0u;
+
+        case SN_IA_MARBLE_TRACK_DIR:
+            /* Retail marble_track.c (IA 65): redirect along (d0*8, d1*8) for d2 frames */
+            if ((w->ride_kind == 0u || w->ride_kind == 10u) && w->ride_ia_idx != idx &&
+                (w->ride_kind == 0u ? (w->ride_cooldown == 0u && act->ia_d3[idx] <= 30u)
+                                    : (w->ride_node_order < act->ia_d3[idx] || act->ia_d3[idx] == 0u)) &&
+                dx >= -14 && dx <= 14 && dy >= -14 && dy <= 14) {
+                sn_s16 ddx = (sn_s16)act->ia_d0[idx] * 8;
+                sn_s16 ddy = (sn_s16)act->ia_d1[idx] * 8;
+                sn_u8  dur = act->ia_d2[idx];
+                if (dur < 10u) dur = 32u;
+                w->ride_kind = 10u;
+                w->ride_ia_idx = idx;
+                w->ride_node_order = act->ia_d3[idx];
+                w->ride_tx = (sn_s16)(ix + ddx);
+                w->ride_ty = (sn_s16)(iy + ddy);
+                w->ride_timer = dur;
+                p->ia_override = 1u;
+                p->in_air = 1u;
+                p->rolling = 1u;
+                p->qWorldX = SN_Q(ix);
+                p->qWorldY = SN_Q(iy);
+                sn_sfx_play(SN_SFX_BOOSTER);
+            }
+            return 0u;
+
+        case SN_IA_MARBLE_TRACK_EXIT:
+            if (w->ride_kind == 10u && dx >= -16 && dx <= 16 && dy >= -16 && dy <= 16) {
+                w->ride_kind = 0u;
+                w->ride_cooldown = 16u;
+                p->ia_override = 0u;
+                p->in_air = 1u;
+                p->rolling = 1u;
+                p->qSpeedAirX = (act->ia_d0[idx] < 0) ? -0x0600 : 0x0600;
+                p->qSpeedAirY = -0x0400;
+                p->qSpeedGround = p->qSpeedAirX;
+                sn_sfx_play(SN_SFX_SPRING);
+            }
+            return 0u;
+
+        case SN_IA_WALL_BUMPER: {
+            /* Retail wall_bumper.c (IA 71): wall bumper zone (d2*8 x d3*8) */
+            sn_s16 bw = (sn_s16)act->ia_d2[idx] * 8;
+            sn_s16 bh = (sn_s16)act->ia_d3[idx] * 8;
+            if (px >= ix && px <= (sn_s16)(ix + bw) && py >= iy && py <= (sn_s16)(iy + bh) &&
+                (w->anim_ia_timer == 0u || w->anim_ia_idx != idx)) {
+                w->anim_ia_idx = idx;
+                w->anim_ia_timer = 10u;
+                if (bw >= bh) {
+                    p->qSpeedAirY = (py < (sn_s16)(iy + (bh >> 1))) ? -0x0700 : 0x0600;
+                } else {
+                    p->qSpeedAirX = (px < (sn_s16)(ix + (bw >> 1))) ? -0x0500 : 0x0500;
+                    p->qSpeedGround = p->qSpeedAirX;
+                }
+                p->in_air = 1u; p->rolling = 1u;
+                sn_sfx_play(SN_SFX_SPRING);
+            }
+            return 0u;
+        }
+
+        case SN_IA_TELEPORT_ORB: {
+            /* Retail teleport_orb.c (IA 72): dest_x = (u8)d0*256 + d2, dest_y = (u8)d1*256 + d3 */
+            if (on_screen) sn_entities_add_draw(w, ix, iy, OBJ_SPR_SHIELD, 0u);
+            if (w->ride_cooldown == 0u && dx >= -14 && dx <= 14 && dy >= -14 && dy <= 14) {
+                sn_s16 tx = (sn_s16)(((sn_u16)(sn_u8)act->ia_d0[idx] << 8) | (sn_u16)act->ia_d2[idx]);
+                sn_s16 ty = (sn_s16)(((sn_u16)(sn_u8)act->ia_d1[idx] << 8) | (sn_u16)act->ia_d3[idx]);
+                if (tx > 16 && tx < (sn_s16)(act->coll_map->px_width - 16) &&
+                    ty > 16 && ty < (sn_s16)(act->coll_map->px_height - 16)) {
+                    w->ride_cooldown = 28u;
+                    p->qWorldX = SN_Q(tx);
+                    p->qWorldY = SN_Q(ty);
+                    p->qSpeedAirX = 0;
+                    p->qSpeedAirY = 0;
+                    p->qSpeedGround = 0;
+                    p->in_air = 1u;
+                    p->rolling = 1u;
+                    sn_entities_spawn_particle(w, tx, ty, OBJ_SPR_SHIELD, 16u);
+                    sn_sfx_play(SN_SFX_SPRING);
+                }
+            }
+            return 0u;
+        }
+
+        case SN_IA_CAROUSEL: {
+            /* Retail carousel.c (IA 74): spinning casino ride platform */
+            sn_s16 ox = (sn_s16)((20 * SN_SIN_24_8(anim_tick)) >> 8);
+            sn_s16 pox = (sn_s16)((20 * SN_SIN_24_8((sn_u8)(anim_tick - 1u))) >> 8);
+            sn_s16 cx = (sn_s16)(ix + ox);
+            if (cx >= min_x && cx <= max_x && iy >= min_y && iy <= max_y) {
+                sn_entities_add_draw(w, cx, iy, OBJ_SPR_CPZ_CAROUSEL, 0u);
+            }
+            return stand_on_cpz_plat(p, px, py, cx, iy, (sn_s16)(ix + pox), iy, 24, 16);
+        }
+
+        case SN_IA_FERRIS_WHEEL: {
+            /* Retail ferris_wheel.c (IA 91): circular orbiting casino gondola platform */
+            sn_s16 rad = (sn_s16)act->ia_d2[idx] * 4;
+            sn_u8  ang = (sn_u8)(anim_tick + (sn_u8)(act->ia_d0[idx] * 16));
+            sn_u8  pang = (sn_u8)(ang - 1u);
+            sn_s16 cx = (sn_s16)(ix + (((sn_s32)rad * SN_COS_24_8(ang)) >> 8));
+            sn_s16 cy = (sn_s16)(iy + (((sn_s32)rad * SN_SIN_24_8(ang)) >> 8));
+            sn_s16 pcx = (sn_s16)(ix + (((sn_s32)rad * SN_COS_24_8(pang)) >> 8));
+            sn_s16 pcy = (sn_s16)(iy + (((sn_s32)rad * SN_SIN_24_8(pang)) >> 8));
+            if (cx >= min_x && cx <= max_x && cy >= min_y && cy <= max_y) {
+                sn_entities_add_draw(w, cx, cy, OBJ_SPR_CPZ_PLAT_HORZ, 0u);
+            }
+            return stand_on_cpz_plat(p, px, py, cx, cy, pcx, pcy, 22, 16);
+        }
+
+        case SN_IA_LAUNCHER_107:
+            /* Retail 107.c (IA 107): 4-way spin launcher */
+            if (on_screen) sn_entities_add_draw(w, ix, iy, OBJ_SPR_CPZ_BUMPER_RND, 0u);
+            if (w->ride_kind == 0u && w->ride_cooldown == 0u && !p->hurt_air &&
+                dx >= -14 && dx <= 14 && dy >= -14 && dy <= 14) {
+                w->ride_kind = 12u;
+                w->ride_ia_idx = idx;
+                w->ride_substate = (sn_u8)(act->ia_d0[idx] & 3u);
+                w->ride_ox = ix;
+                w->ride_oy = iy;
+                w->ride_timer = 0u;
+                p->ia_override = 1u;
+                p->rolling = 1u;
+                sn_sfx_play(SN_SFX_SPRING);
+            }
+            return 0u;
+
+        case SN_IA_BREAKABLE_WALL:
+            /* Retail breakable_wall.c (IA 114): spin/attack shatters barrier */
+            if ((idx >> 3) < 64u) {
+                sn_u8 mask = (sn_u8)(1u << (idx & 7u));
+                if ((w->checkpoint_hit[idx >> 3] & mask) == 0u) {
+                    if (on_screen) sn_entities_add_draw(w, ix, iy, OBJ_SPR_CPZ_PLAT_SQ, 0u);
+                    if (dx >= -20 && dx <= 20 && dy >= -24 && dy <= 24) {
+                        if (sn_player_is_attacking(p) || p->qSpeedGround >= 0x0400 || p->qSpeedGround <= -0x0400) {
+                            w->checkpoint_hit[idx >> 3] |= mask;
+                            sn_player_add_score(p, 100u);
+                            sn_entities_spawn_particle(w, ix, iy, OBJ_SPR_EXPLOSION, 16u);
+                            sn_sfx_play(SN_SFX_POP);
+                        } else if (dx < 0) {
+                            p->qWorldX = SN_Q(ix - 20);
+                            p->qSpeedGround = 0; p->qSpeedAirX = 0;
+                        } else {
+                            p->qWorldX = SN_Q(ix + 20);
+                            p->qSpeedGround = 0; p->qSpeedAirX = 0;
+                        }
+                    }
+                }
+            }
+            return 0u;
+
+        default:
+            return 0u;
     }
 }
 
@@ -571,7 +1201,7 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
     /* Reset dynamic falling/crumbling platforms & gates once scrolled far off-screen */
     for (pi = 0u; pi < SN_MAX_PLATS; ++pi) {
         if (w->plats[pi].active) {
-            sn_u8 iai = w->plats[pi].ia_idx;
+            sn_u16 iai = w->plats[pi].ia_idx;
             if (iai >= act->ia_count) {
                 w->plats[pi].active = 0u;
             } else {
@@ -639,7 +1269,17 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
             itype != SN_IA_CRANE_CLAW &&
             itype != SN_IA_TRACK &&
             itype != SN_IA_PIPE_EXIT &&
-            itype != SN_IA_SBZ_DROP_PIPE) {
+            itype != SN_IA_SBZ_DROP_PIPE &&
+            itype != SN_IA_BUMPER_HEX &&
+            itype != SN_IA_BUMPER_ROUND_CIRC &&
+            itype != SN_IA_PLATFORM_SQUARE &&
+            itype != SN_IA_PLATFORM_SPIKED &&
+            itype != SN_IA_SHIP_SWING &&
+            itype != SN_IA_WALL_BUMPER &&
+            itype != SN_IA_FERRIS_WHEEL &&
+            itype != SN_IA_MARBLE_TRACK_DIR &&
+            itype != SN_IA_MARBLE_TRACK_ENT &&
+            itype != SN_IA_MARBLE_TRACK_EXIT) {
             if (ix < min_x || ix > max_x) {
                 idx++;
                 continue;
@@ -654,7 +1294,7 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
             case SN_IA_DECORATION_ROCK: {
                 /* Retail SA1_ANIM_ROCK (decoration.c): breakable boulder (6 in Zone 1) */
                 sn_u8 r_broken = 0u;
-                if ((idx >> 3) < 24u) {
+                if ((idx >> 3) < 64u) {
                     sn_u8 mask = (sn_u8)(1u << (idx & 7u));
                     r_broken = (sn_u8)((w->checkpoint_hit[idx >> 3] & mask) != 0u);
                     if (!r_broken) {
@@ -722,12 +1362,12 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                     p->grinding = 0u;
                     p->rotation = 0u;
                     p->ground_mode = 0u;
-                    w->anim_ia_idx = (sn_u8)idx;
+                    w->anim_ia_idx = idx;
                     w->anim_ia_timer = 14u;
                     sn_sfx_play(SN_SFX_SPRING);
                 }
                 if (on_screen) {
-                    sn_u8 ext = (sn_u8)(w->anim_ia_idx == (sn_u8)idx &&
+                    sn_u8 ext = (sn_u8)(w->anim_ia_idx == idx &&
                         (w->anim_ia_timer >= 7u || (w->anim_ia_timer >= 2u && w->anim_ia_timer <= 4u)));
                     sn_entities_add_draw(w, ix, iy, ext ? OBJ_SPR_SPRING_UP_EXT : OBJ_SPR_SPRING_UP, 0u);
                 }
@@ -744,12 +1384,12 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                     p->rolling = 0u;
                     p->rotation = 0u;
                     p->ground_mode = 0u;
-                    w->anim_ia_idx = (sn_u8)idx;
+                    w->anim_ia_idx = idx;
                     w->anim_ia_timer = 14u;
                     sn_sfx_play(SN_SFX_SPRING);
                 }
                 if (on_screen) {
-                    sn_u8 ext = (sn_u8)(w->anim_ia_idx == (sn_u8)idx &&
+                    sn_u8 ext = (sn_u8)(w->anim_ia_idx == idx &&
                         (w->anim_ia_timer >= 7u || (w->anim_ia_timer >= 2u && w->anim_ia_timer <= 4u)));
                     sn_entities_add_draw(w, ix, iy, ext ? OBJ_SPR_SPRING_UP_EXT : OBJ_SPR_SPRING_UP, 0u);
                 }
@@ -763,12 +1403,12 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                     p->qSpeedAirX = acc;
                     p->facing_left = 0u;
                     p->control_lock = 16u;
-                    w->anim_ia_idx = (sn_u8)idx;
+                    w->anim_ia_idx = idx;
                     w->anim_ia_timer = 14u;
                     sn_sfx_play(SN_SFX_SPRING);
                 }
                 if (on_screen) {
-                    sn_u8 ext = (sn_u8)(w->anim_ia_idx == (sn_u8)idx &&
+                    sn_u8 ext = (sn_u8)(w->anim_ia_idx == idx &&
                         (w->anim_ia_timer >= 7u || (w->anim_ia_timer >= 2u && w->anim_ia_timer <= 4u)));
                     sn_entities_add_draw(w, (sn_s16)(ix + 8), iy, ext ? OBJ_SPR_SPRING_RIGHT_EXT : OBJ_SPR_SPRING_RIGHT, 0u);
                 }
@@ -782,12 +1422,12 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                     p->qSpeedAirX = (sn_s16)(-acc);
                     p->facing_left = 1u;
                     p->control_lock = 16u;
-                    w->anim_ia_idx = (sn_u8)idx;
+                    w->anim_ia_idx = idx;
                     w->anim_ia_timer = 14u;
                     sn_sfx_play(SN_SFX_SPRING);
                 }
                 if (on_screen) {
-                    sn_u8 ext = (sn_u8)(w->anim_ia_idx == (sn_u8)idx &&
+                    sn_u8 ext = (sn_u8)(w->anim_ia_idx == idx &&
                         (w->anim_ia_timer >= 7u || (w->anim_ia_timer >= 2u && w->anim_ia_timer <= 4u)));
                     sn_entities_add_draw(w, (sn_s16)(ix - 8), iy, ext ? OBJ_SPR_SPRING_RIGHT_EXT : OBJ_SPR_SPRING_RIGHT, 1u);
                 }
@@ -808,12 +1448,12 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                     p->facing_left = 0u;
                     p->rotation = 0u;
                     p->ground_mode = 0u;
-                    w->anim_ia_idx = (sn_u8)idx;
+                    w->anim_ia_idx = idx;
                     w->anim_ia_timer = 14u;
                     sn_sfx_play(SN_SFX_SPRING);
                 }
                 if (on_screen) {
-                    sn_u8 ext = (sn_u8)(w->anim_ia_idx == (sn_u8)idx &&
+                    sn_u8 ext = (sn_u8)(w->anim_ia_idx == idx &&
                         (w->anim_ia_timer >= 7u || (w->anim_ia_timer >= 2u && w->anim_ia_timer <= 4u)));
                     sn_entities_add_draw(w, ix, iy, ext ? OBJ_SPR_SPRING_DIAG_EXT : OBJ_SPR_SPRING_DIAG, 0u);
                 }
@@ -834,12 +1474,12 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                     p->facing_left = 1u;
                     p->rotation = 0u;
                     p->ground_mode = 0u;
-                    w->anim_ia_idx = (sn_u8)idx;
+                    w->anim_ia_idx = idx;
                     w->anim_ia_timer = 14u;
                     sn_sfx_play(SN_SFX_SPRING);
                 }
                 if (on_screen) {
-                    sn_u8 ext = (sn_u8)(w->anim_ia_idx == (sn_u8)idx &&
+                    sn_u8 ext = (sn_u8)(w->anim_ia_idx == idx &&
                         (w->anim_ia_timer >= 7u || (w->anim_ia_timer >= 2u && w->anim_ia_timer <= 4u)));
                     sn_entities_add_draw(w, ix, iy, ext ? OBJ_SPR_SPRING_DIAG_EXT : OBJ_SPR_SPRING_DIAG, 1u);
                 }
@@ -979,7 +1619,7 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                     if (act->zone_id == SN_ZONE_SBZ) {
                         tspr = OBJ_SPR_SBZ_TRAMPOLINE;
                     } else {
-                        tspr = (w->anim_ia_timer > 0u && w->anim_ia_idx == (sn_u8)idx)
+                        tspr = (w->anim_ia_timer > 0u && w->anim_ia_idx == idx)
                             ? OBJ_SPR_TRAMPOLINE_1 : OBJ_SPR_TRAMPOLINE;
                     }
                     sn_entities_add_draw(w, ix, iy, tspr, 0u);
@@ -998,7 +1638,7 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                     p->rolling = 0u;
                     p->rotation = 0u;
                     p->ground_mode = 0u;
-                    w->anim_ia_idx = (sn_u8)idx;
+                    w->anim_ia_idx = idx;
                     w->anim_ia_timer = 14u;
                     sn_sfx_play(SN_SFX_SPRING);
                 }
@@ -1008,7 +1648,7 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                 /* Real retail Zone 1 floating bounce block (SA1_ANIM_BOUNCE_BLOCK_1) with recoil */
                 if (on_screen) {
                     sn_s16 by = iy;
-                    if (w->anim_ia_timer > 0u && w->anim_ia_idx == (sn_u8)idx) {
+                    if (w->anim_ia_timer > 0u && w->anim_ia_idx == idx) {
                         if (w->anim_ia_timer > 9u) by = (sn_s16)(iy + 3);
                         else if (w->anim_ia_timer > 4u) by = (sn_s16)(iy - 2);
                         else by = (sn_s16)(iy + 1);
@@ -1026,7 +1666,7 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                     p->rolling = 0u;
                     p->rotation = 0u;
                     p->ground_mode = 0u;
-                    w->anim_ia_idx = (sn_u8)idx;
+                    w->anim_ia_idx = idx;
                     w->anim_ia_timer = 14u;
                     sn_sfx_play(SN_SFX_SPRING);
                 }
@@ -1181,15 +1821,16 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                 cur_x = (sn_s16)(ix + ox);
                 cur_y = (sn_s16)(iy + oy);
                 if (cur_x >= min_x && cur_x <= max_x && cur_y >= min_y && cur_y <= max_y) {
-                    sn_entities_add_draw(w, cur_x, cur_y,
-                        (act->zone_id == SN_ZONE_SBZ) ? OBJ_SPR_SBZ_PLATFORM : OBJ_SPR_PLATFORM, 0u);
+                    sn_u8 pspr = (act->zone_id == SN_ZONE_CPZ) ? OBJ_SPR_CPZ_PLAT_HORZ
+                               : ((act->zone_id == SN_ZONE_SBZ) ? OBJ_SPR_SBZ_PLATFORM : OBJ_SPR_PLATFORM);
+                    sn_entities_add_draw(w, cur_x, cur_y, pspr, 0u);
                 }
                 pdx = (sn_s16)(px - cur_x);
                 pdy = (sn_s16)(py - cur_y);
                 prev_pdy = (sn_s16)(py - (iy + poy));
                 {
-                    sn_s16 hw = (act->zone_id == SN_ZONE_SBZ) ? 24 : 22;
-                    sn_s16 snap_y = (act->zone_id == SN_ZONE_SBZ) ? (sn_s16)(cur_y - 16) : (sn_s16)(cur_y - 22);
+                    sn_s16 hw = (act->zone_id == SN_ZONE_NGHZ) ? 22 : 24;
+                    sn_s16 snap_y = (act->zone_id == SN_ZONE_NGHZ) ? (sn_s16)(cur_y - 22) : (sn_s16)(cur_y - 16);
                     sn_s16 prev_py = (sn_s16)(py - (p->in_air ? (p->qSpeedAirY >> 8) : 0));
                     if (!p->ia_override && (!p->in_air || p->qSpeedAirY >= 0) && pdx >= -hw && pdx <= hw &&
                         ((pdy >= -28 && pdy <= 4) ||
@@ -1217,7 +1858,7 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
 
             case SN_IA_PLATFORM_FALLING:
             case SN_IA_PLATFORM_CRUMBLING: {
-                SnPlatState *pl = find_or_alloc_plat(w, (sn_u8)idx);
+                SnPlatState *pl = find_or_alloc_plat(w, idx);
                 sn_s16 cur_y = iy;
                 sn_u8  solid = 1u;
                 sn_u8  vis = 1u;
@@ -1246,7 +1887,9 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                 if (vis && cur_y >= min_y && cur_y <= max_y && ix >= min_x && ix <= max_x) {
                     sn_s16 draw_x = (pl && pl->state == 1u && (pl->timer & 2u)) ? (sn_s16)(ix + 1) : ix;
                     sn_u8 spr;
-                    if (act->zone_id == SN_ZONE_SBZ) {
+                    if (act->zone_id == SN_ZONE_CPZ) {
+                        spr = OBJ_SPR_CPZ_PLAT_HORZ;
+                    } else if (act->zone_id == SN_ZONE_SBZ) {
                         spr = (itype == SN_IA_PLATFORM_CRUMBLING) ? OBJ_SPR_SBZ_CRUMBLE : OBJ_SPR_SBZ_PLATFORM;
                     } else {
                         spr = (itype == SN_IA_PLATFORM_CRUMBLING) ? OBJ_SPR_CRUMBLE : OBJ_SPR_PLATFORM;
@@ -1255,10 +1898,9 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                 }
                 pdy = (sn_s16)(py - cur_y);
                 {
-                    sn_s16 hw = (act->zone_id == SN_ZONE_SBZ)
-                        ? ((itype == SN_IA_PLATFORM_CRUMBLING) ? 30 : 24)
-                        : 20;
-                    sn_s16 snap_y = (act->zone_id == SN_ZONE_SBZ) ? (sn_s16)(cur_y - 16) : (sn_s16)(cur_y - 22);
+                    sn_s16 hw = (act->zone_id == SN_ZONE_NGHZ) ? 20
+                        : ((itype == SN_IA_PLATFORM_CRUMBLING) ? 30 : 24);
+                    sn_s16 snap_y = (act->zone_id == SN_ZONE_NGHZ) ? (sn_s16)(cur_y - 22) : (sn_s16)(cur_y - 16);
                     sn_s16 prev_py = (sn_s16)(py - (p->in_air ? (p->qSpeedAirY >> 8) : 0));
                     if (solid && !p->ia_override && (!p->in_air || p->qSpeedAirY >= 0) &&
                         dx >= -hw && dx <= hw &&
@@ -1341,13 +1983,13 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
             case SN_IA_WALL_POLE_RIGHT:
                 /* Exact retail red_flag_and_pole.c (IA 45): mounted on right wall, sticks LEFT.
                  * Grabs Sonic on ANY touch (even while rising/jumping up!), bends 7f, whips up 58px, launches -Q(7.5). */
-                if (on_screen && !(w->ride_kind == 9u && w->ride_ia_idx == (sn_u8)idx)) {
+                if (on_screen && !(w->ride_kind == 9u && w->ride_ia_idx == idx)) {
                     sn_entities_add_draw(w, (sn_s16)(ix - 14), iy, OBJ_SPR_BOUNCY_BAR, 1u);
                 }
                 if (w->ride_kind == 0u && w->ride_cooldown == 0u && !p->hurt_air && p->dead_timer == 0u &&
                     dx >= -32 && dx <= 4 && dy >= -22 && dy <= 24) {
                     w->ride_kind = 9u;
-                    w->ride_ia_idx = (sn_u8)idx;
+                    w->ride_ia_idx = idx;
                     w->ride_substate = 1u;
                     w->ride_timer = 0u;
                     w->ride_ox = ix;
@@ -1372,13 +2014,13 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
 
             case SN_IA_WALL_POLE_LEFT:
                 /* Exact retail red_flag_and_pole.c (IA 44): mounted on left wall, sticks RIGHT. */
-                if (on_screen && !(w->ride_kind == 9u && w->ride_ia_idx == (sn_u8)idx)) {
+                if (on_screen && !(w->ride_kind == 9u && w->ride_ia_idx == idx)) {
                     sn_entities_add_draw(w, (sn_s16)(ix + 14), iy, OBJ_SPR_BOUNCY_BAR, 0u);
                 }
                 if (w->ride_kind == 0u && w->ride_cooldown == 0u && !p->hurt_air && p->dead_timer == 0u &&
                     dx >= -4 && dx <= 32 && dy >= -22 && dy <= 24) {
                     w->ride_kind = 9u;
-                    w->ride_ia_idx = (sn_u8)idx;
+                    w->ride_ia_idx = idx;
                     w->ride_substate = 0u;
                     w->ride_timer = 0u;
                     w->ride_ox = ix;
@@ -1408,10 +2050,26 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                 }
                 break;
 
+            case SN_IA_SPIKES_DOWN:
+                if (on_screen) sn_entities_add_draw(w, ix, (sn_s16)(iy + 16), OBJ_SPR_SPIKES_UP, 0u);
+                if (dx >= -14 && dx <= 14 && dy >= -6 && dy <= 20) {
+                    sn_entities_hurt_player(w, p, ix);
+                }
+                break;
+
             case SN_IA_SPIKES_HIDING_UP:
                 if ((anim_tick & 64u) != 0u) {
                     if (on_screen) sn_entities_add_draw(w, ix, iy, OBJ_SPR_SPIKES_UP, 0u);
                     if (dx >= -14 && dx <= 14 && dy >= -18 && dy <= 8) {
+                        sn_entities_hurt_player(w, p, ix);
+                    }
+                }
+                break;
+
+            case SN_IA_SPIKES_HIDING_DOWN:
+                if ((anim_tick & 64u) != 0u) {
+                    if (on_screen) sn_entities_add_draw(w, ix, (sn_s16)(iy + 16), OBJ_SPR_SPIKES_UP, 0u);
+                    if (dx >= -14 && dx <= 14 && dy >= -6 && dy <= 20) {
                         sn_entities_hurt_player(w, p, ix);
                     }
                 }
@@ -1433,7 +2091,7 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
 
             case SN_IA_CHECKPOINT: {
                 sn_u8 cp_hit = 0u;
-                if ((idx >> 3) < 24u) {
+                if ((idx >> 3) < 64u) {
                     sn_u8 mask = (sn_u8)(1u << (idx & 7u));
                     cp_hit = (sn_u8)((w->checkpoint_hit[idx >> 3] & mask) != 0u);
                     if (dx >= -12 && dx <= 12 && dy >= -36 && dy <= 10 && !cp_hit) {
@@ -1536,7 +2194,7 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
             case SN_IA_HOOK_RAIL:
                 /* Exact retail hook_rail.c: d0!=0 Type 1 (480px right/down), d0==0 Type 0 (switchback) */
                 if (on_screen &&
-                    !((w->ride_kind == 1u || w->ride_kind == 6u) && w->ride_ia_idx == (sn_u8)idx)) {
+                    !((w->ride_kind == 1u || w->ride_kind == 6u) && w->ride_ia_idx == idx)) {
                     sn_entities_add_draw(w, ix, iy, OBJ_SPR_SBZ_HOOK_RAIL, 0u);
                 }
                 if (w->ride_kind == 0u && w->ride_cooldown == 0u && !p->hurt_air && p->dead_timer == 0u &&
@@ -1544,7 +2202,7 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                     sn_s16 spd = p->in_air ? p->qSpeedAirX : p->qSpeedGround;
                     sn_s16 abs_s = (spd < 0) ? (sn_s16)(-spd) : spd;
                     if (abs_s < 0x0100) abs_s = 0x0100;
-                    w->ride_ia_idx = (sn_u8)idx;
+                    w->ride_ia_idx = idx;
                     w->ride_ox = ix;
                     w->ride_oy = iy;
                     w->ride_substate = 0u;
@@ -1579,14 +2237,14 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                 sn_s16 hx = swing_hook_x(ix, anim_tick, phase);
                 sn_s16 hy = swing_hook_y(ix, iy, hx);
                 if (hx >= min_x && hx <= max_x && hy >= min_y && hy <= max_y &&
-                    (w->ride_kind != 2u || w->ride_ia_idx != (sn_u8)idx)) {
+                    (w->ride_kind != 2u || w->ride_ia_idx != idx)) {
                     sn_entities_add_draw(w, hx, hy, OBJ_SPR_SBZ_SWING_HOOK, 0u);
                 }
                 if (w->ride_kind == 0u && w->ride_cooldown == 0u && !p->hurt_air && p->dead_timer == 0u &&
                     px >= (sn_s16)(hx - 18) && px <= (sn_s16)(hx + 18) &&
                     py >= (sn_s16)(hy - 16) && py <= (sn_s16)(hy + 26)) {
                     w->ride_kind = 2u;
-                    w->ride_ia_idx = (sn_u8)idx;
+                    w->ride_ia_idx = idx;
                     w->ride_ox = ix;
                     w->ride_oy = iy;
                     w->ride_substate = phase;
@@ -1604,7 +2262,7 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
 
             case SN_IA_SECURITY_GATE: {
                 /* Exact retail security_gate.c: d0==1 triggers TO THE RIGHT after passing, slams 48px in 8f */
-                SnPlatState *pl = find_or_alloc_plat(w, (sn_u8)idx);
+                SnPlatState *pl = find_or_alloc_plat(w, idx);
                 sn_s16 bw = (sn_s16)act->ia_d2[idx] * 8;
                 sn_s16 bh = (sn_s16)act->ia_d3[idx] * 8;
                 sn_s16 unk3e = (act->ia_d0[idx] == 0) ? (sn_s16)(bw - 10) : -10;
@@ -1659,7 +2317,7 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                     sn_s16 init_v = (p->in_air ? p->qSpeedAirX : p->qSpeedGround) >> 1;
                     if (init_v < 0x00E8) init_v = 0x00E8;
                     w->ride_kind = 5u;
-                    w->ride_ia_idx = (sn_u8)idx;
+                    w->ride_ia_idx = idx;
                     w->ride_ox = bl;
                     w->ride_tx = br;
                     w->ride_oy = iy;
@@ -1719,7 +2377,7 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
             case SN_IA_CRANE_CLAW: {
                 /* Exact retail crane_claw_and_lift.c: hangs at iy+48, grabs, lifts 48px, carries u2*8 right */
                 sn_s16 cy = (sn_s16)(iy + 48);
-                if (on_screen && (w->ride_kind != 3u || w->ride_ia_idx != (sn_u8)idx)) {
+                if (on_screen && (w->ride_kind != 3u || w->ride_ia_idx != idx)) {
                     sn_entities_add_draw(w, ix, cy, OBJ_SPR_SBZ_CRANE_CLAW, 0u);
                 }
                 if (w->ride_kind == 0u && w->ride_cooldown == 0u && !p->hurt_air && p->dead_timer == 0u &&
@@ -1727,7 +2385,7 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                     sn_s16 span = (sn_s16)act->ia_d2[idx] * 8;
                     if (span < 64) span = 240;
                     w->ride_kind = 3u;
-                    w->ride_ia_idx = (sn_u8)idx;
+                    w->ride_ia_idx = idx;
                     w->ride_substate = 0u;
                     w->ride_timer = 4u;
                     w->ride_ox = ix;
@@ -1755,7 +2413,7 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
             case SN_IA_SPECIAL_SPRING: {
                 /* Retail special_spring.c: high bounce + one-time 10-Ring Chaos Emerald bonus */
                 sn_u8 sp_used = 0u;
-                if ((idx >> 3) < 24u) {
+                if ((idx >> 3) < 64u) {
                     sn_u8 mask = (sn_u8)(1u << (idx & 7u));
                     sp_used = (sn_u8)((w->checkpoint_hit[idx >> 3] & mask) != 0u);
                     if (on_screen) {
@@ -1806,7 +2464,7 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                     sn_s16 drop_h = (sn_s16)act->ia_d0[idx] * 8;
                     if (drop_h < 32) drop_h = 128;
                     w->ride_kind = 7u;
-                    w->ride_ia_idx = (sn_u8)idx;
+                    w->ride_ia_idx = idx;
                     w->ride_tx = ix;
                     w->ride_ty = (sn_s16)(iy + drop_h);
                     p->ia_override = 1u;
@@ -1827,7 +2485,7 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                 if (w->ride_kind == 0u && w->ride_cooldown == 0u && !p->hurt_air && p->dead_timer == 0u &&
                     dx >= -18 && dx <= 18 && dy >= -18 && dy <= 18) {
                     w->ride_kind = 4u;
-                    w->ride_ia_idx = (sn_u8)idx;
+                    w->ride_ia_idx = idx;
                     w->ride_node_order = 0u;
                     w->ride_tx = (sn_s16)(ix + (sn_s16)act->ia_d0[idx] * 8);
                     w->ride_ty = (sn_s16)(iy + (sn_s16)act->ia_d1[idx] * 8);
@@ -1842,10 +2500,10 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
 
             case SN_IA_TRACK:
                 /* Exact retail track.c (IA 106): monotonic u3 node order redirects pipe along (d0*8, d1*8) */
-                if (w->ride_kind == 4u && w->ride_ia_idx != (sn_u8)idx &&
+                if (w->ride_kind == 4u && w->ride_ia_idx != idx &&
                     (act->ia_d3[idx] == 0u || w->ride_node_order < act->ia_d3[idx]) &&
                     dx >= -12 && dx <= 12 && dy >= -12 && dy <= 12) {
-                    w->ride_ia_idx = (sn_u8)idx;
+                    w->ride_ia_idx = idx;
                     w->ride_node_order = act->ia_d3[idx];
                     w->ride_tx = (sn_s16)(ix + (sn_s16)act->ia_d0[idx] * 8);
                     w->ride_ty = (sn_s16)(iy + (sn_s16)act->ia_d1[idx] * 8);
@@ -1882,7 +2540,7 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                         p->facing_left = 0u;
                     }
                     w->ride_kind = 8u;
-                    w->ride_ia_idx = (sn_u8)idx;
+                    w->ride_ia_idx = idx;
                     w->ride_timer = 6u;
                     w->ride_qacc = evx;
                     w->ride_ty = evy;
@@ -1899,6 +2557,9 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                 break;
 
             default:
+                if (step_cpz_interactable(w, p, idx, itype, ix, iy, px, py, dx, dy, on_screen, anim_tick)) {
+                    stood_on_any = 1u;
+                }
                 break;
         }
         idx++;
@@ -1931,7 +2592,7 @@ static void step_itemboxes(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_tick) 
         if (ix > max_x) {
             break;
         }
-        if ((idx >> 3) >= 2u) {
+        if ((idx >> 3) >= 4u) {
             break;
         }
         mask = (sn_u8)(1u << (idx & 7u));
@@ -2074,7 +2735,7 @@ static void spawn_nearby_enemies(SnEntityWorld *w, sn_s16 cam_x, sn_s16 cam_y, s
         if (ex > max_x) {
             break;
         }
-        if ((idx >> 3) >= 4u) {
+        if ((idx >> 3) >= 6u) {
             break;
         }
         ey = (sn_s16)act->enemy_y[idx];
@@ -2083,7 +2744,8 @@ static void spawn_nearby_enemies(SnEntityWorld *w, sn_s16 cam_x, sn_s16 cam_y, s
             continue;
         }
         etype = act->enemy_type[idx];
-        if (etype == SN_ENEMY_BOSS_1_INTRO || etype == SN_ENEMY_EGG_HAMMER_TANK || etype == SN_ENEMY_EGG_PRESS) {
+        if (etype == SN_ENEMY_BOSS_1_INTRO || etype == SN_ENEMY_EGG_HAMMER_TANK ||
+            etype == SN_ENEMY_EGG_PRESS || etype == SN_ENEMY_EGG_BALL) {
             idx++;
             continue;
         }
@@ -2385,6 +3047,82 @@ static sn_u8 step_enemy_tentou(SnEntityWorld *w, SnActiveEnemy *e, sn_s16 px, sn
     return (anim_tick & 8u) ? OBJ_SPR_SBZ_TENTOU_1 : OBJ_SPR_SBZ_TENTOU_0;
 }
 
+/* Exact retail enemies/hanabii.c (EN 8): patrols at 0.625 px/f, pauses near Sonic to fire upward firework */
+static sn_u8 step_enemy_hanabii(SnEntityWorld *w, SnActiveEnemy *e, SnTerrainCtx *tctx, sn_s16 px) {
+    sn_s16 dx = (sn_s16)(px - e->x);
+    if (e->state == 1u) {
+        if (e->timer > 0u) {
+            e->timer--;
+            if (e->timer == 14u) {
+                spawn_proj(w, e->x, (sn_s16)(e->y - 22), 0, -4, OBJ_SPR_CPZ_HANABII_PRJ, 1u);
+                sn_sfx_play(SN_SFX_POP);
+            }
+        } else {
+            e->state = 0u;
+            e->timer = 70u;
+        }
+        return OBJ_SPR_CPZ_HANABII_1;
+    }
+    if (e->timer > 0u) {
+        e->timer--;
+    } else if (dx >= -96 && dx <= 96) {
+        e->state = 1u;
+        e->timer = 32u;
+        return OBJ_SPR_CPZ_HANABII_1;
+    }
+    if (enemy_step_0625(e)) {
+        e->x = (sn_s16)(e->x + e->vx);
+        if (e->x <= e->min_x) { e->x = e->min_x; e->vx = 1; e->facing_left = 0u; }
+        else if (e->x >= e->max_x) { e->x = e->max_x; e->vx = -1; e->facing_left = 1u; }
+        snap_enemy_to_floor(tctx, e);
+    }
+    return OBJ_SPR_CPZ_HANABII_0;
+}
+
+/* Exact retail enemies/slot.c (EN 9): patrols at 0.625 px/f, pauses & spins reels to shoot casino coin */
+static sn_u8 step_enemy_slot(SnEntityWorld *w, SnActiveEnemy *e, SnTerrainCtx *tctx, sn_s16 px, sn_u8 anim_alt) {
+    sn_s16 dx = (sn_s16)(px - e->x);
+    if (e->state == 1u) {
+        if (e->timer > 0u) {
+            e->timer--;
+            if (e->timer == 12u) {
+                sn_s16 svx = (dx < 0) ? -2 : 2;
+                e->facing_left = (dx < 0) ? 1u : 0u;
+                spawn_proj(w, e->x, (sn_s16)(e->y - 16), svx, -1, OBJ_SPR_CPZ_SLOT_PRJ, 1u);
+            }
+        } else {
+            e->state = 0u;
+            e->timer = 80u;
+        }
+        return anim_alt ? OBJ_SPR_CPZ_SLOT_1 : OBJ_SPR_CPZ_SLOT_0;
+    }
+    if (e->timer > 0u) {
+        e->timer--;
+    } else if (dx >= -88 && dx <= 88) {
+        e->state = 1u;
+        e->timer = 34u;
+        return OBJ_SPR_CPZ_SLOT_1;
+    }
+    if (enemy_step_0625(e)) {
+        e->x = (sn_s16)(e->x + e->vx);
+        if (e->x <= e->min_x) { e->x = e->min_x; e->vx = 1; e->facing_left = 0u; }
+        else if (e->x >= e->max_x) { e->x = e->max_x; e->vx = -1; e->facing_left = 1u; }
+        snap_enemy_to_floor(tctx, e);
+    }
+    return OBJ_SPR_CPZ_SLOT_0;
+}
+
+/* Exact retail enemies/pierrot.c (EN 10): rolling clown patrolling on ball at 0.625 px/f */
+static sn_u8 step_enemy_pierrot(SnActiveEnemy *e, SnTerrainCtx *tctx, sn_u8 anim_alt) {
+    if (enemy_step_0625(e)) {
+        e->x = (sn_s16)(e->x + e->vx);
+        if (e->x <= e->min_x) { e->x = e->min_x; e->vx = 1; e->facing_left = 0u; }
+        else if (e->x >= e->max_x) { e->x = e->max_x; e->vx = -1; e->facing_left = 1u; }
+        snap_enemy_to_floor(tctx, e);
+    }
+    return anim_alt ? OBJ_SPR_CPZ_PIERROT_1 : OBJ_SPR_CPZ_PIERROT_0;
+}
+
 /* Isolated badnik defeat helper: avoids ngpcraft 0.1.0-alpha register-allocator L/IY mismatch */
 static void defeat_enemy_slot(SnEntityWorld *w, SnPlayerState *p, SnActiveEnemy *e) {
     static const sn_u16 k_chain_pts[4] = { 100u, 200u, 500u, 1000u };
@@ -2394,7 +3132,7 @@ static void defeat_enemy_slot(SnEntityWorld *w, SnPlayerState *p, SnActiveEnemy 
     sn_s16 ex = e->x;
     sn_s16 ey = (sn_s16)(e->y - 12);
 
-    if (byte_idx < 4u) {
+    if (byte_idx < 6u) {
         w->enemy_dead[byte_idx] |= bit_mask;
     }
     e->active = 0u;
@@ -2507,6 +3245,18 @@ static void step_enemies(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx *tctx,
                 spr_id = (e->state != 0u) ? OBJ_SPR_SBZ_MOLE_UP : OBJ_SPR_SBZ_MOLE_HATCH;
                 break;
 
+            case SN_ENEMY_HANABII:
+                spr_id = step_enemy_hanabii(w, e, tctx, px);
+                break;
+
+            case SN_ENEMY_SLOT:
+                spr_id = step_enemy_slot(w, e, tctx, px, anim_alt);
+                break;
+
+            case SN_ENEMY_PIERROT:
+                spr_id = step_enemy_pierrot(e, tctx, anim_alt);
+                break;
+
             case SN_ENEMY_RHINOTANK:
             default:
                 spr_id = step_enemy_rhinotank(e, tctx, px, py, anim_alt);
@@ -2559,6 +3309,16 @@ static void step_enemy_projs(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx *t
         pr->y += pr->vy;
         if (pr->gravity && (pr->timer & 3u) == 0u) {
             pr->vy++;
+        }
+        /* Retail hanabii.c: firework projectile bursts into 2 sparks at apex (vy >= 0) */
+        if (pr->spr_id == OBJ_SPR_CPZ_HANABII_PRJ && pr->vy >= 0) {
+            sn_s16 bx = pr->x;
+            sn_s16 by = pr->y;
+            pr->active = 0u;
+            sn_entities_spawn_particle(w, bx, by, OBJ_SPR_EXPLOSION, 14u);
+            spawn_proj(w, (sn_s16)(bx - 6), by, -2, -1, OBJ_SPR_SBZ_FIRE_SPARK, 1u);
+            spawn_proj(w, (sn_s16)(bx + 6), by,  2, -1, OBJ_SPR_SBZ_FIRE_SPARK, 1u);
+            continue;
         }
         /* Retail kiki.c: Kiki bomb detonates & splits into 2 shrapnel pieces on ground impact */
         if (pr->spr_id == OBJ_SPR_PROJ_BOMB && pr->vy > 0) {

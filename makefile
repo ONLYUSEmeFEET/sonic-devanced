@@ -13,6 +13,7 @@ OBJS = \
     $(OBJ_DIR)/src/core/sn_entities.rel \
     $(OBJ_DIR)/src/core/sn_boss_z1.rel \
     $(OBJ_DIR)/src/core/sn_boss_z2.rel \
+    $(OBJ_DIR)/src/core/sn_boss_z3.rel \
     $(OBJ_DIR)/src/ngpc/k2ge_stream.rel \
     $(OBJ_DIR)/src/ngpc/spr_render.rel \
     $(OBJ_DIR)/src/ngpc/ui_overlay.rel \
@@ -28,6 +29,12 @@ OBJS = \
     $(OBJ_DIR)/build/gen_assets/sbz_act2_coll.rel \
     $(OBJ_DIR)/build/gen_assets/sbz_act2_gfx.rel \
     $(OBJ_DIR)/build/gen_assets/sbz_act2_entities.rel \
+    $(OBJ_DIR)/build/gen_assets/cpz_act1_coll.rel \
+    $(OBJ_DIR)/build/gen_assets/cpz_act1_gfx.rel \
+    $(OBJ_DIR)/build/gen_assets/cpz_act1_entities.rel \
+    $(OBJ_DIR)/build/gen_assets/cpz_act2_coll.rel \
+    $(OBJ_DIR)/build/gen_assets/cpz_act2_gfx.rel \
+    $(OBJ_DIR)/build/gen_assets/cpz_act2_entities.rel \
     $(OBJ_DIR)/build/gen_assets/z80_stereo_drv.rel \
     $(OBJ_DIR)/build/gen_assets/zone1_audio_bank.rel \
     $(OBJ_DIR)/src/ngpc/ngpc_save.rel \

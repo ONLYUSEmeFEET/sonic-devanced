@@ -126,6 +126,9 @@ static void set_defaults(SnSaveData *out) {
     out->best_time_act2 = 0xFFFFu;
     out->best_time_sbz1 = 0xFFFFu;
     out->best_time_sbz2 = 0xFFFFu;
+    out->zone3_cleared = 0u;
+    out->best_time_cpz1 = 0xFFFFu;
+    out->best_time_cpz2 = 0xFFFFu;
 }
 
 void ngpc_save_init(SnSaveData *out) {
@@ -181,15 +184,18 @@ void ngpc_save_init(SnSaveData *out) {
     if (s_current != SLOT_NONE) {
         p = slot_ptr(s_current);
         out->valid = 1u;
-        out->unlocked_act = (p[5] <= 3u) ? p[5] : 0u;
+        out->unlocked_act = (p[5] <= 5u) ? p[5] : 0u;
         out->zone1_cleared = (p[6] & 1u) ? 1u : 0u;
         out->zone2_cleared = (p[6] & 2u) ? 1u : 0u;
+        out->zone3_cleared = (p[6] & 4u) ? 1u : 0u;
         out->emeralds_mask = (sn_u8)(p[7] & 0x7Fu);
         out->control_swap = (p[8] != 0u) ? 1u : 0u;
         out->best_time_act1 = (sn_u16)((sn_u16)p[10] | ((sn_u16)p[11] << 8));
         out->best_time_act2 = (sn_u16)((sn_u16)p[12] | ((sn_u16)p[13] << 8));
         out->best_time_sbz1 = (sn_u16)((sn_u16)p[14] | ((sn_u16)p[15] << 8));
         out->best_time_sbz2 = (sn_u16)((sn_u16)p[16] | ((sn_u16)p[17] << 8));
+        out->best_time_cpz1 = (sn_u16)((sn_u16)p[18] | ((sn_u16)p[19] << 8));
+        out->best_time_cpz2 = (sn_u16)((sn_u16)p[20] | ((sn_u16)p[21] << 8));
     }
 }
 
@@ -218,7 +224,7 @@ sn_u8 ngpc_save_write(const SnSaveData *in) {
     s_buf[3] = (u8)'V';
     s_buf[4] = 1u;
     s_buf[5] = in->unlocked_act;
-    s_buf[6] = (sn_u8)((in->zone1_cleared ? 1u : 0u) | (in->zone2_cleared ? 2u : 0u));
+    s_buf[6] = (sn_u8)((in->zone1_cleared ? 1u : 0u) | (in->zone2_cleared ? 2u : 0u) | (in->zone3_cleared ? 4u : 0u));
     s_buf[7] = in->emeralds_mask;
     s_buf[8] = in->control_swap;
     s_buf[9] = 0u;
@@ -230,6 +236,10 @@ sn_u8 ngpc_save_write(const SnSaveData *in) {
     s_buf[15] = (sn_u8)(in->best_time_sbz1 >> 8);
     s_buf[16] = (sn_u8)(in->best_time_sbz2 & 0xFFu);
     s_buf[17] = (sn_u8)(in->best_time_sbz2 >> 8);
+    s_buf[18] = (sn_u8)(in->best_time_cpz1 & 0xFFu);
+    s_buf[19] = (sn_u8)(in->best_time_cpz1 >> 8);
+    s_buf[20] = (sn_u8)(in->best_time_cpz2 & 0xFFu);
+    s_buf[21] = (sn_u8)(in->best_time_cpz2 >> 8);
 
     bank = (s_current == SLOT_NONE) ? 0u : bank_of(s_current);
     slot = (s_current == SLOT_NONE) ? bank : (sn_u8)(s_current + 1u);
