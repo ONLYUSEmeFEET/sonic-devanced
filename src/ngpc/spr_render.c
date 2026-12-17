@@ -405,11 +405,34 @@ void spr_render_frame(const SnPlayerState *p, const SnEntityWorld *world, const 
     set_hw_sprite(spr_idx[0]++, 6u,  140u, (sn_u16)(NGHZ1_HUD_VRAM_BASE + 12u), 0u, SPR_FRONT);
     set_hw_sprite(spr_idx[0]++, 16u, 140u, (sn_u16)(NGHZ1_HUD_VRAM_BASE + lives_d), 3u, SPR_FRONT);
 
-    /* 2. Dual-layer 6-color Sonic sprites (never flickers; blinks only on invuln) */
+    /* 2. Dual-layer 6-color Sonic sprites (4-quadrant loop orientation; never flickers) */
     if (p->invuln_timer == 0u || (p->invuln_timer & 4u) == 0u) {
+        sn_u8 hf = 0u;
+        sn_u8 vf = 0u;
         sx_base = sonic_wx - cam_x;
         sy_base = sonic_wy - cam_y;
-        flags = p->facing_left ? (sn_u8)SPR_FRONT : (sn_u8)(SPR_FRONT | SPR_HFLIP);
+
+        if (!p->in_air && !p->rolling && p->ground_mode == 3u) {
+            /* Right wall (SN_FRAME_WALL_RUN0..3): feet on +X wall */
+            hf = 0u;
+            vf = (p->qSpeedGround < 0) ? 1u : 0u;
+        } else if (!p->in_air && !p->rolling && p->ground_mode == 1u) {
+            /* Left wall (SN_FRAME_WALL_RUN0..3 mirrored): feet on -X wall */
+            hf = 1u;
+            vf = (p->qSpeedGround >= 0) ? 1u : 0u;
+        } else if (!p->in_air && !p->rolling && p->ground_mode == 2u) {
+            /* Upside-down ceiling: V-flip + invert horizontal facing */
+            hf = p->facing_left ? 1u : 0u;
+            vf = 1u;
+        } else {
+            /* Normal floor / air: raw retail frames face left, so H-flip when facing right */
+            hf = p->facing_left ? 0u : 1u;
+            vf = 0u;
+        }
+
+        flags = (sn_u8)SPR_FRONT;
+        if (hf) flags = (sn_u8)(flags | SPR_HFLIP);
+        if (vf) flags = (sn_u8)(flags | SPR_VFLIP);
 
         if (sonic_frame >= NGHZ1_SONIC_FRAME_COUNT) {
             sonic_frame = 0u;
@@ -419,8 +442,8 @@ void spr_render_frame(const SnPlayerState *p, const SnEntityWorld *world, const 
         for (i = 0u; i < count && spr_idx[0] < SPR_MAX; ++i) {
             sn_s16 dx = (sn_s16)g_nghz1_sonic_cell_dx[start + i];
             sn_s16 dy = (sn_s16)g_nghz1_sonic_cell_dy[start + i];
-            sn_s16 px = p->facing_left ? (sx_base + dx) : (sx_base - 8 - dx);
-            sn_s16 py = sy_base + dy;
+            sn_s16 px = hf ? (sx_base - 8 - dx) : (sx_base + dx);
+            sn_s16 py = vf ? (sy_base - 8 - dy) : (sy_base + dy);
             if (px > -8 && px < 160 && py > -8 && py < 152) {
                 set_hw_sprite(
                     spr_idx[0]++,

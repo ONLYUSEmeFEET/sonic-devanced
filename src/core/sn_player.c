@@ -156,6 +156,11 @@ sn_u8 sn_player_apply_damage(SnPlayerState *p, sn_s16 hazard_x) {
     }
 
     p->rolling = 0u;
+    p->jumping = 0u;
+    p->spring_state = 0u;
+    p->on_platform = 0u;
+    p->pushing = 0u;
+    p->halfpipe_mode = 0u;
     p->spindashing = 0u;
     p->grinding = 0u;
     p->attack_kind = SN_ATK_NONE;
@@ -210,6 +215,12 @@ void sn_player_respawn(SnPlayerState *p, SnTerrainCtx *tctx) {
     p->ground_mode     = 0u;
     p->layer           = p->respawn_layer;
     p->in_air          = 0u;
+    p->jumping         = 0u;
+    p->spring_state    = 0u;
+    p->on_platform     = 0u;
+    p->pushing         = 0u;
+    p->halfpipe_mode   = 0u;
+    p->idle_timer      = 0u;
     p->rolling         = 0u;
     p->spindashing     = 0u;
     p->facing_left     = 0u;
@@ -343,7 +354,8 @@ static void update_animation(SnPlayerState *p) {
     }
 
     if (p->grinding && !p->in_air) {
-        p->anim_frame = SN_FRAME_GRIND;
+        p->anim_accum = (sn_u16)(p->anim_accum + 0x0040u);
+        p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_FRAME_GRIND1 : SN_FRAME_GRIND;
         return;
     }
 
@@ -354,7 +366,22 @@ static void update_animation(SnPlayerState *p) {
     }
 
     if (p->in_air) {
-        p->anim_frame = (p->qSpeedAirY < 0) ? SN_FRAME_AIR_RISE : SN_FRAME_AIR_FALL;
+        if (p->spring_state == 2u && p->qSpeedAirY < 0x0180) {
+            p->anim_accum = (sn_u16)(p->anim_accum + 0x0060u);
+            p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_FRAME_SPRING_SPIN1 : SN_FRAME_SPRING_SPIN0;
+        } else if (p->spring_state == 1u && p->qSpeedAirY < 0x0100) {
+            p->anim_accum = (sn_u16)(p->anim_accum + 0x0040u);
+            p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_FRAME_SPRING_UP1 : SN_FRAME_SPRING_UP0;
+        } else {
+            p->anim_frame = (p->qSpeedAirY < 0) ? SN_FRAME_AIR_RISE : SN_FRAME_AIR_FALL;
+        }
+        return;
+    }
+
+    /* 360-degree loop vertical walls (modes 1 and 3): dedicated 90-degree wall-run cycle */
+    if (p->ground_mode == 1u || p->ground_mode == 3u) {
+        p->anim_accum = (sn_u16)(p->anim_accum + 0x0060u + (abs_spd >> 3));
+        p->anim_frame = (sn_u8)(SN_FRAME_WALL_RUN0 + ((p->anim_accum >> 8) & 3u));
         return;
     }
 
@@ -367,22 +394,36 @@ static void update_animation(SnPlayerState *p) {
         return;
     }
     if (p->skidding) {
-        p->anim_frame = SN_FRAME_SKID;
+        p->anim_accum = (sn_u16)(p->anim_accum + 0x0040u);
+        p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_FRAME_SKID1 : SN_FRAME_SKID;
+        return;
+    }
+    if (p->pushing) {
+        p->anim_frame = SN_FRAME_PUSH;
         return;
     }
 
     if (abs_spd < 0x0028u) {
-        p->anim_accum = 0u;
-        p->anim_frame = SN_FRAME_IDLE;
+        if (p->idle_timer < 240u) {
+            p->idle_timer++;
+        }
+        if (p->idle_timer >= 150u) {
+            p->anim_accum = (sn_u16)(p->anim_accum + 0x0018u);
+            p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_FRAME_IDLE2 : SN_FRAME_IDLE1;
+        } else {
+            p->anim_accum = 0u;
+            p->anim_frame = SN_FRAME_IDLE;
+        }
         return;
     }
 
-    if (abs_spd >= 0x0380u) {
+    p->idle_timer = 0u;
+    if (abs_spd >= 0x0360u) {
         p->anim_accum = (sn_u16)(p->anim_accum + 0x0060u + (abs_spd >> 3));
         p->anim_frame = (sn_u8)(SN_FRAME_RUN0 + ((p->anim_accum >> 8) & 3u));
     } else {
-        p->anim_accum = (sn_u16)(p->anim_accum + 0x0038u + (abs_spd >> 3));
-        p->anim_frame = (sn_u8)(SN_FRAME_WALK0 + ((p->anim_accum >> 8) & 3u));
+        p->anim_accum = (sn_u16)(p->anim_accum + 0x0040u + (abs_spd >> 3));
+        p->anim_frame = (sn_u8)(SN_FRAME_WALK0 + ((p->anim_accum >> 8) & 7u));
     }
 }
 
@@ -461,9 +502,12 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
     if (!p->in_air) {
         /* ---- GROUNDED / 360-DEGREE LOOP PHYSICS ---- */
         p->airdash_used = 0u;
+        p->jumping = 0u;
+        p->spring_state = 0u;
         p->crouching = 0u;
         p->looking_up = 0u;
         p->skidding = 0u;
+        p->pushing = 0u;
 
         if (p->spindashing) {
             if (pad_pressed & jump_mask) {
@@ -549,7 +593,14 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
                         p->rolling = 0u;
                     }
                 } else if (!p->crouching && !p->looking_up && p->control_lock == 0u) {
-                    if (pad_held & SN_IN_RIGHT) {
+                    if (p->ground_mode == 2u) {
+                        /* Ceiling loop cruise: never let inverted left/right input brake Sonic off the ceiling */
+                        if (p->qSpeedGround > 0 && p->qSpeedGround < top_spd) {
+                            p->qSpeedGround += accel;
+                        } else if (p->qSpeedGround < 0 && p->qSpeedGround > -top_spd) {
+                            p->qSpeedGround -= accel;
+                        }
+                    } else if (pad_held & SN_IN_RIGHT) {
                         p->facing_left = 0u;
                         if (p->qSpeedGround < 0) {
                             if (p->qSpeedGround <= -0x0180) p->skidding = 1u;
@@ -587,6 +638,9 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
                     p->qSpeedAirX = (sn_s16)((((sn_s32)p->qSpeedGround * cos_r) >> 8) - ((PHYS_JUMP_SPEED * sin_r) >> 8));
                     p->qSpeedAirY = (sn_s16)((((sn_s32)p->qSpeedGround * sin_r) >> 8) + ((PHYS_JUMP_SPEED * cos_r) >> 8));
                     p->in_air = 1u;
+                    p->jumping = 1u;
+                    p->spring_state = 0u;
+                    p->on_platform = 0u;
                     p->rolling = 1u;
                     p->grinding = 0u;
                     p->attack_kind = SN_ATK_NONE;
@@ -635,6 +689,8 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
             /* Mid-air Dash Trick once per jump (B button pressed again in mid-air) */
             if (!p->airdash_used && p->qSpeedAirY > -0x0280 && (pad_pressed & jump_mask)) {
                 p->airdash_used = 1u;
+                p->jumping = 0u;
+                p->spring_state = 0u;
                 p->qSpeedAirX = p->facing_left ? -0x0480 : 0x0480;
                 p->qSpeedAirY = -0x0180;
                 p->attack_kind = SN_ATK_INSTASHIELD;
@@ -642,15 +698,15 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
                 sn_sfx_play(SN_SFX_ATTACK);
             }
 
-            /* Variable jump height on release */
-            if (!(pad_held & jump_mask) && p->qSpeedAirY < PHYS_JUMP_CUT) {
+            /* Variable jump height on release: ONLY on manual jumps, NEVER springs/ramps/bounces */
+            if (p->jumping && !(pad_held & jump_mask) && p->qSpeedAirY < PHYS_JUMP_CUT) {
                 p->qSpeedAirY = PHYS_JUMP_CUT;
             }
         }
 
         p->qSpeedAirY = clamp_s16(
             (sn_s32)p->qSpeedAirY + (p->hurt_air ? PHYS_HURT_GRAVITY : PHYS_GRAVITY),
-            -0x0900,
+            -0x0E00,
             PHYS_MAX_FALL
         );
         p->qWorldX += (sn_s32)p->qSpeedAirX;
@@ -684,6 +740,9 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
                 p->qWorldX += SN_Q(dist);
                 p->qSpeedAirX = 0;
                 p->qSpeedGround = 0;
+                if (!p->in_air && (pad_held & SN_IN_RIGHT)) {
+                    p->pushing = 1u;
+                }
             }
         } else if (p->qSpeedAirX < 0) {
             dist = sn_player_probe_left(tctx, &box, 0, rot, (sn_s32 *)0);
@@ -691,6 +750,9 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
                 p->qWorldX -= SN_Q(dist);
                 p->qSpeedAirX = 0;
                 p->qSpeedGround = 0;
+                if (!p->in_air && (pad_held & SN_IN_LEFT)) {
+                    p->pushing = 1u;
+                }
             }
         }
     }
@@ -724,6 +786,8 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
                 }
                 p->qSpeedAirY = 0;
                 p->in_air = 0u;
+                p->jumping = 0u;
+                p->spring_state = 0u;
                 p->rolling = 0u;
                 p->grinding = 0u;
                 p->hurt_air = 0u;
@@ -738,7 +802,7 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
                 p->qSpeedGround = p->facing_left ? -0x03C0 : 0x03C0;
             }
         }
-        /* 4-quadrant surface adhesion with seamless corner handoff for 360-degree loops */
+        /* Bidirectional 4-quadrant surface adhesion for 360-degree loops */
         if (p->ground_mode == 0u) {
             dist = sn_player_probe_floor(tctx, &box, 0, rot, (sn_s32 *)0);
             if (dist <= 14 && dist >= -14) {
@@ -750,12 +814,30 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
                 p->qWorldY += SN_Q(dist);
                 p->rotation = rot[0];
                 p->ground_mode = rot_to_mode(rot[0]);
+            } else if (p->on_platform) {
+                /* Dynamic floating platform support is validated right after in sn_entities_step */
+                p->rotation = 0u;
+                p->ground_mode = 0u;
             } else if (!p->grinding && p->qSpeedGround >= PHYS_LOOP_MIN_SPD) {
                 box.offX = PHYS_OFF_Y;
                 box.offY = PHYS_OFF_X;
                 dist = sn_player_probe_right(tctx, &box, 0, rot, (sn_s32 *)0);
                 if (dist <= 14 && dist >= -14) {
                     p->qWorldX += SN_Q(dist);
+                    p->rotation = rot[0];
+                    p->ground_mode = rot_to_mode(rot[0]);
+                } else {
+                    p->in_air = 1u;
+                    p->grinding = 0u;
+                    p->rotation = 0u;
+                    p->ground_mode = 0u;
+                }
+            } else if (!p->grinding && p->qSpeedGround <= -PHYS_LOOP_MIN_SPD) {
+                box.offX = PHYS_OFF_Y;
+                box.offY = PHYS_OFF_X;
+                dist = sn_player_probe_left(tctx, &box, 0, rot, (sn_s32 *)0);
+                if (dist <= 14 && dist >= -14) {
+                    p->qWorldX -= SN_Q(dist);
                     p->rotation = rot[0];
                     p->ground_mode = rot_to_mode(rot[0]);
                 } else {
@@ -771,7 +853,7 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
                 p->ground_mode = 0u;
             }
         } else if (p->ground_mode == 3u) {
-            /* Right wall (0xA0..0xDF): surface is to the right (+X); handoff to ceiling (mode 2) */
+            /* Right wall (0xA0..0xDF): surface is +X; handoff to ceiling (vg>=0) or floor (vg<0) */
             box.offX = PHYS_OFF_Y;
             box.offY = PHYS_OFF_X;
             dist = sn_player_probe_right(tctx, &box, 0, rot, (sn_s32 *)0);
@@ -780,7 +862,7 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
                 p->qWorldX += SN_Q(dist);
                 p->rotation = rot[0];
                 p->ground_mode = rot_to_mode(rot[0]);
-            } else {
+            } else if (p->qSpeedGround >= 0) {
                 fill_probe_box(p, &box);
                 dist = sn_player_probe_ceil(tctx, &box, 0, rot, (sn_s32 *)0);
                 if (dist <= 14 && dist >= -14) {
@@ -793,16 +875,28 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
                     p->rotation = 0u;
                     p->ground_mode = 0u;
                 }
+            } else {
+                fill_probe_box(p, &box);
+                dist = sn_player_probe_floor(tctx, &box, 0, rot, (sn_s32 *)0);
+                if (dist <= 14 && dist >= -14) {
+                    p->qWorldY += SN_Q(dist);
+                    p->rotation = rot[0];
+                    p->ground_mode = rot_to_mode(rot[0]);
+                } else {
+                    p->in_air = 1u;
+                    p->rotation = 0u;
+                    p->ground_mode = 0u;
+                }
             }
         } else if (p->ground_mode == 2u) {
-            /* Ceiling (0x60..0x9F): surface is above (-Y); handoff to left wall (mode 1) */
+            /* Ceiling (0x60..0x9F): surface is -Y; handoff to left wall (vg>=0) or right wall (vg<0) */
             dist = sn_player_probe_ceil(tctx, &box, 0, rot, (sn_s32 *)0);
             if (dist <= 14 && dist >= -14) {
                 if (rot[0] == 0u) rot[0] = 0x80u;
                 p->qWorldY -= SN_Q(dist);
                 p->rotation = rot[0];
                 p->ground_mode = rot_to_mode(rot[0]);
-            } else {
+            } else if (p->qSpeedGround >= 0) {
                 box.offX = PHYS_OFF_Y;
                 box.offY = PHYS_OFF_X;
                 dist = sn_player_probe_left(tctx, &box, 0, rot, (sn_s32 *)0);
@@ -816,9 +910,23 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
                     p->rotation = 0u;
                     p->ground_mode = 0u;
                 }
+            } else {
+                box.offX = PHYS_OFF_Y;
+                box.offY = PHYS_OFF_X;
+                dist = sn_player_probe_right(tctx, &box, 0, rot, (sn_s32 *)0);
+                if (dist <= 14 && dist >= -14) {
+                    if (rot[0] == 0u) rot[0] = 0xC0u;
+                    p->qWorldX += SN_Q(dist);
+                    p->rotation = rot[0];
+                    p->ground_mode = rot_to_mode(rot[0]);
+                } else {
+                    p->in_air = 1u;
+                    p->rotation = 0u;
+                    p->ground_mode = 0u;
+                }
             }
         } else {
-            /* Left wall (0x21..0x5F): surface is to the left (-X); handoff to floor (mode 0) */
+            /* Left wall (0x21..0x5F): surface is -X; handoff to floor (vg>=0) or ceiling (vg<0) */
             box.offX = PHYS_OFF_Y;
             box.offY = PHYS_OFF_X;
             dist = sn_player_probe_left(tctx, &box, 0, rot, (sn_s32 *)0);
@@ -827,11 +935,24 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
                 p->qWorldX -= SN_Q(dist);
                 p->rotation = rot[0];
                 p->ground_mode = rot_to_mode(rot[0]);
-            } else {
+            } else if (p->qSpeedGround >= 0) {
                 fill_probe_box(p, &box);
                 dist = sn_player_probe_floor(tctx, &box, 0, rot, (sn_s32 *)0);
                 if (dist <= 14 && dist >= -14) {
                     p->qWorldY += SN_Q(dist);
+                    p->rotation = rot[0];
+                    p->ground_mode = rot_to_mode(rot[0]);
+                } else {
+                    p->in_air = 1u;
+                    p->rotation = 0u;
+                    p->ground_mode = 0u;
+                }
+            } else {
+                fill_probe_box(p, &box);
+                dist = sn_player_probe_ceil(tctx, &box, 0, rot, (sn_s32 *)0);
+                if (dist <= 14 && dist >= -14) {
+                    if (rot[0] == 0u) rot[0] = 0x80u;
+                    p->qWorldY -= SN_Q(dist);
                     p->rotation = rot[0];
                     p->ground_mode = rot_to_mode(rot[0]);
                 } else {

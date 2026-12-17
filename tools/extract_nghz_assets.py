@@ -101,9 +101,13 @@ VA_SPR_PALS      = 0x10133B28
 SONIC_FRAMES_SPEC = [
     ("idle_0", 0x000000, 32, 40),
     ("walk_0", 0x006180, 64, 64),
-    ("walk_1", 0x007180, 64, 64),
-    ("walk_2", 0x008180, 64, 64),
-    ("walk_3", 0x009180, 64, 64),
+    ("walk_1", 0x006980, 64, 64),
+    ("walk_2", 0x007180, 64, 64),
+    ("walk_3", 0x007980, 64, 64),
+    ("walk_4", 0x008180, 64, 64),
+    ("walk_5", 0x008980, 64, 64),
+    ("walk_6", 0x009180, 64, 64),
+    ("walk_7", 0x009980, 64, 64),
     ("run_0",  0x00A180, 64, 64),
     ("run_1",  0x00A980, 64, 64),
     ("run_2",  0x00B180, 64, 64),
@@ -356,12 +360,14 @@ def prune_detached_specks(grid: List[List[int]], max_speck_px: int = 3) -> int:
 def extract_dual_layer_sonic_grid(
     grid: List[List[int]],
     sonic_pal12: Sequence[int],
+    anchor_mode: str = "floor",
 ) -> Dict:
     """
     Split a decoded 4bpp Sonic pixel grid into K2GE Dual-Layer 6-Color sprites:
       - Layer A (PAL_SPR 0): Navy/Outline (idx 1), Sonic Blue (idx 2), White gloves/eyes (idx 3)
       - Layer B (PAL_SPR 1): Dark brown/shadow (idx 1), Peach skin (idx 2), Red shoe (idx 3)
-    Prunes disconnected <= 3px speed-blur dust specks and anchors feet at y = +15 px.
+    Prunes disconnected <= 3px speed-blur dust specks and anchors feet at y = +15 px
+    (or x = +15 px for 90-degree CCW wall-run frames).
     """
     pal_a = (0, sonic_pal12[4], sonic_pal12[3], sonic_pal12[13])
     pal_b = (0, sonic_pal12[8], sonic_pal12[9], sonic_pal12[11])
@@ -390,8 +396,12 @@ def extract_dual_layer_sonic_grid(
     cy0 = (min_y // 8) * 8
     cx1 = ((max_x // 8) + 1) * 8
     cy1 = ((max_y // 8) + 1) * 8
-    anchor_x = (min_x + max_x + 1) // 2
-    anchor_y = (max_y + 1) - 15
+    if anchor_mode == "wall_right":
+        anchor_x = (max_x + 1) - 15
+        anchor_y = (min_y + max_y + 1) // 2
+    else:
+        anchor_x = (min_x + max_x + 1) // 2
+        anchor_y = (max_y + 1) - 15
 
     cells = []
     for ty in range(cy0, cy1, 8):
@@ -490,8 +500,9 @@ def decode_sonicn_oam_sprite(
     t_idx, p_id, oam_fi = frames[min(frame_idx, len(frames) - 1)]
 
     dim_tab_va = rd_va(VA_SPR_DIMS + aid * 4, "<I")[0]
-    oam_idx_f, num_sub, w, h = rd_va(dim_tab_va + oam_fi * 8, "<4H")
-    oam_idx = oam_idx_f & 0x3FFF
+    # Canonical SpriteOffset entry is 12 bytes: (u8 flip, u8 oam_idx, u16 num_sub, u16 w, u16 h, s16 ox, s16 oy)
+    oam_idx_f, num_sub, w, h = rd_va(dim_tab_va + oam_fi * 12, "<4H")
+    oam_idx = (oam_idx_f >> 8) & 0xFF
     oam_tab_va = rd_va(VA_SPR_OAM + aid * 4, "<I")[0]
 
     grid = [[0] * w for _ in range(h)]
@@ -1138,23 +1149,53 @@ def main() -> int:
             if cnt > max_sonic_per_scanline:
                 max_sonic_per_scanline = cnt
 
-    # Expanded Sonic frames (28 total) decoded directly from canonical sonicn.app OAM tables
+    # Pre-rotated 90-degree CCW wall-run frames (indices 17..20) for 360-degree round loops:
+    # Flip raw facing-left run frame horizontally -> facing-right, then rotate 90 deg CCW ->
+    # feet flush on +X right wall, nose pointing UP (-Y). Hardware H/V flips cover all 4 wall directions.
+    for wi, off in enumerate((0x00A180, 0x00A980, 0x00B180, 0x00B980)):
+        raw_r = decode_sprite_frame_4bpp(chr4, off, 64, 64)
+        right_grid = [row[::-1] for row in raw_r]
+        # 90 deg CCW: out[new_y][new_x] = right_grid[new_x][63 - new_y]
+        wall_grid = [[right_grid[nx][63 - ny] for nx in range(64)] for ny in range(64)]
+        fr = extract_dual_layer_sonic_grid(wall_grid, sonic_pal12, anchor_mode="wall_right")
+        fr["name"] = f"wall_run_{wi}"
+        sonic_frames.append(fr)
+        total_specks_pruned += fr["specks_pruned"]
+        if len(fr["cells"]) > max_sonic_cells:
+            max_sonic_cells = len(fr["cells"])
+        for scan_y in range(-64, 64):
+            cnt = sum(1 for c in fr["cells"] if c["dy"] <= scan_y < c["dy"] + 8)
+            if cnt > max_sonic_per_scanline:
+                max_sonic_per_scanline = cnt
+
+    # Expanded Sonic frames (46 total) decoded directly from canonical sonicn.app OAM tables
+    # Verified visually against sonicn.app VA_SPR_ANIMS / 12-byte VA_SPR_DIMS
     extra_sonic_spec = [
-        ("crouch",       3, 0, 0),
-        ("spindash_0",   7, 0, 0),
-        ("somersault_0", 51, 0, 0),
-        ("airdash_0",    52, 0, 0),
-        ("hurt",         19, 0, 0),
-        ("spindash_1",   7, 0, 2),
-        ("somersault_1", 51, 0, 2),
-        ("airdash_1",    52, 0, 2),
-        ("skid",         11, 0, 0),
-        ("air_rise",     9, 0, 0),
-        ("air_fall",     10, 0, 0),
-        ("grind",        35, 0, 0),
-        ("lookup",       1, 0, 0),
-        ("victory",      37, 0, 0),
-        ("death",        21, 0, 0),
+        ("idle_1",       0,  0, 1),  # 21: idle blink/shift
+        ("idle_2",       0,  2, 0),  # 22: idle impatient look
+        ("crouch",       36, 0, 0),  # 23: low crouch
+        ("lookup",       1,  0, 0),  # 24: look up
+        ("spindash_0",   49, 0, 0),  # 25: spindash charge 0
+        ("spindash_1",   49, 0, 1),  # 26: spindash charge 1
+        ("somersault_0", 51, 0, 0),  # 27: somersault 0
+        ("somersault_1", 51, 0, 1),  # 28: somersault 1
+        ("airdash_0",    55, 0, 0),  # 29: air dash 0
+        ("airdash_1",    55, 0, 1),  # 30: air dash 1
+        ("skid_0",       9,  1, 0),  # 31: skid/brake 0
+        ("skid_1",       9,  1, 1),  # 32: skid/brake 1
+        ("spring_up_0",  10, 0, 0),  # 33: spring launch up 0
+        ("spring_up_1",  10, 0, 1),  # 34: spring launch up 1
+        ("spring_spin_0",25, 0, 0),  # 35: spring twirl 0
+        ("spring_spin_1",25, 0, 1),  # 36: spring twirl 1
+        ("air_rise",     11, 0, 0),  # 37: air rise
+        ("air_fall",     14, 0, 0),  # 38: air fall
+        ("grind_0",      44, 0, 0),  # 39: grind rail 0
+        ("grind_1",      44, 0, 1),  # 40: grind rail 1
+        ("balance",      12, 0, 0),  # 41: edge balance
+        ("push",         22, 0, 0),  # 42: wall push
+        ("hurt",         19, 0, 0),  # 43: hurt knockback
+        ("victory",      41, 0, 0),  # 44: act clear victory
+        ("death",        21, 0, 0),  # 45: death shock
     ]
     for name, aid, var, fi in extra_sonic_spec:
         sgrid, _spal = decode_sonicn_oam_sprite(app, app_code_off, chr4, aid, var, fi)
@@ -1190,6 +1231,8 @@ def main() -> int:
         (0, 0x0112, 0x008F, 0x0DDD),      # PAL_SPR 10: Egg Hammer Tank II body (steel / hazard orange / silver)
         (0, 0x0112, 0x022F, 0x09FF),      # PAL_SPR 11: Eggman cockpit (goggles / red suit / skin)
         (0, 0x0112, 0x0777, 0x0FFF),      # PAL_SPR 12: Egg Hammer Tank II steel hammer & arm
+        (0, 0x0141, 0x02B3, 0x04DF),      # PAL_SPR 13: NGHZ floating grassy platform
+        (0, 0x0151, 0x008F, 0x03FF),      # PAL_SPR 14: NGHZ floating bounce block (green / orange / yellow top)
     ]
 
     # N-Gage LetterBox / NGPC-proportioned Object & Badnik sprite frames (PAL_SPR 2..9)
@@ -1291,12 +1334,17 @@ def main() -> int:
     assert boss_total_cells <= 24, f"Boss 1 total cells {boss_total_cells} exceeds strict K2GE 64-sprite budget (24)!"
     print(f"[extract] Phase 5 Boss 1 (Egg Hammer Tank II): {boss_total_cells} total cells across 4 parts")
 
-    # 2nd animation frames for Zone 1 badniks + visible platform bar (OBJ_SPR 22..26)
+    # 2nd animation frames for Zone 1 badniks + real retail NGHZ floating platforms/bounce blocks (OBJ_SPR 22..30)
     extra_obj_specs = [
-        ("buzzer_1",    403, 0, 1, 7, "center", 24, 16),
-        ("gamigami_1",  404, 0, 2, 6, "bottom", 24, 16),
-        ("rhinotank_1", 405, 0, 1, 8, "bottom", 24, 16),
-        ("kerokero_1",  406, 0, 2, 9, "bottom", 16, 16),
+        ("buzzer_1",     403, 0, 1,  7, "center", 24, 16),  # 22
+        ("gamigami_1",   404, 0, 2,  6, "bottom", 24, 16),  # 23
+        ("rhinotank_1",  405, 0, 1,  8, "bottom", 24, 16),  # 24
+        ("kerokero_1",   406, 0, 2,  9, "bottom", 16, 16),  # 25
+        ("platform",     463, 0, 0, 13, "center", 32, 16),  # 26: SA1_ANIM_PLATFORM_HORZ_1
+        ("bounce_block", 462, 0, 0, 14, "center", 24, 16),  # 27: SA1_ANIM_BOUNCE_BLOCK_1
+        ("crumble",      462, 1, 0, 13, "center", 24, 16),  # 28: NGHZ crumbling block
+        ("trampoline",   461, 0, 0,  4, "bottom", 32, 16),  # 29: NGHZ trampoline
+        ("kiki_1",       401, 0, 1,  6, "bottom", 20, 20),  # 30: Kiki 2nd frame
     ]
     for oname, aid, var, fi, pal_slot, anchor, dw, dh in extra_obj_specs:
         ogrid, opal16 = decode_sonicn_oam_sprite(app, app_code_off, chr4, aid, var, fi)
@@ -1311,26 +1359,6 @@ def main() -> int:
             obj_cell_dy.append(cell["dy"])
             obj_cell_pal.append(cell["pal"])
             obj_tile_words.extend(cell["words"])
-
-    # Compact 24x8 floating platform bar (OBJ_SPR_PLATFORM = 26, 3 cells, pal 2 gold/wood)
-    plat_grid = [[0] * 24 for _ in range(8)]
-    for py in range(8):
-        for px in range(24):
-            if py == 0 or py == 7 or px == 0 or px == 23:
-                plat_grid[py][px] = 1
-            elif py <= 2:
-                plat_grid[py][px] = 3
-            else:
-                plat_grid[py][px] = 2 if ((px & 3) != 0) else 1
-    obj_frame_start.append(len(obj_cell_dx))
-    for tx in (0, 8, 16):
-        idx = [plat_grid[r][tx + c] for r in range(8) for c in range(8)]
-        obj_cell_dx.append(tx - 12)
-        obj_cell_dy.append(-4)
-        obj_cell_pal.append(2)
-        obj_tile_words.extend(encode_k2ge_tile(idx))
-    obj_frame_count.append(3)
-    obj_frames.append({"name": "platform", "cells": [{}] * 3})
     assert len(obj_frames) <= 32, f"Object sprite count {len(obj_frames)} exceeds 32-bit seen_mask!"
 
     assert max_sonic_cells <= 32, f"Sonic dual-layer sprite count {max_sonic_cells} exceeds 32-tile slot!"
@@ -1555,6 +1583,10 @@ extern const sn_u16 g_nghz1_ring_spawn_y[{len(ring_y_u16)}];
 #define OBJ_SPR_RHINOTANK_1     24u
 #define OBJ_SPR_KEROKERO_1      25u
 #define OBJ_SPR_PLATFORM        26u
+#define OBJ_SPR_BOUNCE_BLOCK    27u
+#define OBJ_SPR_CRUMBLE         28u
+#define OBJ_SPR_TRAMPOLINE      29u
+#define OBJ_SPR_KIKI_1          30u
 
 extern const sn_u16 g_nghz1_ia_x[{len(ia_x_u16)}];
 extern const sn_u16 g_nghz1_ia_y[{len(ia_y_u16)}];

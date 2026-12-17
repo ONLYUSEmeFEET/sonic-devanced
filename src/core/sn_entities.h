@@ -39,7 +39,10 @@ extern "C" {
 #define SN_IA_BOOSTER               31u
 #define SN_IA_BOOSTER_SLIGHT_LEFT   32u
 #define SN_IA_BOOSTER_SLIGHT_RIGHT  33u
+#define SN_IA_FORCE_SPIN            34u
+#define SN_IA_MINILOOP_BASE         35u
 #define SN_IA_MINILOOP_START_BOOST  36u
+#define SN_IA_MINILOOP_EXIT         37u
 #define SN_IA_MINILOOP_ENTRANCE     38u
 #define SN_IA_WATER_BRIDGE          40u
 #define SN_IA_WALL_POLE_LEFT        44u
@@ -72,6 +75,15 @@ extern "C" {
 #define SN_MAX_SCATTER_RINGS        16u
 #define SN_MAX_PARTICLES            6u
 #define SN_MAX_DRAW_OBJS            20u
+#define SN_MAX_PLATS                8u
+
+typedef struct SnPlatState {
+    sn_u8  active;
+    sn_u8  ia_idx;
+    sn_u8  state;   /* 0=solid, 1=shaking/countdown, 2=falling/broken */
+    sn_u8  timer;
+    sn_s16 fall_y;
+} SnPlatState;
 
 typedef struct SnActiveEnemy {
     sn_u8  active;
@@ -132,6 +144,7 @@ typedef struct SnEntityWorld {
     SnScatterRing scatter[SN_MAX_SCATTER_RINGS];
     SnParticle    particles[SN_MAX_PARTICLES];
     SnDrawObj     draw_objs[SN_MAX_DRAW_OBJS];
+    SnPlatState   plats[SN_MAX_PLATS];
     sn_u8         draw_count;
     sn_u8         prio_draw_count;    /* high-priority prefix (Boss) that never flickers */
 
