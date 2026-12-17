@@ -2,6 +2,8 @@
 
 Backporting SonicN LetterBox mode to the Neo Geo Pocket Color (NGPC).
 
+*AI Disclosure: Developed with AI assistance from Gemini 4 (Gemini 4 Neon) in Google Antigravity.*
+
 ## Project Layout
 
 - `src/` - TLCS-900/H C and assembly sources (`src/hw/` holds NGPC register definitions)
@@ -41,3 +43,7 @@ Optional flags:
 .\tools\build.cmd -Size 2M
 .\tools\build.cmd -Clean
 ```
+
+---
+
+Created by [ONLYUSEmeFEET](https://github.com/ONLYUSEmeFEET) with AI assistance from Gemini 4 (Gemini 4 Neon) in Google Antigravity.
