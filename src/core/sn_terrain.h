@@ -47,6 +47,7 @@ typedef enum SnProbeKind {
 /* Cached division by divisor (used with divisor = 12 for 12x12 metatiles) */
 sn_s32 sn_div_cached(SnDiv12Cache *cache, sn_s32 value, sn_s32 divisor, sn_s32 *out_rem);
 void   sn_div12_caches_clear(SnTerrainCtx *ctx);
+sn_u8  sn_fast_div12_q(sn_u16 v);
 
 /* Metatile lookup: returns 16-bit tile entry (bits 0..9 id, bit 10 H-flip, bit 11 V-flip) */
 sn_u16 sn_coll_get_tile(SnTerrainCtx *ctx, sn_s32 x, sn_s32 y, sn_u32 layer);

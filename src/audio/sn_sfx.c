@@ -1,8 +1,17 @@
 #include "sn_sfx.h"
 
-#ifdef SN_HOST_BUILD
+#if defined(SN_HOST_BUILD) || !SN_AUDIO_ENABLED
 
-void sn_sfx_init(void) { }
+#if !defined(SN_HOST_BUILD)
+#include "../hw/ngpc_regs.h"
+#endif
+
+void sn_sfx_init(void) {
+#if !defined(SN_HOST_BUILD)
+    /* Keep Z80 cleanly halted while audio is deferred */
+    HW_SOUNDCPU_CTRL = Z80_STOP;
+#endif
+}
 void sn_sfx_play(sn_u8 sfx_id) { (void)sfx_id; }
 void sn_sfx_update(void) { }
 void sn_sfx_mute(void) { }

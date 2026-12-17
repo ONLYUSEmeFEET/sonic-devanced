@@ -1138,16 +1138,26 @@ def main() -> int:
             if cnt > max_sonic_per_scanline:
                 max_sonic_per_scanline = cnt
 
-    # Phase 4 extra Sonic frames decoded directly from sonicn.app OAM tables
+    # Expanded Sonic frames (28 total) decoded directly from canonical sonicn.app OAM tables
     extra_sonic_spec = [
-        ("crouch",     3,  0),
-        ("spindash",   7,  0),
-        ("somersault", 51, 0),
-        ("airdash",    52, 0),
-        ("hurt",       19, 0),
+        ("crouch",       3, 0, 0),
+        ("spindash_0",   7, 0, 0),
+        ("somersault_0", 51, 0, 0),
+        ("airdash_0",    52, 0, 0),
+        ("hurt",         19, 0, 0),
+        ("spindash_1",   7, 0, 2),
+        ("somersault_1", 51, 0, 2),
+        ("airdash_1",    52, 0, 2),
+        ("skid",         11, 0, 0),
+        ("air_rise",     9, 0, 0),
+        ("air_fall",     10, 0, 0),
+        ("grind",        35, 0, 0),
+        ("lookup",       1, 0, 0),
+        ("victory",      37, 0, 0),
+        ("death",        21, 0, 0),
     ]
-    for name, aid, var in extra_sonic_spec:
-        sgrid, _spal = decode_sonicn_oam_sprite(app, app_code_off, chr4, aid, var, 0)
+    for name, aid, var, fi in extra_sonic_spec:
+        sgrid, _spal = decode_sonicn_oam_sprite(app, app_code_off, chr4, aid, var, fi)
         fr = extract_dual_layer_sonic_grid(sgrid, sonic_pal12)
         fr["name"] = name
         sonic_frames.append(fr)
@@ -1182,25 +1192,27 @@ def main() -> int:
         (0, 0x0112, 0x0777, 0x0FFF),      # PAL_SPR 12: Egg Hammer Tank II steel hammer & arm
     ]
 
-    # Phase 4 Object & Badnik sprite frames (single-layer 3-color + transparent on PAL_SPR 2..9)
+    # N-Gage LetterBox / NGPC-proportioned Object & Badnik sprite frames (PAL_SPR 2..9)
+    # Pre-scaled from raw action_char4.bin OAM (~0.67x-0.73x) so 4-5 simultaneous badniks,
+    # springs, monitors, and rings fit cleanly in K2GE's 48-tile object pool and 64-sprite OAM cap.
     obj_sprite_specs = [
-        ("spring_up",    455, 0, 4, "bottom"),
-        ("spring_right", 455, 2, 4, "center"),
-        ("spring_diag",  455, 4, 4, "bottom"),
-        ("booster",      471, 0, 2, "bottom"),
-        ("spikes_up",    454, 0, 4, "bottom"),
-        ("spikes_left",  454, 2, 4, "center"),
-        ("checkpoint",   452, 0, 4, "bottom"),
-        ("itembox",      705, 0, 4, "bottom"),
-        ("goal",         453, 0, 2, "bottom"),
-        ("kiki",         401, 0, 6, "bottom"),
-        ("buzzer",       403, 0, 7, "center"),
-        ("gamigami",     404, 0, 6, "bottom"),
-        ("rhinotank",    405, 0, 8, "bottom"),
-        ("kerokero",     406, 0, 9, "bottom"),
-        ("proj_bomb",    408, 0, 8, "center"),
-        ("proj_sting",   409, 0, 7, "center"),
-        ("explosion",    402, 0, 8, "center"),
+        ("spring_up",    455, 0, 0, 4, "bottom", 16, 16),
+        ("spring_right", 455, 2, 0, 4, "center", 16, 16),
+        ("spring_diag",  455, 4, 0, 4, "bottom", 16, 16),
+        ("booster",      471, 0, 0, 2, "bottom", 24,  8),
+        ("spikes_up",    454, 3, 0, 4, "bottom", 24, 16),
+        ("spikes_left",  454, 3, 0, 4, "center", 16, 24),
+        ("checkpoint",   452, 0, 0, 4, "bottom", 16, 24),
+        ("itembox",      705, 0, 0, 4, "bottom", 16, 16),
+        ("goal",         453, 0, 0, 2, "bottom", 24, 32),
+        ("kiki",         401, 0, 0, 6, "bottom", 20, 20),
+        ("buzzer",       403, 0, 0, 7, "center", 24, 16),
+        ("gamigami",     404, 0, 0, 6, "bottom", 24, 16),
+        ("rhinotank",    405, 0, 0, 8, "bottom", 24, 16),
+        ("kerokero",     406, 0, 0, 9, "bottom", 16, 16),
+        ("proj_bomb",    408, 0, 0, 8, "center",  8,  8),
+        ("proj_sting",   409, 0, 0, 7, "center",  8,  8),
+        ("explosion",    402, 0, 0, 8, "center", 16, 16),
     ]
     obj_frames = []
     obj_cell_dx: List[int] = []
@@ -1209,11 +1221,16 @@ def main() -> int:
     obj_tile_words: List[int] = []
     obj_frame_start: List[int] = []
     obj_frame_count: List[int] = []
-    for oname, aid, var, pal_slot, anchor in obj_sprite_specs:
-        ogrid, opal16 = decode_sonicn_oam_sprite(app, app_code_off, chr4, aid, var, 0)
-        if oname == "explosion":
-            # Keep explosion compact (16x16 = 4 cells, 2/scanline) so Boss 1 slams/hits never hit K2GE OAM limits
-            ogrid = downsample_grid_nearest(ogrid, 16, 16)
+    for oname, aid, var, fi, pal_slot, anchor, dw, dh in obj_sprite_specs:
+        ogrid, opal16 = decode_sonicn_oam_sprite(app, app_code_off, chr4, aid, var, fi)
+        if oname == "spikes_up":
+            # aid=454 var=3 is the full 32x32 3-spike sprite pointing right; rotate 90 deg CCW -> UP
+            sh, sw = len(ogrid), len(ogrid[0])
+            ogrid = [[ogrid[c][sw - 1 - r] for c in range(sh)] for r in range(sw)]
+        elif oname == "spikes_left":
+            # Mirror right-pointing 3-spike sprite horizontally -> LEFT
+            ogrid = [row[::-1] for row in ogrid]
+        ogrid = downsample_grid_nearest(ogrid, dw, dh)
         ofr = extract_single_layer_obj_frame(ogrid, opal16, spr_pals[pal_slot], pal_slot, anchor)
         ofr["name"] = oname
         obj_frames.append(ofr)
@@ -1273,6 +1290,48 @@ def main() -> int:
             obj_tile_words.extend(cell["words"])
     assert boss_total_cells <= 24, f"Boss 1 total cells {boss_total_cells} exceeds strict K2GE 64-sprite budget (24)!"
     print(f"[extract] Phase 5 Boss 1 (Egg Hammer Tank II): {boss_total_cells} total cells across 4 parts")
+
+    # 2nd animation frames for Zone 1 badniks + visible platform bar (OBJ_SPR 22..26)
+    extra_obj_specs = [
+        ("buzzer_1",    403, 0, 1, 7, "center", 24, 16),
+        ("gamigami_1",  404, 0, 2, 6, "bottom", 24, 16),
+        ("rhinotank_1", 405, 0, 1, 8, "bottom", 24, 16),
+        ("kerokero_1",  406, 0, 2, 9, "bottom", 16, 16),
+    ]
+    for oname, aid, var, fi, pal_slot, anchor, dw, dh in extra_obj_specs:
+        ogrid, opal16 = decode_sonicn_oam_sprite(app, app_code_off, chr4, aid, var, fi)
+        ogrid = downsample_grid_nearest(ogrid, dw, dh)
+        ofr = extract_single_layer_obj_frame(ogrid, opal16, spr_pals[pal_slot], pal_slot, anchor)
+        ofr["name"] = oname
+        obj_frames.append(ofr)
+        obj_frame_start.append(len(obj_cell_dx))
+        obj_frame_count.append(len(ofr["cells"]))
+        for cell in ofr["cells"]:
+            obj_cell_dx.append(cell["dx"])
+            obj_cell_dy.append(cell["dy"])
+            obj_cell_pal.append(cell["pal"])
+            obj_tile_words.extend(cell["words"])
+
+    # Compact 24x8 floating platform bar (OBJ_SPR_PLATFORM = 26, 3 cells, pal 2 gold/wood)
+    plat_grid = [[0] * 24 for _ in range(8)]
+    for py in range(8):
+        for px in range(24):
+            if py == 0 or py == 7 or px == 0 or px == 23:
+                plat_grid[py][px] = 1
+            elif py <= 2:
+                plat_grid[py][px] = 3
+            else:
+                plat_grid[py][px] = 2 if ((px & 3) != 0) else 1
+    obj_frame_start.append(len(obj_cell_dx))
+    for tx in (0, 8, 16):
+        idx = [plat_grid[r][tx + c] for r in range(8) for c in range(8)]
+        obj_cell_dx.append(tx - 12)
+        obj_cell_dy.append(-4)
+        obj_cell_pal.append(2)
+        obj_tile_words.extend(encode_k2ge_tile(idx))
+    obj_frame_count.append(3)
+    obj_frames.append({"name": "platform", "cells": [{}] * 3})
+    assert len(obj_frames) <= 32, f"Object sprite count {len(obj_frames)} exceeds 32-bit seen_mask!"
 
     assert max_sonic_cells <= 32, f"Sonic dual-layer sprite count {max_sonic_cells} exceeds 32-tile slot!"
     assert max_sonic_per_scanline <= 16, f"Sonic per-scanline sprites {max_sonic_per_scanline} exceeds 16!"
@@ -1491,6 +1550,11 @@ extern const sn_u16 g_nghz1_ring_spawn_y[{len(ring_y_u16)}];
 #define OBJ_SPR_BOSS_EGGMAN     19u
 #define OBJ_SPR_BOSS_HAMMER     20u
 #define OBJ_SPR_BOSS_SEG        21u
+#define OBJ_SPR_BUZZER_1        22u
+#define OBJ_SPR_GAMIGAMI_1      23u
+#define OBJ_SPR_RHINOTANK_1     24u
+#define OBJ_SPR_KEROKERO_1      25u
+#define OBJ_SPR_PLATFORM        26u
 
 extern const sn_u16 g_nghz1_ia_x[{len(ia_x_u16)}];
 extern const sn_u16 g_nghz1_ia_y[{len(ia_y_u16)}];

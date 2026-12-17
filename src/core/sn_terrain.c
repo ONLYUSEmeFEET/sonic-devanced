@@ -19,13 +19,62 @@ static sn_s32 sign_ext4(sn_s32 nibble) {
     return v;
 }
 
+/*
+ * Fast O(1) division-by-12 helper for non-negative tile coordinates (0..2047).
+ * Uses a 256-byte ROM quotient LUT for 0..255 plus repeated 240 (=20*12) folding
+ * so every metatile lookup avoids ~350-cycle 32-bit C9H_divls on TLCS-900/H
+ * while staying 100% bit-exact for P2 Oracle A/B parity.
+ */
+static const sn_u8 s_div12_lut256[256] = {
+     0u,  0u,  0u,  0u,  0u,  0u,  0u,  0u,  0u,  0u,  0u,  0u,
+     1u,  1u,  1u,  1u,  1u,  1u,  1u,  1u,  1u,  1u,  1u,  1u,
+     2u,  2u,  2u,  2u,  2u,  2u,  2u,  2u,  2u,  2u,  2u,  2u,
+     3u,  3u,  3u,  3u,  3u,  3u,  3u,  3u,  3u,  3u,  3u,  3u,
+     4u,  4u,  4u,  4u,  4u,  4u,  4u,  4u,  4u,  4u,  4u,  4u,
+     5u,  5u,  5u,  5u,  5u,  5u,  5u,  5u,  5u,  5u,  5u,  5u,
+     6u,  6u,  6u,  6u,  6u,  6u,  6u,  6u,  6u,  6u,  6u,  6u,
+     7u,  7u,  7u,  7u,  7u,  7u,  7u,  7u,  7u,  7u,  7u,  7u,
+     8u,  8u,  8u,  8u,  8u,  8u,  8u,  8u,  8u,  8u,  8u,  8u,
+     9u,  9u,  9u,  9u,  9u,  9u,  9u,  9u,  9u,  9u,  9u,  9u,
+    10u, 10u, 10u, 10u, 10u, 10u, 10u, 10u, 10u, 10u, 10u, 10u,
+    11u, 11u, 11u, 11u, 11u, 11u, 11u, 11u, 11u, 11u, 11u, 11u,
+    12u, 12u, 12u, 12u, 12u, 12u, 12u, 12u, 12u, 12u, 12u, 12u,
+    13u, 13u, 13u, 13u, 13u, 13u, 13u, 13u, 13u, 13u, 13u, 13u,
+    14u, 14u, 14u, 14u, 14u, 14u, 14u, 14u, 14u, 14u, 14u, 14u,
+    15u, 15u, 15u, 15u, 15u, 15u, 15u, 15u, 15u, 15u, 15u, 15u,
+    16u, 16u, 16u, 16u, 16u, 16u, 16u, 16u, 16u, 16u, 16u, 16u,
+    17u, 17u, 17u, 17u, 17u, 17u, 17u, 17u, 17u, 17u, 17u, 17u,
+    18u, 18u, 18u, 18u, 18u, 18u, 18u, 18u, 18u, 18u, 18u, 18u,
+    19u, 19u, 19u, 19u, 19u, 19u, 19u, 19u, 19u, 19u, 19u, 19u,
+    20u, 20u, 20u, 20u, 20u, 20u, 20u, 20u, 20u, 20u, 20u, 20u,
+    21u, 21u, 21u, 21u
+};
+
+sn_u8 sn_fast_div12_q(sn_u16 v) {
+    sn_u8 q = 0u;
+    if (v >= 960u) { v = (sn_u16)(v - 960u); q = (sn_u8)(q + 80u); }
+    if (v >= 480u) { v = (sn_u16)(v - 480u); q = (sn_u8)(q + 40u); }
+    if (v >= 240u) { v = (sn_u16)(v - 240u); q = (sn_u8)(q + 20u); }
+    if (v >= 240u) { v = (sn_u16)(v - 240u); q = (sn_u8)(q + 20u); }
+    return (sn_u8)(q + s_div12_lut256[v]);
+}
+
 sn_s32 sn_div_cached(SnDiv12Cache *cache, sn_s32 value, sn_s32 divisor, sn_s32 *out_rem) {
     if (cache->last_in == value) {
         if (out_rem) *out_rem = cache->last_rem;
         return cache->last_quot;
     } else {
-        sn_s32 q = value / divisor;
-        sn_s32 r = value - q * divisor;
+        sn_s32 q;
+        sn_s32 r;
+        if (divisor == 12 && value >= 0 && value < 1920) {
+            sn_u16 u = (sn_u16)value;
+            sn_u16 q16 = (sn_u16)sn_fast_div12_q(u);
+            q = (sn_s32)q16;
+            r = (sn_s32)(sn_u16)(u - (sn_u16)((q16 << 3) + (q16 << 2)));
+        } else {
+            q = value / divisor;
+            r = value - q * divisor;
+        }
         cache->last_in   = value;
         cache->last_quot = q;
         cache->last_rem  = r;
@@ -53,8 +102,8 @@ sn_u16 sn_coll_get_tile(SnTerrainCtx *ctx, sn_s32 x, sn_s32 y, sn_u32 layer) {
     const sn_u8 *grid = (layer & 1u) ? m->map_back : m->map_front;
     sn_u32 row_off = (sn_u32)((sn_u16)meta_y) * (sn_u32)m->level_w_meta;
     sn_u32 meta_id = (sn_u32)grid[row_off + (sn_u32)((sn_u16)meta_x)];
-    sn_u32 sub_idx = (sn_u32)(rem_y * 12 + rem_x);
-    const sn_u16 *mt = m->metatiles + meta_id * 144u;
+    sn_u32 sub_idx = (sn_u32)(((sn_u16)rem_y << 3) + ((sn_u16)rem_y << 2) + (sn_u16)rem_x);
+    const sn_u16 *mt = m->metatiles + ((meta_id << 7) + (meta_id << 4));
     return mt[sub_idx];
 }
 

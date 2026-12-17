@@ -20,6 +20,7 @@ extern "C" {
 #define SN_IA_SPRING_DOWN           9u
 #define SN_IA_SPRING_LEFT           10u
 #define SN_IA_SPRING_RIGHT          11u
+#define SN_IA_SPRING_BIG_UPLEFT     12u
 #define SN_IA_SPRING_BIG_UPRIGHT    13u
 #define SN_IA_SPRING_SMALL_UPLEFT   14u
 #define SN_IA_SPRING_SMALL_UPRIGHT  15u
@@ -132,6 +133,7 @@ typedef struct SnEntityWorld {
     SnParticle    particles[SN_MAX_PARTICLES];
     SnDrawObj     draw_objs[SN_MAX_DRAW_OBJS];
     sn_u8         draw_count;
+    sn_u8         prio_draw_count;    /* high-priority prefix (Boss) that never flickers */
 
     sn_u8         item_broken[2];     /* up to 16 itemboxes */
     sn_u8         enemy_dead[4];      /* up to 32 enemies */
@@ -140,6 +142,7 @@ typedef struct SnEntityWorld {
 
 void sn_entities_init(SnEntityWorld *w, const SnActDesc *act);
 void sn_entities_begin_frame(SnEntityWorld *w);
+void sn_entities_mark_prio_end(SnEntityWorld *w);
 void sn_entities_add_draw(SnEntityWorld *w, sn_s16 x, sn_s16 y, sn_u8 spr_id, sn_u8 hflip);
 void sn_entities_spawn_particle(SnEntityWorld *w, sn_s16 x, sn_s16 y, sn_u8 spr_id, sn_u8 life);
 void sn_entities_spawn_scatter(SnEntityWorld *w, sn_s16 wx, sn_s16 wy, sn_u8 count);

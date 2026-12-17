@@ -96,17 +96,16 @@ static void wait_vblank(void)
 
 static void enter_title(sn_u8 cursor)
 {
-    sn_u8 has_prog = (sn_u8)(g_save.valid && (g_save.unlocked_act > 0u || g_save.emeralds_mask > 0u));
     g_state = STATE_TITLE;
     wait_vblank();
     k2ge_stream_clear_scr1();
     spr_render_hide_all();
-    ui_overlay_draw_title(cursor, has_prog, g_player.control_swap, g_player.emeralds_mask);
-    spr_render_title_sonic(80, 66, SN_FRAME_IDLE, 0u);
+    ui_overlay_draw_title(cursor, g_player.control_swap, g_player.emeralds_mask);
+    spr_render_title_sonic(80, 62, SN_FRAME_IDLE, 0u);
     sn_sfx_update();
 }
 
-static void start_act(sn_u8 act_index)
+static void start_act_at(sn_u8 act_index, sn_s16 spawn_x, sn_s16 spawn_y, sn_u16 start_rings)
 {
     g_act_idx = (act_index < SN_ACT_COUNT) ? act_index : 0u;
     g_cur_act = sn_act_get(g_act_idx);
@@ -114,11 +113,13 @@ static void start_act(sn_u8 act_index)
 
     g_terrain.map = g_cur_act->coll_map;
     sn_div12_caches_clear(&g_terrain);
-    sn_player_init(&g_player, &g_terrain, g_cur_act->spawn_x, g_cur_act->spawn_y);
+    sn_player_init(&g_player, &g_terrain, spawn_x, spawn_y);
+    g_player.ring_count = start_rings;
     sn_entities_init(&g_world, g_cur_act);
     sn_boss_z1_init(&g_boss, g_cur_act);
     sn_entities_begin_frame(&g_world);
     sn_boss_z1_step(&g_boss, &g_player, &g_world, g_cur_act);
+    sn_entities_mark_prio_end(&g_world);
     sn_entities_step(&g_world, &g_player, &g_terrain, 0u);
 
     /* Blank display window across full tilemap reset so VRAM writes never tear active scanlines */
@@ -134,6 +135,18 @@ static void start_act(sn_u8 act_index)
     wait_vblank();
     HW_WIN_W = SCREEN_W;
     HW_WIN_H = SCREEN_H;
+}
+
+static void start_act(sn_u8 act_index)
+{
+    const SnActDesc *act = sn_act_get(act_index);
+    start_act_at(act_index, act->spawn_x, act->spawn_y, 0u);
+}
+
+static void start_boss_z1(void)
+{
+    /* Direct boss arena approach on Act 2 suspension bridge with 50 rings */
+    start_act_at(SN_ACT_NGHZ_2, 10520, 730, 50u);
 }
 
 static void save_progress_on_clear(void)
@@ -216,27 +229,25 @@ void main(void)
             sn_u8 title_frame;
 
             if (pressed & PAD_UP) {
-                menu_cursor = (menu_cursor == 0u) ? 2u : (u8)(menu_cursor - 1u);
+                menu_cursor = (menu_cursor == 0u) ? 3u : (u8)(menu_cursor - 1u);
                 sn_sfx_play(SN_SFX_MENU_MOVE);
                 redraw = 1u;
             } else if (pressed & PAD_DOWN) {
-                menu_cursor = (menu_cursor >= 2u) ? 0u : (u8)(menu_cursor + 1u);
+                menu_cursor = (menu_cursor >= 3u) ? 0u : (u8)(menu_cursor + 1u);
                 sn_sfx_play(SN_SFX_MENU_MOVE);
                 redraw = 1u;
             }
 
             if (pressed & (PAD_B | PAD_A | PAD_OPTION)) {
-                sn_u8 has_prog = (sn_u8)(g_save.valid && (g_save.unlocked_act > 0u || g_save.emeralds_mask > 0u));
                 sn_sfx_play(SN_SFX_MENU_SELECT);
                 if (menu_cursor == 0u) {
                     start_act(SN_ACT_NGHZ_1);
                     continue;
                 } else if (menu_cursor == 1u) {
-                    if (has_prog) {
-                        start_act(g_save.unlocked_act);
-                    } else {
-                        start_act(SN_ACT_NGHZ_2);
-                    }
+                    start_act(SN_ACT_NGHZ_2);
+                    continue;
+                } else if (menu_cursor == 2u) {
+                    start_boss_z1();
                     continue;
                 } else {
                     g_player.control_swap = (u8)!g_player.control_swap;
@@ -251,10 +262,9 @@ void main(void)
             title_frame = (sn_u8)((anim_tick & 64u) ? (SN_FRAME_RUN0 + ((anim_tick >> 2) & 3u)) : SN_FRAME_IDLE);
             wait_vblank();
             if (redraw) {
-                sn_u8 has_prog = (sn_u8)(g_save.valid && (g_save.unlocked_act > 0u || g_save.emeralds_mask > 0u));
-                ui_overlay_draw_title(menu_cursor, has_prog, g_player.control_swap, g_player.emeralds_mask);
+                ui_overlay_draw_title(menu_cursor, g_player.control_swap, g_player.emeralds_mask);
             }
-            spr_render_title_sonic(80, 66, title_frame, anim_tick);
+            spr_render_title_sonic(80, 62, title_frame, anim_tick);
             sn_sfx_update();
             continue;
         }
@@ -353,9 +363,10 @@ void main(void)
             &g_player, &g_terrain, pad, pressed,
             g_cur_act->ring_x, g_cur_act->ring_y, g_cur_act->ring_count
         );
-        /* Queue Boss 1 ahead of particles/shields so Egg Hammer Tank II never loses OAM slots */
+        /* Queue Boss 1 ahead of particles/shields so Egg Hammer Tank II never flickers or loses OAM slots */
         sn_entities_begin_frame(&g_world);
         sn_boss_z1_step(&g_boss, &g_player, &g_world, g_cur_act);
+        sn_entities_mark_prio_end(&g_world);
         sn_entities_step(&g_world, &g_player, &g_terrain, anim_tick);
         anim_tick++;
 

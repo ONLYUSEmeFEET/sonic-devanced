@@ -17,16 +17,26 @@ extern "C" {
 #define SN_IN_B      0x20u  /* Physical right button on NGPC (default: Jump/Air-Dash/Spindash) */
 #define SN_IN_OPTION 0x40u  /* Pause */
 
-/* Animation frame indices into NGHZ1 Sonic sprite table (18 frames) */
-#define SN_FRAME_IDLE       0u
-#define SN_FRAME_WALK0      1u
-#define SN_FRAME_RUN0       5u
-#define SN_FRAME_SPIN0      9u
-#define SN_FRAME_CROUCH     13u
-#define SN_FRAME_SPINDASH   14u
-#define SN_FRAME_SOMERSAULT 15u
-#define SN_FRAME_AIRDASH    16u
-#define SN_FRAME_HURT       17u
+/* Animation frame indices into NGHZ1 Sonic sprite table (28 frames) */
+#define SN_FRAME_IDLE        0u
+#define SN_FRAME_WALK0       1u
+#define SN_FRAME_RUN0        5u
+#define SN_FRAME_SPIN0       9u
+#define SN_FRAME_CROUCH      13u
+#define SN_FRAME_SPINDASH    14u
+#define SN_FRAME_SOMERSAULT  15u
+#define SN_FRAME_AIRDASH     16u
+#define SN_FRAME_HURT        17u
+#define SN_FRAME_SPINDASH1   18u
+#define SN_FRAME_SOMERSAULT1 19u
+#define SN_FRAME_AIRDASH1    20u
+#define SN_FRAME_SKID        21u
+#define SN_FRAME_AIR_RISE    22u
+#define SN_FRAME_AIR_FALL    23u
+#define SN_FRAME_GRIND       24u
+#define SN_FRAME_LOOKUP      25u
+#define SN_FRAME_VICTORY     26u
+#define SN_FRAME_DEATH       27u
 
 /* Shield types */
 #define SN_SHIELD_NONE      0u
@@ -61,6 +71,8 @@ typedef struct SnPlayerState {
     sn_u8  spindashing;     /* 1 if charging spindash */
     sn_u8  facing_left;     /* 0 = facing right, 1 = facing left */
     sn_u8  crouching;       /* 1 if crouching still */
+    sn_u8  looking_up;      /* 1 if holding Up while standing still */
+    sn_u8  skidding;        /* 1 if braking hard against travel direction */
     sn_u8  grinding;        /* 1 if locked on a grind rail */
     sn_u8  attack_kind;     /* SN_ATK_* */
     sn_u8  attack_timer;    /* remaining attack frames */

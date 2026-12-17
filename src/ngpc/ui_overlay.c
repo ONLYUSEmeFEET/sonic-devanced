@@ -198,7 +198,7 @@ static void clear_scr2_keep_font(void) {
     HW_SCR2_OFS_Y = 0u;
 }
 
-void ui_overlay_draw_title(sn_u8 cursor, sn_u8 has_save, sn_u8 control_swap, sn_u8 emeralds_mask) {
+void ui_overlay_draw_title(sn_u8 cursor, sn_u8 control_swap, sn_u8 emeralds_mask) {
     sn_u8 ec = count_emeralds(emeralds_mask);
     load_ext_font();
     clear_scr2_keep_font();
@@ -209,18 +209,15 @@ void ui_overlay_draw_title(sn_u8 cursor, sn_u8 has_save, sn_u8 control_swap, sn_
     draw_text_pal(3u, 2u, "SONIC DEVANCED", 1u);
     draw_text_pal(3u, 3u, "NEO GREEN HILL", 0u);
 
-    /* Bottom menu box (rows 5..10 left open for live animated Sonic + Gold Rings) */
-    draw_box(2u, 11u, 16u, 7u, 0u);
-    draw_text(4u, 12u, (cursor == 0u) ? "> NEW GAME" : "  NEW GAME");
-    if (has_save) {
-        draw_text(4u, 13u, (cursor == 1u) ? "> CONTINUE" : "  CONTINUE");
-    } else {
-        draw_text(4u, 13u, (cursor == 1u) ? "> ACT 2 BOSS" : "  ACT 2 BOSS");
-    }
+    /* Permanent 4-item Stage Select menu (never overwritten by Flash Save) */
+    draw_box(1u, 10u, 18u, 8u, 0u);
+    draw_text(3u, 11u, (cursor == 0u) ? "> PLAY ACT 1" : "  PLAY ACT 1");
+    draw_text(3u, 12u, (cursor == 1u) ? "> PLAY ACT 2" : "  PLAY ACT 2");
+    draw_text(3u, 13u, (cursor == 2u) ? "> BOSS: HAMMER" : "  BOSS: HAMMER");
     if (control_swap) {
-        draw_text(4u, 14u, (cursor == 2u) ? "> CTRL A-JMP" : "  CTRL A-JMP");
+        draw_text(3u, 14u, (cursor == 3u) ? "> CTRL A-JMP" : "  CTRL A-JMP");
     } else {
-        draw_text(4u, 14u, (cursor == 2u) ? "> CTRL B-JMP" : "  CTRL B-JMP");
+        draw_text(3u, 14u, (cursor == 3u) ? "> CTRL B-JMP" : "  CTRL B-JMP");
     }
 
     draw_text_pal(4u, 16u, "EMERALDS:", 2u);

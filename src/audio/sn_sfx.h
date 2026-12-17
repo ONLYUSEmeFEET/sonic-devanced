@@ -7,7 +7,12 @@
 extern "C" {
 #endif
 
-/* Phase 5 T6W28 PSG Sound Effects (SFX-only; BGM deferred to Phase 8) */
+/* Audio is deferred to a dedicated post-parity phase; set to 1 to re-enable Z80 PSG SFX */
+#ifndef SN_AUDIO_ENABLED
+#define SN_AUDIO_ENABLED 0
+#endif
+
+/* Phase 5 T6W28 PSG Sound Effects (SFX-only; BGM deferred to dedicated audio phase) */
 #define SN_SFX_NONE          0u
 #define SN_SFX_JUMP          1u
 #define SN_SFX_ATTACK        2u
