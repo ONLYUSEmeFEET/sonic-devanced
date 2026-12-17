@@ -388,7 +388,9 @@ static void update_animation(SnPlayerState *p) {
         return;
     }
     if (p->attack_kind == SN_ATK_AIRDASH) {
-        p->anim_frame = (p->attack_timer > 7u) ? SN_FRAME_AIRDASH : SN_FRAME_AIRDASH1;
+        /* Authentic Sonic mid-air spin ball attack (not an outstretched Knuckles glide!) */
+        p->anim_accum = (sn_u16)(p->anim_accum + 0x00C0u);
+        p->anim_frame = (sn_u8)(SN_FRAME_SPIN0 + ((p->anim_accum >> 8) & 3u));
         return;
     }
     if (p->attack_kind == SN_ATK_INSTASHIELD) {
@@ -801,10 +803,11 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
                 sn_sfx_play(SN_SFX_ATTACK);
             }
 
-            /* Mid-air Dash Trick once per jump (B button pressed again in mid-air) */
+            /* Mid-air Spin Attack once per jump (B button pressed again in mid-air) */
             if (!p->airdash_used && p->qSpeedAirY > -0x0280 && (pad_pressed & jump_mask)) {
                 p->airdash_used = 1u;
                 p->jumping = 0u;
+                p->rolling = 1u;
                 p->spring_state = 0u;
                 p->qSpeedAirX = p->facing_left ? -0x0480 : 0x0480;
                 p->qSpeedAirY = -0x0180;
@@ -1145,28 +1148,18 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
             }
         } else {
             /* Left wall (0x21..0x5F): surface is -X; check concave 90-deg floor/ceiling corner first
-             * so SBZ straight vertical left loop shafts snap onto the bottom floor instead of tunneling! */
+             * on CURRENT layer ONLY so SBZ straight vertical left loop shafts snap cleanly onto the
+             * open exit floor without flipping p->layer back into the closed loop layer! */
             sn_u8 corner_hit = 0u;
             if (p->qSpeedGround > 0) {
                 fill_probe_box(p, &box);
                 box.offX = 2; /* stay clear of -X left wall */
                 dist = sn_player_probe_floor(tctx, &box, 0, rot, (sn_s32 *)0);
-                if (dist <= 0 && dist >= -16 && (rot[0] <= 0x20u || rot[0] >= 0xE0u)) {
+                if (dist <= 6 && dist >= -16 && (rot[0] <= 0x20u || rot[0] >= 0xE0u)) {
                     p->qWorldY += SN_Q(dist);
                     p->rotation = rot[0];
                     p->ground_mode = 0u;
                     corner_hit = 1u;
-                } else {
-                    /* Also check alternate layer when descending a loop shaft onto a single-layer exit floor */
-                    box.layer = (sn_u8)(1u - p->layer);
-                    dist = sn_player_probe_floor(tctx, &box, 0, rot, (sn_s32 *)0);
-                    if (dist <= 0 && dist >= -16 && (rot[0] <= 0x20u || rot[0] >= 0xE0u)) {
-                        p->layer = box.layer;
-                        p->qWorldY += SN_Q(dist);
-                        p->rotation = rot[0];
-                        p->ground_mode = 0u;
-                        corner_hit = 1u;
-                    }
                 }
             } else if (p->qSpeedGround < 0) {
                 fill_probe_box(p, &box);
