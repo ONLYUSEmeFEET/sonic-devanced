@@ -69,6 +69,25 @@ OFF_ITEMS_ACT1   = 0x13C590  # SonicN LZ/RLE -> 1,288 bytes (51x6 regions, 13 it
 OFF_IAS_ACT1     = 0x13C630  # SonicN LZ/RLE -> 2,103 bytes (51x6 regions, 115 interactables)
 OFF_RINGS_ENTITY = 0x13CA60  # SonicN LZ/RLE -> 1,886 bytes (51x6 regions, 291 rings)
 
+# Verified retail etcdata.bin offsets for Neo Green Hill Zone Act 2 (from sonicn.app 0x1014C04C)
+OFF_ACT2_FG_PAL    = 0x0705C0  # 512 bytes (256 BGR555 colors)
+OFF_ACT2_FG_TILES  = 0x0707C0  # 31,424 static bytes (982 4bpp tiles)
+OFF_ACT2_COLL_HMAP = 0x078980  # SonicN LZ/RLE -> 7,856 bytes
+OFF_ACT2_COLL_ROT  = 0x079030  # SonicN LZ/RLE -> 982 bytes
+OFF_ACT2_METATILES = 0x079200  # SonicN LZ/RLE -> 48,384 bytes (168 metatiles x 12x12 u16)
+OFF_ACT2_MAP_FRONT = 0x07C9D0  # SonicN LZ/RLE -> 1,800 bytes (120x15)
+OFF_ACT2_MAP_BACK  = 0x07CAD0  # SonicN LZ/RLE -> 1,800 bytes (120x15)
+OFF_ACT2_COLL_FLG  = 0x07CD50  # SonicN LZ/RLE -> 246 bytes
+OFF_ENEMIES_ACT2   = 0x13CE30  # SonicN LZ/RLE -> 45x6 regions, 25 enemies (incl. Boss 1)
+OFF_ITEMS_ACT2     = 0x13CF70  # SonicN LZ/RLE -> 45x6 regions, 15 itemboxes
+OFF_IAS_ACT2       = 0x13D010  # SonicN LZ/RLE -> 45x6 regions, 172 interactables
+OFF_RINGS_ACT2     = 0x13D5A0  # SonicN LZ/RLE -> 45x6 regions, 305 rings
+
+ACT2_MAP_W_META = 120
+ACT2_MAP_H_META = 15
+ACT2_PX_WIDTH   = ACT2_MAP_W_META * 96  # 11,520
+ACT2_PX_HEIGHT  = ACT2_MAP_H_META * 96  # 1,440
+
 OFF_SONIC_PAL    = 0x013D20  # 32 bytes (16 BGR555 colors)
 OFF_RING_PAL     = 0x013C80  # 32 bytes (16 BGR555 colors)
 
@@ -584,6 +603,52 @@ def extract_single_layer_obj_frame(
     return {"cells": cells, "pal": pal_slot}
 
 
+def downsample_grid_nearest(grid: List[List[int]], dst_w: int, dst_h: int) -> List[List[int]]:
+    """Crop tight non-zero bbox of a 4bpp sprite grid and nearest-resample to dst_w x dst_h."""
+    h = len(grid)
+    w = len(grid[0])
+    min_x, max_x, min_y, max_y = w, -1, h, -1
+    for y in range(h):
+        for x in range(w):
+            if grid[y][x] != 0:
+                if x < min_x: min_x = x
+                if x > max_x: max_x = x
+                if y < min_y: min_y = y
+                if y > max_y: max_y = y
+    if max_x < min_x:
+        return [[0] * dst_w for _ in range(dst_h)]
+    src_w = max_x - min_x + 1
+    src_h = max_y - min_y + 1
+    out = [[0] * dst_w for _ in range(dst_h)]
+    for dy in range(dst_h):
+        sy = min_y + (dy * src_h) // dst_h
+        for dx in range(dst_w):
+            sx = min_x + (dx * src_w) // dst_w
+            out[dy][dx] = grid[sy][sx]
+    return out
+
+
+def parse_etc_ring_grid(rings_raw: bytes) -> List[Tuple[int, int]]:
+    """Decode SonicN / SA1 region-indexed ring table into sorted (wx, wy) list."""
+    _rw0, ring_rw, ring_rh = struct.unpack_from("<III", rings_raw, 0)
+    coords: List[Tuple[int, int]] = []
+    for rry in range(ring_rh):
+        for rrx in range(ring_rw):
+            rel = struct.unpack_from("<I", rings_raw, 12 + (rry * ring_rw + rrx) * 4)[0]
+            if rel == 0:
+                continue
+            pos = rel + 4
+            while pos + 1 < len(rings_raw):
+                rtx = rings_raw[pos]
+                if rtx == 0xFF:
+                    break
+                rty = rings_raw[pos + 1]
+                coords.append((rrx * 256 + rtx * 8, rry * 256 + rty * 8))
+                pos += 2
+    coords.sort()
+    return coords
+
+
 def parse_etc_entity_grid(dec: bytes, stride: int) -> List[Tuple[int, int, bytes]]:
     """Decode SonicN / SA1 region-indexed entity table (interactables, enemies, itemboxes)."""
     _sz, gw, gh = struct.unpack_from("<III", dec, 0)
@@ -896,44 +961,159 @@ def main() -> int:
                     rgb_to_rom_entry[comb] = (rtid, kpal, hf, vf)
                 fg_meta_tuples.append(rgb_to_rom_entry[comb])
 
+    # 3b. Also decompress & pool NGHZ Act 2 FG terrain into the SAME shared Zone 1 lossless ROM bank
+    a2_coll_hmap = sn_etc_decomp(etc, OFF_ACT2_COLL_HMAP)
+    a2_coll_rot  = sn_etc_decomp(etc, OFF_ACT2_COLL_ROT)
+    a2_meta_raw  = sn_etc_decomp(etc, OFF_ACT2_METATILES)
+    a2_map_front = sn_etc_decomp(etc, OFF_ACT2_MAP_FRONT)
+    a2_map_back  = sn_etc_decomp(etc, OFF_ACT2_MAP_BACK)
+    a2_cflg_raw  = sn_etc_decomp(etc, OFF_ACT2_COLL_FLG)
+    a2_rings_raw = sn_etc_decomp(etc, OFF_RINGS_ACT2)
+    a2_ias_raw   = sn_etc_decomp(etc, OFF_IAS_ACT2)
+    a2_items_raw = sn_etc_decomp(etc, OFF_ITEMS_ACT2)
+    a2_enems_raw = sn_etc_decomp(etc, OFF_ENEMIES_ACT2)
+
+    act2_ias   = parse_etc_entity_grid(a2_ias_raw, 7)
+    act2_items = parse_etc_entity_grid(a2_items_raw, 3)
+    act2_enems = parse_etc_entity_grid(a2_enems_raw, 7)
+    a2_ring_coords = parse_etc_ring_grid(a2_rings_raw)
+    assert len(act2_ias) == 172, f"Expected 172 NGHZ Act 2 interactables, got {len(act2_ias)}"
+    assert len(act2_items) == 15, f"Expected 15 NGHZ Act 2 itemboxes, got {len(act2_items)}"
+    assert len(act2_enems) == 25, f"Expected 25 NGHZ Act 2 enemies, got {len(act2_enems)}"
+    assert len(a2_ring_coords) == 305, f"Expected 305 NGHZ Act 2 rings, got {len(a2_ring_coords)}"
+    assert len(a2_coll_hmap) == FG_STATIC_TILES * 8
+    assert len(a2_coll_rot) == FG_STATIC_TILES
+    assert len(a2_map_front) == ACT2_MAP_W_META * ACT2_MAP_H_META
+    assert len(a2_map_back) == ACT2_MAP_W_META * ACT2_MAP_H_META
+
+    if len(a2_cflg_raw) % 2:
+        a2_cflg_raw += b"\x00"
+    a2_coll_flags_u16 = list(struct.unpack(f"<{len(a2_cflg_raw)//2}H", a2_cflg_raw))
+    a2_metatiles_u16  = list(struct.unpack(f"<{len(a2_meta_raw)//2}H", a2_meta_raw))
+    a2_num_metatiles  = len(a2_meta_raw) // 288
+
+    a2_pal256_k2ge = [bgr555_to_k2ge(c) for c in struct.unpack_from("<256H", etc, OFF_ACT2_FG_PAL)]
+    a2_fg_tile_4bpp = [decode_4bpp_tile(etc, OFF_ACT2_FG_TILES + i * 32) for i in range(FG_STATIC_TILES)]
+    a2_tile_rgb_cache: Dict[int, Tuple[int, ...]] = {}
+
+    def a2_get_cached_rgb(entry_u16: int) -> Tuple[int, ...]:
+        if entry_u16 in a2_tile_rgb_cache:
+            return a2_tile_rgb_cache[entry_u16]
+        tid = entry_u16 & 0x3FF
+        if tid >= FG_STATIC_TILES:
+            a2_tile_rgb_cache[entry_u16] = empty_rgb
+            return empty_rgb
+        hf = bool((entry_u16 >> 10) & 1)
+        vf = bool((entry_u16 >> 11) & 1)
+        gpal = (entry_u16 >> 12) & 0xF
+        raw = a2_fg_tile_4bpp[tid]
+        out = [-1] * 64
+        for y in range(8):
+            sy = 7 - y if vf else y
+            for x in range(8):
+                sx = 7 - x if hf else x
+                p = raw[sy * 8 + sx]
+                if p != 0:
+                    out[y * 8 + x] = a2_pal256_k2ge[gpal * 16 + p]
+        res = tuple(out)
+        a2_tile_rgb_cache[entry_u16] = res
+        return res
+
+    def a2_tile_is_solid(entry_u16: int) -> bool:
+        tid = entry_u16 & 0x3FF
+        if tid >= FG_STATIC_TILES:
+            return False
+        base = tid * 8
+        for i in range(8):
+            if a2_coll_hmap[base + i] != 0:
+                return True
+        return False
+
+    a2_pair_to_cid: Dict[Tuple[int, int], int] = {}
+    a2_pair_list: List[Tuple[int, int]] = []
+    a2_comp_map: List[int] = []
+    for idx in range(ACT2_MAP_W_META * ACT2_MAP_H_META):
+        pair = (a2_map_front[idx], a2_map_back[idx])
+        if pair not in a2_pair_to_cid:
+            a2_pair_to_cid[pair] = len(a2_pair_list)
+            a2_pair_list.append(pair)
+        a2_comp_map.append(a2_pair_to_cid[pair])
+
+    a2_rom_fg_pool = TilePool()
+    a2_rgb_to_rom_entry: Dict[Tuple[int, ...], Tuple[int, int, int, int]] = {}
+    a2_fg_meta_tuples: List[Tuple[int, int, int, int]] = []
+    a2_props_stripped = 0
+    for mf_id, mb_id in a2_pair_list:
+        fbase = mf_id * 144
+        bbase = mb_id * 144
+        for j in range(144):
+            ef = a2_metatiles_u16[fbase + j]
+            eb = a2_metatiles_u16[bbase + j]
+            rf = a2_get_cached_rgb(ef)
+            rb = a2_get_cached_rgb(eb)
+            if rf == empty_rgb:
+                comb = rb
+            elif rb == empty_rgb:
+                comb = rf
+            elif not a2_tile_is_solid(ef) and sum(1 for c in rb if c >= 0) >= 48:
+                comb = rb
+                a2_props_stripped += 1
+            else:
+                comb = tuple(rf[k] if rf[k] >= 0 else rb[k] for k in range(64))
+
+            if comb == empty_rgb:
+                a2_fg_meta_tuples.append((0, 0, 0, 0))
+            else:
+                if comb not in a2_rgb_to_rom_entry:
+                    kpal, idx64 = quantize_tile_to_best_pal(comb, SCR1_MATERIAL_PALS)
+                    rtid, hf, vf = a2_rom_fg_pool.add_or_find(idx64)
+                    a2_rgb_to_rom_entry[comb] = (rtid, kpal, hf, vf)
+                a2_fg_meta_tuples.append(a2_rgb_to_rom_entry[comb])
+
+    a2_fg_meta_tid_u16 = [
+        (rtid & 0x0FFF) | (vf << 14) | (hf << 15)
+        for (rtid, _pal, hf, vf) in a2_fg_meta_tuples
+    ]
+    a2_fg_meta_pal_u8 = [pal & 0x0F for (_rtid, pal, _hf, _vf) in a2_fg_meta_tuples]
+
     rom_fg_tile_count = len(rom_fg_pool.tiles)
-    assert rom_fg_tile_count <= 2048, f"ROM FG tile count {rom_fg_tile_count} exceeds 2048"
+    a2_rom_fg_tile_count = len(a2_rom_fg_pool.tiles)
+    assert rom_fg_tile_count <= 1024, f"Act 1 ROM FG tile count {rom_fg_tile_count} exceeds 1024"
+    assert a2_rom_fg_tile_count <= 1024, f"Act 2 ROM FG tile count {a2_rom_fg_tile_count} exceeds 1024"
     print(
-        f"[extract] Option A solid sky: 0 BG tiles | Lossless ROM FG tile bank: {rom_fg_tile_count} tiles "
-        f"({len(pair_list)} metatiles, 0 merged, {floor_props_stripped} decorative floor-prop cells stripped)"
+        f"[extract] Option A solid sky: 0 BG tiles | Act1 ROM FG: {rom_fg_tile_count} tiles ({len(pair_list)} meta) "
+        f"| Act2 ROM FG: {a2_rom_fg_tile_count} tiles ({len(a2_pair_list)} meta), 0 merged"
     )
 
-    # Pack each metatile cell into a single u16 (bits 0..10 = rom_tid [0..2047], bits 11..14 = pal [0..15])?
-    # Wait: preserve exact H/V flip flags too by packing into 2 arrays or storing flipped variants if <= 2047!
-    # Cleanest & fastest on TLCS-900/H:
-    #   g_nghz1_fg_meta_tid[N]  (u16: rom_tid 0..2047, bits 14=vflip, 15=hflip)
-    #   g_nghz1_fg_meta_pal[N]  (u8:  SCR1 pal 0..15)
-    # Wait: even more compact! Since rom_fg_tile_count <= 1023? Check:
     fg_meta_tid_u16 = [
         (rtid & 0x0FFF) | (vf << 14) | (hf << 15)
         for (rtid, _pal, hf, vf) in fg_meta_tuples
     ]
     fg_meta_pal_u8 = [pal & 0x0F for (_rtid, pal, _hf, _vf) in fg_meta_tuples]
 
-    # Scan worst-case simultaneous unique FG tiles across the entire 13,056 px level in 160x152 windows!
+    # Scan worst-case simultaneous unique FG tiles across BOTH Act 1 and Act 2 in 160x152 windows
     peak_screen_fg = 0
-    for wx0 in range(0, PX_WIDTH - 160, 64):
-        for wy0 in range(0, PX_HEIGHT - 152, 64):
-            seen = set()
-            for ty in range(wy0 >> 3, (wy0 + 159) >> 3):
-                my, ry = divmod(ty, 12)
-                if my >= MAP_H_META:
-                    continue
-                for tx in range(wx0 >> 3, (wx0 + 167) >> 3):
-                    mx, rx = divmod(tx, 12)
-                    if mx >= MAP_W_META:
+    for (pw, ph, mw, mh, cmap, mtuples) in [
+        (PX_WIDTH, PX_HEIGHT, MAP_W_META, MAP_H_META, comp_map, fg_meta_tuples),
+        (ACT2_PX_WIDTH, ACT2_PX_HEIGHT, ACT2_MAP_W_META, ACT2_MAP_H_META, a2_comp_map, a2_fg_meta_tuples),
+    ]:
+        for wx0 in range(0, pw - 160, 64):
+            for wy0 in range(0, ph - 152, 64):
+                seen = set()
+                for ty in range(wy0 >> 3, (wy0 + 159) >> 3):
+                    my, ry = divmod(ty, 12)
+                    if my >= mh:
                         continue
-                    cid = comp_map[my * MAP_W_META + mx]
-                    rtid = fg_meta_tuples[cid * 144 + ry * 12 + rx][0]
-                    if rtid != 0:
-                        seen.add(rtid)
-            if len(seen) > peak_screen_fg:
-                peak_screen_fg = len(seen)
+                    for tx in range(wx0 >> 3, (wx0 + 167) >> 3):
+                        mx, rx = divmod(tx, 12)
+                        if mx >= mw:
+                            continue
+                        cid = cmap[my * mw + mx]
+                        rtid = mtuples[cid * 144 + ry * 12 + rx][0]
+                        if rtid != 0:
+                            seen.add(rtid)
+                if len(seen) > peak_screen_fg:
+                    peak_screen_fg = len(seen)
     assert peak_screen_fg <= VRAM_FG_CACHE_SIZE, (
         f"Peak screen FG tiles {peak_screen_fg} exceeds dynamic cache {VRAM_FG_CACHE_SIZE}!"
     )
@@ -997,6 +1177,9 @@ def main() -> int:
         (0, 0x0142, 0x02DE, 0x0FFF),      # PAL_SPR 7: Buzzer & Stinger
         (0, 0x0118, 0x017F, 0x03FF),      # PAL_SPR 8: Rhinotank / Bomb / Explosion
         (0, 0x0615, 0x0A3F, 0x0FE6),      # PAL_SPR 9: Kerokero frog
+        (0, 0x0112, 0x008F, 0x0DDD),      # PAL_SPR 10: Egg Hammer Tank II body (steel / hazard orange / silver)
+        (0, 0x0112, 0x022F, 0x09FF),      # PAL_SPR 11: Eggman cockpit (goggles / red suit / skin)
+        (0, 0x0112, 0x0777, 0x0FFF),      # PAL_SPR 12: Egg Hammer Tank II steel hammer & arm
     ]
 
     # Phase 4 Object & Badnik sprite frames (single-layer 3-color + transparent on PAL_SPR 2..9)
@@ -1028,6 +1211,9 @@ def main() -> int:
     obj_frame_count: List[int] = []
     for oname, aid, var, pal_slot, anchor in obj_sprite_specs:
         ogrid, opal16 = decode_sonicn_oam_sprite(app, app_code_off, chr4, aid, var, 0)
+        if oname == "explosion":
+            # Keep explosion compact (16x16 = 4 cells, 2/scanline) so Boss 1 slams/hits never hit K2GE OAM limits
+            ogrid = downsample_grid_nearest(ogrid, 16, 16)
         ofr = extract_single_layer_obj_frame(ogrid, opal16, spr_pals[pal_slot], pal_slot, anchor)
         ofr["name"] = oname
         obj_frames.append(ofr)
@@ -1062,6 +1248,31 @@ def main() -> int:
             sh_cells += 1
     obj_frame_count.append(sh_cells)
     obj_frames.append({"name": "shield", "cells": [{}] * sh_cells})
+
+    # Phase 5 Egg Hammer Tank II boss sprites (rescaled from retail sonicn.app OAM to fit K2GE OAM/VRAM caps)
+    boss_sprite_specs = [
+        ("boss_body",   607, 0, 10, "bottom", 32, 24),
+        ("boss_eggman", 610, 0, 11, "bottom", 16, 16),
+        ("boss_hammer", 609, 0, 12, "center", 16, 16),
+        ("boss_seg",    608, 0, 12, "center",  8,  8),
+    ]
+    boss_total_cells = 0
+    for bname, aid, var, pal_slot, anchor, dw, dh in boss_sprite_specs:
+        bgrid, bpal16 = decode_sonicn_oam_sprite(app, app_code_off, chr4, aid, var, 0)
+        sgrid = downsample_grid_nearest(bgrid, dw, dh)
+        bfr = extract_single_layer_obj_frame(sgrid, bpal16, spr_pals[pal_slot], pal_slot, anchor)
+        bfr["name"] = bname
+        obj_frames.append(bfr)
+        obj_frame_start.append(len(obj_cell_dx))
+        obj_frame_count.append(len(bfr["cells"]))
+        boss_total_cells += len(bfr["cells"])
+        for cell in bfr["cells"]:
+            obj_cell_dx.append(cell["dx"])
+            obj_cell_dy.append(cell["dy"])
+            obj_cell_pal.append(cell["pal"])
+            obj_tile_words.extend(cell["words"])
+    assert boss_total_cells <= 24, f"Boss 1 total cells {boss_total_cells} exceeds strict K2GE 64-sprite budget (24)!"
+    print(f"[extract] Phase 5 Boss 1 (Egg Hammer Tank II): {boss_total_cells} total cells across 4 parts")
 
     assert max_sonic_cells <= 32, f"Sonic dual-layer sprite count {max_sonic_cells} exceeds 32-tile slot!"
     assert max_sonic_per_scanline <= 16, f"Sonic per-scanline sprites {max_sonic_per_scanline} exceeds 16!"
@@ -1276,6 +1487,10 @@ extern const sn_u16 g_nghz1_ring_spawn_y[{len(ring_y_u16)}];
 #define OBJ_SPR_PROJ_STING      15u
 #define OBJ_SPR_EXPLOSION       16u
 #define OBJ_SPR_SHIELD          17u
+#define OBJ_SPR_BOSS_BODY       18u
+#define OBJ_SPR_BOSS_EGGMAN     19u
+#define OBJ_SPR_BOSS_HAMMER     20u
+#define OBJ_SPR_BOSS_SEG        21u
 
 extern const sn_u16 g_nghz1_ia_x[{len(ia_x_u16)}];
 extern const sn_u16 g_nghz1_ia_y[{len(ia_y_u16)}];
@@ -1329,6 +1544,171 @@ extern const sn_u16 g_nghz1_obj_tiles[{len(obj_tile_words)}];
             format_c_array_s8("g_nghz1_obj_cell_dy", struct.pack(f"<{len(obj_cell_dy)}b", *obj_cell_dy)),
             format_c_array_u8("g_nghz1_obj_cell_pal", obj_cell_pal),
             format_c_array_u16("g_nghz1_obj_tiles", obj_tile_words),
+        ]) + "\n")
+
+    # 6c. Emit build/gen_assets/nghz_act2_coll.{h,c}, nghz_act2_gfx.{h,c}, nghz_act2_entities.{h,c}
+    with open(out_gen / "nghz_act2_coll.h", "w", encoding="utf-8", newline="\n") as f:
+        f.write(f"""#ifndef NGHZ_ACT2_COLL_H
+#define NGHZ_ACT2_COLL_H
+
+/*
+ * Generated by tools/extract_nghz_assets.py from canonical SonicN Retail v1.0.14.
+ *   etcdata.bin SHA-256: {sha_etc}
+ *   sonicn.app  SHA-256: {sha_app}
+ * Do NOT edit by hand. Do NOT commit generated data to public Git.
+ */
+#include "../../src/core/sn_terrain.h"
+
+#define NGHZ2_MAP_W_META  {ACT2_MAP_W_META}u
+#define NGHZ2_MAP_H_META  {ACT2_MAP_H_META}u
+#define NGHZ2_PX_WIDTH    {ACT2_PX_WIDTH}u
+#define NGHZ2_PX_HEIGHT   {ACT2_PX_HEIGHT}u
+#define NGHZ2_NUM_META    {a2_num_metatiles}u
+
+extern const sn_s8  g_nghz2_height_map[{len(a2_coll_hmap)}];
+extern const sn_u8  g_nghz2_tile_rot[{len(a2_coll_rot)}];
+extern const sn_u16 g_nghz2_metatiles[{len(a2_metatiles_u16)}];
+extern const sn_u8  g_nghz2_map_front[{len(a2_map_front)}];
+extern const sn_u8  g_nghz2_map_back[{len(a2_map_back)}];
+extern const sn_u16 g_nghz2_coll_flags[{len(a2_coll_flags_u16)}];
+extern const SnCollisionMap g_nghz2_coll_map;
+
+#endif /* NGHZ_ACT2_COLL_H */
+""")
+
+    with open(out_gen / "nghz_act2_coll.c", "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n\n".join([
+            '#include "nghz_act2_coll.h"',
+            format_c_array_s8("g_nghz2_height_map", a2_coll_hmap),
+            format_c_array_u8("g_nghz2_tile_rot", a2_coll_rot),
+            format_c_array_u16("g_nghz2_metatiles", a2_metatiles_u16),
+            format_c_array_u8("g_nghz2_map_front", a2_map_front),
+            format_c_array_u8("g_nghz2_map_back", a2_map_back),
+            format_c_array_u16("g_nghz2_coll_flags", a2_coll_flags_u16),
+            """const SnCollisionMap g_nghz2_coll_map = {
+    g_nghz2_height_map,
+    g_nghz2_tile_rot,
+    g_nghz2_metatiles,
+    g_nghz2_map_front,
+    g_nghz2_map_back,
+    g_nghz2_coll_flags,
+    NGHZ2_MAP_W_META,
+    NGHZ2_MAP_H_META,
+    NGHZ2_PX_WIDTH,
+    NGHZ2_PX_HEIGHT
+};
+""",
+        ]))
+
+    a2_flat_rom_fg_words = [w for tile in a2_rom_fg_pool.tiles for w in tile]
+    a2_ring_x_u16 = [p[0] for p in a2_ring_coords]
+    a2_ring_y_u16 = [p[1] for p in a2_ring_coords]
+    with open(out_gen / "nghz_act2_gfx.h", "w", encoding="utf-8", newline="\n") as f:
+        f.write(f"""#ifndef NGHZ_ACT2_GFX_H
+#define NGHZ_ACT2_GFX_H
+
+/*
+ * Generated by tools/extract_nghz_assets.py (Act 2 lossless 2bpp ROM FG tile bank).
+ * Do NOT edit by hand. Do NOT commit generated data to public Git.
+ */
+#include "../../src/core/sn_types.h"
+
+#define NGHZ2_ROM_FG_TILE_COUNT {a2_rom_fg_tile_count}u
+#define NGHZ2_COMP_META_COUNT   {len(a2_pair_list)}u
+#define NGHZ2_RING_SPAWN_COUNT  {len(a2_ring_coords)}u
+
+extern const sn_u16 g_nghz2_rom_fg_tiles[{len(a2_flat_rom_fg_words)}];
+extern const sn_u16 g_nghz2_fg_meta_tid[{len(a2_fg_meta_tid_u16)}];
+extern const sn_u8  g_nghz2_fg_meta_pal[{len(a2_fg_meta_pal_u8)}];
+extern const sn_u16 g_nghz2_comp_map[{len(a2_comp_map)}];
+extern const sn_u16 g_nghz2_ring_spawn_x[{len(a2_ring_x_u16)}];
+extern const sn_u16 g_nghz2_ring_spawn_y[{len(a2_ring_y_u16)}];
+
+#endif /* NGHZ_ACT2_GFX_H */
+""")
+
+    with open(out_gen / "nghz_act2_gfx.c", "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n\n".join([
+            '#include "nghz_act2_gfx.h"',
+            format_c_array_u16("g_nghz2_rom_fg_tiles", a2_flat_rom_fg_words),
+            format_c_array_u16("g_nghz2_fg_meta_tid", a2_fg_meta_tid_u16),
+            format_c_array_u8("g_nghz2_fg_meta_pal", a2_fg_meta_pal_u8),
+            format_c_array_u16("g_nghz2_comp_map", a2_comp_map),
+            format_c_array_u16("g_nghz2_ring_spawn_x", a2_ring_x_u16),
+            format_c_array_u16("g_nghz2_ring_spawn_y", a2_ring_y_u16),
+        ]) + "\n")
+
+    a2_ia_x_u16 = [e[0] for e in act2_ias]
+    a2_ia_y_u16 = [e[1] for e in act2_ias]
+    a2_ia_type_u8 = [e[2][0] for e in act2_ias]
+    a2_ia_d0_s8 = bytes([e[2][1] for e in act2_ias])
+    a2_ia_d1_s8 = bytes([e[2][2] for e in act2_ias])
+    a2_ia_d2_u8 = [e[2][3] for e in act2_ias]
+    a2_ia_d3_u8 = [e[2][4] for e in act2_ias]
+
+    a2_item_x_u16 = [e[0] for e in act2_items]
+    a2_item_y_u16 = [e[1] for e in act2_items]
+    a2_item_type_u8 = [e[2][0] for e in act2_items]
+
+    a2_en_x_u16 = [e[0] for e in act2_enems]
+    a2_en_y_u16 = [e[1] for e in act2_enems]
+    a2_en_type_u8 = [e[2][0] for e in act2_enems]
+    a2_en_d0_s8 = bytes([e[2][1] for e in act2_enems])
+    a2_en_d2_u8 = [e[2][3] for e in act2_enems]
+
+    with open(out_gen / "nghz_act2_entities.h", "w", encoding="utf-8", newline="\n") as f:
+        f.write(f"""#ifndef NGHZ_ACT2_ENTITIES_H
+#define NGHZ_ACT2_ENTITIES_H
+
+/*
+ * Generated by tools/extract_nghz_assets.py from canonical SonicN Retail v1.0.14.
+ * Do NOT edit by hand. Do NOT commit generated data to public Git.
+ */
+#include "../../src/core/sn_types.h"
+
+#define NGHZ2_IA_COUNT          {len(act2_ias)}u
+#define NGHZ2_ITEMBOX_COUNT     {len(act2_items)}u
+#define NGHZ2_ENEMY_COUNT       {len(act2_enems)}u
+
+extern const sn_u16 g_nghz2_ia_x[{len(a2_ia_x_u16)}];
+extern const sn_u16 g_nghz2_ia_y[{len(a2_ia_y_u16)}];
+extern const sn_u8  g_nghz2_ia_type[{len(a2_ia_type_u8)}];
+extern const sn_s8  g_nghz2_ia_d0[{len(a2_ia_d0_s8)}];
+extern const sn_s8  g_nghz2_ia_d1[{len(a2_ia_d1_s8)}];
+extern const sn_u8  g_nghz2_ia_d2[{len(a2_ia_d2_u8)}];
+extern const sn_u8  g_nghz2_ia_d3[{len(a2_ia_d3_u8)}];
+
+extern const sn_u16 g_nghz2_item_x[{len(a2_item_x_u16)}];
+extern const sn_u16 g_nghz2_item_y[{len(a2_item_y_u16)}];
+extern const sn_u8  g_nghz2_item_type[{len(a2_item_type_u8)}];
+
+extern const sn_u16 g_nghz2_enemy_x[{len(a2_en_x_u16)}];
+extern const sn_u16 g_nghz2_enemy_y[{len(a2_en_y_u16)}];
+extern const sn_u8  g_nghz2_enemy_type[{len(a2_en_type_u8)}];
+extern const sn_s8  g_nghz2_enemy_d0[{len(a2_en_d0_s8)}];
+extern const sn_u8  g_nghz2_enemy_d2[{len(a2_en_d2_u8)}];
+
+#endif /* NGHZ_ACT2_ENTITIES_H */
+""")
+
+    with open(out_gen / "nghz_act2_entities.c", "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n\n".join([
+            '#include "nghz_act2_entities.h"',
+            format_c_array_u16("g_nghz2_ia_x", a2_ia_x_u16),
+            format_c_array_u16("g_nghz2_ia_y", a2_ia_y_u16),
+            format_c_array_u8("g_nghz2_ia_type", a2_ia_type_u8),
+            format_c_array_s8("g_nghz2_ia_d0", a2_ia_d0_s8),
+            format_c_array_s8("g_nghz2_ia_d1", a2_ia_d1_s8),
+            format_c_array_u8("g_nghz2_ia_d2", a2_ia_d2_u8),
+            format_c_array_u8("g_nghz2_ia_d3", a2_ia_d3_u8),
+            format_c_array_u16("g_nghz2_item_x", a2_item_x_u16),
+            format_c_array_u16("g_nghz2_item_y", a2_item_y_u16),
+            format_c_array_u8("g_nghz2_item_type", a2_item_type_u8),
+            format_c_array_u16("g_nghz2_enemy_x", a2_en_x_u16),
+            format_c_array_u16("g_nghz2_enemy_y", a2_en_y_u16),
+            format_c_array_u8("g_nghz2_enemy_type", a2_en_type_u8),
+            format_c_array_s8("g_nghz2_enemy_d0", a2_en_d0_s8),
+            format_c_array_u8("g_nghz2_enemy_d2", a2_en_d2_u8),
         ]) + "\n")
 
     # 7. Write audit manifest JSON

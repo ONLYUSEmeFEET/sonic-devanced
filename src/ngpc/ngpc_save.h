@@ -1,0 +1,20 @@
+#ifndef SN_NGPC_SAVE_H
+#define SN_NGPC_SAVE_H
+
+#include "../core/sn_types.h"
+
+typedef struct SnSaveData {
+    sn_u8  valid;           /* 1 if loaded from flash */
+    sn_u8  unlocked_act;    /* 0 = Act 1 only, 1 = Act 2 unlocked */
+    sn_u8  zone1_cleared;   /* 1 if Egg Hammer Tank II defeated */
+    sn_u8  emeralds_mask;   /* bit 0 = Emerald #1, bit 1 = Emerald #2 */
+    sn_u8  control_swap;    /* 0 = B-Jump/A-Attack, 1 = A-Jump/B-Attack */
+    sn_u16 best_time_act1;  /* seconds, 0xFFFF = not cleared */
+    sn_u16 best_time_act2;  /* seconds, 0xFFFF = not cleared */
+} SnSaveData;
+
+void  ngpc_save_init(SnSaveData *out);
+sn_u8 ngpc_save_write(const SnSaveData *in);
+sn_u8 ngpc_save_is_ready(void);
+
+#endif /* SN_NGPC_SAVE_H */

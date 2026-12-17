@@ -1,15 +1,13 @@
 #include "sn_entities.h"
+#include "../audio/sn_sfx.h"
 #include "../../build/gen_assets/nghz_act1_entities.h"
 
 /*
- * Portable fixed-RAM NGHZ Act 1 entity engine:
- *   - 115 interactables (loop layer switchers, springs, boosters, checkpoints,
- *     platforms, spikes, grind rails, bounce blocks, wall poles, Goal Ring)
- *   - 13 item boxes (rings, shields, speed shoes, invincibility, 1-Up)
- *   - 27 enemies across all 5 Zone 1 badnik types (Buzzer, Kerokero, Kiki,
- *     Gamigami, Rhinotank) + projectiles
- *   - Physical bouncing scattered rings on damage + pop explosion VFX
- *   - Goal Ring clear with 50+ ring Chaos Emerald #1 award
+ * Portable fixed-RAM multi-act entity engine (Zone 1 Act 1 & Act 2):
+ *   - Data-driven via SnActDesc (interactables, item boxes, Zone 1 badniks)
+ *   - Supports Act 2 gimmicks (left/down springs, hiding spikes, water bridges,
+ *     mini-loop boosters, left wall poles)
+ *   - Physical bouncing scattered rings on damage + pop explosion VFX + PSG SFX
  */
 
 static sn_u16 bsearch_x(const sn_u16 *xs, sn_u16 count, sn_s16 target_x) {
@@ -27,7 +25,11 @@ static sn_u16 bsearch_x(const sn_u16 *xs, sn_u16 count, sn_s16 target_x) {
     return lo;
 }
 
-static void add_draw_obj(SnEntityWorld *w, sn_s16 x, sn_s16 y, sn_u8 spr_id, sn_u8 hflip) {
+void sn_entities_begin_frame(SnEntityWorld *w) {
+    w->draw_count = 0u;
+}
+
+void sn_entities_add_draw(SnEntityWorld *w, sn_s16 x, sn_s16 y, sn_u8 spr_id, sn_u8 hflip) {
     SnDrawObj *d;
     if (w->draw_count >= SN_MAX_DRAW_OBJS) {
         return;
@@ -39,7 +41,7 @@ static void add_draw_obj(SnEntityWorld *w, sn_s16 x, sn_s16 y, sn_u8 spr_id, sn_
     d->hflip = hflip;
 }
 
-static void spawn_particle(SnEntityWorld *w, sn_s16 x, sn_s16 y, sn_u8 spr_id, sn_u8 life) {
+void sn_entities_spawn_particle(SnEntityWorld *w, sn_s16 x, sn_s16 y, sn_u8 spr_id, sn_u8 life) {
     sn_u8 i;
     for (i = 0u; i < SN_MAX_PARTICLES; ++i) {
         if (!w->particles[i].active) {
@@ -70,15 +72,16 @@ static void spawn_proj(SnEntityWorld *w, sn_s16 x, sn_s16 y, sn_s16 vx, sn_s16 v
     }
 }
 
-void sn_entities_init(SnEntityWorld *w) {
+void sn_entities_init(SnEntityWorld *w, const SnActDesc *act) {
     sn_u8 i;
+    w->act = act;
     for (i = 0u; i < SN_MAX_ACTIVE_ENEMIES; ++i) w->enemies[i].active = 0u;
     for (i = 0u; i < SN_MAX_PROJS; ++i)          w->projs[i].active = 0u;
     for (i = 0u; i < SN_MAX_SCATTER_RINGS; ++i)  w->scatter[i].active = 0u;
     for (i = 0u; i < SN_MAX_PARTICLES; ++i)      w->particles[i].active = 0u;
     for (i = 0u; i < 2u; ++i)                    w->item_broken[i] = 0u;
     for (i = 0u; i < 4u; ++i)                    w->enemy_dead[i] = 0u;
-    for (i = 0u; i < 15u; ++i)                   w->checkpoint_hit[i] = 0u;
+    for (i = 0u; i < 24u; ++i)                   w->checkpoint_hit[i] = 0u;
     w->draw_count = 0u;
 }
 
@@ -105,22 +108,23 @@ void sn_entities_spawn_scatter(SnEntityWorld *w, sn_s16 wx, sn_s16 wy, sn_u8 cou
     }
 }
 
-static void hurt_player(SnEntityWorld *w, SnPlayerState *p, sn_s16 hazard_x) {
+void sn_entities_hurt_player(SnEntityWorld *w, SnPlayerState *p, sn_s16 hazard_x) {
     sn_u8 drop = sn_player_apply_damage(p, hazard_x);
     if (drop > 0u) {
         sn_entities_spawn_scatter(w, (sn_s16)(p->qWorldX >> 8), (sn_s16)(p->qWorldY >> 8), drop);
     }
 }
 
-static void step_interactables(SnEntityWorld *w, SnPlayerState *p) {
+static void step_interactables(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_tick) {
+    const SnActDesc *act = w->act;
     sn_s16 px = (sn_s16)(p->qWorldX >> 8);
     sn_s16 py = (sn_s16)(p->qWorldY >> 8);
     sn_s16 min_x = p->cam_x - 32;
     sn_s16 max_x = p->cam_x + SN_VIEW_W + 32;
-    sn_u16 idx = bsearch_x(g_nghz1_ia_x, NGHZ1_IA_COUNT, min_x);
+    sn_u16 idx = bsearch_x(act->ia_x, act->ia_count, min_x);
 
-    while (idx < NGHZ1_IA_COUNT) {
-        sn_s16 ix = (sn_s16)g_nghz1_ia_x[idx];
+    while (idx < act->ia_count) {
+        sn_s16 ix = (sn_s16)act->ia_x[idx];
         sn_s16 iy;
         sn_u8  itype;
         sn_s16 dx;
@@ -129,8 +133,8 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p) {
         if (ix > max_x) {
             break;
         }
-        iy = (sn_s16)g_nghz1_ia_y[idx];
-        itype = g_nghz1_ia_type[idx];
+        iy = (sn_s16)act->ia_y[idx];
+        itype = act->ia_type[idx];
         dx = px - ix;
         dy = py - iy;
 
@@ -138,8 +142,8 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p) {
             case SN_IA_TOGGLE_LAYER_FRONT:
             case SN_IA_TOGGLE_LAYER_BACK: {
                 /* Retail trigger box uses d2/d3 tile extents (8 px units) */
-                sn_s16 bw = (sn_s16)g_nghz1_ia_d2[idx] * 8;
-                sn_s16 bh = (sn_s16)g_nghz1_ia_d3[idx] * 8;
+                sn_s16 bw = (sn_s16)act->ia_d2[idx] * 8;
+                sn_s16 bh = (sn_s16)act->ia_d3[idx] * 8;
                 if (bw < 16) bw = 24;
                 if (bh < 16) bh = 48;
                 if (px >= ix - 8 && px <= ix + bw + 8 && py >= iy - 8 && py <= iy + bh + 8) {
@@ -150,7 +154,7 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p) {
 
             case SN_IA_SPRING_UP:
             case SN_IA_SPECIAL_SPRING:
-                add_draw_obj(w, ix, iy, OBJ_SPR_SPRING_UP, 0u);
+                sn_entities_add_draw(w, ix, iy, OBJ_SPR_SPRING_UP, 0u);
                 if (dx >= -14 && dx <= 14 && dy >= -22 && dy <= 10) {
                     p->qSpeedAirY = (itype == SN_IA_SPECIAL_SPRING) ? -0x0820 : -0x0740;
                     p->in_air = 1u;
@@ -158,22 +162,47 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p) {
                     p->grinding = 0u;
                     p->rotation = 0u;
                     p->ground_mode = 0u;
+                    sn_sfx_play(SN_SFX_SPRING);
+                }
+                break;
+
+            case SN_IA_SPRING_DOWN:
+                sn_entities_add_draw(w, ix, iy, OBJ_SPR_SPRING_UP, 0u);
+                if (dx >= -14 && dx <= 14 && dy >= -8 && dy <= 22) {
+                    p->qSpeedAirY = 0x0640;
+                    p->in_air = 1u;
+                    p->rolling = 0u;
+                    p->rotation = 0u;
+                    p->ground_mode = 0u;
+                    sn_sfx_play(SN_SFX_SPRING);
                 }
                 break;
 
             case SN_IA_SPRING_RIGHT:
-                add_draw_obj(w, ix, iy, OBJ_SPR_SPRING_RIGHT, 0u);
+                sn_entities_add_draw(w, ix, iy, OBJ_SPR_SPRING_RIGHT, 0u);
                 if (dx >= -14 && dx <= 18 && dy >= -18 && dy <= 18) {
                     p->qSpeedGround = 0x0780;
                     p->qSpeedAirX = 0x0780;
                     p->facing_left = 0u;
                     p->control_lock = 16u;
+                    sn_sfx_play(SN_SFX_SPRING);
+                }
+                break;
+
+            case SN_IA_SPRING_LEFT:
+                sn_entities_add_draw(w, ix, iy, OBJ_SPR_SPRING_RIGHT, 1u);
+                if (dx >= -18 && dx <= 14 && dy >= -18 && dy <= 18) {
+                    p->qSpeedGround = -0x0780;
+                    p->qSpeedAirX = -0x0780;
+                    p->facing_left = 1u;
+                    p->control_lock = 16u;
+                    sn_sfx_play(SN_SFX_SPRING);
                 }
                 break;
 
             case SN_IA_SPRING_BIG_UPRIGHT:
             case SN_IA_SPRING_SMALL_UPRIGHT:
-                add_draw_obj(w, ix, iy, OBJ_SPR_SPRING_DIAG, 0u);
+                sn_entities_add_draw(w, ix, iy, OBJ_SPR_SPRING_DIAG, 0u);
                 if (dx >= -16 && dx <= 16 && dy >= -20 && dy <= 12) {
                     p->qSpeedAirX = (itype == SN_IA_SPRING_BIG_UPRIGHT) ? 0x0600 : 0x0480;
                     p->qSpeedAirY = (itype == SN_IA_SPRING_BIG_UPRIGHT) ? -0x0640 : -0x04C0;
@@ -182,11 +211,12 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p) {
                     p->facing_left = 0u;
                     p->rotation = 0u;
                     p->ground_mode = 0u;
+                    sn_sfx_play(SN_SFX_SPRING);
                 }
                 break;
 
             case SN_IA_SPRING_SMALL_UPLEFT:
-                add_draw_obj(w, ix, iy, OBJ_SPR_SPRING_DIAG, 1u);
+                sn_entities_add_draw(w, ix, iy, OBJ_SPR_SPRING_DIAG, 1u);
                 if (dx >= -16 && dx <= 16 && dy >= -20 && dy <= 12) {
                     p->qSpeedAirX = -0x0480;
                     p->qSpeedAirY = -0x04C0;
@@ -195,30 +225,49 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p) {
                     p->facing_left = 1u;
                     p->rotation = 0u;
                     p->ground_mode = 0u;
+                    sn_sfx_play(SN_SFX_SPRING);
                 }
                 break;
 
             case SN_IA_BOOSTER:
             case SN_IA_BOOSTER_SLIGHT_RIGHT:
-                add_draw_obj(w, ix, iy, OBJ_SPR_BOOSTER, 0u);
+            case SN_IA_MINILOOP_START_BOOST:
+            case SN_IA_MINILOOP_ENTRANCE:
+                if (itype == SN_IA_BOOSTER || itype == SN_IA_BOOSTER_SLIGHT_RIGHT) {
+                    sn_entities_add_draw(w, ix, iy, OBJ_SPR_BOOSTER, 0u);
+                }
                 if (dx >= -18 && dx <= 18 && dy >= -16 && dy <= 12) {
                     if (p->qSpeedGround < 0x0780) {
                         p->qSpeedGround = 0x0780;
+                        sn_sfx_play(SN_SFX_BOOSTER);
                     }
                     p->qSpeedAirX = 0x0780;
                     p->facing_left = 0u;
                 }
                 break;
 
+            case SN_IA_BOOSTER_SLIGHT_LEFT:
+                sn_entities_add_draw(w, ix, iy, OBJ_SPR_BOOSTER, 1u);
+                if (dx >= -18 && dx <= 18 && dy >= -16 && dy <= 12) {
+                    if (p->qSpeedGround > -0x0780) {
+                        p->qSpeedGround = -0x0780;
+                        sn_sfx_play(SN_SFX_BOOSTER);
+                    }
+                    p->qSpeedAirX = -0x0780;
+                    p->facing_left = 1u;
+                }
+                break;
+
             case SN_IA_TRAMPOLINE:
             case SN_IA_BOUNCE_BLOCK:
-                add_draw_obj(w, ix, iy, OBJ_SPR_SPRING_UP, 0u);
+                sn_entities_add_draw(w, ix, iy, OBJ_SPR_SPRING_UP, 0u);
                 if (dx >= -16 && dx <= 16 && dy >= -20 && dy <= 8 && p->qSpeedAirY >= 0) {
                     p->qSpeedAirY = -0x0620;
                     p->in_air = 1u;
                     p->rolling = 1u;
                     p->rotation = 0u;
                     p->ground_mode = 0u;
+                    sn_sfx_play(SN_SFX_SPRING);
                 }
                 break;
 
@@ -229,14 +278,16 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p) {
                     p->in_air = 1u;
                     p->rotation = 0u;
                     p->ground_mode = 0u;
+                    sn_sfx_play(SN_SFX_SPRING);
                 }
                 break;
 
             case SN_IA_PLATFORM_THIN:
             case SN_IA_PLATFORM_FALLING:
             case SN_IA_PLATFORM_CRUMBLING:
+            case SN_IA_WATER_BRIDGE:
                 /* One-way top platform landing */
-                if (p->in_air && p->qSpeedAirY >= 0 && dx >= -22 && dx <= 22 && dy >= -20 && dy <= -8) {
+                if (p->in_air && p->qSpeedAirY >= 0 && dx >= -28 && dx <= 28 && dy >= -20 && dy <= -6) {
                     p->qWorldY = SN_Q(iy - 14);
                     p->qSpeedGround = p->qSpeedAirX;
                     p->qSpeedAirY = 0;
@@ -273,47 +324,82 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p) {
                     p->qSpeedAirY = -0x0320;
                     p->in_air = 1u;
                     p->facing_left = 0u;
+                    sn_sfx_play(SN_SFX_SPRING);
+                }
+                break;
+
+            case SN_IA_WALL_POLE_LEFT:
+                if (dx >= -14 && dx <= 10 && dy >= -20 && dy <= 20 && p->qSpeedAirX > -0x0380) {
+                    p->qSpeedAirX = -0x0620;
+                    p->qSpeedAirY = -0x0320;
+                    p->in_air = 1u;
+                    p->facing_left = 1u;
+                    sn_sfx_play(SN_SFX_SPRING);
                 }
                 break;
 
             case SN_IA_SPIKES_UP:
-                add_draw_obj(w, ix, iy, OBJ_SPR_SPIKES_UP, 0u);
+                sn_entities_add_draw(w, ix, iy, OBJ_SPR_SPIKES_UP, 0u);
                 if (dx >= -14 && dx <= 14 && dy >= -18 && dy <= 8) {
-                    hurt_player(w, p, ix);
+                    sn_entities_hurt_player(w, p, ix);
+                }
+                break;
+
+            case SN_IA_SPIKES_HIDING_UP:
+                if ((anim_tick & 64u) != 0u) {
+                    sn_entities_add_draw(w, ix, iy, OBJ_SPR_SPIKES_UP, 0u);
+                    if (dx >= -14 && dx <= 14 && dy >= -18 && dy <= 8) {
+                        sn_entities_hurt_player(w, p, ix);
+                    }
                 }
                 break;
 
             case SN_IA_SPIKES_LEFT:
-                add_draw_obj(w, ix, iy, OBJ_SPR_SPIKES_LEFT, 0u);
+                sn_entities_add_draw(w, ix, iy, OBJ_SPR_SPIKES_LEFT, 0u);
                 if (dx >= -16 && dx <= 10 && dy >= -16 && dy <= 16) {
-                    hurt_player(w, p, ix);
+                    sn_entities_hurt_player(w, p, ix);
+                }
+                break;
+
+            case SN_IA_SPIKES_RIGHT:
+                sn_entities_add_draw(w, ix, iy, OBJ_SPR_SPIKES_LEFT, 1u);
+                if (dx >= -10 && dx <= 16 && dy >= -16 && dy <= 16) {
+                    sn_entities_hurt_player(w, p, ix);
                 }
                 break;
 
             case SN_IA_CHECKPOINT:
-                add_draw_obj(w, ix, iy, OBJ_SPR_CHECKPOINT, 0u);
-                if (dx >= -12 && dx <= 12 && dy >= -36 && dy <= 10) {
+                sn_entities_add_draw(w, ix, iy, OBJ_SPR_CHECKPOINT, 0u);
+                if (dx >= -12 && dx <= 12 && dy >= -36 && dy <= 10 && (idx >> 3) < 24u) {
                     sn_u8 mask = (sn_u8)(1u << (idx & 7u));
                     if (!(w->checkpoint_hit[idx >> 3] & mask)) {
                         w->checkpoint_hit[idx >> 3] |= mask;
                         p->respawn_x = ix;
                         p->respawn_y = iy - 16;
                         p->respawn_layer = p->layer;
-                        spawn_particle(w, ix, iy - 28, OBJ_SPR_SHIELD, 16u);
+                        sn_entities_spawn_particle(w, ix, iy - 28, OBJ_SPR_SHIELD, 16u);
+                        sn_sfx_play(SN_SFX_CHECKPOINT);
                     }
                 }
                 break;
 
             case SN_IA_STAGE_GOAL:
+                /* Boss acts clear on boss defeat, not by crossing an end-of-act goal marker */
+                if (act->has_boss) {
+                    break;
+                }
                 /* Draw signpost once (strictly the bottom-most goal entity in the sorted column) */
-                if (idx + 1u == NGHZ1_IA_COUNT || g_nghz1_ia_type[idx + 1u] != SN_IA_STAGE_GOAL) {
-                    add_draw_obj(w, ix, iy, OBJ_SPR_GOAL, 0u);
+                if (idx + 1u == act->ia_count || act->ia_type[idx + 1u] != SN_IA_STAGE_GOAL) {
+                    sn_entities_add_draw(w, ix, iy, OBJ_SPR_GOAL, 0u);
                 }
                 if (!p->act_cleared && px >= ix) {
                     p->act_cleared = 1u;
                     if (p->ring_count >= 50u) {
                         p->emerald_awarded = 1u;
-                        p->emeralds_mask |= 0x01u;
+                        p->emeralds_mask |= act->emerald_bit;
+                        sn_sfx_play(SN_SFX_EMERALD);
+                    } else {
+                        sn_sfx_play(SN_SFX_GOAL_CLEAR);
                     }
                 }
                 break;
@@ -326,14 +412,15 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p) {
 }
 
 static void step_itemboxes(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_tick) {
+    const SnActDesc *act = w->act;
     sn_s16 px = (sn_s16)(p->qWorldX >> 8);
     sn_s16 py = (sn_s16)(p->qWorldY >> 8);
     sn_s16 min_x = p->cam_x - 24;
     sn_s16 max_x = p->cam_x + SN_VIEW_W + 24;
-    sn_u16 idx = bsearch_x(g_nghz1_item_x, NGHZ1_ITEMBOX_COUNT, min_x);
+    sn_u16 idx = bsearch_x(act->item_x, act->item_count, min_x);
 
-    while (idx < NGHZ1_ITEMBOX_COUNT) {
-        sn_s16 ix = (sn_s16)g_nghz1_item_x[idx];
+    while (idx < act->item_count) {
+        sn_s16 ix = (sn_s16)act->item_x[idx];
         sn_s16 iy;
         sn_u8  mask;
         sn_s16 dx;
@@ -342,23 +429,28 @@ static void step_itemboxes(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_tick) 
         if (ix > max_x) {
             break;
         }
+        if ((idx >> 3) >= 2u) {
+            break;
+        }
         mask = (sn_u8)(1u << (idx & 7u));
         if (!(w->item_broken[idx >> 3] & mask)) {
-            iy = (sn_s16)g_nghz1_item_y[idx];
-            add_draw_obj(w, ix, iy, OBJ_SPR_ITEMBOX, 0u);
+            iy = (sn_s16)act->item_y[idx];
+            sn_entities_add_draw(w, ix, iy, OBJ_SPR_ITEMBOX, 0u);
             dx = px - ix;
             dy = py - (iy - 14);
             if (dx >= -18 && dx <= 18 && dy >= -22 && dy <= 18) {
                 if (sn_player_is_attacking(p) || (p->in_air && p->qSpeedAirY > 0)) {
-                    sn_u8 kind = g_nghz1_item_type[idx];
+                    sn_u8 kind = act->item_type[idx];
                     w->item_broken[idx >> 3] |= mask;
-                    spawn_particle(w, ix, iy - 12, OBJ_SPR_EXPLOSION, 16u);
+                    sn_entities_spawn_particle(w, ix, iy - 12, OBJ_SPR_EXPLOSION, 16u);
+                    sn_sfx_play(SN_SFX_POP);
                     if (p->in_air && p->qSpeedAirY > 0) {
                         p->qSpeedAirY = -0x0400;
                     }
                     switch (kind) {
                         case SN_ITEM_ONE_UP:
                             if (p->lives < 9u) p->lives++;
+                            sn_sfx_play(SN_SFX_1UP);
                             break;
                         case SN_ITEM_SHIELD:
                             p->shield = SN_SHIELD_NORMAL;
@@ -390,12 +482,14 @@ static void step_itemboxes(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_tick) 
 }
 
 static void spawn_nearby_enemies(SnEntityWorld *w, sn_s16 cam_x) {
+    const SnActDesc *act = w->act;
     sn_s16 min_x = cam_x - 32;
     sn_s16 max_x = cam_x + SN_VIEW_W + 40;
-    sn_u16 idx = bsearch_x(g_nghz1_enemy_x, NGHZ1_ENEMY_COUNT, min_x);
+    sn_u16 idx = bsearch_x(act->enemy_x, act->enemy_count, min_x);
 
-    while (idx < NGHZ1_ENEMY_COUNT) {
-        sn_s16 ex = (sn_s16)g_nghz1_enemy_x[idx];
+    while (idx < act->enemy_count) {
+        sn_s16 ex = (sn_s16)act->enemy_x[idx];
+        sn_u8  etype;
         sn_u8  mask;
         sn_u8  already = 0u;
         sn_u8  slot = SN_MAX_ACTIVE_ENEMIES;
@@ -403,6 +497,14 @@ static void spawn_nearby_enemies(SnEntityWorld *w, sn_s16 cam_x) {
 
         if (ex > max_x) {
             break;
+        }
+        if ((idx >> 3) >= 4u) {
+            break;
+        }
+        etype = act->enemy_type[idx];
+        if (etype == SN_ENEMY_BOSS_1_INTRO || etype == SN_ENEMY_EGG_HAMMER_TANK) {
+            idx++;
+            continue;
         }
         mask = (sn_u8)(1u << (idx & 7u));
         if (!(w->enemy_dead[idx >> 3] & mask)) {
@@ -418,15 +520,15 @@ static void spawn_nearby_enemies(SnEntityWorld *w, sn_s16 cam_x) {
             }
             if (!already && slot < SN_MAX_ACTIVE_ENEMIES) {
                 SnActiveEnemy *e = &w->enemies[slot];
-                sn_s16 range_l = (sn_s16)g_nghz1_enemy_d0[idx] * 8;
-                sn_s16 range_w = (sn_s16)g_nghz1_enemy_d2[idx] * 8;
+                sn_s16 range_l = (sn_s16)act->enemy_d0[idx] * 8;
+                sn_s16 range_w = (sn_s16)act->enemy_d2[idx] * 8;
                 if (range_w < 32) range_w = 64;
                 e->active = 1u;
                 e->spawn_idx = (sn_u8)idx;
-                e->type = g_nghz1_enemy_type[idx];
+                e->type = etype;
                 e->facing_left = 1u;
                 e->x = ex;
-                e->y = (sn_s16)g_nghz1_enemy_y[idx];
+                e->y = (sn_s16)act->enemy_y[idx];
                 e->home_x = e->x;
                 e->home_y = e->y;
                 e->min_x = ex + range_l;
@@ -543,7 +645,7 @@ static void step_enemies(SnEntityWorld *w, SnPlayerState *p) {
                 break;
         }
 
-        add_draw_obj(w, e->x, e->y, spr_id, e->facing_left ? 0u : 1u);
+        sn_entities_add_draw(w, e->x, e->y, spr_id, e->facing_left ? 0u : 1u);
 
         /* Player vs Badnik hitbox (expanded slightly during Insta-Shield) */
         dx = px - e->x;
@@ -553,13 +655,14 @@ static void step_enemies(SnEntityWorld *w, SnPlayerState *p) {
             if (dx >= -reach && dx <= reach && dy >= -reach && dy <= reach) {
                 if (sn_player_is_attacking(p)) {
                     w->enemy_dead[e->spawn_idx >> 3] |= (sn_u8)(1u << (e->spawn_idx & 7u));
-                    spawn_particle(w, e->x, e->y - 12, OBJ_SPR_EXPLOSION, 16u);
+                    sn_entities_spawn_particle(w, e->x, e->y - 12, OBJ_SPR_EXPLOSION, 16u);
+                    sn_sfx_play(SN_SFX_POP);
                     e->active = 0u;
                     if (p->in_air && p->qSpeedAirY > 0) {
                         p->qSpeedAirY = -0x0420;
                     }
                 } else {
-                    hurt_player(w, p, e->x);
+                    sn_entities_hurt_player(w, p, e->x);
                 }
             }
         }
@@ -587,16 +690,17 @@ static void step_projs_scatter_particles(SnEntityWorld *w, SnPlayerState *p, SnT
             pr->active = 0u;
             continue;
         }
-        add_draw_obj(w, pr->x, pr->y, pr->spr_id, 0u);
+        sn_entities_add_draw(w, pr->x, pr->y, pr->spr_id, 0u);
         dx = px - pr->x;
         dy = py - pr->y;
         if (dx >= -12 && dx <= 12 && dy >= -14 && dy <= 14) {
             if (p->attack_kind == SN_ATK_INSTASHIELD || p->invinc_timer > 0u) {
                 pr->active = 0u;
-                spawn_particle(w, pr->x, pr->y, OBJ_SPR_EXPLOSION, 10u);
+                sn_entities_spawn_particle(w, pr->x, pr->y, OBJ_SPR_EXPLOSION, 10u);
+                sn_sfx_play(SN_SFX_POP);
             } else {
                 pr->active = 0u;
-                hurt_player(w, p, pr->x);
+                sn_entities_hurt_player(w, p, pr->x);
             }
         }
     }
@@ -642,7 +746,7 @@ static void step_projs_scatter_particles(SnEntityWorld *w, SnPlayerState *p, SnT
     for (i = 0u; i < SN_MAX_PARTICLES; ++i) {
         SnParticle *pt = &w->particles[i];
         if (!pt->active) continue;
-        add_draw_obj(w, pt->x, pt->y, pt->spr_id, 0u);
+        sn_entities_add_draw(w, pt->x, pt->y, pt->spr_id, 0u);
         pt->timer--;
         if (pt->timer == 0u) {
             pt->active = 0u;
@@ -651,16 +755,15 @@ static void step_projs_scatter_particles(SnEntityWorld *w, SnPlayerState *p, SnT
 
     /* Active shield / Insta-Shield spark around Sonic */
     if (p->attack_kind == SN_ATK_INSTASHIELD || p->shield != SN_SHIELD_NONE || p->invinc_timer > 0u) {
-        add_draw_obj(w, px, py, OBJ_SPR_SHIELD, 0u);
+        sn_entities_add_draw(w, px, py, OBJ_SPR_SHIELD, 0u);
     }
 }
 
 void sn_entities_step(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 anim_tick) {
-    w->draw_count = 0u;
-    if (p->dead_timer > 0u) {
+    if (!w->act || p->dead_timer > 0u) {
         return;
     }
-    step_interactables(w, p);
+    step_interactables(w, p, anim_tick);
     step_itemboxes(w, p, anim_tick);
     step_enemies(w, p);
     step_projs_scatter_particles(w, p, tctx);

@@ -3,17 +3,22 @@
 
 #include "sn_types.h"
 #include "sn_player.h"
+#include "sn_act.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/* Verified retail SonicN / SA1 Interactable IDs used in NGHZ Act 1 */
+/* Verified retail SonicN / SA1 Interactable IDs used in NGHZ Act 1 & Act 2 */
 #define SN_IA_STAGE_GOAL            0u
 #define SN_IA_SPIKES_UP             1u
 #define SN_IA_SPIKES_LEFT           3u
+#define SN_IA_SPIKES_RIGHT          4u
+#define SN_IA_SPIKES_HIDING_UP      5u
 #define SN_IA_CHECKPOINT            7u
 #define SN_IA_SPRING_UP             8u
+#define SN_IA_SPRING_DOWN           9u
+#define SN_IA_SPRING_LEFT           10u
 #define SN_IA_SPRING_RIGHT          11u
 #define SN_IA_SPRING_BIG_UPRIGHT    13u
 #define SN_IA_SPRING_SMALL_UPLEFT   14u
@@ -31,7 +36,12 @@ extern "C" {
 #define SN_IA_HALFPIPE_START        28u
 #define SN_IA_HALFPIPE_END          29u
 #define SN_IA_BOOSTER               31u
+#define SN_IA_BOOSTER_SLIGHT_LEFT   32u
 #define SN_IA_BOOSTER_SLIGHT_RIGHT  33u
+#define SN_IA_MINILOOP_START_BOOST  36u
+#define SN_IA_MINILOOP_ENTRANCE     38u
+#define SN_IA_WATER_BRIDGE          40u
+#define SN_IA_WALL_POLE_LEFT        44u
 #define SN_IA_WALL_POLE_RIGHT       45u
 #define SN_IA_FORCED_SLIDE          46u
 #define SN_IA_SPECIAL_SPRING        102u
@@ -52,6 +62,8 @@ extern "C" {
 #define SN_ENEMY_GAMIGAMI           2u
 #define SN_ENEMY_RHINOTANK          3u
 #define SN_ENEMY_KEROKERO           4u
+#define SN_ENEMY_BOSS_1_INTRO       21u
+#define SN_ENEMY_EGG_HAMMER_TANK    22u
 
 /* Fixed-RAM pool limits (compact for 11 KiB NGPC user RAM) */
 #define SN_MAX_ACTIVE_ENEMIES       8u
@@ -113,6 +125,7 @@ typedef struct SnDrawObj {
 } SnDrawObj;
 
 typedef struct SnEntityWorld {
+    const SnActDesc *act;
     SnActiveEnemy enemies[SN_MAX_ACTIVE_ENEMIES];
     SnProj        projs[SN_MAX_PROJS];
     SnScatterRing scatter[SN_MAX_SCATTER_RINGS];
@@ -120,13 +133,17 @@ typedef struct SnEntityWorld {
     SnDrawObj     draw_objs[SN_MAX_DRAW_OBJS];
     sn_u8         draw_count;
 
-    sn_u8         item_broken[2];     /* 13 itemboxes */
-    sn_u8         enemy_dead[4];      /* 27 enemies */
-    sn_u8         checkpoint_hit[15]; /* 115 interactables */
+    sn_u8         item_broken[2];     /* up to 16 itemboxes */
+    sn_u8         enemy_dead[4];      /* up to 32 enemies */
+    sn_u8         checkpoint_hit[24]; /* up to 192 interactables */
 } SnEntityWorld;
 
-void sn_entities_init(SnEntityWorld *w);
+void sn_entities_init(SnEntityWorld *w, const SnActDesc *act);
+void sn_entities_begin_frame(SnEntityWorld *w);
+void sn_entities_add_draw(SnEntityWorld *w, sn_s16 x, sn_s16 y, sn_u8 spr_id, sn_u8 hflip);
+void sn_entities_spawn_particle(SnEntityWorld *w, sn_s16 x, sn_s16 y, sn_u8 spr_id, sn_u8 life);
 void sn_entities_spawn_scatter(SnEntityWorld *w, sn_s16 wx, sn_s16 wy, sn_u8 count);
+void sn_entities_hurt_player(SnEntityWorld *w, SnPlayerState *p, sn_s16 hazard_x);
 void sn_entities_step(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 anim_tick);
 
 #ifdef __cplusplus

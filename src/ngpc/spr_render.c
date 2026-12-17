@@ -236,6 +236,13 @@ static void draw_ring_16x16(sn_u8 *io_spr_idx, sn_s16 rsx, sn_s16 rsy, sn_u16 ri
     *io_spr_idx = idx;
 }
 
+void spr_render_hide_all(void) {
+    sn_u8 i;
+    for (i = 0u; i < SPR_MAX; ++i) {
+        hide_hw_sprite(i);
+    }
+}
+
 void spr_render_hide_gameplay(void) {
     sn_u8 i;
     /* Keep HUD sprites 0..9 visible, hide Sonic/objects/rings behind SCR2 Pause/Clear box */
@@ -244,7 +251,52 @@ void spr_render_hide_gameplay(void) {
     }
 }
 
-void spr_render_frame(const SnPlayerState *p, const SnEntityWorld *world, sn_u8 anim_tick) {
+void spr_render_invalidate_obj_cache(void) {
+    reset_obj_vram_cache();
+}
+
+void spr_render_title_sonic(sn_s16 sx, sn_s16 sy, sn_u8 frame_idx, sn_u8 anim_tick) {
+    sn_u8  spr_idx[1];
+    sn_u16 start;
+    sn_u8  count;
+    sn_u8  i;
+    sn_u16 ring_vram;
+
+    spr_idx[0] = 0u;
+    if (frame_idx >= NGHZ1_SONIC_FRAME_COUNT) {
+        frame_idx = 0u;
+    }
+    upload_sonic_frame(frame_idx);
+    start = g_nghz1_sonic_frame_start[frame_idx];
+    count = g_nghz1_sonic_frame_count[frame_idx];
+    for (i = 0u; i < count && spr_idx[0] < SPR_MAX; ++i) {
+        sn_s16 dx = (sn_s16)g_nghz1_sonic_cell_dx[start + i];
+        sn_s16 dy = (sn_s16)g_nghz1_sonic_cell_dy[start + i];
+        sn_s16 px = sx - 8 - dx;
+        sn_s16 py = sy + dy;
+        if (px > -8 && px < 160 && py > -8 && py < 152) {
+            set_hw_sprite(
+                spr_idx[0]++,
+                (sn_u8)(px & 0xFF),
+                (sn_u8)(py & 0xFF),
+                (sn_u16)(NGHZ1_SONIC_VRAM_BASE + i),
+                g_nghz1_sonic_cell_pal[start + i],
+                (sn_u8)(SPR_FRONT | SPR_HFLIP)
+            );
+        }
+    }
+
+    /* Two spinning Gold Rings flanking Sonic on the Title Screen */
+    ring_vram = (sn_u16)(NGHZ1_RING_VRAM_BASE + (sn_u16)(((anim_tick >> 3) & 3u) << 2));
+    draw_ring_16x16(spr_idx, sx - 38, sy - 6, ring_vram);
+    draw_ring_16x16(spr_idx, sx + 22, sy - 6, ring_vram);
+
+    while (spr_idx[0] < SPR_MAX) {
+        hide_hw_sprite(spr_idx[0]++);
+    }
+}
+
+void spr_render_frame(const SnPlayerState *p, const SnEntityWorld *world, const SnActDesc *act, sn_u8 anim_tick) {
     sn_u8  spr_idx[1];
     sn_s16 cam_x = p->cam_x;
     sn_s16 cam_y = p->cam_y;
@@ -398,50 +450,49 @@ void spr_render_frame(const SnPlayerState *p, const SnEntityWorld *world, sn_u8 
     }
 
     /* 5. Visible uncollected stage Gold Rings (binary searched, OAM-rotated if >7) */
-    min_rx = cam_x - 16;
-    max_rx = cam_x + 176;
-    lo = 0u;
-    hi = NGHZ1_RING_SPAWN_COUNT;
-    while (lo < hi) {
-        mid = (sn_u16)((lo + hi) >> 1);
-        if ((sn_s16)g_nghz1_ring_spawn_x[mid] < min_rx) {
-            lo = mid + 1u;
-        } else {
-            hi = mid;
-        }
-    }
-
-    first = lo;
-    vis_count = 0u;
-    while (lo < NGHZ1_RING_SPAWN_COUNT && (sn_s16)g_nghz1_ring_spawn_x[lo] <= max_rx) {
-        vis_count++;
-        lo++;
-    }
-
-    if (vis_count > 0u) {
-        if (vis_count > 7u) {
-            cur_off = (sn_u16)(anim_tick & 7u);
-            while (cur_off >= vis_count) {
-                cur_off -= vis_count;
+    if (act && act->ring_count > 0u) {
+        min_rx = cam_x - 16;
+        max_rx = cam_x + 176;
+        lo = 0u;
+        hi = act->ring_count;
+        while (lo < hi) {
+            mid = (sn_u16)((lo + hi) >> 1);
+            if ((sn_s16)act->ring_x[mid] < min_rx) {
+                lo = mid + 1u;
+            } else {
+                hi = mid;
             }
-        } else {
-            cur_off = 0u;
         }
-        for (step = 0u; step < vis_count && spr_idx[0] < SPR_MAX; ++step) {
-            sn_u16 idx = first + cur_off;
-            cur_off++;
-            if (cur_off >= vis_count) {
+
+        first = lo;
+        vis_count = 0u;
+        while (lo < act->ring_count && (sn_s16)act->ring_x[lo] <= max_rx) {
+            vis_count++;
+            lo++;
+        }
+
+        if (vis_count > 0u) {
+            if (vis_count > 7u) {
+                cur_off = (sn_u16)(anim_tick & 7u);
+            } else {
                 cur_off = 0u;
             }
-            if (p->ring_bits[idx >> 3] & (sn_u8)(1u << (idx & 7u))) {
-                continue;
+            for (step = 0u; step < vis_count && spr_idx[0] < SPR_MAX; ++step) {
+                sn_u16 idx = first + cur_off;
+                cur_off++;
+                if (cur_off >= vis_count) {
+                    cur_off = 0u;
+                }
+                if (p->ring_bits[idx >> 3] & (sn_u8)(1u << (idx & 7u))) {
+                    continue;
+                }
+                draw_ring_16x16(
+                    spr_idx,
+                    (sn_s16)act->ring_x[idx] - cam_x - 8,
+                    (sn_s16)act->ring_y[idx] - cam_y - 8,
+                    ring_vram
+                );
             }
-            draw_ring_16x16(
-                spr_idx,
-                (sn_s16)g_nghz1_ring_spawn_x[idx] - cam_x - 8,
-                (sn_s16)g_nghz1_ring_spawn_y[idx] - cam_y - 8,
-                ring_vram
-            );
         }
     }
 

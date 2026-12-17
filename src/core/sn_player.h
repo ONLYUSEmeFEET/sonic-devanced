@@ -84,19 +84,24 @@ typedef struct SnPlayerState {
     sn_u8  emeralds_mask;   /* bitmask of earned Chaos Emeralds (bits 0..6) */
     sn_u8  timer_sub;       /* 0..59 sub-second frame counter */
     sn_u16 timer_secs;      /* elapsed act seconds (avoids 32-bit div in VBlank) */
+    sn_s16 spawn_x;         /* current act initial spawn X */
+    sn_s16 spawn_y;         /* current act initial spawn Y */
     sn_s16 respawn_x;       /* active checkpoint or spawn X */
     sn_s16 respawn_y;       /* active checkpoint or spawn Y */
     sn_u8  respawn_layer;   /* active checkpoint or spawn layer */
 
-    /* Extended lookahead camera state */
+    /* Extended lookahead camera state (+ optional boss arena lock) */
     sn_s16 cam_x;
     sn_s16 cam_y;
     sn_s16 cam_anchor_x;    /* smoothly pans between 48 (right) and 112 (left) */
+    sn_u8  cam_lock_active; /* 1 while locked inside boss arena */
+    sn_s16 cam_lock_x;
+    sn_s16 cam_lock_y;
 
     /* Ring collection state */
     sn_u16 ring_count;
     sn_u16 next_1up_rings;  /* 100, 200, ... */
-    sn_u8  ring_bits[37];   /* 1 bit per canonical ring (291 rings = 37 bytes) */
+    sn_u8  ring_bits[40];   /* 1 bit per canonical ring (up to 320 rings) */
 } SnPlayerState;
 
 void sn_player_init(SnPlayerState *p, SnTerrainCtx *tctx, sn_s16 spawn_x, sn_s16 spawn_y);

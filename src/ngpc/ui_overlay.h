@@ -6,12 +6,16 @@
 /*
  * SCR2 UI Overlay renderer for Sonic Devanced (native 160x152).
  * Keeps SCR2 completely blank during gameplay (Option A) and draws crisp
- * Pause and Act Clear panels on SCR2 when active using resident HUD font
- * tiles (NGHZ1_HUD_VRAM_BASE = 480..511).
+ * Title Screen, Pause Menu, and Act Clear tally boxes on SCR2.
+ * Uses resident HUD font (480..511) plus 21 temporary UI-only glyphs
+ * (0-9, ':' in 442..452 and F H I K Q V W X Y Z in 454..463) loaded once
+ * per overlay activation while gameplay sprites are hidden.
  */
 
+void ui_overlay_init(void);
 void ui_overlay_clear(void);
-void ui_overlay_draw_pause(sn_u8 cursor, sn_u8 control_swap);
-void ui_overlay_draw_act_clear(sn_u16 ring_count, sn_u8 emerald_awarded);
+void ui_overlay_draw_title(sn_u8 cursor, sn_u8 has_save, sn_u8 control_swap, sn_u8 emeralds_mask);
+void ui_overlay_draw_pause(sn_u8 cursor, sn_u8 control_swap, sn_u8 act_index);
+void ui_overlay_draw_act_clear(sn_u8 act_index, sn_u16 ring_count, sn_u16 timer_secs, sn_u8 emerald_awarded);
 
 #endif /* SN_UI_OVERLAY_H */

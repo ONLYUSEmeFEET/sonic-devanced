@@ -1,5 +1,6 @@
 #include "sn_player.h"
 #include "sn_math.h"
+#include "../audio/sn_sfx.h"
 
 /*
  * Portable fixed-point Sonic Advance 1 player physics, 360-degree 4-quadrant
@@ -84,18 +85,29 @@ static void update_camera(SnPlayerState *p, const SnCollisionMap *m, int snap) {
     }
 
     target_x = px - p->cam_anchor_x;
-    if (target_x < 0) target_x = 0;
-    if (target_x > max_cam_x) target_x = max_cam_x;
-
-    target_y = py - SN_CAM_ANCHOR_Y;
-    if (target_y < 0) target_y = 0;
-    if (target_y > max_cam_y) target_y = max_cam_y;
+    if (p->cam_lock_active) {
+        target_x = p->cam_lock_x;
+        target_y = p->cam_lock_y;
+    } else {
+        if (target_x < 0) target_x = 0;
+        if (target_x > max_cam_x) target_x = max_cam_x;
+        target_y = py - SN_CAM_ANCHOR_Y;
+        if (target_y < 0) target_y = 0;
+        if (target_y > max_cam_y) target_y = max_cam_y;
+    }
 
     if (snap) {
         p->cam_x = target_x;
         p->cam_y = target_y;
     } else {
-        p->cam_x = target_x;
+        if (p->cam_lock_active) {
+            sn_s16 diff_x = target_x - p->cam_x;
+            if (diff_x > 4) diff_x = 4;
+            else if (diff_x < -4) diff_x = -4;
+            p->cam_x = (sn_s16)(p->cam_x + diff_x);
+        } else {
+            p->cam_x = target_x;
+        }
         diff_y = target_y - p->cam_y;
         if (diff_y > 8) diff_y = 8;
         else if (diff_y < -8) diff_y = -8;
@@ -105,6 +117,7 @@ static void update_camera(SnPlayerState *p, const SnCollisionMap *m, int snap) {
 
 void sn_player_add_rings(SnPlayerState *p, sn_u16 amount) {
     sn_u16 total = p->ring_count + amount;
+    sn_u8  got_1up = 0u;
     if (total > 999u) {
         total = 999u;
     }
@@ -114,7 +127,9 @@ void sn_player_add_rings(SnPlayerState *p, sn_u16 amount) {
             p->lives++;
         }
         p->next_1up_rings += 100u;
+        got_1up = 1u;
     }
+    sn_sfx_play(got_1up ? SN_SFX_1UP : SN_SFX_RING);
 }
 
 int sn_player_is_attacking(const SnPlayerState *p) {
@@ -150,9 +165,11 @@ sn_u8 sn_player_apply_damage(SnPlayerState *p, sn_s16 hazard_x) {
 
     if (p->shield != SN_SHIELD_NONE) {
         p->shield = SN_SHIELD_NONE;
+        sn_sfx_play(SN_SFX_HURT_SCATTER);
     } else if (p->ring_count > 0u) {
         drop = (p->ring_count > 16u) ? 16u : (sn_u8)p->ring_count;
         p->ring_count = 0u;
+        sn_sfx_play(SN_SFX_HURT_SCATTER);
     } else {
         /* Zero rings and no shield: player loses a life */
         p->in_air = 1u;
@@ -161,6 +178,7 @@ sn_u8 sn_player_apply_damage(SnPlayerState *p, sn_s16 hazard_x) {
         p->qSpeedAirY = -0x0480;
         p->qSpeedGround = 0;
         p->anim_frame = SN_FRAME_HURT;
+        sn_sfx_play(SN_SFX_HURT_SCATTER);
         return 0u;
     }
 
@@ -210,6 +228,7 @@ void sn_player_respawn(SnPlayerState *p, SnTerrainCtx *tctx) {
     p->anim_accum      = 0u;
     p->dead_timer      = 0u;
     p->ring_count      = 0u;
+    p->cam_lock_active = 0u;
 
     fill_probe_box(p, &box);
     d = sn_player_probe_down_grav(tctx, &box, 0, rot, (sn_s32 *)0);
@@ -234,11 +253,16 @@ void sn_player_init(SnPlayerState *p, SnTerrainCtx *tctx, sn_s16 spawn_x, sn_s16
     p->timer_sub       = 0u;
     p->timer_secs      = 0u;
     p->next_1up_rings  = 100u;
+    p->spawn_x         = spawn_x;
+    p->spawn_y         = spawn_y;
     p->respawn_x       = spawn_x;
     p->respawn_y       = spawn_y;
     p->respawn_layer   = 1u; /* Retail SonicN spawn layer (0x100B7264) */
+    p->cam_lock_active = 0u;
+    p->cam_lock_x      = 0;
+    p->cam_lock_y      = 0;
 
-    for (i = 0u; i < 37u; ++i) {
+    for (i = 0u; i < 40u; ++i) {
         p->ring_bits[i] = 0u;
     }
 
@@ -269,6 +293,7 @@ static void collect_rings(SnPlayerState *p, const sn_u16 *ring_x, const sn_u16 *
         sn_s16 dy;
         sn_u8  mask;
         if (rx > max_x) break;
+        if ((lo >> 3) >= 40u) break;
         mask = (sn_u8)(1u << (lo & 7u));
         if (!(p->ring_bits[lo >> 3] & mask)) {
             ry = (sn_s16)ring_y[lo];
@@ -360,9 +385,10 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
                 p->lives--;
             } else {
                 p->lives = 3u;
-                p->respawn_x = 112;
-                p->respawn_y = 430;
+                p->respawn_x = p->spawn_x;
+                p->respawn_y = p->spawn_y;
                 p->respawn_layer = 1u;
+                p->cam_lock_active = 0u;
                 p->timer_sub = 0u;
                 p->timer_secs = 0u;
             }
@@ -410,11 +436,13 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
         if (p->spindashing) {
             if (pad_pressed & jump_mask) {
                 p->spindash_charge = clamp_s16((sn_s32)p->spindash_charge + 0x0180, 0x0500, 0x0880);
+                sn_sfx_play(SN_SFX_SPINDASH_REV);
             }
             if (!(pad_held & SN_IN_DOWN)) {
                 p->spindashing = 0u;
                 p->rolling = 1u;
                 p->qSpeedGround = p->facing_left ? (sn_s16)(-p->spindash_charge) : p->spindash_charge;
+                sn_sfx_play(SN_SFX_SPINDASH_REL);
             }
         } else {
             /* Slope gravity on steeper inclines & loops */
@@ -443,6 +471,7 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
                         p->spindash_charge = 0x05C0;
                         p->qSpeedGround = 0;
                         pad_pressed &= (sn_u8)(~jump_mask);
+                        sn_sfx_play(SN_SFX_SPINDASH_REV);
                     }
                 } else if (!p->rolling && (p->qSpeedGround >= 0x0100 || p->qSpeedGround <= -0x0100)) {
                     p->rolling = 1u;
@@ -459,6 +488,7 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
                 } else {
                     if (p->qSpeedGround < 0x0380) p->qSpeedGround = 0x0380;
                 }
+                sn_sfx_play(SN_SFX_ATTACK);
             }
 
             if (!p->in_air) {
@@ -523,6 +553,7 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
                     p->attack_timer = 0u;
                     p->rotation = 0u;
                     p->ground_mode = 0u;
+                    sn_sfx_play(SN_SFX_JUMP);
                 }
             }
         }
@@ -558,6 +589,7 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
             if (p->attack_kind == SN_ATK_NONE && (pad_pressed & atk_mask)) {
                 p->attack_kind = SN_ATK_INSTASHIELD;
                 p->attack_timer = 10u;
+                sn_sfx_play(SN_SFX_ATTACK);
             }
 
             /* Mid-air Dash Trick once per jump (B button pressed again in mid-air) */
@@ -567,6 +599,7 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
                 p->qSpeedAirY = -0x0180;
                 p->attack_kind = SN_ATK_INSTASHIELD;
                 p->attack_timer = 10u;
+                sn_sfx_play(SN_SFX_ATTACK);
             }
 
             /* Variable jump height on release */
@@ -587,6 +620,10 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
     /* ---- WORLD BOUNDS ---- */
     min_x = SN_Q(16);
     max_x = SN_Q((sn_s32)tctx->map->px_width - 16);
+    if (p->cam_lock_active) {
+        min_x = SN_Q((sn_s32)p->cam_lock_x + 12);
+        max_x = SN_Q((sn_s32)p->cam_lock_x + SN_VIEW_W - 12);
+    }
     max_y = SN_Q((sn_s32)tctx->map->px_height - 16);
     if (p->qWorldX < min_x) { p->qWorldX = min_x; p->qSpeedAirX = 0; p->qSpeedGround = 0; }
     if (p->qWorldX > max_x) { p->qWorldX = max_x; p->qSpeedAirX = 0; p->qSpeedGround = 0; }

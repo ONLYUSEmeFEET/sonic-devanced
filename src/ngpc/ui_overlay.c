@@ -1,9 +1,10 @@
 #include "ui_overlay.h"
+#include "spr_render.h"
 #include "../hw/ngpc_regs.h"
 #include "../../build/gen_assets/nghz_act1_gfx.h"
 
 /*
- * Resident 32-tile HUD + Pause font mapping at NGHZ1_HUD_VRAM_BASE (480..511):
+ * Resident 32-tile HUD + UI font at NGHZ1_HUD_VRAM_BASE (480..511):
  *   0..9  : '0'..'9'
  *   10    : ':'
  *   11    : mini ring
@@ -12,53 +13,169 @@
  *   29    : '>'
  *   30    : '-'
  *   31    : solid panel background fill
+ *
+ * Temporary UI-only extended alphabet loaded into 454..463 (inside object
+ * VRAM pool 416..463 while gameplay sprites are hidden):
+ *   0..9  : F H I K Q V W X Y Z
  */
 
-#define UI_TILE_FILL (NGHZ1_HUD_VRAM_BASE + 31u)
+#define UI_TILE_FILL      (NGHZ1_HUD_VRAM_BASE + 31u)
+#define UI_DIG_FONT_BASE  442u /* 11 tiles: '0'..'9', ':' with solid navy bg */
+#define UI_EXT_FONT_BASE  454u /* 10 tiles: F H I K Q V W X Y Z with solid navy bg */
+
+static sn_u8 s_ext_font_loaded;
+
+static const sn_u8 s_dig_glyphs[11][8] = {
+    { 0x3C, 0x66, 0x6E, 0x76, 0x66, 0x66, 0x3C, 0x00 }, /* 0 */
+    { 0x18, 0x38, 0x18, 0x18, 0x18, 0x18, 0x7E, 0x00 }, /* 1 */
+    { 0x3C, 0x66, 0x06, 0x1C, 0x30, 0x60, 0x7E, 0x00 }, /* 2 */
+    { 0x3C, 0x66, 0x06, 0x1C, 0x06, 0x66, 0x3C, 0x00 }, /* 3 */
+    { 0x0C, 0x1C, 0x3C, 0x6C, 0x7E, 0x0C, 0x0C, 0x00 }, /* 4 */
+    { 0x7E, 0x60, 0x7C, 0x06, 0x06, 0x66, 0x3C, 0x00 }, /* 5 */
+    { 0x3C, 0x60, 0x7C, 0x66, 0x66, 0x66, 0x3C, 0x00 }, /* 6 */
+    { 0x7E, 0x06, 0x0C, 0x18, 0x30, 0x30, 0x30, 0x00 }, /* 7 */
+    { 0x3C, 0x66, 0x66, 0x3C, 0x66, 0x66, 0x3C, 0x00 }, /* 8 */
+    { 0x3C, 0x66, 0x66, 0x3E, 0x06, 0x0C, 0x38, 0x00 }, /* 9 */
+    { 0x00, 0x18, 0x18, 0x00, 0x18, 0x18, 0x00, 0x00 }  /* : */
+};
+
+static const sn_u8 s_ext_glyphs[10][8] = {
+    { 0x7E, 0x60, 0x60, 0x7C, 0x60, 0x60, 0x60, 0x00 }, /* 0: F */
+    { 0x66, 0x66, 0x66, 0x7E, 0x66, 0x66, 0x66, 0x00 }, /* 1: H */
+    { 0x3C, 0x18, 0x18, 0x18, 0x18, 0x18, 0x3C, 0x00 }, /* 2: I */
+    { 0x66, 0x6C, 0x78, 0x70, 0x78, 0x6C, 0x66, 0x00 }, /* 3: K */
+    { 0x3C, 0x66, 0x66, 0x66, 0x6A, 0x6C, 0x36, 0x00 }, /* 4: Q */
+    { 0xC3, 0x66, 0x66, 0x66, 0x3C, 0x18, 0x18, 0x00 }, /* 5: V */
+    { 0x63, 0x63, 0x63, 0x6B, 0x7F, 0x77, 0x63, 0x00 }, /* 6: W */
+    { 0x66, 0x66, 0x3C, 0x18, 0x3C, 0x66, 0x66, 0x00 }, /* 7: X */
+    { 0x66, 0x66, 0x66, 0x3C, 0x18, 0x18, 0x18, 0x00 }, /* 8: Y */
+    { 0x7E, 0x06, 0x0C, 0x18, 0x30, 0x60, 0x7E, 0x00 }  /* 9: Z */
+};
+
+static void load_ext_font(void) {
+    sn_u8 g;
+    sn_u8 r;
+    sn_u8 c;
+    volatile u16 *dst;
+
+    if (s_ext_font_loaded) {
+        return;
+    }
+
+    /* Invalidate object VRAM cache because 442..463 overlaps the 416..463 pool */
+    spr_render_invalidate_obj_cache();
+
+    for (g = 0u; g < 11u; ++g) {
+        dst = HW_TILE_DATA + (((u32)UI_DIG_FONT_BASE + (u32)g) << 3);
+        for (r = 0u; r < 8u; ++r) {
+            sn_u8 bits = s_dig_glyphs[g][r];
+            sn_u16 word = 0u;
+            for (c = 0u; c < 8u; ++c) {
+                sn_u16 ci = (bits & (sn_u8)(0x80u >> c)) ? 3u : 1u;
+                word |= (sn_u16)(ci << (14u - (sn_u16)c * 2u));
+            }
+            dst[r] = word;
+        }
+    }
+
+    for (g = 0u; g < 10u; ++g) {
+        dst = HW_TILE_DATA + (((u32)UI_EXT_FONT_BASE + (u32)g) << 3);
+        for (r = 0u; r < 8u; ++r) {
+            sn_u8 bits = s_ext_glyphs[g][r];
+            sn_u16 word = 0u;
+            for (c = 0u; c < 8u; ++c) {
+                sn_u16 ci = (bits & (sn_u8)(0x80u >> c)) ? 3u : 1u;
+                word |= (sn_u16)(ci << (14u - (sn_u16)c * 2u));
+            }
+            dst[r] = word;
+        }
+    }
+    s_ext_font_loaded = 1u;
+}
 
 static sn_u16 char_to_tile(char c) {
-    if (c >= '0' && c <= '9') return (sn_u16)(NGHZ1_HUD_VRAM_BASE + (sn_u16)(c - '0'));
+    if (c >= '0' && c <= '9') return (sn_u16)(UI_DIG_FONT_BASE + (sn_u16)(c - '0'));
     switch (c) {
-        case ':': return (sn_u16)(NGHZ1_HUD_VRAM_BASE + 10u);
+        case ':': return (sn_u16)(UI_DIG_FONT_BASE + 10u);
         case 'A': return (sn_u16)(NGHZ1_HUD_VRAM_BASE + 13u);
         case 'B': return (sn_u16)(NGHZ1_HUD_VRAM_BASE + 14u);
         case 'C': return (sn_u16)(NGHZ1_HUD_VRAM_BASE + 15u);
         case 'D': return (sn_u16)(NGHZ1_HUD_VRAM_BASE + 16u);
         case 'E': return (sn_u16)(NGHZ1_HUD_VRAM_BASE + 17u);
+        case 'F': return (sn_u16)(UI_EXT_FONT_BASE + 0u);
         case 'G': return (sn_u16)(NGHZ1_HUD_VRAM_BASE + 18u);
+        case 'H': return (sn_u16)(UI_EXT_FONT_BASE + 1u);
+        case 'I': return (sn_u16)(UI_EXT_FONT_BASE + 2u);
         case 'J': return (sn_u16)(NGHZ1_HUD_VRAM_BASE + 19u);
+        case 'K': return (sn_u16)(UI_EXT_FONT_BASE + 3u);
         case 'L': return (sn_u16)(NGHZ1_HUD_VRAM_BASE + 20u);
         case 'M': return (sn_u16)(NGHZ1_HUD_VRAM_BASE + 21u);
         case 'N': return (sn_u16)(NGHZ1_HUD_VRAM_BASE + 22u);
         case 'O': return (sn_u16)(NGHZ1_HUD_VRAM_BASE + 23u);
         case 'P': return (sn_u16)(NGHZ1_HUD_VRAM_BASE + 24u);
+        case 'Q': return (sn_u16)(UI_EXT_FONT_BASE + 4u);
         case 'R': return (sn_u16)(NGHZ1_HUD_VRAM_BASE + 25u);
         case 'S': return (sn_u16)(NGHZ1_HUD_VRAM_BASE + 26u);
         case 'T': return (sn_u16)(NGHZ1_HUD_VRAM_BASE + 27u);
         case 'U': return (sn_u16)(NGHZ1_HUD_VRAM_BASE + 28u);
+        case 'V': return (sn_u16)(UI_EXT_FONT_BASE + 5u);
+        case 'W': return (sn_u16)(UI_EXT_FONT_BASE + 6u);
+        case 'X': return (sn_u16)(UI_EXT_FONT_BASE + 7u);
+        case 'Y': return (sn_u16)(UI_EXT_FONT_BASE + 8u);
+        case 'Z': return (sn_u16)(UI_EXT_FONT_BASE + 9u);
         case '>': return (sn_u16)(NGHZ1_HUD_VRAM_BASE + 29u);
         case '-': return (sn_u16)(NGHZ1_HUD_VRAM_BASE + 30u);
         default:  return UI_TILE_FILL;
     }
 }
 
-static void draw_box(sn_u8 x0, sn_u8 y0, sn_u8 w, sn_u8 h) {
+static void draw_box(sn_u8 x0, sn_u8 y0, sn_u8 w, sn_u8 h, sn_u8 pal) {
     sn_u8 x;
     sn_u8 y;
     for (y = y0; y < (sn_u8)(y0 + h); ++y) {
         for (x = x0; x < (sn_u8)(x0 + w); ++x) {
-            HW_SCR2_MAP[((sn_u16)y << 5) | (sn_u16)x] = SCR_ENTRY(UI_TILE_FILL, 0u, 0u, 0u);
+            HW_SCR2_MAP[((sn_u16)y << 5) | (sn_u16)x] = SCR_ENTRY(UI_TILE_FILL, pal, 0u, 0u);
         }
     }
 }
 
-static void draw_text(sn_u8 x, sn_u8 y, const char *s) {
+static void draw_text_pal(sn_u8 x, sn_u8 y, const char *s, sn_u8 pal) {
     while (*s && x < 20u) {
         sn_u16 tid = char_to_tile(*s);
-        HW_SCR2_MAP[((sn_u16)y << 5) | (sn_u16)x] = SCR_ENTRY(tid, 0u, 0u, 0u);
+        HW_SCR2_MAP[((sn_u16)y << 5) | (sn_u16)x] = SCR_ENTRY(tid, pal, 0u, 0u);
         x++;
         s++;
     }
+}
+
+static void draw_text(sn_u8 x, sn_u8 y, const char *s) {
+    draw_text_pal(x, y, s, 0u);
+}
+
+static void draw_u16(sn_u8 x, sn_u8 y, sn_u16 val, sn_u8 pal) {
+    char buf[6];
+    sn_u8 i = 0u;
+    sn_u16 d;
+    if (val >= 10000u) { d = val / 10000u; buf[i++] = (char)('0' + d); val = (sn_u16)(val - d * 10000u); }
+    if (i > 0u || val >= 1000u) { d = val / 1000u; buf[i++] = (char)('0' + d); val = (sn_u16)(val - d * 1000u); }
+    if (i > 0u || val >= 100u)  { d = val / 100u;  buf[i++] = (char)('0' + d); val = (sn_u16)(val - d * 100u); }
+    if (i > 0u || val >= 10u)   { d = val / 10u;   buf[i++] = (char)('0' + d); val = (sn_u16)(val - d * 10u); }
+    buf[i++] = (char)('0' + val);
+    buf[i] = '\0';
+    draw_text_pal(x, y, buf, pal);
+}
+
+static sn_u8 count_emeralds(sn_u8 mask) {
+    sn_u8 c = 0u;
+    sn_u8 i;
+    for (i = 0u; i < 7u; ++i) {
+        if (mask & (sn_u8)(1u << i)) c++;
+    }
+    return c;
+}
+
+void ui_overlay_init(void) {
+    s_ext_font_loaded = 0u;
 }
 
 void ui_overlay_clear(void) {
@@ -68,31 +185,96 @@ void ui_overlay_clear(void) {
     }
     HW_SCR2_OFS_X = 0u;
     HW_SCR2_OFS_Y = 0u;
-    HW_SCR_PRIO = 0x00u; /* SCR1 in front, SCR2 blank */
+    HW_SCR_PRIO = 0x00u;
+    s_ext_font_loaded = 0u;
 }
 
-void ui_overlay_draw_pause(sn_u8 cursor, sn_u8 control_swap) {
-    ui_overlay_clear();
-    HW_SCR_PRIO = 0x80u; /* Bring SCR2 in front of SCR1 for crisp Pause box */
-    draw_box(2u, 5u, 16u, 9u);
-    draw_text(7u, 6u, "PAUSED");
-    draw_text(4u, 8u,  (cursor == 0u) ? "> RESUME" : "  RESUME");
-    draw_text(4u, 10u, (cursor == 1u) ? "> RESTART ACT" : "  RESTART ACT");
-    if (control_swap) {
-        draw_text(4u, 12u, (cursor == 2u) ? "> CTRL A-JMP" : "  CTRL A-JMP");
-    } else {
-        draw_text(4u, 12u, (cursor == 2u) ? "> CTRL B-JMP" : "  CTRL B-JMP");
+static void clear_scr2_keep_font(void) {
+    sn_u16 i;
+    for (i = 0u; i < 640u; ++i) {
+        HW_SCR2_MAP[i] = 0u;
     }
+    HW_SCR2_OFS_X = 0u;
+    HW_SCR2_OFS_Y = 0u;
 }
 
-void ui_overlay_draw_act_clear(sn_u16 ring_count, sn_u8 emerald_awarded) {
-    (void)ring_count; /* Live ring count remains crisp on the top-left HUD */
-    ui_overlay_clear();
+void ui_overlay_draw_title(sn_u8 cursor, sn_u8 has_save, sn_u8 control_swap, sn_u8 emeralds_mask) {
+    sn_u8 ec = count_emeralds(emeralds_mask);
+    load_ext_font();
+    clear_scr2_keep_font();
     HW_SCR_PRIO = 0x80u;
-    draw_box(2u, 5u, 16u, 9u);
-    draw_text(5u, 6u, "ACT CLEAR");
-    if (emerald_awarded) {
-        draw_text(4u, 9u, "EMERALD GET");
+
+    /* Top title banner over Option A tropical blue sky */
+    draw_box(1u, 1u, 18u, 4u, 1u);
+    draw_text_pal(3u, 2u, "SONIC DEVANCED", 1u);
+    draw_text_pal(3u, 3u, "NEO GREEN HILL", 0u);
+
+    /* Bottom menu box (rows 5..10 left open for live animated Sonic + Gold Rings) */
+    draw_box(2u, 11u, 16u, 7u, 0u);
+    draw_text(4u, 12u, (cursor == 0u) ? "> NEW GAME" : "  NEW GAME");
+    if (has_save) {
+        draw_text(4u, 13u, (cursor == 1u) ? "> CONTINUE" : "  CONTINUE");
+    } else {
+        draw_text(4u, 13u, (cursor == 1u) ? "> ACT 2 BOSS" : "  ACT 2 BOSS");
     }
-    draw_text(6u, 12u, "PRESS B");
+    if (control_swap) {
+        draw_text(4u, 14u, (cursor == 2u) ? "> CTRL A-JMP" : "  CTRL A-JMP");
+    } else {
+        draw_text(4u, 14u, (cursor == 2u) ? "> CTRL B-JMP" : "  CTRL B-JMP");
+    }
+
+    draw_text_pal(4u, 16u, "EMERALDS:", 2u);
+    draw_u16(14u, 16u, (sn_u16)ec, 2u);
+    draw_text_pal(15u, 16u, "-7", 2u);
+}
+
+void ui_overlay_draw_pause(sn_u8 cursor, sn_u8 control_swap, sn_u8 act_index) {
+    load_ext_font();
+    clear_scr2_keep_font();
+    HW_SCR_PRIO = 0x80u;
+    draw_box(2u, 4u, 16u, 11u, 0u);
+    draw_text_pal(3u, 5u, (act_index == 0u) ? "PAUSED - ACT 1" : "PAUSED - ACT 2", 1u);
+    draw_text(4u, 7u,  (cursor == 0u) ? "> RESUME" : "  RESUME");
+    draw_text(4u, 9u,  (cursor == 1u) ? "> RESTART ACT" : "  RESTART ACT");
+    if (control_swap) {
+        draw_text(4u, 11u, (cursor == 2u) ? "> CTRL A-JMP" : "  CTRL A-JMP");
+    } else {
+        draw_text(4u, 11u, (cursor == 2u) ? "> CTRL B-JMP" : "  CTRL B-JMP");
+    }
+    draw_text(4u, 13u, (cursor == 3u) ? "> TITLE" : "  TITLE");
+}
+
+void ui_overlay_draw_act_clear(sn_u8 act_index, sn_u16 ring_count, sn_u16 timer_secs, sn_u8 emerald_awarded) {
+    sn_u16 time_bonus = 500u;
+    sn_u16 ring_bonus = (sn_u16)(ring_count * 10u);
+
+    if (timer_secs < 45u)      time_bonus = 5000u;
+    else if (timer_secs < 60u) time_bonus = 3000u;
+    else if (timer_secs < 90u) time_bonus = 2000u;
+    else if (timer_secs < 120u) time_bonus = 1000u;
+
+    load_ext_font();
+    clear_scr2_keep_font();
+    HW_SCR_PRIO = 0x80u;
+
+    draw_box(1u, 3u, 18u, 13u, 0u);
+    if (act_index == 0u) {
+        draw_text_pal(4u, 4u, "ACT 1 CLEAR", 1u);
+    } else {
+        draw_text_pal(4u, 4u, "ZONE 1 CLEAR", 1u);
+    }
+
+    draw_text(3u, 7u, "TIME:");
+    draw_u16(10u, 7u, time_bonus, 0u);
+
+    draw_text(3u, 9u, "RING:");
+    draw_u16(10u, 9u, ring_bonus, 0u);
+
+    if (emerald_awarded) {
+        draw_text_pal(3u, 11u, "CHAOS EMERALD", 2u);
+    } else {
+        draw_text(3u, 11u, "50 RING:EMRLD");
+    }
+
+    draw_text_pal(5u, 14u, (act_index == 0u) ? "B: NEXT ACT" : "B: TITLE", 1u);
 }

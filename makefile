@@ -5,13 +5,21 @@ OBJ_DIR = build/obj
 
 OBJS = \
     $(OBJ_DIR)/src/main.rel \
+    $(OBJ_DIR)/src/audio/sn_sfx.rel \
     $(OBJ_DIR)/src/core/sn_math.rel \
     $(OBJ_DIR)/src/core/sn_terrain.rel \
+    $(OBJ_DIR)/src/core/sn_act.rel \
     $(OBJ_DIR)/src/core/sn_player.rel \
     $(OBJ_DIR)/src/core/sn_entities.rel \
+    $(OBJ_DIR)/src/core/sn_boss_z1.rel \
     $(OBJ_DIR)/src/ngpc/k2ge_stream.rel \
     $(OBJ_DIR)/src/ngpc/spr_render.rel \
     $(OBJ_DIR)/src/ngpc/ui_overlay.rel \
     $(OBJ_DIR)/build/gen_assets/nghz_act1_coll.rel \
     $(OBJ_DIR)/build/gen_assets/nghz_act1_gfx.rel \
-    $(OBJ_DIR)/build/gen_assets/nghz_act1_entities.rel
+    $(OBJ_DIR)/build/gen_assets/nghz_act1_entities.rel \
+    $(OBJ_DIR)/build/gen_assets/nghz_act2_coll.rel \
+    $(OBJ_DIR)/build/gen_assets/nghz_act2_gfx.rel \
+    $(OBJ_DIR)/build/gen_assets/nghz_act2_entities.rel \
+    $(OBJ_DIR)/src/ngpc/ngpc_save.rel \
+    $(OBJ_DIR)/src/ngpc/ngpc_flash_asm.rel
