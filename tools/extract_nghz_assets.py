@@ -1506,6 +1506,11 @@ def main() -> int:
         ("water_arch1",   473, 0, 1,  5, "bottom", 32, 32),  # 53: SA1_ANIM_WATER_BRIDGE_SPLASH f1
         ("shrub_leaf",    467, 0, 1, 13, "center", 24, 24),  # 54: SA1_ANIM_SHRUBBERY leaves (IA 30)
         ("proj_claw",     410, 0, 0,  8, "center",  0,  0),  # 55: SA1_ANIM_GAMIGAMI_PROJ
+        ("eggmobile",     693, 0, 0, 10, "bottom", 32, 26),  # 56: SA1_ANIM_EGGMOBILE (Boss 1 intro & escape)
+        ("eggman_shock",  694, 2, 0, 11, "bottom", 24, 18),  # 57: SA1_ANIM_EGGMAN startled/laughing
+        ("capsule",       575, 0, 0, 10, "bottom", 36, 32),  # 58: SA1_ANIM_BOSS_CAPSULE_LARGE closed
+        ("capsule_open",  575, 2, 0, 10, "bottom", 36, 32),  # 59: SA1_ANIM_BOSS_CAPSULE_LARGE popped open
+        ("capsule_btn",   576, 0, 0, 10, "bottom", 16, 10),  # 60: SA1_ANIM_BOSS_CAPSULE_SWITCH top button
     ]
     for oname, aid, var, fi, pal_slot, anchor, dw, dh in z1_level_specs:
         ogrid, opal16 = decode_sonicn_oam_sprite(app, app_code_off, chr4, aid, var, fi)
@@ -1775,6 +1780,11 @@ extern const sn_u16 g_nghz1_ring_spawn_y[{len(ring_y_u16)}];
 #define OBJ_SPR_WATER_ARCH1     53u
 #define OBJ_SPR_SHRUB_LEAF      54u
 #define OBJ_SPR_PROJ_CLAW       55u
+#define OBJ_SPR_EGGMOBILE       56u
+#define OBJ_SPR_EGGMAN_SHOCK    57u
+#define OBJ_SPR_CAPSULE         58u
+#define OBJ_SPR_CAPSULE_OPEN    59u
+#define OBJ_SPR_CAPSULE_BTN     60u
 
 extern const sn_u16 g_nghz1_ia_x[{len(ia_x_u16)}];
 extern const sn_u16 g_nghz1_ia_y[{len(ia_y_u16)}];

@@ -54,6 +54,8 @@ static SnSaveData      g_save;
 static const SnActDesc *g_cur_act;
 static sn_u8           g_state;
 static sn_u8           g_act_idx;
+static sn_u8           g_clear_started;
+static sn_u8           g_clear_delay;
 
 /* --------------------------------------------------------------------------
  * BIOS calls
@@ -111,6 +113,8 @@ static void start_act_at(sn_u8 act_index, sn_s16 spawn_x, sn_s16 spawn_y, sn_u16
     g_act_idx = (act_index < SN_ACT_COUNT) ? act_index : 0u;
     g_cur_act = sn_act_get(g_act_idx);
     g_state = STATE_PLAYING;
+    g_clear_started = 0u;
+    g_clear_delay = 0u;
 
     g_terrain.map = g_cur_act->coll_map;
     sn_div12_caches_clear(&g_terrain);
@@ -147,8 +151,8 @@ static void start_act(sn_u8 act_index)
 
 static void start_boss_z1(void)
 {
-    /* Direct boss arena approach on Act 2 suspension bridge with 50 rings */
-    start_act_at(SN_ACT_NGHZ_2, 10520, 730, 50u);
+    /* Approach suspension bridge right in front of Eggman's hovering Egg Mobile chase intro */
+    start_act_at(SN_ACT_NGHZ_2, 10432, 730, 50u);
 }
 
 static void save_progress_on_clear(void)
@@ -351,7 +355,7 @@ void main(void)
         }
 
         /* ---- PAUSE TRIGGER ---- */
-        if (pressed & PAD_OPTION) {
+        if ((pressed & PAD_OPTION) && !g_clear_started) {
             g_state = STATE_PAUSED;
             menu_cursor = 0u;
             sn_bgm_pause(1u);
@@ -376,17 +380,24 @@ void main(void)
         anim_tick++;
 
         if (g_player.act_cleared) {
-            g_state = STATE_ACT_CLEAR;
-            clear_lock = 30u;
-            sn_bgm_play((g_act_idx == SN_ACT_NGHZ_1) ? SN_BGM_ACT_CLEAR : SN_BGM_BOSS_CLEAR);
-            save_progress_on_clear();
-            wait_vblank();
-            spr_render_hide_gameplay();
-            ui_overlay_draw_act_clear(
-                g_act_idx, g_player.ring_count, g_player.timer_secs, g_player.emerald_awarded
-            );
-            sn_sfx_update();
-            continue;
+            if (!g_clear_started) {
+                g_clear_started = 1u;
+                g_clear_delay = g_cur_act->has_boss ? 110u : 135u;
+                sn_bgm_play((g_act_idx == SN_ACT_NGHZ_1) ? SN_BGM_ACT_CLEAR : SN_BGM_BOSS_CLEAR);
+            } else if (g_clear_delay > 0u) {
+                g_clear_delay--;
+            } else {
+                g_state = STATE_ACT_CLEAR;
+                clear_lock = 30u;
+                save_progress_on_clear();
+                wait_vblank();
+                spr_render_hide_gameplay();
+                ui_overlay_draw_act_clear(
+                    g_act_idx, g_player.ring_count, g_player.timer_secs, g_player.emerald_awarded
+                );
+                sn_sfx_update();
+                continue;
+            }
         }
 
         /* Commit all K2GE sprite/OAM, tilemap, tile cache, scroll, and Z80 audio writes in VBlank */

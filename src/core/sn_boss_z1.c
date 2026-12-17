@@ -17,9 +17,11 @@ void sn_boss_z1_init(SnBossZ1 *b, const SnActDesc *act) {
     b->invuln = 0u;
     b->timer = 0u;
     b->facing_left = 1u;
+    b->anim_tick = 0u;
     if (act && act->has_boss) {
-        b->x = act->boss_spawn_x;
-        b->y = act->boss_floor_y - 64;
+        /* Start Eggman hovering in his Egg Mobile at the retail EN[23] intro trigger (x=10544) */
+        b->x = act->boss_trigger_x;
+        b->y = (sn_s16)(act->boss_floor_y - 42);
         b->ham_x = b->x - 10;
         b->ham_y = b->y - 44;
     } else {
@@ -75,26 +77,74 @@ void sn_boss_z1_step(SnBossZ1 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
         return;
     }
 
+    b->anim_tick++;
     px = (sn_s16)(p->qWorldX >> 8);
     py = (sn_s16)(p->qWorldY >> 8);
     min_bx = (sn_s16)(act->boss_cam_x + 48);
     max_bx = (sn_s16)(act->boss_cam_x + SN_VIEW_W - 44);
 
+    /* Phase 1: Retail Eggman flying/fleeing chase intro along the Act 2 suspension bridge */
     if (b->state == SN_BOSS_IDLE) {
-        if (px >= act->boss_trigger_x) {
-            b->state = SN_BOSS_INTRO;
-            b->x = act->boss_spawn_x;
-            b->y = act->boss_floor_y - 64;
-            b->timer = 30u;
+        sn_s16 bob = (sn_s16)((b->anim_tick & 16u) ? -2 : 2);
+        /* Draw Eggman hovering in his Egg Mobile as soon as he scrolls into view */
+        if (b->x >= p->cam_x - 32 && b->x <= p->cam_x + SN_VIEW_W + 32) {
+            sn_entities_add_draw(w, b->x, (sn_s16)(b->y + bob), OBJ_SPR_EGGMOBILE, 0u);
+            sn_entities_add_draw(w, b->x, (sn_s16)(b->y + bob - 18), OBJ_SPR_BOSS_EGGMAN, 0u);
+        }
+        if (px >= (sn_s16)(act->boss_trigger_x - 96)) {
+            b->state = SN_BOSS_CHASE_SHOCK;
+            b->timer = 32u;
             b->facing_left = 1u;
-            update_hammer_pos(b);
             sn_bgm_play(SN_BGM_BOSS_1);
         }
         return;
     }
 
+    if (b->state == SN_BOSS_CHASE_SHOCK) {
+        sn_s16 bob = (sn_s16)((b->anim_tick & 8u) ? -1 : 1);
+        sn_entities_add_draw(w, b->x, (sn_s16)(b->y + bob), OBJ_SPR_EGGMOBILE, 0u);
+        sn_entities_add_draw(w, b->x, (sn_s16)(b->y + bob - 18), OBJ_SPR_EGGMAN_SHOCK, 0u);
+        if (b->timer > 0u) {
+            b->timer--;
+        } else {
+            b->state = SN_BOSS_CHASE_FLEE;
+            b->facing_left = 0u;
+        }
+        return;
+    }
+
+    if (b->state == SN_BOSS_CHASE_FLEE) {
+        sn_s16 bob = (sn_s16)((b->anim_tick & 8u) ? -2 : 2);
+        sn_s16 target_x = (sn_s16)(act->boss_spawn_x + 64);
+        if (b->x < target_x) {
+            /* Stay slightly ahead of Sonic as he chases Eggman down the suspension bridge */
+            sn_s16 min_lead = (sn_s16)(px + 48);
+            b->x = (sn_s16)(b->x + 4);
+            if (b->x < min_lead) {
+                b->x = min_lead;
+            }
+            if (b->x > target_x) {
+                b->x = target_x;
+            }
+        }
+        if (b->x >= p->cam_x - 32 && b->x <= p->cam_x + SN_VIEW_W + 32) {
+            sn_entities_add_draw(w, b->x, (sn_s16)(b->y + bob), OBJ_SPR_EGGMOBILE, 1u);
+            sn_entities_add_draw(w, b->x, (sn_s16)(b->y + bob - 18), OBJ_SPR_BOSS_EGGMAN, 1u);
+        }
+        /* Once Eggman clears the right side AND Sonic reaches the arena, drop Egg Hammer Tank II */
+        if (b->x >= target_x && px >= (sn_s16)(act->boss_cam_x - 16)) {
+            b->state = SN_BOSS_INTRO;
+            b->x = act->boss_spawn_x;
+            b->y = (sn_s16)(act->boss_floor_y - 64);
+            b->timer = 28u;
+            b->facing_left = 1u;
+            update_hammer_pos(b);
+        }
+        return;
+    }
+
     /* If Sonic died and respawned back at a checkpoint before the arena, reset the boss cleanly */
-    if (b->state < SN_BOSS_EXPLODE && !p->cam_lock_active && px < (sn_s16)(act->boss_trigger_x - 64)) {
+    if (b->state < SN_BOSS_EXPLODE && !p->cam_lock_active && px < (sn_s16)(act->boss_trigger_x - 128)) {
         sn_boss_z1_init(b, act);
         sn_bgm_play(SN_BGM_NGHZ_2);
         return;
@@ -191,19 +241,91 @@ void sn_boss_z1_step(SnBossZ1 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
                 }
                 b->timer--;
             } else {
-                b->state = SN_BOSS_DONE;
-                if (!p->act_cleared) {
-                    p->act_cleared = 1u;
-                    if (p->ring_count >= 50u) {
-                        p->emerald_awarded = 1u;
-                        p->emeralds_mask |= act->emerald_bit;
-                        sn_sfx_play(SN_SFX_EMERALD);
-                    } else {
-                        sn_sfx_play(SN_SFX_GOAL_CLEAR);
+                /* Retail Post-Boss Egg Mobile escape -> Boss Capsule drop! */
+                b->state = SN_BOSS_ESCAPE;
+                b->timer = 72u;
+                b->y = (sn_s16)(act->boss_floor_y - 24);
+                b->facing_left = 1u;
+            }
+            break;
+
+        case SN_BOSS_ESCAPE:
+            if (b->timer > 48u) {
+                b->y = (sn_s16)(b->y - 2);
+                b->facing_left = 1u;
+            } else {
+                b->facing_left = 0u;
+                b->x = (sn_s16)(b->x + 3);
+            }
+            if (b->x <= p->cam_x + SN_VIEW_W + 40) {
+                hflip = b->facing_left ? 0u : 1u;
+                sn_entities_add_draw(w, b->x, b->y, OBJ_SPR_EGGMOBILE, hflip);
+                sn_entities_add_draw(w, b->x, (sn_s16)(b->y - 18), OBJ_SPR_EGGMAN_SHOCK, hflip);
+            }
+            if (b->timer > 0u) {
+                b->timer--;
+            } else {
+                b->state = SN_BOSS_CAPSULE_DROP;
+                b->x = (sn_s16)(act->boss_cam_x + 92);
+                b->y = (sn_s16)(act->boss_floor_y - 112);
+            }
+            return;
+
+        case SN_BOSS_CAPSULE_DROP:
+            b->y = (sn_s16)(b->y + 4);
+            if (b->y >= act->boss_floor_y) {
+                b->y = act->boss_floor_y;
+                b->state = SN_BOSS_CAPSULE_WAIT;
+                sn_sfx_play(SN_SFX_BOSS_SLAM);
+            }
+            sn_entities_add_draw(w, b->x, b->y, OBJ_SPR_CAPSULE, 0u);
+            sn_entities_add_draw(w, b->x, (sn_s16)(b->y - 31), OBJ_SPR_CAPSULE_BTN, 0u);
+            return;
+
+        case SN_BOSS_CAPSULE_WAIT:
+            sn_entities_add_draw(w, b->x, b->y, OBJ_SPR_CAPSULE, 0u);
+            sn_entities_add_draw(w, b->x, (sn_s16)(b->y - 31), OBJ_SPR_CAPSULE_BTN, 0u);
+            dx = (sn_s16)(px - b->x);
+            dy = (sn_s16)(py - b->y);
+            if (dx >= -24 && dx <= 24 && dy >= -54 && dy <= 4) {
+                if ((dy <= -20 && (!p->in_air || p->qSpeedAirY >= 0)) || sn_player_is_attacking(p)) {
+                    b->state = SN_BOSS_CAPSULE_OPEN;
+                    b->timer = 110u;
+                    p->in_air = 1u;
+                    p->qSpeedAirY = -0x0380;
+                    p->qSpeedAirX = (px < b->x) ? -0x0180 : 0x0180;
+                    p->jumping = 0u;
+                    p->rolling = 0u;
+                    sn_entities_spawn_particle(w, b->x, (sn_s16)(b->y - 24), OBJ_SPR_EXPLOSION, 16u);
+                    sn_entities_spawn_particle(w, (sn_s16)(b->x - 14), (sn_s16)(b->y - 18), OBJ_SPR_EXPLOSION, 16u);
+                    sn_entities_spawn_particle(w, (sn_s16)(b->x + 14), (sn_s16)(b->y - 18), OBJ_SPR_EXPLOSION, 16u);
+                    sn_sfx_play(SN_SFX_BOSS_EXPLODE);
+                    if (!p->act_cleared) {
+                        p->act_cleared = 1u;
+                        if (p->ring_count >= 50u) {
+                            p->emerald_awarded = 1u;
+                            p->emeralds_mask |= act->emerald_bit;
+                            sn_sfx_play(SN_SFX_EMERALD);
+                        } else {
+                            sn_sfx_play(SN_SFX_GOAL_CLEAR);
+                        }
                     }
                 }
             }
-            break;
+            return;
+
+        case SN_BOSS_CAPSULE_OPEN:
+            sn_entities_add_draw(w, b->x, b->y, OBJ_SPR_CAPSULE_OPEN, 0u);
+            if (b->timer > 70u && (b->timer & 7u) == 0u) {
+                sn_s16 sx_off = (sn_s16)((b->timer & 8u) ? -14 : 14);
+                sn_entities_spawn_particle(w, (sn_s16)(b->x + sx_off), (sn_s16)(b->y - 26), OBJ_SPR_SHIELD, 12u);
+            }
+            if (b->timer > 0u) {
+                b->timer--;
+            } else {
+                b->state = SN_BOSS_DONE;
+            }
+            return;
 
         default:
             break;
