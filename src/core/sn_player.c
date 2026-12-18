@@ -485,8 +485,11 @@ static void update_animation(SnPlayerState *p) {
         return;
     }
 
-    /* 360-degree loop vertical walls (modes 1 and 3): dedicated 90-degree wall-run cycle */
-    if (p->ground_mode == 1u || p->ground_mode == 3u) {
+    /* 360-degree loop vertical walls (>= ~67.5 deg): dedicated 90-degree wall-run cycle.
+     * Keep 45-66 deg slopes (0x21..0x2F and 0xD1..0xDF) in upright run/peelout so hills
+     * like Casino Paradise Act 1 never strobe between upright and 90-degree wall-run sprites. */
+    if ((p->ground_mode == 1u && p->rotation >= 0x30u && p->rotation < 0x60u) ||
+        (p->ground_mode == 3u && p->rotation >= 0xA0u && p->rotation <= 0xD0u)) {
         p->anim_accum = (sn_u16)(p->anim_accum + 0x0060u + (abs_spd >> 3));
         p->anim_frame = (sn_u8)(SN_FRAME_WALL_RUN0 + ((p->anim_accum >> 8) & 3u));
         return;
@@ -1343,7 +1346,9 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
                 box.offY = PHYS_OFF_X;
                 dist = sn_player_probe_right(tctx, &box, 0, rot, (sn_s32 *)0);
                 if (dist <= 14 && dist >= -14) {
-                    if (rot[0] == 0u) rot[0] = 0xC0u;
+                    if (rot[0] == 0u) {
+                        rot[0] = (p->rotation >= 0xD1u && p->rotation <= 0xDFu) ? p->rotation : 0xC0u;
+                    }
                     p->qWorldX += SN_Q(dist);
                     p->rotation = rot[0];
                     p->ground_mode = rot_to_mode(rot[0]);
@@ -1387,7 +1392,9 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
                 box.offY = PHYS_OFF_X;
                 dist = sn_player_probe_left(tctx, &box, 0, rot, (sn_s32 *)0);
                 if (dist <= 14 && dist >= -14) {
-                    if (rot[0] == 0u) rot[0] = 0x40u;
+                    if (rot[0] == 0u) {
+                        rot[0] = (p->rotation >= 0x21u && p->rotation <= 0x2Fu) ? p->rotation : 0x40u;
+                    }
                     p->qWorldX -= SN_Q(dist);
                     p->rotation = rot[0];
                     p->ground_mode = rot_to_mode(rot[0]);
@@ -1401,7 +1408,9 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
                 box.offY = PHYS_OFF_X;
                 dist = sn_player_probe_right(tctx, &box, 0, rot, (sn_s32 *)0);
                 if (dist <= 14 && dist >= -14) {
-                    if (rot[0] == 0u) rot[0] = 0xC0u;
+                    if (rot[0] == 0u) {
+                        rot[0] = (p->rotation >= 0xD1u && p->rotation <= 0xDFu) ? p->rotation : 0xC0u;
+                    }
                     p->qWorldX += SN_Q(dist);
                     p->rotation = rot[0];
                     p->ground_mode = rot_to_mode(rot[0]);
@@ -1443,7 +1452,9 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
                 box.offY = PHYS_OFF_X;
                 dist = sn_player_probe_left(tctx, &box, 0, rot, (sn_s32 *)0);
                 if (dist <= 14 && dist >= -14) {
-                    if (rot[0] == 0u) rot[0] = 0x40u;
+                    if (rot[0] == 0u) {
+                        rot[0] = (p->rotation >= 0x21u && p->rotation <= 0x2Fu) ? p->rotation : 0x40u;
+                    }
                     p->qWorldX -= SN_Q(dist);
                     p->rotation = rot[0];
                     p->ground_mode = rot_to_mode(rot[0]);

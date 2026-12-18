@@ -451,10 +451,12 @@ void spr_render_frame(const SnPlayerState *p, const SnEntityWorld *world, const 
         sx_base = sonic_wx - cam_x;
         sy_base = sonic_wy - cam_y;
 
-        if (!p->in_air && !p->rolling && p->ground_mode == 3u) {
+        if (!p->in_air && !p->rolling && p->ground_mode == 3u &&
+            p->rotation >= 0xA0u && p->rotation <= 0xD0u) {
             hf = 0u;
             vf = (p->qSpeedGround < 0) ? 1u : 0u;
-        } else if (!p->in_air && !p->rolling && p->ground_mode == 1u) {
+        } else if (!p->in_air && !p->rolling && p->ground_mode == 1u &&
+                   p->rotation >= 0x30u && p->rotation < 0x60u) {
             hf = 1u;
             vf = (p->qSpeedGround >= 0) ? 1u : 0u;
         } else if (!p->in_air && !p->rolling && p->ground_mode == 2u) {
