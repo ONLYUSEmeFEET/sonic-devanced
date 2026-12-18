@@ -566,9 +566,13 @@ static sn_s16 spindash_release_speed(sn_s16 charge, sn_u8 has_shoes) {
 
 /* Exact retail SonicN 0x100B94EC (normal) and 0x100B95A0 (rolling asymmetric downhill/uphill) slope gravity */
 static void apply_slope_gravity(SnPlayerState *p, sn_u8 pad_held) {
-    sn_u8 r = (sn_u8)(p->rotation + 0x60u);
-    sn_s32 sin_r;
-    sn_s32 slope_acc;
+    sn_u8 r;
+    sn_s16 sin_r;
+    sn_s16 slope_acc;
+    if (p->rotation == 0u) {
+        return;
+    }
+    r = (sn_u8)(p->rotation + 0x60u);
     if (r >= 0xC0u) {
         return; /* ceiling quadrant 0x60..0x9F */
     }
@@ -577,16 +581,16 @@ static void apply_slope_gravity(SnPlayerState *p, sn_u8 pad_held) {
     }
     sin_r = SN_SIN_24_8(p->rotation);
     if (p->rolling) {
-        sn_s32 raw = sin_r * 60;
-        sn_s32 down = raw >> 8;
-        sn_s32 up = raw >> 10;
+        sn_s16 raw = (sn_s16)(sin_r * 60);
+        sn_s16 down = (sn_s16)(raw >> 8);
+        sn_s16 up = (sn_s16)(raw >> 10);
         if (p->qSpeedGround < 0) {
             slope_acc = (down >= 0) ? up : down;
         } else {
             slope_acc = (down <= 0) ? up : down;
         }
     } else {
-        slope_acc = (sin_r * 3) >> 5;
+        slope_acc = (sn_s16)((sin_r * 3) >> 5);
         /* Prevent mild walkable uphill slopes (0xE8..0xFF / 0x01..0x18) from stalling active walking */
         if ((pad_held & SN_IN_RIGHT) && p->rotation >= 0xE8u && p->qSpeedGround >= 0 && slope_acc < -4) {
             slope_acc = -4;
@@ -594,7 +598,7 @@ static void apply_slope_gravity(SnPlayerState *p, sn_u8 pad_held) {
             slope_acc = 4;
         }
     }
-    p->qSpeedGround = clamp_s16((sn_s32)p->qSpeedGround + slope_acc, -PHYS_MAX_SPEED, PHYS_MAX_SPEED);
+    p->qSpeedGround = clamp_s16((sn_s32)p->qSpeedGround + (sn_s32)slope_acc, -PHYS_MAX_SPEED, PHYS_MAX_SPEED);
 }
 
 /* Exact retail SonicN player_sonic.c 3-stage ground A combo:
@@ -701,7 +705,7 @@ static void resolve_wall_collision(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 p
     sn_u8  rot[1];
     sn_s32 dist;
 
-    if (!p->in_air && (p->ground_mode != 0u || (p->rotation > 0x08u && p->rotation < 0xF8u))) {
+    if (!p->in_air && (p->qSpeedAirX == 0 || p->ground_mode != 0u || (p->rotation > 0x08u && p->rotation < 0xF8u))) {
         return;
     }
 
@@ -765,8 +769,8 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
     sn_s16 top_spd;
     sn_s16 accel;
     sn_s32 dist;
-    sn_s32 sin_r;
-    sn_s32 cos_r;
+    sn_s16 sin_r;
+    sn_s16 cos_r;
     sn_s32 min_x;
     sn_s32 max_x;
     sn_s32 max_y;
@@ -996,10 +1000,15 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
 
                     /* Jump takeoff along surface normal (B button by default) */
                     if (!p->in_air && (pad_pressed & jump_mask)) {
-                        cos_r = SN_COS_24_8(p->rotation);
-                        sin_r = SN_SIN_24_8(p->rotation);
-                        p->qSpeedAirX = (sn_s16)((((sn_s32)p->qSpeedGround * cos_r) >> 8) - ((PHYS_JUMP_SPEED * sin_r) >> 8));
-                        p->qSpeedAirY = (sn_s16)((((sn_s32)p->qSpeedGround * sin_r) >> 8) + ((PHYS_JUMP_SPEED * cos_r) >> 8));
+                        if (p->rotation == 0u) {
+                            p->qSpeedAirX = p->qSpeedGround;
+                            p->qSpeedAirY = PHYS_JUMP_SPEED;
+                        } else {
+                            cos_r = SN_COS_24_8(p->rotation);
+                            sin_r = SN_SIN_24_8(p->rotation);
+                            p->qSpeedAirX = (sn_s16)(SN_MUL_S16_SHR8(p->qSpeedGround, cos_r) - SN_MUL_S16_SHR8(PHYS_JUMP_SPEED, sin_r));
+                            p->qSpeedAirY = (sn_s16)(SN_MUL_S16_SHR8(p->qSpeedGround, sin_r) + SN_MUL_S16_SHR8(PHYS_JUMP_SPEED, cos_r));
+                        }
                         p->in_air = 1u;
                         p->jumping = 1u;
                         p->spring_state = 0u;
@@ -1019,10 +1028,15 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
         }
 
         if (!p->in_air) {
-            cos_r = SN_COS_24_8(p->rotation);
-            sin_r = SN_SIN_24_8(p->rotation);
-            p->qSpeedAirX = (sn_s16)(((sn_s32)p->qSpeedGround * cos_r) >> 8);
-            p->qSpeedAirY = (sn_s16)(((sn_s32)p->qSpeedGround * sin_r) >> 8);
+            if (p->rotation == 0u) {
+                p->qSpeedAirX = p->qSpeedGround;
+                p->qSpeedAirY = 0;
+            } else {
+                cos_r = SN_COS_24_8(p->rotation);
+                sin_r = SN_SIN_24_8(p->rotation);
+                p->qSpeedAirX = SN_MUL_S16_SHR8(p->qSpeedGround, cos_r);
+                p->qSpeedAirY = SN_MUL_S16_SHR8(p->qSpeedGround, sin_r);
+            }
             p->qWorldX += (sn_s32)p->qSpeedAirX;
             p->qWorldY += (sn_s32)p->qSpeedAirY;
         }
@@ -1185,12 +1199,12 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
                 } else if (p->ground_mode != 0u) {
                     sin_r = SN_SIN_24_8(rot[0]);
                     cos_r = SN_COS_24_8(rot[0]);
-                    p->qSpeedGround = (sn_s16)(((sn_s32)p->qSpeedAirY * sin_r) >> 8);
+                    p->qSpeedGround = SN_MUL_S16_SHR8(p->qSpeedAirY, sin_r);
                     /* Ensure Sonic slides cleanly down a steep curve (>= PHYS_LOOP_MIN_SPD) without oscillating */
                     if (p->qSpeedGround > -PHYS_LOOP_MIN_SPD && p->qSpeedGround < PHYS_LOOP_MIN_SPD) {
                         p->qSpeedGround = (sin_r < 0) ? (sn_s16)(-PHYS_LOOP_MIN_SPD) : PHYS_LOOP_MIN_SPD;
                     }
-                    p->qSpeedAirX = (sn_s16)(((sn_s32)p->qSpeedGround * cos_r) >> 8);
+                    p->qSpeedAirX = SN_MUL_S16_SHR8(p->qSpeedGround, cos_r);
                 } else {
                     p->qSpeedGround = p->qSpeedAirX;
                 }
@@ -1463,8 +1477,8 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
         }
     }
 
-    /* ---- EDGE BALANCE CHECK (stationary on flat horizontal ledge overhanging air) ---- */
-    if (!p->in_air && p->ground_mode == 0u && !p->on_platform && !p->crouching &&
+    /* ---- EDGE BALANCE CHECK (probe once on stop; idle_timer stays 0 while balancing) ---- */
+    if (!p->in_air && p->idle_timer <= 1u && p->ground_mode == 0u && !p->on_platform && !p->crouching &&
         !p->looking_up && !p->rolling && !p->spindashing && !p->pushing &&
         p->attack_kind == SN_ATK_NONE &&
         p->qSpeedGround > -0x0028 && p->qSpeedGround < 0x0028 &&

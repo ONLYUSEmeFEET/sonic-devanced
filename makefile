@@ -38,4 +38,5 @@ OBJS = \
     $(OBJ_DIR)/build/gen_assets/z80_stereo_drv.rel \
     $(OBJ_DIR)/build/gen_assets/zone1_audio_bank.rel \
     $(OBJ_DIR)/src/ngpc/ngpc_save.rel \
-    $(OBJ_DIR)/src/ngpc/ngpc_flash_asm.rel
+    $(OBJ_DIR)/src/ngpc/ngpc_flash_asm.rel \
+    $(OBJ_DIR)/src/ngpc/ngpc_fast_asm.rel

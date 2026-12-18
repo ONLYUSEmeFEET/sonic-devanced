@@ -23,8 +23,15 @@ extern const sn_s16 g_sn_sine_table[SN_SINE_TABLE_LEN];
 
 #define SN_SIN(a10)     (g_sn_sine_table[(sn_u16)(a10) & 0x3FFu])
 #define SN_COS(a10)     (g_sn_sine_table[((sn_u16)(a10) & 0x3FFu) + 256u])
-#define SN_SIN_24_8(a8) ((sn_s32)g_sn_sine_table[((sn_u16)(a8) & 0xFFu) << 2] >> 6)
-#define SN_COS_24_8(a8) ((sn_s32)g_sn_sine_table[(((sn_u16)(a8) & 0xFFu) << 2) + 256u] >> 6)
+#define SN_SIN_24_8(a8) ((sn_s16)(g_sn_sine_table[((sn_u16)(a8) & 0xFFu) << 2] >> 6))
+#define SN_COS_24_8(a8) ((sn_s16)(g_sn_sine_table[(((sn_u16)(a8) & 0xFFu) << 2) + 256u] >> 6))
+
+#if defined(__GNUC__) || defined(_MSC_VER) || defined(SN_HOST_BUILD)
+#define SN_MUL_S16_SHR8(a, b) ((sn_s16)(((sn_s32)(sn_s16)(a) * (sn_s32)(sn_s16)(b)) >> 8))
+#else
+sn_s16 sn_mul_s16_shr8(sn_s16 a, sn_s16 b);
+#define SN_MUL_S16_SHR8(a, b) sn_mul_s16_shr8((sn_s16)(a), (sn_s16)(b))
+#endif
 
 #ifdef __cplusplus
 }

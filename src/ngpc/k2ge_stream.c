@@ -4,234 +4,234 @@
 #include "../../build/gen_assets/nghz_act1_gfx.h"
 
 /*
- * High-throughput multi-act K2GE FG tile cache (~3.5 KiB RAM):
- *   - Zero 32-bit C9H_divls / C9H_mulls in scroll loops (O(1) div12 LUT + shift-add *144)
- *   - 32-bit u32 VRAM tile uploads (4 longwords per 8x8 2bpp tile)
- *   - Eager off-screen column/row release so s_slot_ref only pins <= 118 live tiles
- *     out of 383 slots (eviction hits a free slot in 1-2 iterations).
+ * High-throughput multi-act K2GE FG tile streamer (~4.1 KiB RAM):
+ *   - Non-static cache tables shared with src/ngpc/ngpc_fast_asm.asm
+ *   - Per-metatile span dispatch: 1 C lookup per 12 tiles, inner loop in TLCS-900/H ASM
+ *   - O(1) free-slot stack with clock-hand fallback (zero eviction scans)
+ *   - Fixed 32-bit VRAM tile upload (separate u16* -> u32* cast avoids ngpcraft scale bug)
  */
 #define SN_MAX_ACT_ROM_TILES 1024u
+#define SN_FG_SLOT_END       (NGHZ1_FG_CACHE_BASE + NGHZ1_FG_CACHE_SIZE)
+
+extern void ngpc_k2ge_release_col(sn_u16 map_x, sn_u16 map_y, sn_u16 rows);
+extern void ngpc_k2ge_release_row(sn_u16 map_x, sn_u16 map_y, sn_u16 cols);
+extern void ngpc_k2ge_draw_col_span(sn_u16 map_x, sn_u16 map_y,
+                                    const sn_u16 *mt_tid, const sn_u8 *mt_pal,
+                                    sn_u16 count);
+extern void ngpc_k2ge_draw_row_span(sn_u16 map_x, sn_u16 map_y,
+                                    const sn_u16 *mt_tid, const sn_u8 *mt_pal,
+                                    sn_u16 count);
 
 static const SnActDesc *s_act;
-static sn_u16 s_rom_to_vram[SN_MAX_ACT_ROM_TILES];
-static sn_u16 s_slot_rom[NGHZ1_FG_CACHE_BASE + NGHZ1_FG_CACHE_SIZE];
-static sn_u16 s_slot_ref[NGHZ1_FG_CACHE_BASE + NGHZ1_FG_CACHE_SIZE];
-static sn_u16 s_clock_hand;
+sn_u16 g_k2ge_rom_to_vram[SN_MAX_ACT_ROM_TILES];
+sn_u16 g_k2ge_slot_ref[SN_FG_SLOT_END];
+sn_u16 g_k2ge_free_slots[NGHZ1_FG_CACHE_SIZE];
+sn_u16 g_k2ge_free_top;
 
+static sn_u16 s_slot_rom[SN_FG_SLOT_END];
+static sn_u16 s_clock_hand;
 static sn_s16 s_prev_tx;
 static sn_s16 s_prev_ty;
 
-static void release_map_cell(sn_u16 cell) {
-    sn_u16 old_slot = HW_SCR1_MAP[cell] & 0x01FFu;
-    if (old_slot != 0u && old_slot < (sn_u16)(NGHZ1_FG_CACHE_BASE + NGHZ1_FG_CACHE_SIZE) && s_slot_ref[old_slot] > 0u) {
-        s_slot_ref[old_slot]--;
-    }
-    HW_SCR1_MAP[cell] = 0u;
-}
-
-static void release_column(sn_s16 tx, sn_s16 ty0, sn_s16 rows) {
-    sn_s16 r;
-    sn_u16 map_x = (sn_u16)tx & 31u;
-    for (r = 0; r < rows; ++r) {
-        release_map_cell((sn_u16)((((sn_u16)(ty0 + r) & 31u) << 5) | map_x));
-    }
-}
-
-static void release_row(sn_s16 tx0, sn_s16 cols, sn_s16 ty) {
-    sn_s16 c;
-    sn_u16 map_y = (sn_u16)ty & 31u;
-    for (c = 0; c < cols; ++c) {
-        release_map_cell((sn_u16)((map_y << 5) | ((sn_u16)(tx0 + c) & 31u)));
-    }
-}
-
-static void upload_rom_tile_to_vram(sn_u16 vram_slot, sn_u16 rom_tid) {
-    volatile u16 *dst16 = HW_TILE_DATA + ((u32)vram_slot << 3);
-    const sn_u16 *src16 = s_act->rom_fg_tiles + ((u32)rom_tid << 3);
-    volatile u32 *dst = (volatile u32 *)dst16;
-    const u32 *src = (const u32 *)src16;
-    dst[0] = src[0];
-    dst[1] = src[1];
-    dst[2] = src[2];
-    dst[3] = src[3];
-}
-
-static sn_u16 cache_get_or_load(sn_u16 rom_tid) {
-    sn_u16 slot;
+sn_u16 k2ge_cache_load_miss(sn_u16 rom_tid) {
+    sn_u16 slot = 0u;
     sn_u16 tries;
     sn_u16 old_rom;
-    sn_u16 max_tiles = s_act->rom_fg_tile_count;
+    volatile u16 *dst16;
+    const sn_u16 *src16;
+    volatile u32 *dst;
+    const u32 *src;
 
-    if (rom_tid == 0u || rom_tid >= max_tiles || rom_tid >= SN_MAX_ACT_ROM_TILES) {
+    if (rom_tid == 0u || rom_tid >= s_act->rom_fg_tile_count || rom_tid >= SN_MAX_ACT_ROM_TILES) {
         return 0u;
     }
 
-    slot = s_rom_to_vram[rom_tid];
-    if (slot != 0u) {
-        return slot;
-    }
-
-    /* Reference-counted eviction: never evict a slot referenced by any live SCR1 map cell */
-    slot = s_clock_hand;
-    for (tries = 0u; tries < NGHZ1_FG_CACHE_SIZE; ++tries) {
-        if (s_slot_ref[slot] == 0u) {
+    while (g_k2ge_free_top > 0u) {
+        sn_u16 cand = g_k2ge_free_slots[--g_k2ge_free_top];
+        if (g_k2ge_slot_ref[cand] == 0u) {
+            slot = cand;
             break;
         }
-        slot++;
-        if (slot >= NGHZ1_FG_CACHE_BASE + NGHZ1_FG_CACHE_SIZE) {
-            slot = NGHZ1_FG_CACHE_BASE;
+    }
+
+    if (slot == 0u) {
+        slot = s_clock_hand;
+        for (tries = 0u; tries < NGHZ1_FG_CACHE_SIZE; ++tries) {
+            if (g_k2ge_slot_ref[slot] == 0u) {
+                break;
+            }
+            slot++;
+            if (slot >= SN_FG_SLOT_END) {
+                slot = NGHZ1_FG_CACHE_BASE;
+            }
+        }
+        s_clock_hand = slot + 1u;
+        if (s_clock_hand >= SN_FG_SLOT_END) {
+            s_clock_hand = NGHZ1_FG_CACHE_BASE;
         }
     }
 
     old_rom = s_slot_rom[slot];
     if (old_rom != 0u && old_rom < SN_MAX_ACT_ROM_TILES) {
-        s_rom_to_vram[old_rom] = 0u;
+        g_k2ge_rom_to_vram[old_rom] = 0u;
     }
 
     s_slot_rom[slot] = rom_tid;
-    s_rom_to_vram[rom_tid] = slot;
+    g_k2ge_rom_to_vram[rom_tid] = slot;
 
-    s_clock_hand = slot + 1u;
-    if (s_clock_hand >= NGHZ1_FG_CACHE_BASE + NGHZ1_FG_CACHE_SIZE) {
-        s_clock_hand = NGHZ1_FG_CACHE_BASE;
-    }
-
-    upload_rom_tile_to_vram(slot, rom_tid);
+    /* Separate u16* pointer arithmetic before u32* cast (ngpcraft drops *2 scale on combined cast) */
+    dst16 = HW_TILE_DATA + ((u32)slot << 3);
+    src16 = s_act->rom_fg_tiles + ((u32)rom_tid << 3);
+    dst = (volatile u32 *)dst16;
+    src = (const u32 *)src16;
+    dst[0] = src[0];
+    dst[1] = src[1];
+    dst[2] = src[2];
+    dst[3] = src[3];
     return slot;
 }
 
-static void draw_world_tile_pre(sn_s16 tx, sn_s16 ty, sn_s16 mx, sn_s16 rx, sn_s16 my, sn_s16 ry) {
-    sn_u16 map_x = (sn_u16)tx & 31u;
-    sn_u16 map_y = (sn_u16)ty & 31u;
-    sn_u16 cell = (sn_u16)((map_y << 5) | map_x);
-    sn_u16 old_slot;
-    sn_u16 scr_entry;
-    sn_u16 cid;
-    sn_u32 cid32;
-    sn_u32 cell_idx;
-    const sn_u16 *tid_ptr;
-    const sn_u8  *pal_ptr;
-    sn_u16 tid_word;
-    sn_u16 rom_tid;
-    sn_u16 vram_tid = 0u;
-    sn_u8  pal;
-    sn_u8  hf;
-    sn_u8  vf;
-
-    old_slot = HW_SCR1_MAP[cell] & 0x01FFu;
-    if (old_slot != 0u && old_slot < (sn_u16)(NGHZ1_FG_CACHE_BASE + NGHZ1_FG_CACHE_SIZE) && s_slot_ref[old_slot] > 0u) {
-        s_slot_ref[old_slot]--;
-    }
-
-    cid = s_act->comp_map[(sn_u16)my * s_act->map_w_meta + (sn_u16)mx];
-    cid32 = (sn_u32)cid;
-    /* cid * 144 + ry * 12 + rx via pure bit-shifts (zero C9H_mulls) */
-    cell_idx = (cid32 << 7) + (cid32 << 4) + (sn_u32)(((sn_u16)ry << 3) + ((sn_u16)ry << 2) + (sn_u16)rx);
-    tid_ptr = s_act->fg_meta_tid + cell_idx;
-    tid_word = *tid_ptr;
-    rom_tid = tid_word & 0x0FFFu;
-
-    if (rom_tid == 0u) {
-        scr_entry = 0u;
-    } else {
-        vram_tid = cache_get_or_load(rom_tid);
-        s_slot_ref[vram_tid]++;
-        pal_ptr = s_act->fg_meta_pal + cell_idx;
-        pal = *pal_ptr;
-        hf = (sn_u8)((tid_word >> 15) & 1u);
-        vf = (sn_u8)((tid_word >> 14) & 1u);
-        scr_entry = SCR_ENTRY(vram_tid, pal, hf, vf);
-    }
-
-    HW_SCR1_MAP[cell] = scr_entry;
-}
-
 static void draw_column(sn_s16 tx, sn_s16 ty0, sn_s16 rows) {
-    sn_s16 r;
-    sn_s16 mx;
-    sn_s16 rx;
-    sn_s16 my;
-    sn_s16 ry;
-    sn_s16 ty;
+    const SnActDesc *act = s_act;
+    sn_u16 map_w_meta = act->map_w_meta;
+    sn_s16 max_tx = (sn_s16)((map_w_meta << 3) + (map_w_meta << 2));
+    sn_s16 max_ty = (sn_s16)(((sn_u16)act->map_h_meta << 3) + ((sn_u16)act->map_h_meta << 2));
     sn_u16 map_x = (sn_u16)tx & 31u;
-    sn_s16 max_tx = (sn_s16)(((sn_u16)s_act->map_w_meta << 3) + ((sn_u16)s_act->map_w_meta << 2));
-    sn_s16 max_ty = (sn_s16)(((sn_u16)s_act->map_h_meta << 3) + ((sn_u16)s_act->map_h_meta << 2));
+    sn_s16 ty = ty0;
+    sn_s16 rem = rows;
+    sn_u16 mx;
+    sn_u16 rx;
+    sn_u16 my;
+    sn_u16 ry;
 
     if (tx < 0 || tx >= max_tx) {
-        for (r = 0; r < rows; ++r) {
-            release_map_cell((sn_u16)((((sn_u16)(ty0 + r) & 31u) << 5) | map_x));
-        }
+        ngpc_k2ge_release_col(map_x, (sn_u16)ty0 & 31u, (sn_u16)rows);
         return;
     }
 
-    mx = (sn_s16)sn_fast_div12_q((sn_u16)tx);
-    rx = (sn_s16)((sn_u16)tx - (sn_u16)(((sn_u16)mx << 3) + ((sn_u16)mx << 2)));
-    my = -1;
-    ry = 0;
+    /* Clip top out-of-bounds rows */
+    if (ty < 0) {
+        sn_s16 clip = (sn_s16)(-ty);
+        if (clip > rem) clip = rem;
+        ngpc_k2ge_release_col(map_x, (sn_u16)ty & 31u, (sn_u16)clip);
+        ty = (sn_s16)(ty + clip);
+        rem = (sn_s16)(rem - clip);
+    }
 
-    for (r = 0; r < rows; ++r) {
-        ty = ty0 + r;
-        if (ty < 0 || ty >= max_ty) {
-            release_map_cell((sn_u16)((((sn_u16)ty & 31u) << 5) | map_x));
-            my = -1;
-            continue;
+    if (rem <= 0) return;
+
+    /* Draw in-bounds metatile spans (at most 2-3 spans per 22-tile column!) */
+    if (ty < max_ty) {
+        sn_s16 vis = max_ty - ty;
+        if (vis > rem) vis = rem;
+        mx = (sn_u16)sn_fast_div12_q((sn_u16)tx);
+        rx = (sn_u16)((sn_u16)tx - (sn_u16)((mx << 3) + (mx << 2)));
+        my = (sn_u16)sn_fast_div12_q((sn_u16)ty);
+        ry = (sn_u16)((sn_u16)ty - (sn_u16)((my << 3) + (my << 2)));
+        rem = (sn_s16)(rem - vis);
+
+        while (vis > 0) {
+            sn_u16 span = (sn_u16)(12u - ry);
+            sn_u16 cid;
+            sn_u32 base_idx;
+            if ((sn_s16)span > vis) span = (sn_u16)vis;
+            cid = act->comp_map[(sn_u16)(my * map_w_meta + mx)];
+            base_idx = ((sn_u32)cid << 7) + ((sn_u32)cid << 4) + (sn_u32)((sn_u16)((ry << 3) + (ry << 2) + rx));
+            ngpc_k2ge_draw_col_span(
+                map_x, (sn_u16)ty & 31u,
+                act->fg_meta_tid + base_idx,
+                act->fg_meta_pal + base_idx,
+                span
+            );
+            ty = (sn_s16)(ty + (sn_s16)span);
+            vis = (sn_s16)(vis - (sn_s16)span);
+            my++;
+            ry = 0u;
         }
-        if (my < 0) {
-            my = (sn_s16)sn_fast_div12_q((sn_u16)ty);
-            ry = (sn_s16)((sn_u16)ty - (sn_u16)(((sn_u16)my << 3) + ((sn_u16)my << 2)));
-        } else {
-            ry++;
-            if (ry >= 12) {
-                ry = 0;
-                my++;
-            }
-        }
-        draw_world_tile_pre(tx, ty, mx, rx, my, ry);
+    }
+
+    /* Clip bottom out-of-bounds rows */
+    if (rem > 0) {
+        ngpc_k2ge_release_col(map_x, (sn_u16)ty & 31u, (sn_u16)rem);
     }
 }
 
 static void draw_row(sn_s16 tx0, sn_s16 cols, sn_s16 ty) {
-    sn_s16 c;
-    sn_s16 mx;
-    sn_s16 rx;
-    sn_s16 my;
-    sn_s16 ry;
-    sn_s16 tx;
+    const SnActDesc *act = s_act;
+    sn_u16 map_w_meta = act->map_w_meta;
+    sn_s16 max_tx = (sn_s16)((map_w_meta << 3) + (map_w_meta << 2));
+    sn_s16 max_ty = (sn_s16)(((sn_u16)act->map_h_meta << 3) + ((sn_u16)act->map_h_meta << 2));
     sn_u16 map_y = (sn_u16)ty & 31u;
-    sn_s16 max_tx = (sn_s16)(((sn_u16)s_act->map_w_meta << 3) + ((sn_u16)s_act->map_w_meta << 2));
-    sn_s16 max_ty = (sn_s16)(((sn_u16)s_act->map_h_meta << 3) + ((sn_u16)s_act->map_h_meta << 2));
+    sn_s16 tx = tx0;
+    sn_s16 rem = cols;
+    sn_u16 my;
+    sn_u16 ry;
+    sn_u16 ry12;
+    sn_u16 mx;
+    sn_u16 rx;
+    const sn_u16 *comp_row;
 
     if (ty < 0 || ty >= max_ty) {
-        for (c = 0; c < cols; ++c) {
-            release_map_cell((sn_u16)((map_y << 5) | ((sn_u16)(tx0 + c) & 31u)));
-        }
+        ngpc_k2ge_release_row((sn_u16)tx0 & 31u, map_y, (sn_u16)cols);
         return;
     }
 
-    my = (sn_s16)sn_fast_div12_q((sn_u16)ty);
-    ry = (sn_s16)((sn_u16)ty - (sn_u16)(((sn_u16)my << 3) + ((sn_u16)my << 2)));
-    mx = -1;
-    rx = 0;
-
-    for (c = 0; c < cols; ++c) {
-        tx = tx0 + c;
-        if (tx < 0 || tx >= max_tx) {
-            release_map_cell((sn_u16)((map_y << 5) | ((sn_u16)tx & 31u)));
-            mx = -1;
-            continue;
-        }
-        if (mx < 0) {
-            mx = (sn_s16)sn_fast_div12_q((sn_u16)tx);
-            rx = (sn_s16)((sn_u16)tx - (sn_u16)(((sn_u16)mx << 3) + ((sn_u16)mx << 2)));
-        } else {
-            rx++;
-            if (rx >= 12) {
-                rx = 0;
-                mx++;
-            }
-        }
-        draw_world_tile_pre(tx, ty, mx, rx, my, ry);
+    /* Clip left out-of-bounds columns */
+    if (tx < 0) {
+        sn_s16 clip = (sn_s16)(-tx);
+        if (clip > rem) clip = rem;
+        ngpc_k2ge_release_row((sn_u16)tx & 31u, map_y, (sn_u16)clip);
+        tx = (sn_s16)(tx + clip);
+        rem = (sn_s16)(rem - clip);
     }
+
+    if (rem <= 0) return;
+
+    /* Draw in-bounds metatile spans (at most 2-3 spans per 23-tile row!) */
+    if (tx < max_tx) {
+        sn_s16 vis = max_tx - tx;
+        if (vis > rem) vis = rem;
+        my = (sn_u16)sn_fast_div12_q((sn_u16)ty);
+        ry = (sn_u16)((sn_u16)ty - (sn_u16)((my << 3) + (my << 2)));
+        ry12 = (sn_u16)((ry << 3) + (ry << 2));
+        comp_row = act->comp_map + (sn_u16)(my * map_w_meta);
+        mx = (sn_u16)sn_fast_div12_q((sn_u16)tx);
+        rx = (sn_u16)((sn_u16)tx - (sn_u16)((mx << 3) + (mx << 2)));
+        rem = (sn_s16)(rem - vis);
+
+        while (vis > 0) {
+            sn_u16 span = (sn_u16)(12u - rx);
+            sn_u16 cid;
+            sn_u32 base_idx;
+            if ((sn_s16)span > vis) span = (sn_u16)vis;
+            cid = comp_row[mx];
+            base_idx = ((sn_u32)cid << 7) + ((sn_u32)cid << 4) + (sn_u32)(sn_u16)(ry12 + rx);
+            ngpc_k2ge_draw_row_span(
+                (sn_u16)tx & 31u, map_y,
+                act->fg_meta_tid + base_idx,
+                act->fg_meta_pal + base_idx,
+                span
+            );
+            tx = (sn_s16)(tx + (sn_s16)span);
+            vis = (sn_s16)(vis - (sn_s16)span);
+            mx++;
+            rx = 0u;
+        }
+    }
+
+    /* Clip right out-of-bounds columns */
+    if (rem > 0) {
+        ngpc_k2ge_release_row((sn_u16)tx & 31u, map_y, (sn_u16)rem);
+    }
+}
+
+static void reset_free_slots(void) {
+    sn_u16 i;
+    g_k2ge_free_top = 0u;
+    for (i = NGHZ1_FG_CACHE_BASE; i < (sn_u16)SN_FG_SLOT_END; ++i) {
+        g_k2ge_free_slots[g_k2ge_free_top++] = i;
+    }
+    s_clock_hand = NGHZ1_FG_CACHE_BASE;
 }
 
 void k2ge_stream_init(void) {
@@ -239,18 +239,15 @@ void k2ge_stream_init(void) {
 
     s_act = sn_act_get(SN_ACT_NGHZ_1);
 
-    /* Clear blank tile 0 in K2GE tile RAM */
     for (i = 0u; i < 8u; ++i) {
         HW_TILE_DATA[i] = 0u;
     }
 
-    /* Clear both scroll plane tilemaps */
     for (i = 0u; i < (sn_u16)(SCR_MAP_W * SCR_MAP_H); ++i) {
         HW_SCR1_MAP[i] = 0u;
         HW_SCR2_MAP[i] = 0u;
     }
 
-    /* Load Option A tropical sky backdrop, SCR1 and SPR palettes */
     HW_PAL_WIN[0] = RGB(0, 0, 0);
     HW_PAL_BG[0]  = NGHZ1_BG_BACKDROP_COLOR;
     HW_BG_CTL     = 0x80u;
@@ -264,33 +261,30 @@ void k2ge_stream_init(void) {
         HW_PAL_SPR[i] = g_nghz1_spr_pals[i];
     }
 
-    /* SCR2 palette 0: dark panel, gold accent, crisp white text */
     HW_PAL_SCR2[0] = 0x0000u;
     HW_PAL_SCR2[1] = 0x0410u;
     HW_PAL_SCR2[2] = 0x00DFu;
     HW_PAL_SCR2[3] = 0x0FFFu;
 
-    /* SCR2 palette 1: Sonic gold title accent */
     HW_PAL_SCR2[4] = 0x0000u;
     HW_PAL_SCR2[5] = 0x0410u;
     HW_PAL_SCR2[6] = 0x0F51u;
     HW_PAL_SCR2[7] = 0x00DFu;
 
-    /* SCR2 palette 2: Chaos Emerald green text highlight */
     HW_PAL_SCR2[8]  = 0x0000u;
     HW_PAL_SCR2[9]  = 0x0410u;
     HW_PAL_SCR2[10] = 0x0FFFu;
     HW_PAL_SCR2[11] = 0x02F4u;
 
     for (i = 0u; i < SN_MAX_ACT_ROM_TILES; ++i) {
-        s_rom_to_vram[i] = 0u;
+        g_k2ge_rom_to_vram[i] = 0u;
     }
-    for (i = 0u; i < (sn_u16)(NGHZ1_FG_CACHE_BASE + NGHZ1_FG_CACHE_SIZE); ++i) {
+    for (i = 0u; i < (sn_u16)SN_FG_SLOT_END; ++i) {
         s_slot_rom[i] = 0u;
-        s_slot_ref[i] = 0u;
+        g_k2ge_slot_ref[i] = 0u;
     }
 
-    s_clock_hand = NGHZ1_FG_CACHE_BASE;
+    reset_free_slots();
     s_prev_tx = -1000;
     s_prev_ty = -1000;
 }
@@ -320,13 +314,13 @@ void k2ge_stream_clear_scr1(void) {
         HW_SCR1_MAP[i] = 0u;
     }
     for (i = 0u; i < SN_MAX_ACT_ROM_TILES; ++i) {
-        s_rom_to_vram[i] = 0u;
+        g_k2ge_rom_to_vram[i] = 0u;
     }
-    for (i = 0u; i < (sn_u16)(NGHZ1_FG_CACHE_BASE + NGHZ1_FG_CACHE_SIZE); ++i) {
+    for (i = 0u; i < (sn_u16)SN_FG_SLOT_END; ++i) {
         s_slot_rom[i] = 0u;
-        s_slot_ref[i] = 0u;
+        g_k2ge_slot_ref[i] = 0u;
     }
-    s_clock_hand = NGHZ1_FG_CACHE_BASE;
+    reset_free_slots();
     s_prev_tx = -1000;
     s_prev_ty = -1000;
     HW_SCR1_OFS_X = 0u;
@@ -373,25 +367,24 @@ void k2ge_stream_update(sn_s16 cam_x, sn_s16 cam_y) {
         return;
     }
 
-    /* Release scrolled-off column first so VRAM refcounts reclaim immediately */
     while (s_prev_tx < tx0) {
-        release_column(s_prev_tx - 1, s_prev_ty - 1, rows + 2);
+        ngpc_k2ge_release_col((sn_u16)(s_prev_tx - 1) & 31u, (sn_u16)(s_prev_ty - 1) & 31u, (sn_u16)(rows + 2));
         s_prev_tx++;
         draw_column(s_prev_tx + 21, ty0 - 1, rows + 2);
     }
     while (s_prev_tx > tx0) {
-        release_column(s_prev_tx + 21, s_prev_ty - 1, rows + 2);
+        ngpc_k2ge_release_col((sn_u16)(s_prev_tx + 21) & 31u, (sn_u16)(s_prev_ty - 1) & 31u, (sn_u16)(rows + 2));
         s_prev_tx--;
         draw_column(s_prev_tx - 1, ty0 - 1, rows + 2);
     }
 
     while (s_prev_ty < ty0) {
-        release_row(s_prev_tx - 1, 23, s_prev_ty - 1);
+        ngpc_k2ge_release_row((sn_u16)(s_prev_tx - 1) & 31u, (sn_u16)(s_prev_ty - 1) & 31u, 23u);
         s_prev_ty++;
         draw_row(tx0 - 1, 23, s_prev_ty + rows);
     }
     while (s_prev_ty > ty0) {
-        release_row(s_prev_tx - 1, 23, s_prev_ty + rows);
+        ngpc_k2ge_release_row((sn_u16)(s_prev_tx - 1) & 31u, (sn_u16)(s_prev_ty + rows) & 31u, 23u);
         s_prev_ty--;
         draw_row(tx0 - 1, 23, s_prev_ty - 1);
     }

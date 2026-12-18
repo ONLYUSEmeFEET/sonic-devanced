@@ -49,6 +49,7 @@ const long  cart_reserved[4]  = { 0, 0, 0, 0 };
  * Global state (kept compact inside 11 KiB NGPC user RAM, zero .data)
  * -------------------------------------------------------------------------- */
 static volatile u8     g_vblank_flag;
+static volatile u8     g_vblank_ticks;
 static SnTerrainCtx    g_terrain;
 static SnPlayerState   g_player;
 static SnEntityWorld   g_world;
@@ -64,6 +65,19 @@ static sn_u8           g_clear_started;
 static sn_u8           g_clear_delay;
 static sn_u8           g_invinc_bgm_active;
 static sn_u16          g_respawn_rings;
+static sn_u8           g_perf_hud;
+static sn_u8           g_perf_win;
+static sn_u16          g_perf_peak_ras;
+static sn_u8           g_perf_peak_vb;
+static sn_u16          g_perf_dp, g_perf_de, g_perf_ds, g_perf_dk;
+
+static sn_u16 ras_now(void)
+{
+    sn_u8 vb = g_vblank_ticks;
+    sn_u8 r  = HW_RAS_V;
+    sn_u16 s = (r >= 152u) ? (sn_u16)(r - 152u) : (sn_u16)(r + 47u);
+    return (sn_u16)(s + (sn_u16)vb * 199u);
+}
 
 /* --------------------------------------------------------------------------
  * BIOS calls
@@ -95,6 +109,9 @@ void __interrupt isr_vblank(void)
         }
     }
     g_vblank_flag = 1;
+    if (g_vblank_ticks < 9u) {
+        g_vblank_ticks++;
+    }
 }
 
 static void wait_vblank(void)
@@ -146,6 +163,10 @@ static void start_act_at(sn_u8 act_index, sn_s16 spawn_x, sn_s16 spawn_y, sn_u16
     g_clear_delay = 0u;
     g_invinc_bgm_active = 0u;
     g_respawn_rings = start_rings;
+    g_perf_win = 0u;
+    g_perf_peak_ras = 0u;
+    g_perf_peak_vb = 1u;
+    g_vblank_ticks = 0u;
 
     g_terrain.map = g_cur_act->coll_map;
     sn_div12_caches_clear(&g_terrain);
@@ -246,6 +267,8 @@ void main(void)
     /* Clear BIOS ten-minute idle auto-off bit while keeping shutdown active */
     HW_USR_ANSWER &= (u8)0x9F;
     g_vblank_flag = 0u;
+    g_vblank_ticks = 0u;
+    g_perf_hud = 0u; /* off by default; toggleable in Pause menu (PERF ON/OFF) */
     g_act_idx = 0u;
     g_title_zone = SN_ZONE_NGHZ;
     g_cur_act = sn_act_get(SN_ACT_NGHZ_1);
@@ -417,11 +440,11 @@ void main(void)
         if (g_state == STATE_PAUSED) {
             u8 redraw = 0u;
             if (pressed & PAD_UP) {
-                menu_cursor = (menu_cursor == 0u) ? 3u : (u8)(menu_cursor - 1u);
+                menu_cursor = (menu_cursor == 0u) ? 4u : (u8)(menu_cursor - 1u);
                 sn_sfx_play(SN_SFX_MENU_MOVE);
                 redraw = 1u;
             } else if (pressed & PAD_DOWN) {
-                menu_cursor = (menu_cursor >= 3u) ? 0u : (u8)(menu_cursor + 1u);
+                menu_cursor = (menu_cursor >= 4u) ? 0u : (u8)(menu_cursor + 1u);
                 sn_sfx_play(SN_SFX_MENU_MOVE);
                 redraw = 1u;
             }
@@ -431,6 +454,7 @@ void main(void)
                 sn_sfx_play(SN_SFX_MENU_SELECT);
                 sn_bgm_pause(0u);
                 wait_vblank();
+                g_vblank_ticks = 0u;
                 ui_overlay_clear();
                 spr_render_invalidate_obj_cache();
                 spr_render_frame(&g_player, &g_world, g_cur_act, anim_tick);
@@ -444,6 +468,7 @@ void main(void)
                     g_state = STATE_PLAYING;
                     sn_bgm_pause(0u);
                     wait_vblank();
+                    g_vblank_ticks = 0u;
                     ui_overlay_clear();
                     spr_render_invalidate_obj_cache();
                     spr_render_frame(&g_player, &g_world, g_cur_act, anim_tick);
@@ -458,6 +483,10 @@ void main(void)
                     g_save.valid = 1u;
                     ngpc_save_write(&g_save);
                     redraw = 1u;
+                } else if (menu_cursor == 3u) {
+                    g_perf_hud = (u8)!g_perf_hud;
+                    spr_render_set_perf(g_perf_hud, g_perf_peak_ras, g_perf_peak_vb);
+                    redraw = 1u;
                 } else {
                     menu_cursor = 1u;
                     enter_title(1u);
@@ -467,7 +496,7 @@ void main(void)
 
             wait_vblank();
             if (redraw) {
-                ui_overlay_draw_pause(menu_cursor, g_player.control_swap, g_act_idx);
+                ui_overlay_draw_pause(menu_cursor, g_player.control_swap, g_perf_hud, g_act_idx);
             }
             sn_sfx_update();
             continue;
@@ -481,7 +510,7 @@ void main(void)
             sn_sfx_play(SN_SFX_MENU_SELECT);
             wait_vblank();
             spr_render_hide_gameplay();
-            ui_overlay_draw_pause(menu_cursor, g_player.control_swap, g_act_idx);
+            ui_overlay_draw_pause(menu_cursor, g_player.control_swap, g_perf_hud, g_act_idx);
             sn_sfx_update();
             continue;
         }
@@ -489,10 +518,14 @@ void main(void)
         /* ---- ACTIVE GAMEPLAY STEP ---- */
         {
             sn_u8 was_dead = g_player.dead_timer;
+            sn_u16 t0 = g_perf_hud ? ras_now() : 0u;
+            sn_u16 t1 = 0u;
+            sn_u16 t2 = 0u;
             sn_player_step(
                 &g_player, &g_terrain, pad, pressed,
                 g_cur_act->ring_x, g_cur_act->ring_y, g_cur_act->ring_count
             );
+            if (g_perf_hud) t1 = ras_now();
             /* Always reset stage rings/entities & active boss HP/intro cleanly whenever Sonic respawns from death */
             if (was_dead > 0u && g_player.dead_timer == 0u && !g_player.game_over) {
                 g_player.ring_count = g_respawn_rings;
@@ -503,12 +536,17 @@ void main(void)
                 g_invinc_bgm_active = 0u;
                 sn_bgm_play(g_cur_act->bgm_id);
             }
+            /* Queue Boss ahead of particles/shields so Boss sprites never flicker or lose OAM slots */
+            sn_entities_begin_frame(&g_world);
+            step_active_boss();
+            sn_entities_mark_prio_end(&g_world);
+            sn_entities_step(&g_world, &g_player, &g_terrain, anim_tick);
+            if (g_perf_hud) {
+                t2 = ras_now();
+                if (t1 >= t0 && (sn_u16)(t1 - t0) > g_perf_dp) g_perf_dp = (sn_u16)(t1 - t0);
+                if (t2 >= t1 && (sn_u16)(t2 - t1) > g_perf_de) g_perf_de = (sn_u16)(t2 - t1);
+            }
         }
-        /* Queue Boss ahead of particles/shields so Boss sprites never flicker or lose OAM slots */
-        sn_entities_begin_frame(&g_world);
-        step_active_boss();
-        sn_entities_mark_prio_end(&g_world);
-        sn_entities_step(&g_world, &g_player, &g_terrain, anim_tick);
         anim_tick++;
 
         /* Restore stage/boss BGM cleanly when Invincibility expires */
@@ -572,10 +610,48 @@ void main(void)
             }
         }
 
+        /* Measure HW_RAS_V scanlines elapsed since last VBlank start (scanline 152) */
+        if (g_perf_hud) {
+            sn_u8  ras = HW_RAS_V;
+            sn_u8  vb_pre = g_vblank_ticks;
+            sn_u16 used = (ras >= 152u) ? (sn_u16)(ras - 152u) : (sn_u16)(ras + 47u);
+            if (vb_pre > 0u) {
+                used = (sn_u16)(used + (sn_u16)vb_pre * 199u);
+            }
+            if (used > g_perf_peak_ras) {
+                g_perf_peak_ras = used;
+            }
+            if ((sn_u8)(vb_pre + 1u) > g_perf_peak_vb) {
+                g_perf_peak_vb = (sn_u8)(vb_pre + 1u);
+            }
+            g_perf_win++;
+            if (g_perf_win >= 20u) {
+                spr_render_set_perf(1u, g_perf_peak_ras, g_perf_peak_vb);
+                spr_render_set_perf_split(g_perf_dp, g_perf_de, g_perf_ds, g_perf_dk);
+                g_perf_win = 0u;
+                g_perf_peak_ras = 0u;
+                g_perf_peak_vb = 1u;
+                g_perf_dp = 0u; g_perf_de = 0u; g_perf_ds = 0u; g_perf_dk = 0u;
+            }
+        }
+
         /* Commit all K2GE sprite/OAM, tilemap, tile cache, scroll, and Z80 audio writes in VBlank */
         wait_vblank();
-        spr_render_frame(&g_player, &g_world, g_cur_act, anim_tick);
-        k2ge_stream_update(g_player.cam_x, g_player.cam_y);
+        g_vblank_ticks = 0u;
+        if (g_perf_hud) {
+            sn_u16 tr0 = ras_now();
+            sn_u16 tr1;
+            sn_u16 tr2;
+            spr_render_frame(&g_player, &g_world, g_cur_act, anim_tick);
+            tr1 = ras_now();
+            k2ge_stream_update(g_player.cam_x, g_player.cam_y);
+            tr2 = ras_now();
+            if (tr1 >= tr0 && (sn_u16)(tr1 - tr0) > g_perf_ds) g_perf_ds = (sn_u16)(tr1 - tr0);
+            if (tr2 >= tr1 && (sn_u16)(tr2 - tr1) > g_perf_dk) g_perf_dk = (sn_u16)(tr2 - tr1);
+        } else {
+            spr_render_frame(&g_player, &g_world, g_cur_act, anim_tick);
+            k2ge_stream_update(g_player.cam_x, g_player.cam_y);
+        }
         sn_sfx_update();
     }
 }

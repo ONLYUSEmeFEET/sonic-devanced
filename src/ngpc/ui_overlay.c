@@ -265,25 +265,30 @@ void ui_overlay_draw_title(sn_u8 cursor, sn_u8 zone_id, sn_u8 control_swap, sn_u
     draw_text_pal(15u, 17u, "-7", 2u);
 }
 
-void ui_overlay_draw_pause(sn_u8 cursor, sn_u8 control_swap, sn_u8 act_index) {
+void ui_overlay_draw_pause(sn_u8 cursor, sn_u8 control_swap, sn_u8 perf_hud, sn_u8 act_index) {
     load_ext_font();
     clear_scr2_keep_font();
     HW_SCR_PRIO = 0x80u;
-    draw_box(2u, 4u, 16u, 11u, 0u);
-    if (act_index == 0u)      draw_text_pal(3u, 5u, "PAUSED - Z1-1", 1u);
-    else if (act_index == 1u) draw_text_pal(3u, 5u, "PAUSED - Z1-2", 1u);
-    else if (act_index == 2u) draw_text_pal(3u, 5u, "PAUSED - Z2-1", 1u);
-    else if (act_index == 3u) draw_text_pal(3u, 5u, "PAUSED - Z2-2", 1u);
-    else if (act_index == 4u) draw_text_pal(3u, 5u, "PAUSED - Z3-1", 1u);
-    else                      draw_text_pal(3u, 5u, "PAUSED - Z3-2", 1u);
-    draw_text(4u, 7u,  (cursor == 0u) ? "> RESUME" : "  RESUME");
-    draw_text(4u, 9u,  (cursor == 1u) ? "> RESTART ACT" : "  RESTART ACT");
+    draw_box(2u, 3u, 16u, 13u, 0u);
+    if (act_index == 0u)      draw_text_pal(3u, 4u, "PAUSED - Z1-1", 1u);
+    else if (act_index == 1u) draw_text_pal(3u, 4u, "PAUSED - Z1-2", 1u);
+    else if (act_index == 2u) draw_text_pal(3u, 4u, "PAUSED - Z2-1", 1u);
+    else if (act_index == 3u) draw_text_pal(3u, 4u, "PAUSED - Z2-2", 1u);
+    else if (act_index == 4u) draw_text_pal(3u, 4u, "PAUSED - Z3-1", 1u);
+    else                      draw_text_pal(3u, 4u, "PAUSED - Z3-2", 1u);
+    draw_text(4u, 6u,  (cursor == 0u) ? "> RESUME" : "  RESUME");
+    draw_text(4u, 8u,  (cursor == 1u) ? "> RESTART ACT" : "  RESTART ACT");
     if (control_swap) {
-        draw_text(4u, 11u, (cursor == 2u) ? "> CTRL A-JMP" : "  CTRL A-JMP");
+        draw_text(4u, 10u, (cursor == 2u) ? "> CTRL A-JMP" : "  CTRL A-JMP");
     } else {
-        draw_text(4u, 11u, (cursor == 2u) ? "> CTRL B-JMP" : "  CTRL B-JMP");
+        draw_text(4u, 10u, (cursor == 2u) ? "> CTRL B-JMP" : "  CTRL B-JMP");
     }
-    draw_text(4u, 13u, (cursor == 3u) ? "> TITLE" : "  TITLE");
+    if (perf_hud) {
+        draw_text(4u, 12u, (cursor == 3u) ? "> PERF ON" : "  PERF ON");
+    } else {
+        draw_text(4u, 12u, (cursor == 3u) ? "> PERF OFF" : "  PERF OFF");
+    }
+    draw_text(4u, 14u, (cursor == 4u) ? "> TITLE" : "  TITLE");
 }
 
 void ui_overlay_draw_act_clear(sn_u8 act_index, sn_u16 ring_count, sn_u16 timer_secs, sn_u8 emerald_awarded, sn_u32 score) {

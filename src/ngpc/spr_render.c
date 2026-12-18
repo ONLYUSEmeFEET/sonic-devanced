@@ -3,19 +3,29 @@
 #include "../../build/gen_assets/nghz_act1_gfx.h"
 #include "../../build/gen_assets/nghz_act1_entities.h"
 
+/* Hardware TLCS-900/H LDIRW copy, OAM metacell & ring emitters (src/ngpc/ngpc_fast_asm.asm) */
+extern void  ngpc_copy_words(volatile void *dst, const void *src, sn_u16 word_count);
+extern sn_u8 ngpc_put_metacells(sn_u16 spr_idx, sn_s16 ox, sn_s16 oy,
+                                const sn_s8 *cdx, const sn_s8 *cdy, const sn_u8 *cpal,
+                                sn_u16 count, sn_u16 vtile_fl1);
+extern sn_u8 ngpc_put_ring16(sn_u16 idx, sn_s16 rsx, sn_s16 rsy, sn_u16 ring_tlo);
+
 /*
  * High-speed K2GE sprite renderer for Sonic Devanced (160x152):
+ *   - Direct running OAM pointer writes (zero per-sprite set_hw_sprite calls)
+ *   - Delta OAM hide loop (clears only newly unused slots via s_prev_spr_count)
+ *   - Generation-stamped seen table (zero per-frame 128-byte memset)
+ *   - LDIRW hardware block upload for Sonic & dynamic object VRAM tiles
  *   - Zero divisions in VBlank (cached BCD HUD digits recomputed only on value change)
- *   - 32-bit u32 VRAM tile uploads (4 longwords per 8x8 tile)
- *   - Priority-preserving round-robin OAM flicker rotation:
- *       HUD (0..9) -> Sonic -> Boss (never flicker)
- *       Dynamic enemies/objects/rings rotate start order when dense
  */
 
 static sn_u8  s_loaded_sonic_frame;
 static sn_u16 s_obj_vram_base[NGHZ1_OBJ_SPR_COUNT];
+static sn_u8  s_seen_stamp[NGHZ1_OBJ_SPR_COUNT];
+static sn_u8  s_seen_gen;
 static sn_u8  s_obj_vram_used;
 static sn_u8  s_oam_rot;
+static sn_u8  s_prev_spr_count;
 
 /* Cached BCD HUD digits (updated only when rings/timer/lives change) */
 static sn_u16 s_hud_ring_val;
@@ -26,6 +36,23 @@ static sn_u16 s_hud_sec_val;
 static sn_u8  s_hud_m;
 static sn_u8  s_hud_s10;
 static sn_u8  s_hud_s1;
+static sn_u8  s_perf_on;
+static sn_u8  s_perf_d2;
+static sn_u8  s_perf_d1;
+static sn_u8  s_perf_d0;
+static sn_u8  s_perf_vb;
+static sn_u8  s_ps_p1, s_ps_p0, s_ps_e1, s_ps_e0, s_ps_s1, s_ps_s0, s_ps_k1, s_ps_k0;
+
+/* All sprite tile indices (Sonic 320.., Obj 352.., Ring 464.., HUD 480..) live in tiles 256..511 (tile bit 8 == 1) */
+#define PUT_SPR_HI(oam, pal_p, cnt, sx, sy, t_lo, pal, fl1) do { \
+    (oam)[0] = (u8)(t_lo); \
+    (oam)[1] = (u8)(fl1); \
+    (oam)[2] = (u8)(sx); \
+    (oam)[3] = (u8)(sy); \
+    (oam) += 4; \
+    *(pal_p)++ = (u8)(pal); \
+    (cnt)++; \
+} while (0)
 
 static const sn_u8 s_hud_glyphs[31][8] = {
     { 0x3C, 0x66, 0x6E, 0x76, 0x66, 0x66, 0x3C, 0x00 }, /* 0 */
@@ -60,28 +87,6 @@ static const sn_u8 s_hud_glyphs[31][8] = {
     { 0x30, 0x18, 0x0C, 0x06, 0x0C, 0x18, 0x30, 0x00 }, /* 29: > */
     { 0x00, 0x00, 0x00, 0x7E, 0x00, 0x00, 0x00, 0x00 }  /* 30: - */
 };
-
-static void set_hw_sprite(sn_u8 id, sn_u8 x, sn_u8 y, sn_u16 tile, sn_u8 pal, sn_u8 flags) {
-    volatile u8 *s = HW_SPR_DATA + ((u16)id << 2);
-    s[0] = (u8)(tile & 0xFFu);
-    s[1] = (u8)(flags | (u8)((tile >> 8) & 1u));
-    s[2] = x;
-    s[3] = y;
-    HW_SPR_PAL[id] = (u8)(pal & 0x0Fu);
-}
-
-static void hide_hw_sprite(sn_u8 id) {
-    HW_SPR_DATA[((u16)id << 2) + 1u] = 0u;
-}
-
-static void copy_tile_u32(volatile u16 *dst16, const sn_u16 *src16) {
-    volatile u32 *d = (volatile u32 *)dst16;
-    const u32 *s = (const u32 *)src16;
-    d[0] = s[0];
-    d[1] = s[1];
-    d[2] = s[2];
-    d[3] = s[3];
-}
 
 static void update_hud_ring_bcd(sn_u16 val) {
     sn_u8 h = 0u;
@@ -144,7 +149,6 @@ static void upload_hud_font(void) {
 static void upload_sonic_frame(sn_u8 frame_idx) {
     sn_u16 start;
     sn_u8  count;
-    sn_u8  i;
 
     if (frame_idx >= NGHZ1_SONIC_FRAME_COUNT) {
         frame_idx = 0u;
@@ -155,23 +159,22 @@ static void upload_sonic_frame(sn_u8 frame_idx) {
 
     start = g_nghz1_sonic_frame_start[frame_idx];
     count = g_nghz1_sonic_frame_count[frame_idx];
-    for (i = 0u; i < count; ++i) {
-        copy_tile_u32(
-            HW_TILE_DATA + (((u32)NGHZ1_SONIC_VRAM_BASE + (u32)i) << 3),
-            g_nghz1_sonic_tiles + ((u32)(start + i) << 3)
+    if (count > 0u) {
+        ngpc_copy_words(
+            HW_TILE_DATA + ((u32)NGHZ1_SONIC_VRAM_BASE << 3),
+            g_nghz1_sonic_tiles + ((u32)start << 3),
+            (sn_u16)((sn_u16)count << 3)
         );
     }
     s_loaded_sonic_frame = frame_idx;
 }
 
 static void upload_all_ring_frames(void) {
-    sn_u8 i;
-    for (i = 0u; i < 16u; ++i) {
-        copy_tile_u32(
-            HW_TILE_DATA + (((u32)NGHZ1_RING_VRAM_BASE + (u32)i) << 3),
-            g_nghz1_ring_tiles + ((u32)i << 3)
-        );
-    }
+    ngpc_copy_words(
+        HW_TILE_DATA + ((u32)NGHZ1_RING_VRAM_BASE << 3),
+        g_nghz1_ring_tiles,
+        128u
+    );
 }
 
 static void reset_obj_vram_cache(void) {
@@ -186,7 +189,6 @@ static sn_u16 ensure_obj_sprite_loaded(sn_u8 spr_id) {
     sn_u16 base;
     sn_u16 start;
     sn_u8  count;
-    sn_u8  i;
 
     if (spr_id >= NGHZ1_OBJ_SPR_COUNT) {
         return 0u;
@@ -203,12 +205,11 @@ static sn_u16 ensure_obj_sprite_loaded(sn_u8 spr_id) {
 
     base = (sn_u16)(NGHZ1_OBJ_VRAM_BASE + (sn_u16)s_obj_vram_used);
     start = g_nghz1_obj_frame_start[spr_id];
-    for (i = 0u; i < count; ++i) {
-        copy_tile_u32(
-            HW_TILE_DATA + (((u32)base + (u32)i) << 3),
-            g_nghz1_obj_tiles + ((u32)(start + i) << 3)
-        );
-    }
+    ngpc_copy_words(
+        HW_TILE_DATA + ((u32)base << 3),
+        g_nghz1_obj_tiles + ((u32)start << 3),
+        (sn_u16)((sn_u16)count << 3)
+    );
     s_obj_vram_base[spr_id] = base;
     s_obj_vram_used = (sn_u8)(s_obj_vram_used + count);
     return base;
@@ -216,13 +217,20 @@ static sn_u16 ensure_obj_sprite_loaded(sn_u8 spr_id) {
 
 void spr_render_init(void) {
     sn_u8 i;
+    volatile u8 *oam = HW_SPR_DATA;
     HW_SPR_OFS_X = 0u;
     HW_SPR_OFS_Y = 0u;
     for (i = 0u; i < SPR_MAX; ++i) {
-        hide_hw_sprite(i);
+        oam[1] = 0u;
+        oam += 4;
     }
+    s_prev_spr_count = 0u;
     s_loaded_sonic_frame = 0xFFu;
     s_oam_rot = 0u;
+    s_seen_gen = 0u;
+    for (i = 0u; i < NGHZ1_OBJ_SPR_COUNT; ++i) {
+        s_seen_stamp[i] = 0u;
+    }
     s_hud_ring_val = 0xFFFFu;
     s_hud_sec_val = 0xFFFFu;
     update_hud_ring_bcd(0u);
@@ -233,126 +241,135 @@ void spr_render_init(void) {
     upload_all_ring_frames();
 }
 
-static void draw_ring_16x16(sn_u8 *io_spr_idx, sn_s16 rsx, sn_s16 rsy, sn_u16 ring_vram) {
-    sn_u8 idx = *io_spr_idx;
-    if (rsx <= -16 || rsx >= 160 || rsy <= -16 || rsy >= 152) {
-        return;
-    }
-    if (rsy > -8 && rsy < 152) {
-        if (rsx > -8 && rsx < 160 && idx < SPR_MAX) {
-            set_hw_sprite(idx++, (sn_u8)(rsx & 0xFF), (sn_u8)(rsy & 0xFF), (sn_u16)(ring_vram + 0u), 2u, SPR_FRONT);
-        }
-        if (rsx + 8 > -8 && rsx + 8 < 160 && idx < SPR_MAX) {
-            set_hw_sprite(idx++, (sn_u8)((rsx + 8) & 0xFF), (sn_u8)(rsy & 0xFF), (sn_u16)(ring_vram + 1u), 2u, SPR_FRONT);
-        }
-    }
-    if (rsy + 8 > -8 && rsy + 8 < 152) {
-        if (rsx > -8 && rsx < 160 && idx < SPR_MAX) {
-            set_hw_sprite(idx++, (sn_u8)(rsx & 0xFF), (sn_u8)((rsy + 8) & 0xFF), (sn_u16)(ring_vram + 2u), 2u, SPR_FRONT);
-        }
-        if (rsx + 8 > -8 && rsx + 8 < 160 && idx < SPR_MAX) {
-            set_hw_sprite(idx++, (sn_u8)((rsx + 8) & 0xFF), (sn_u8)((rsy + 8) & 0xFF), (sn_u16)(ring_vram + 3u), 2u, SPR_FRONT);
-        }
-    }
-    *io_spr_idx = idx;
-}
+#define draw_ring_16x16(idx, rsx, rsy, ring_tlo) \
+    ngpc_put_ring16((sn_u16)(idx), (rsx), (rsy), (sn_u16)(ring_tlo))
 
-static void draw_one_obj(sn_u8 *io_spr_idx, const SnDrawObj *obj, sn_s16 cam_x, sn_s16 cam_y) {
+static sn_u8 draw_one_obj(sn_u8 idx, const SnDrawObj *obj, sn_s16 cam_x, sn_s16 cam_y) {
     sn_u16 vbase;
     sn_u16 ostart;
     sn_u8  ocnt;
-    sn_u8  c;
     sn_s16 ox = obj->x - cam_x;
     sn_s16 oy = obj->y - cam_y;
-    sn_u8  oflags = obj->hflip ? (sn_u8)(SPR_FRONT | SPR_HFLIP) : (sn_u8)SPR_FRONT;
+    sn_u8  fl1 = obj->hflip ? (sn_u8)(SPR_FRONT | SPR_HFLIP | 1u) : (sn_u8)(SPR_FRONT | 1u);
 
-    if (ox < -32 || ox > 192 || oy < -40 || oy > 188) {
-        return;
+    if (ox < -32 || ox > 192 || oy < -40 || oy > 188 || idx >= SPR_MAX) {
+        return idx;
     }
     vbase = ensure_obj_sprite_loaded(obj->spr_id);
     if (vbase == 0u) {
-        return;
+        return idx;
     }
     ostart = g_nghz1_obj_frame_start[obj->spr_id];
     ocnt = g_nghz1_obj_frame_count[obj->spr_id];
-    for (c = 0u; c < ocnt && io_spr_idx[0] < SPR_MAX; ++c) {
-        sn_s16 dx = (sn_s16)g_nghz1_obj_cell_dx[ostart + c];
-        sn_s16 dy = (sn_s16)g_nghz1_obj_cell_dy[ostart + c];
-        sn_s16 px = obj->hflip ? (ox - 8 - dx) : (ox + dx);
-        sn_s16 py = oy + dy;
-        if (px > -8 && px < 160 && py > -8 && py < 152) {
-            set_hw_sprite(
-                io_spr_idx[0]++,
-                (sn_u8)(px & 0xFF),
-                (sn_u8)(py & 0xFF),
-                (sn_u16)(vbase + c),
-                g_nghz1_obj_cell_pal[ostart + c],
-                oflags
-            );
-        }
-    }
+    return ngpc_put_metacells(
+        (sn_u16)idx, ox, oy,
+        g_nghz1_obj_cell_dx + ostart,
+        g_nghz1_obj_cell_dy + ostart,
+        g_nghz1_obj_cell_pal + ostart,
+        (sn_u16)ocnt,
+        (sn_u16)((vbase & 0xFFu) | ((sn_u16)fl1 << 8))
+    );
 }
 
 void spr_render_hide_all(void) {
     sn_u8 i;
+    volatile u8 *oam = HW_SPR_DATA;
     for (i = 0u; i < SPR_MAX; ++i) {
-        hide_hw_sprite(i);
+        oam[1] = 0u;
+        oam += 4;
     }
+    s_prev_spr_count = 0u;
 }
 
 void spr_render_hide_gameplay(void) {
     sn_u8 i;
+    volatile u8 *oam = HW_SPR_DATA + 40;
     for (i = 10u; i < SPR_MAX; ++i) {
-        hide_hw_sprite(i);
+        oam[1] = 0u;
+        oam += 4;
     }
+    s_prev_spr_count = 10u;
 }
 
 void spr_render_invalidate_obj_cache(void) {
     reset_obj_vram_cache();
 }
 
+void spr_render_set_perf(sn_u8 enabled, sn_u16 scanlines, sn_u8 vblanks) {
+    sn_u8 h = 0u;
+    sn_u8 t = 0u;
+    s_perf_on = enabled;
+    if (!enabled) {
+        return;
+    }
+    if (scanlines > 999u) scanlines = 999u;
+    while (scanlines >= 100u) { scanlines = (sn_u16)(scanlines - 100u); h++; }
+    while (scanlines >= 10u)  { scanlines = (sn_u16)(scanlines - 10u);  t++; }
+    s_perf_d2 = h;
+    s_perf_d1 = t;
+    s_perf_d0 = (sn_u8)scanlines;
+    s_perf_vb = (vblanks <= 9u) ? vblanks : 9u;
+}
+
+static void split2(sn_u16 v, sn_u8 *hi, sn_u8 *lo) {
+    sn_u8 t = 0u;
+    if (v > 99u) v = 99u;
+    while (v >= 10u) { v = (sn_u16)(v - 10u); t++; }
+    *hi = t;
+    *lo = (sn_u8)v;
+}
+
+void spr_render_set_perf_split(sn_u16 dp, sn_u16 de, sn_u16 ds, sn_u16 dk) {
+    /* Store in units of 4 scanlines (00..99 -> 0..396 scanlines) so 2 digits never saturate */
+    split2((sn_u16)(dp >> 2), &s_ps_p1, &s_ps_p0);
+    split2((sn_u16)(de >> 2), &s_ps_e1, &s_ps_e0);
+    split2((sn_u16)(ds >> 2), &s_ps_s1, &s_ps_s0);
+    split2((sn_u16)(dk >> 2), &s_ps_k1, &s_ps_k0);
+}
+
 void spr_render_title_sonic(sn_s16 sx, sn_s16 sy, sn_u8 frame_idx, sn_u8 anim_tick) {
-    sn_u8  spr_idx[1];
+    sn_u8  idx = 0u;
     sn_u16 start;
     sn_u8  count;
     sn_u8  i;
-    sn_u16 ring_vram;
+    sn_u8  ring_tlo;
+    volatile u8 *oam = HW_SPR_DATA;
+    volatile u8 *pal_p = HW_SPR_PAL;
+    sn_u8  fl1 = (sn_u8)(SPR_FRONT | SPR_HFLIP | 1u);
+    sn_u8  vtile = (sn_u8)(NGHZ1_SONIC_VRAM_BASE & 0xFFu);
 
-    spr_idx[0] = 0u;
     if (frame_idx >= NGHZ1_SONIC_FRAME_COUNT) {
         frame_idx = 0u;
     }
     upload_sonic_frame(frame_idx);
     start = g_nghz1_sonic_frame_start[frame_idx];
     count = g_nghz1_sonic_frame_count[frame_idx];
-    for (i = 0u; i < count && spr_idx[0] < SPR_MAX; ++i) {
-        sn_s16 dx = (sn_s16)g_nghz1_sonic_cell_dx[start + i];
-        sn_s16 dy = (sn_s16)g_nghz1_sonic_cell_dy[start + i];
-        sn_s16 px = sx - 8 - dx;
-        sn_s16 py = sy + dy;
+    for (i = 0u; i < count && idx < SPR_MAX; ++i) {
+        sn_s16 px = sx - 8 - (sn_s16)g_nghz1_sonic_cell_dx[start + i];
+        sn_s16 py = sy + (sn_s16)g_nghz1_sonic_cell_dy[start + i];
         if (px > -8 && px < 160 && py > -8 && py < 152) {
-            set_hw_sprite(
-                spr_idx[0]++,
-                (sn_u8)(px & 0xFF),
-                (sn_u8)(py & 0xFF),
-                (sn_u16)(NGHZ1_SONIC_VRAM_BASE + i),
-                g_nghz1_sonic_cell_pal[start + i],
-                (sn_u8)(SPR_FRONT | SPR_HFLIP)
-            );
+            PUT_SPR_HI(oam, pal_p, idx, px, py, vtile, g_nghz1_sonic_cell_pal[start + i], fl1);
         }
+        vtile++;
     }
 
-    ring_vram = (sn_u16)(NGHZ1_RING_VRAM_BASE + (sn_u16)(((anim_tick >> 3) & 3u) << 2));
-    draw_ring_16x16(spr_idx, sx - 38, sy - 6, ring_vram);
-    draw_ring_16x16(spr_idx, sx + 22, sy - 6, ring_vram);
+    ring_tlo = (sn_u8)((NGHZ1_RING_VRAM_BASE & 0xFFu) + (((anim_tick >> 3) & 3u) << 2));
+    idx = draw_ring_16x16(idx, sx - 38, sy - 6, ring_tlo);
+    idx = draw_ring_16x16(idx, sx + 22, sy - 6, ring_tlo);
 
-    while (spr_idx[0] < SPR_MAX) {
-        hide_hw_sprite(spr_idx[0]++);
+    oam = HW_SPR_DATA + ((u16)idx << 2);
+    for (i = idx; i < SPR_MAX; ++i) {
+        oam[1] = 0u;
+        oam += 4;
     }
+    s_prev_spr_count = idx;
 }
 
 void spr_render_frame(const SnPlayerState *p, const SnEntityWorld *world, const SnActDesc *act, sn_u8 anim_tick) {
-    sn_u8  spr_idx[1];
+    sn_u8  idx = 0u;
+    sn_u8  used_cnt;
+    volatile u8 *oam = HW_SPR_DATA;
+    volatile u8 *pal_p = HW_SPR_PAL;
     sn_s16 cam_x = p->cam_x;
     sn_s16 cam_y = p->cam_y;
     sn_s16 sonic_wx = (sn_s16)(p->qWorldX >> 8);
@@ -363,12 +380,14 @@ void spr_render_frame(const SnPlayerState *p, const SnEntityWorld *world, const 
     sn_u8  i;
     sn_s16 sx_base;
     sn_s16 sy_base;
-    sn_u8  flags;
+    sn_u8  fl1;
+    sn_u8  hud_fl1 = (sn_u8)(SPR_FRONT | 1u);
+    sn_u8  hud_base = (sn_u8)(NGHZ1_HUD_VRAM_BASE & 0xFFu);
     sn_u8  lives_d;
     sn_u16 lo;
     sn_u16 hi;
     sn_u16 mid;
-    sn_u16 ring_vram;
+    sn_u8  ring_tlo;
     sn_u16 first;
     sn_u16 vis_count;
     sn_u16 cur_off;
@@ -378,12 +397,11 @@ void spr_render_frame(const SnPlayerState *p, const SnEntityWorld *world, const 
     sn_s16 min_ry;
     sn_s16 max_ry;
 
-    spr_idx[0] = 0u;
     s_oam_rot++;
     upload_sonic_frame(sonic_frame);
-    ring_vram = (sn_u16)(NGHZ1_RING_VRAM_BASE + (sn_u16)(((anim_tick >> 3) & 3u) << 2));
+    ring_tlo = (sn_u8)((NGHZ1_RING_VRAM_BASE & 0xFFu) + (((anim_tick >> 3) & 3u) << 2));
 
-    /* 1. Compact 10-sprite HUD (zero divisions; cached BCD digits) */
+    /* 1. Compact 10-sprite HUD (direct running OAM pointers, zero divisions) */
     if (p->ring_count != s_hud_ring_val) {
         update_hud_ring_bcd(p->ring_count);
     }
@@ -392,88 +410,118 @@ void spr_render_frame(const SnPlayerState *p, const SnEntityWorld *world, const 
     }
     lives_d = (p->lives <= 9u) ? p->lives : 9u;
 
-    set_hw_sprite(spr_idx[0]++, 6u,  4u, (sn_u16)(NGHZ1_HUD_VRAM_BASE + 11u), 3u, SPR_FRONT);
-    set_hw_sprite(spr_idx[0]++, 16u, 4u, (sn_u16)(NGHZ1_HUD_VRAM_BASE + s_hud_r2), 3u, SPR_FRONT);
-    set_hw_sprite(spr_idx[0]++, 24u, 4u, (sn_u16)(NGHZ1_HUD_VRAM_BASE + s_hud_r1), 3u, SPR_FRONT);
-    set_hw_sprite(spr_idx[0]++, 32u, 4u, (sn_u16)(NGHZ1_HUD_VRAM_BASE + s_hud_r0), 3u, SPR_FRONT);
+    PUT_SPR_HI(oam, pal_p, idx, 6u,   4u,   (sn_u8)(hud_base + 11u),       3u, hud_fl1);
+    PUT_SPR_HI(oam, pal_p, idx, 16u,  4u,   (sn_u8)(hud_base + s_hud_r2),  3u, hud_fl1);
+    PUT_SPR_HI(oam, pal_p, idx, 24u,  4u,   (sn_u8)(hud_base + s_hud_r1),  3u, hud_fl1);
+    PUT_SPR_HI(oam, pal_p, idx, 32u,  4u,   (sn_u8)(hud_base + s_hud_r0),  3u, hud_fl1);
 
-    set_hw_sprite(spr_idx[0]++, 122u, 4u, (sn_u16)(NGHZ1_HUD_VRAM_BASE + s_hud_m), 3u, SPR_FRONT);
-    set_hw_sprite(spr_idx[0]++, 130u, 4u, (sn_u16)(NGHZ1_HUD_VRAM_BASE + 10u), 3u, SPR_FRONT);
-    set_hw_sprite(spr_idx[0]++, 138u, 4u, (sn_u16)(NGHZ1_HUD_VRAM_BASE + s_hud_s10), 3u, SPR_FRONT);
-    set_hw_sprite(spr_idx[0]++, 146u, 4u, (sn_u16)(NGHZ1_HUD_VRAM_BASE + s_hud_s1), 3u, SPR_FRONT);
+    PUT_SPR_HI(oam, pal_p, idx, 122u, 4u,   (sn_u8)(hud_base + s_hud_m),   3u, hud_fl1);
+    PUT_SPR_HI(oam, pal_p, idx, 130u, 4u,   (sn_u8)(hud_base + 10u),       3u, hud_fl1);
+    PUT_SPR_HI(oam, pal_p, idx, 138u, 4u,   (sn_u8)(hud_base + s_hud_s10), 3u, hud_fl1);
+    PUT_SPR_HI(oam, pal_p, idx, 146u, 4u,   (sn_u8)(hud_base + s_hud_s1),  3u, hud_fl1);
 
-    set_hw_sprite(spr_idx[0]++, 6u,  140u, (sn_u16)(NGHZ1_HUD_VRAM_BASE + 12u), 0u, SPR_FRONT);
-    set_hw_sprite(spr_idx[0]++, 16u, 140u, (sn_u16)(NGHZ1_HUD_VRAM_BASE + lives_d), 3u, SPR_FRONT);
+    PUT_SPR_HI(oam, pal_p, idx, 6u,   140u, (sn_u8)(hud_base + 12u),       0u, hud_fl1);
+    PUT_SPR_HI(oam, pal_p, idx, 16u,  140u, (sn_u8)(hud_base + lives_d),   3u, hud_fl1);
 
-    /* 2. Dual-layer 6-color Sonic sprites (4-quadrant loop orientation; never flickers) */
+    if (s_perf_on) {
+        PUT_SPR_HI(oam, pal_p, idx, 58u,  4u,  (sn_u8)(hud_base + s_perf_d2), 3u, hud_fl1);
+        PUT_SPR_HI(oam, pal_p, idx, 66u,  4u,  (sn_u8)(hud_base + s_perf_d1), 3u, hud_fl1);
+        PUT_SPR_HI(oam, pal_p, idx, 74u,  4u,  (sn_u8)(hud_base + s_perf_d0), 3u, hud_fl1);
+        PUT_SPR_HI(oam, pal_p, idx, 82u,  4u,  (sn_u8)(hud_base + 10u),       3u, hud_fl1);
+        PUT_SPR_HI(oam, pal_p, idx, 90u,  4u,  (sn_u8)(hud_base + s_perf_vb), 3u, hud_fl1);
+        PUT_SPR_HI(oam, pal_p, idx, 34u,  14u, (sn_u8)(hud_base + s_ps_p1),   3u, hud_fl1);
+        PUT_SPR_HI(oam, pal_p, idx, 42u,  14u, (sn_u8)(hud_base + s_ps_p0),   3u, hud_fl1);
+        PUT_SPR_HI(oam, pal_p, idx, 54u,  14u, (sn_u8)(hud_base + s_ps_e1),   3u, hud_fl1);
+        PUT_SPR_HI(oam, pal_p, idx, 62u,  14u, (sn_u8)(hud_base + s_ps_e0),   3u, hud_fl1);
+        PUT_SPR_HI(oam, pal_p, idx, 74u,  14u, (sn_u8)(hud_base + s_ps_s1),   3u, hud_fl1);
+        PUT_SPR_HI(oam, pal_p, idx, 82u,  14u, (sn_u8)(hud_base + s_ps_s0),   3u, hud_fl1);
+        PUT_SPR_HI(oam, pal_p, idx, 94u,  14u, (sn_u8)(hud_base + s_ps_k1),   3u, hud_fl1);
+        PUT_SPR_HI(oam, pal_p, idx, 102u, 14u, (sn_u8)(hud_base + s_ps_k0),   3u, hud_fl1);
+    }
+
+    /* 2. Dual-layer 6-color Sonic sprites (hoisted pointers, never flickers) */
     if (p->invuln_timer == 0u || (p->invuln_timer & 4u) == 0u) {
         sn_u8 hf = 0u;
         sn_u8 vf = 0u;
+        const sn_s8 *cdx;
+        const sn_s8 *cdy;
+        const sn_u8 *cpal;
+        sn_u8 vtile = (sn_u8)(NGHZ1_SONIC_VRAM_BASE & 0xFFu);
+
         sx_base = sonic_wx - cam_x;
         sy_base = sonic_wy - cam_y;
 
         if (!p->in_air && !p->rolling && p->ground_mode == 3u) {
-            /* Right wall (SN_FRAME_WALL_RUN0..3): feet on +X wall */
             hf = 0u;
             vf = (p->qSpeedGround < 0) ? 1u : 0u;
         } else if (!p->in_air && !p->rolling && p->ground_mode == 1u) {
-            /* Left wall (SN_FRAME_WALL_RUN0..3 mirrored): feet on -X wall */
             hf = 1u;
             vf = (p->qSpeedGround >= 0) ? 1u : 0u;
         } else if (!p->in_air && !p->rolling && p->ground_mode == 2u) {
-            /* Upside-down ceiling: V-flip + invert horizontal facing */
             hf = p->facing_left ? 1u : 0u;
             vf = 1u;
         } else {
-            /* Normal floor / air: raw retail frames face left, so H-flip when facing right */
             hf = p->facing_left ? 0u : 1u;
             vf = 0u;
         }
 
-        flags = p->hidden ? (sn_u8)SPR_BEHIND : (sn_u8)SPR_FRONT;
-        if (hf) flags = (sn_u8)(flags | SPR_HFLIP);
-        if (vf) flags = (sn_u8)(flags | SPR_VFLIP);
+        fl1 = p->hidden ? (sn_u8)(SPR_BEHIND | 1u) : (sn_u8)(SPR_FRONT | 1u);
+        if (hf) fl1 = (sn_u8)(fl1 | SPR_HFLIP);
+        if (vf) fl1 = (sn_u8)(fl1 | SPR_VFLIP);
 
         if (sonic_frame >= NGHZ1_SONIC_FRAME_COUNT) {
             sonic_frame = 0u;
         }
         start = g_nghz1_sonic_frame_start[sonic_frame];
         count = g_nghz1_sonic_frame_count[sonic_frame];
-        for (i = 0u; i < count && spr_idx[0] < SPR_MAX; ++i) {
-            sn_s16 dx = (sn_s16)g_nghz1_sonic_cell_dx[start + i];
-            sn_s16 dy = (sn_s16)g_nghz1_sonic_cell_dy[start + i];
-            sn_s16 px = hf ? (sx_base - 8 - dx) : (sx_base + dx);
-            sn_s16 py = vf ? (sy_base - 8 - dy) : (sy_base + dy);
-            if (px > -8 && px < 160 && py > -8 && py < 152) {
-                set_hw_sprite(
-                    spr_idx[0]++,
-                    (sn_u8)(px & 0xFF),
-                    (sn_u8)(py & 0xFF),
-                    (sn_u16)(NGHZ1_SONIC_VRAM_BASE + i),
-                    g_nghz1_sonic_cell_pal[start + i],
-                    flags
-                );
+        cdx = g_nghz1_sonic_cell_dx + start;
+        cdy = g_nghz1_sonic_cell_dy + start;
+        cpal = g_nghz1_sonic_cell_pal + start;
+
+        if (!vf) {
+            idx = ngpc_put_metacells(
+                (sn_u16)idx, sx_base, sy_base,
+                cdx, cdy, cpal, (sn_u16)count,
+                (sn_u16)((NGHZ1_SONIC_VRAM_BASE & 0xFFu) | ((sn_u16)fl1 << 8))
+            );
+        } else {
+            for (i = 0u; i < count && idx < SPR_MAX; ++i) {
+                sn_s16 dx = (sn_s16)(*cdx++);
+                sn_s16 dy = (sn_s16)(*cdy++);
+                sn_s16 px = hf ? (sx_base - 8 - dx) : (sx_base + dx);
+                sn_s16 py = sy_base - 8 - dy;
+                sn_u8  cp = *cpal++;
+                if (px > -8 && px < 160 && py > -8 && py < 152) {
+                    PUT_SPR_HI(oam, pal_p, idx, px, py, vtile, cp, fl1);
+                }
+                vtile++;
             }
         }
     }
 
-    /* 3. Dynamic Stage Objects, Badniks, Boss, and VFX (48-tile cache + priority OAM rotation) */
-    if (world) {
+    /* 3. Dynamic Stage Objects, Badniks, Boss, and VFX (generation-stamped cache check) */
+    if (world && world->draw_count > 0u) {
         sn_u16 pending_tiles = (sn_u16)s_obj_vram_used;
-        sn_u8  seen_flag[NGHZ1_OBJ_SPR_COUNT];
         sn_u8  prio_cnt = world->prio_draw_count;
         sn_u8  dyn_cnt;
+        sn_u8  gen;
 
-        for (i = 0u; i < NGHZ1_OBJ_SPR_COUNT; ++i) {
-            seen_flag[i] = 0u;
+        s_seen_gen++;
+        if (s_seen_gen == 0u) {
+            for (i = 0u; i < NGHZ1_OBJ_SPR_COUNT; ++i) {
+                s_seen_stamp[i] = 0u;
+            }
+            s_seen_gen = 1u;
         }
+        gen = s_seen_gen;
+
         if (prio_cnt > world->draw_count) {
             prio_cnt = world->draw_count;
         }
         for (i = 0u; i < world->draw_count; ++i) {
             sn_u8 sid = world->draw_objs[i].spr_id;
-            if (sid < NGHZ1_OBJ_SPR_COUNT && s_obj_vram_base[sid] == 0u && seen_flag[sid] == 0u) {
-                seen_flag[sid] = 1u;
+            if (sid < NGHZ1_OBJ_SPR_COUNT && s_obj_vram_base[sid] == 0u && s_seen_stamp[sid] != gen) {
+                s_seen_stamp[sid] = gen;
                 pending_tiles = (sn_u16)(pending_tiles + (sn_u16)g_nghz1_obj_frame_count[sid]);
             }
         }
@@ -481,9 +529,9 @@ void spr_render_frame(const SnPlayerState *p, const SnEntityWorld *world, const 
             reset_obj_vram_cache();
         }
 
-        /* 3a. High-priority prefix (Boss 1) always drawn first, never flickers */
-        for (i = 0u; i < prio_cnt && spr_idx[0] < SPR_MAX; ++i) {
-            draw_one_obj(spr_idx, &world->draw_objs[i], cam_x, cam_y);
+        /* 3a. High-priority prefix (Boss) always drawn first, never flickers */
+        for (i = 0u; i < prio_cnt && idx < SPR_MAX; ++i) {
+            idx = draw_one_obj(idx, &world->draw_objs[i], cam_x, cam_y);
         }
 
         /* 3b. Dynamic badniks/objects/particles with round-robin OAM rotation under dense load */
@@ -496,44 +544,47 @@ void spr_render_frame(const SnPlayerState *p, const SnEntityWorld *world, const 
                     rot_off = (sn_u8)(rot_off - dyn_cnt);
                 }
             }
-            for (i = 0u; i < dyn_cnt && spr_idx[0] < SPR_MAX; ++i) {
-                sn_u8 idx = (sn_u8)(prio_cnt + rot_off);
+            for (i = 0u; i < dyn_cnt && idx < SPR_MAX; ++i) {
+                sn_u8 oidx = (sn_u8)(prio_cnt + rot_off);
                 rot_off++;
                 if (rot_off >= dyn_cnt) {
                     rot_off = 0u;
                 }
-                draw_one_obj(spr_idx, &world->draw_objs[idx], cam_x, cam_y);
-            }
-        }
-
-        /* 4. Scattered bouncing rings (rotated start index so dense drops flicker cleanly) */
-        {
-            sn_u8 sc_off = (sn_u8)(s_oam_rot & 15u);
-            for (i = 0u; i < SN_MAX_SCATTER_RINGS && spr_idx[0] < SPR_MAX; ++i) {
-                const SnScatterRing *sr = &world->scatter[(sn_u8)((sc_off + i) & 15u)];
-                if (!sr->active) continue;
-                if (sr->timer < 60u && (sr->timer & 4u)) continue;
-                draw_ring_16x16(
-                    spr_idx,
-                    (sn_s16)(sr->qx >> 8) - cam_x - 8,
-                    (sn_s16)(sr->qy >> 8) - cam_y - 8,
-                    ring_vram
-                );
+                idx = draw_one_obj(idx, &world->draw_objs[oidx], cam_x, cam_y);
             }
         }
     }
 
+    /* 4. Scattered bouncing rings (rotated start index so dense drops flicker cleanly) */
+    if (world && idx < SPR_MAX) {
+        sn_u8 sc_off = (sn_u8)(s_oam_rot & 15u);
+        for (i = 0u; i < SN_MAX_SCATTER_RINGS && idx < SPR_MAX; ++i) {
+            const SnScatterRing *sr = &world->scatter[(sn_u8)((sc_off + i) & 15u)];
+            if (!sr->active) continue;
+            if (sr->timer < 60u && (sr->timer & 4u)) continue;
+            idx = draw_ring_16x16(
+                idx,
+                (sn_s16)(sr->qx >> 8) - cam_x - 8,
+                (sn_s16)(sr->qy >> 8) - cam_y - 8,
+                ring_tlo
+            );
+        }
+    }
+
     /* 5. Visible uncollected stage Gold Rings (X binary searched + Y culled + OAM rotated) */
-    if (act && act->ring_count > 0u) {
+    if (act && act->ring_count > 0u && idx < SPR_MAX) {
+        const sn_u16 *ring_x = act->ring_x;
+        const sn_u16 *ring_y = act->ring_y;
+        sn_u16 rcnt = act->ring_count;
         min_rx = cam_x - 16;
         max_rx = cam_x + 176;
         min_ry = cam_y - 16;
         max_ry = cam_y + 168;
         lo = 0u;
-        hi = act->ring_count;
+        hi = rcnt;
         while (lo < hi) {
             mid = (sn_u16)((lo + hi) >> 1);
-            if ((sn_s16)act->ring_x[mid] < min_rx) {
+            if ((sn_s16)ring_x[mid] < min_rx) {
                 lo = mid + 1u;
             } else {
                 hi = mid;
@@ -542,7 +593,7 @@ void spr_render_frame(const SnPlayerState *p, const SnEntityWorld *world, const 
 
         first = lo;
         vis_count = 0u;
-        while (lo < act->ring_count && (sn_s16)act->ring_x[lo] <= max_rx) {
+        while (lo < rcnt && (sn_s16)ring_x[lo] <= max_rx) {
             vis_count++;
             lo++;
         }
@@ -556,32 +607,39 @@ void spr_render_frame(const SnPlayerState *p, const SnEntityWorld *world, const 
             } else {
                 cur_off = 0u;
             }
-            for (step = 0u; step < vis_count && spr_idx[0] < SPR_MAX; ++step) {
-                sn_u16 idx = (sn_u16)(first + cur_off);
+            for (step = 0u; step < vis_count && idx < SPR_MAX; ++step) {
+                sn_u16 ridx = (sn_u16)(first + cur_off);
                 sn_s16 ry;
                 cur_off++;
                 if (cur_off >= vis_count) {
                     cur_off = 0u;
                 }
-                if (p->ring_bits[idx >> 3] & (sn_u8)(1u << (idx & 7u))) {
+                if (p->ring_bits[ridx >> 3] & (sn_u8)(1u << (ridx & 7u))) {
                     continue;
                 }
-                ry = (sn_s16)act->ring_y[idx];
+                ry = (sn_s16)ring_y[ridx];
                 if (ry < min_ry || ry > max_ry) {
                     continue;
                 }
-                draw_ring_16x16(
-                    spr_idx,
-                    (sn_s16)act->ring_x[idx] - cam_x - 8,
+                idx = draw_ring_16x16(
+                    idx,
+                    (sn_s16)ring_x[ridx] - cam_x - 8,
                     ry - cam_y - 8,
-                    ring_vram
+                    ring_tlo
                 );
             }
         }
     }
 
-    /* Hide all unused hardware sprite slots */
-    while (spr_idx[0] < SPR_MAX) {
-        hide_hw_sprite(spr_idx[0]++);
+    /* Hide only newly unused hardware sprite slots (delta clear) */
+    used_cnt = idx;
+    if (idx < s_prev_spr_count) {
+        oam = HW_SPR_DATA + ((u16)idx << 2);
+        while (idx < s_prev_spr_count) {
+            oam[1] = 0u;
+            oam += 4;
+            idx++;
+        }
     }
+    s_prev_spr_count = used_cnt;
 }
