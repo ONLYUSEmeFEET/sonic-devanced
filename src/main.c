@@ -61,6 +61,7 @@ static volatile u8     g_vblank_flag;
 static volatile u8     g_vblank_ticks;
 static SnTerrainCtx    g_terrain;
 static SnPlayerState   g_player;
+static SnViewCam       g_view_cam;
 static SnEntityWorld   g_world;
 static SnBossZ1        g_boss1;
 static SnBossZ2        g_boss2;
@@ -243,14 +244,14 @@ static void start_act_at(sn_u8 act_index, sn_s16 spawn_x, sn_s16 spawn_y, sn_u16
     HW_WIN_Y = VIEW_WIN_Y;
     HW_SPR_OFS_Y = VIEW_WIN_Y;
     ui_overlay_clear();
+    spr_render_hide_all();
     k2ge_stream_load_parallax(g_cur_act->zone_id);
     spr_render_invalidate_obj_cache();
     k2ge_stream_set_act(g_cur_act);
-    {
-        sn_s16 vx, vy;
-        sn_camera_get_view(&g_player.cam, (sn_s16)(g_player.qWorldX >> 8), (sn_s16)(g_player.qWorldY >> 8), g_player.facing_left, &vx, &vy);
-        k2ge_stream_reset_view(vx, vy);
-    }
+    sn_view_cam_reset(&g_view_cam);
+    sn_view_cam_update(&g_view_cam, &g_player.cam, (sn_s16)(g_player.qWorldX >> 8), (sn_s16)(g_player.qWorldY >> 8), g_player.facing_left, g_player.in_air);
+    sn_camera_set_active_view(g_view_cam.vx, g_view_cam.vy);
+    k2ge_stream_reset_view(g_view_cam.vx, g_view_cam.vy);
     spr_render_frame(&g_player, &g_world, g_cur_act, 0u);
     sn_sfx_update();
     wait_vblank();
@@ -665,6 +666,7 @@ void main(void)
             /* Always reset stage rings/entities & active boss HP/intro cleanly whenever Sonic respawns from death */
             if (was_dead > 0u && g_player.dead_timer == 0u && !g_player.game_over) {
                 g_player.ring_count = g_respawn_rings;
+                sn_view_cam_reset(&g_view_cam);
                 sn_entities_on_respawn(&g_world);
                 sn_boss_z1_init(&g_boss1, g_cur_act);
                 sn_boss_z2_init(&g_boss2, g_cur_act);
@@ -678,6 +680,8 @@ void main(void)
             step_active_boss();
             sn_entities_mark_prio_end(&g_world);
             sn_entities_step(&g_world, &g_player, &g_terrain, anim_tick);
+            sn_view_cam_update(&g_view_cam, &g_player.cam, (sn_s16)(g_player.qWorldX >> 8), (sn_s16)(g_player.qWorldY >> 8), g_player.facing_left, g_player.in_air);
+            sn_camera_set_active_view(g_view_cam.vx, g_view_cam.vy);
 #if SN_DEBUG_BUILD
             if (g_perf_hud) {
                 t2 = ras_now();
@@ -795,8 +799,8 @@ void main(void)
                 wait_vblank();
                 g_vblank_ticks = 0u;
                 {
-                    sn_s16 vx, vy;
-                    sn_camera_get_view(&g_player.cam, (sn_s16)(g_player.qWorldX >> 8), (sn_s16)(g_player.qWorldY >> 8), g_player.facing_left, &vx, &vy);
+                    sn_s16 vx = g_view_cam.vx;
+                    sn_s16 vy = g_view_cam.vy;
                     if (g_cur_act->water_level > 0) {
                         HW_PAL_BG[0] = (g_player.underwater || (vy + 60 > g_cur_act->water_level))
                             ? 0x0940u

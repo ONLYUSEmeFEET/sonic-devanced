@@ -166,10 +166,13 @@ typedef struct SnPlayerState {
     sn_s16 cam_lock_x;
     sn_s16 cam_lock_y;
 
+/* Ring bitset capacity: 64 bytes = 512 rings (covers all Z1-Z4 acts, max 398 in CPZ2, and Z5+). */
+#define SN_RING_BITS_BYTES 64u
+
     /* Ring collection state */
     sn_u16 ring_count;
     sn_u16 next_1up_rings;  /* 100, 200, ... */
-    sn_u8  ring_bits[44];   /* 1 bit per canonical ring (up to 352 rings) */
+    sn_u8  ring_bits[SN_RING_BITS_BYTES];   /* 1 bit per canonical ring (up to 512 rings) */
     sn_s16 water_level;     /* 0 = no water, else world Y of water surface (IMZ1=1546, IMZ2=1664) */
     sn_u8  underwater;      /* 1 while Sonic center is below water_level */
     sn_u16 air_timer;       /* underwater breath frames (0..1800 = 30s; resets on surface or air bubble) */
@@ -177,6 +180,7 @@ typedef struct SnPlayerState {
 
 void sn_player_init(SnPlayerState *p, SnTerrainCtx *tctx, sn_s16 spawn_x, sn_s16 spawn_y);
 void sn_player_respawn(SnPlayerState *p, SnTerrainCtx *tctx);
+void sn_player_clear_grinding(SnPlayerState *p);
 void sn_player_add_rings(SnPlayerState *p, sn_u16 amount);
 void sn_player_add_score(SnPlayerState *p, sn_u16 points);
 void sn_player_add_score32(SnPlayerState *p, sn_u32 points);

@@ -61,6 +61,32 @@ void sn_camera_set_boss_bounds(SnCamera *cam, sn_s16 min_y, sn_s16 max_y, sn_s16
 void sn_camera_unlock(SnCamera *cam, const SnCollisionMap *m);
 
 /*
+ * Presentation-only 160x120 LetterBox viewport smoother (DV-002).
+ * Strictly derived inside [cam->x..cam->x+80, cam->y..cam->y+40] with smooth
+ * horizontal look-ahead slew (+/-2 px/f) and vertical deadzone so turning or
+ * jumping never hard-snaps the NGPC screen. Never feeds back into SnCamera or
+ * simulation state.
+ */
+typedef struct SnViewCam {
+    sn_s16 anchor_x;
+    sn_s16 vx;
+    sn_s16 vy;
+    sn_u8  initialized;
+} SnViewCam;
+
+void sn_view_cam_reset(SnViewCam *vc);
+void sn_view_cam_update(
+    SnViewCam *vc,
+    const SnCamera *cam,
+    sn_s16 px,
+    sn_s16 py,
+    sn_u8 facing_left,
+    sn_u8 in_air
+);
+void sn_camera_set_active_view(sn_s16 vx, sn_s16 vy);
+void sn_camera_get_active_view(sn_s16 *out_vx, sn_s16 *out_vy);
+
+/*
  * Derive the NGPC 160x120 LetterBox presentation window (DV-002) strictly from
  * the virtual 240x160 camera box [cam->x..cam->x+240, cam->y..cam->y+160].
  */

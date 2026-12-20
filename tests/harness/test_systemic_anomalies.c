@@ -1,0 +1,119 @@
+/*
+ * test_systemic_anomalies.c - Automated all-acts regression checks for:
+ *   1. DV-002 SnViewCam smoothness (no 56 px 1-frame snap on turn reversal, strict box clamp)
+ *   2. sn_player_add_score32 / sn_player_add_score exact arithmetic + 1UP threshold
+ *   3. sn_player_clear_grinding layer restoration across jump/damage/detach
+ *   4. Ring bitset capacity up to 512 rings (covers CPZ Act 2's 398 rings and future Z5+ acts)
+ */
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "sn_act.h"
+#include "sn_camera.h"
+#include "sn_entities.h"
+#include "sn_player.h"
+#include "sn_terrain.h"
+
+static int g_fails = 0;
+
+#define CHECK(cond, msg) do { \
+    if (!(cond)) { \
+        fprintf(stderr, "[FAIL] %s (line %d)\n", (msg), __LINE__); \
+        g_fails++; \
+    } \
+} while (0)
+
+static void test_view_cam_smoothness(void) {
+    SnCamera cam;
+    SnViewCam vc;
+    sn_s16 prev_vx;
+    sn_s16 max_dvx = 0;
+    int f;
+
+    memset(&cam, 0, sizeof(cam));
+    cam.x = 200;
+    cam.y = 300;
+
+    sn_view_cam_reset(&vc);
+    sn_view_cam_update(&vc, &cam, 300, 380, 0u, 0u);
+    CHECK(vc.vx >= cam.x && vc.vx <= cam.x + (SN_VIRT_W - SN_VIEW_W), "init vx inside DV-002 box");
+    CHECK(vc.vy >= cam.y && vc.vy <= cam.y + (SN_VIRT_H - SN_VIEW_H), "init vy inside DV-002 box");
+    prev_vx = vc.vx;
+
+    /* Flip facing direction: must slew smoothly (+/-2 px/f), never snap 40-56 px in 1 frame */
+    for (f = 0; f < 30; ++f) {
+        sn_s16 dvx;
+        sn_view_cam_update(&vc, &cam, 300, 380, 1u, 0u);
+        dvx = (sn_s16)(vc.vx - prev_vx);
+        if (dvx < 0) dvx = (sn_s16)(-dvx);
+        if (dvx > max_dvx) max_dvx = dvx;
+        CHECK(vc.vx >= cam.x && vc.vx <= cam.x + (SN_VIRT_W - SN_VIEW_W), "turn vx inside DV-002 box");
+        CHECK(vc.vy >= cam.y && vc.vy <= cam.y + (SN_VIRT_H - SN_VIEW_H), "turn vy inside DV-002 box");
+        prev_vx = vc.vx;
+    }
+    CHECK(max_dvx <= 4, "direction reversal slew must stay <= 4 px/frame");
+    CHECK(vc.anchor_x == 100, "anchor_x should converge to 100 when facing left");
+}
+
+static void test_score_arithmetic(void) {
+    SnPlayerState p;
+    memset(&p, 0, sizeof(p));
+    p.lives = 3u;
+    p.next_1up_score = 50000UL;
+
+    sn_player_add_score(&p, 100u);
+    CHECK(p.score == 100UL, "badnik 100 pts");
+    sn_player_add_score(&p, 200u);
+    CHECK(p.score == 300UL, "badnik chain +200 = 300 pts");
+    sn_player_add_score32(&p, 50000UL);
+    CHECK(p.score == 50300UL, "time bonus +50000 = 50300 pts");
+    CHECK(p.lives == 4u, "crossing 50000 awards 1UP");
+    CHECK(p.next_1up_score == 100000UL, "next 1UP advances to 100000");
+
+    sn_player_add_score32(&p, 999999UL);
+    CHECK(p.score == 999999UL, "score clamps at 999999");
+}
+
+static void test_grind_rail_layer_restore(void) {
+    SnPlayerState p;
+    memset(&p, 0, sizeof(p));
+    p.layer = 1u;
+    p.grinding = 1u;
+    p.layer ^= 1u; /* entered grind rail: layer 1 -> 0 */
+    CHECK(p.layer == 0u, "grind rail start flips layer to 0");
+
+    sn_player_clear_grinding(&p);
+    CHECK(p.grinding == 0u && p.layer == 1u, "clear_grinding restores layer to 1");
+
+    /* Idempotent when not grinding */
+    sn_player_clear_grinding(&p);
+    CHECK(p.layer == 1u, "clear_grinding is idempotent when already off rail");
+}
+
+static void test_all_acts_ring_capacity(void) {
+    sn_u8 a;
+    sn_u16 max_bits = (sn_u16)(SN_RING_BITS_BYTES * 8u);
+    for (a = 0u; a < SN_ACT_COUNT; ++a) {
+        const SnActDesc *act = sn_act_get(a);
+        CHECK(act != NULL, "act descriptor present");
+        if (act) {
+            CHECK(act->ring_count <= max_bits, "act ring_count fits inside SN_RING_BITS_BYTES");
+        }
+    }
+}
+
+int main(void) {
+    test_view_cam_smoothness();
+    test_score_arithmetic();
+    test_grind_rail_layer_restore();
+    test_all_acts_ring_capacity();
+
+    if (g_fails > 0) {
+        fprintf(stderr, "test_systemic_anomalies: %d failure(s)\n", g_fails);
+        return 1;
+    }
+    printf("test_systemic_anomalies: PASS\n");
+    return 0;
+}

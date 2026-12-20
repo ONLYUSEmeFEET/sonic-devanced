@@ -203,6 +203,101 @@ void sn_camera_update(SnCamera *cam, sn_s16 px, sn_s16 py, sn_s8 off_y, sn_u8 in
     sn_camera_update_wh(cam, SN_VIRT_W, SN_VIRT_H, px, py, off_y, in_air, grav_inv);
 }
 
+static sn_s16 s_active_vx = 0;
+static sn_s16 s_active_vy = 0;
+
+void sn_view_cam_reset(SnViewCam *vc) {
+    if (!vc) {
+        return;
+    }
+    vc->anchor_x = 60;
+    vc->vx = 0;
+    vc->vy = 0;
+    vc->initialized = 0u;
+}
+
+void sn_view_cam_update(
+    SnViewCam *vc,
+    const SnCamera *cam,
+    sn_s16 px,
+    sn_s16 py,
+    sn_u8 facing_left,
+    sn_u8 in_air
+) {
+    sn_s16 target_anchor;
+    sn_s16 lo_x;
+    sn_s16 hi_x;
+    sn_s16 lo_y;
+    sn_s16 hi_y;
+    sn_s16 tx;
+    sn_s16 ty;
+    sn_s16 dx;
+    sn_s16 dy;
+    sn_s16 dead_y;
+    sn_s16 step_y;
+
+    if (!vc || !cam) {
+        return;
+    }
+
+    target_anchor = facing_left ? 100 : 60;
+    lo_x = cam->x;
+    hi_x = (sn_s16)(cam->x + (SN_VIRT_W - SN_VIEW_W));
+    lo_y = cam->y;
+    hi_y = (sn_s16)(cam->y + (SN_VIRT_H - SN_VIEW_H));
+
+    if (!vc->initialized) {
+        vc->anchor_x = target_anchor;
+        vc->vx = cam_clamp_s16((sn_s16)(px - vc->anchor_x), lo_x, hi_x);
+        vc->vy = cam_clamp_s16((sn_s16)(py - 68), lo_y, hi_y);
+        vc->initialized = 1u;
+        return;
+    }
+
+    /* Smooth horizontal look-ahead slew (+/-2 px/frame) instead of 1-frame snap */
+    if (vc->anchor_x < target_anchor) {
+        vc->anchor_x = (sn_s16)(vc->anchor_x + 2);
+        if (vc->anchor_x > target_anchor) vc->anchor_x = target_anchor;
+    } else if (vc->anchor_x > target_anchor) {
+        vc->anchor_x = (sn_s16)(vc->anchor_x - 2);
+        if (vc->anchor_x < target_anchor) vc->anchor_x = target_anchor;
+    }
+
+    tx = cam_clamp_s16((sn_s16)(px - vc->anchor_x), lo_x, hi_x);
+    dx = (sn_s16)(tx - vc->vx);
+    if (dx > 16) dx = 16;
+    if (dx < -16) dx = -16;
+    vc->vx = cam_clamp_s16((sn_s16)(vc->vx + dx), lo_x, hi_x);
+
+    /* Vertical deadzone + smooth tracking inside [cam->y .. cam->y + 40] */
+    ty = cam_clamp_s16((sn_s16)(py - 68), lo_y, hi_y);
+    dy = (sn_s16)(ty - vc->vy);
+    dead_y = in_air ? 14 : 4;
+    step_y = in_air ? 4 : 6;
+    if (dy > dead_y) {
+        sn_s16 want = (sn_s16)(dy - dead_y);
+        if (want > 12) want = 12;
+        else if (want > step_y && dy < 28) want = step_y;
+        vc->vy = (sn_s16)(vc->vy + want);
+    } else if (dy < -dead_y) {
+        sn_s16 want = (sn_s16)(dy + dead_y);
+        if (want < -12) want = -12;
+        else if (want < -step_y && dy > -28) want = (sn_s16)(-step_y);
+        vc->vy = (sn_s16)(vc->vy + want);
+    }
+    vc->vy = cam_clamp_s16(vc->vy, lo_y, hi_y);
+}
+
+void sn_camera_set_active_view(sn_s16 vx, sn_s16 vy) {
+    s_active_vx = vx;
+    s_active_vy = vy;
+}
+
+void sn_camera_get_active_view(sn_s16 *out_vx, sn_s16 *out_vy) {
+    if (out_vx) *out_vx = s_active_vx;
+    if (out_vy) *out_vy = s_active_vy;
+}
+
 void sn_camera_get_view(
     const SnCamera *cam,
     sn_s16 px,
@@ -215,9 +310,9 @@ void sn_camera_get_view(
      * DV-002: derive the 160x120 NGPC LetterBox presentation window strictly
      * inside the virtual 240x160 camera rectangle [cam->x..cam->x+240, cam->y..cam->y+160].
      */
-    sn_s16 anchor_x = facing_left ? 108 : 52;
+    sn_s16 anchor_x = facing_left ? 100 : 60;
     sn_s16 vx = (sn_s16)(px - anchor_x);
-    sn_s16 vy = (sn_s16)(py - 70);
+    sn_s16 vy = (sn_s16)(py - 68);
     sn_s16 lo_x = cam->x;
     sn_s16 hi_x = (sn_s16)(cam->x + (SN_VIRT_W - SN_VIEW_W));
     sn_s16 lo_y = cam->y;

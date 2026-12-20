@@ -34,14 +34,16 @@ BG_MAP_W = 32
 BG_MAP_H = 16      # 256x128 px (covers 160x120 LetterBox cleanly)
 
 # Verified SA1 Europe (ASOP) ROM offsets for Zone 1-4 Act 1 BG layers:
-# (name, zone_key, tiles_off, tiles_bytes, tm_off, tm_w, tm_h, pal_off, row_start, tile_period_cols)
+# (name, zone_key, tiles_off, tiles_bytes, tm_off, tm_w, tm_h, pal_off, row_start, tile_period_cols, sky_key_dist2)
 # tile_period_cols=16 tiles the left 128px of the GBA BG twice across 256px so dense scenes
 # prune cleanly into NGPC's 64-tile SCR2 VRAM cap without patchwork artifacts (logged in DV-007/BG).
+# sky_key_dist2 keys near-backdrop GBA sky-gradient shades cleanly to transparent SCR2 backdrop
+# so clouds and mountains do not fragment into mismatched 8x8 sky-band boxes under 64-tile pruning.
 ZONE_ROM_SPECS = [
-    ("z1_nghz", "nghz", 0x634378,  6656, 0x635D78, 32, 32, 0x4AE574,  0, 32),
-    ("z2_sbz",  "sbz",  0x636594,  5120, 0x637994, 32, 64, 0x4DD5D4,  0, 32),
-    ("z3_cpz",  "cpz",  0x6389B0,  4608, 0x639BB0, 32, 32, 0x50E08C,  0, 32),
-    ("z4_imz",  "imz",  0x63A3CC, 16384, 0x63E3CC, 32, 64, 0x544840, 12, 16),
+    ("z1_nghz", "nghz", 0x634378,  6656, 0x635D78, 32, 32, 0x4AE574,  0, 16, 18000),
+    ("z2_sbz",  "sbz",  0x636594,  5120, 0x637994, 32, 64, 0x4DD5D4,  0, 32,     0),
+    ("z3_cpz",  "cpz",  0x6389B0,  4608, 0x639BB0, 32, 32, 0x50E08C,  0, 32,  4000),
+    ("z4_imz",  "imz",  0x63A3CC, 16384, 0x63E3CC, 32, 64, 0x544840, 12,  8, 16000),
 ]
 
 
@@ -186,6 +188,7 @@ def extract_zone_bg_from_rom(
     pal_off: int,
     row_start: int,
     tile_period_cols: int = 32,
+    sky_key_dist2: int = 0,
 ) -> Tuple[str, int, List[int], List[int], List[int], int]:
     """Extract a 32x16 SCR2 parallax slice directly from the SA1 Europe GBA ROM."""
     pal256_raw = struct.unpack_from("<256H", rom, pal_off)
@@ -229,11 +232,12 @@ def extract_zone_bg_from_rom(
                         tk2.append(-1)
                     else:
                         kc = pal256_k2ge[sp * 16 + ci]
-                        if kc == bd_k:
+                        rgb = pal256_rgb[sp * 16 + ci]
+                        if kc == bd_k or (sky_key_dist2 > 0 and rgb_dist2(rgb, backdrop_rgb) <= sky_key_dist2):
                             trgb.append(backdrop_rgb)
                             tk2.append(-1)
                         else:
-                            trgb.append(pal256_rgb[sp * 16 + ci])
+                            trgb.append(rgb)
                             tk2.append(kc)
             cell_rgbs.append(trgb)
             cell_k2ges.append(tk2)

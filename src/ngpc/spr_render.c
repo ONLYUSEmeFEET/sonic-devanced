@@ -377,8 +377,8 @@ void spr_render_title_sonic(sn_s16 sx, sn_s16 sy, sn_u8 frame_idx, sn_u8 anim_ti
     sn_u8  count;
     sn_u8  i;
     sn_u8  ring_tlo;
-    volatile u8 *oam = HW_SPR_DATA;
-    volatile u8 *pal_p = HW_SPR_PAL;
+    sn_u8 *oam = g_shadow_oam;
+    sn_u8 *pal_p = g_shadow_pal;
     sn_u8  fl1 = (sn_u8)(SPR_FRONT | SPR_HFLIP | 1u);
     sn_u8  vtile = (sn_u8)(NGHZ1_SONIC_VRAM_BASE & 0xFFu);
 
@@ -401,11 +401,13 @@ void spr_render_title_sonic(sn_s16 sx, sn_s16 sy, sn_u8 frame_idx, sn_u8 anim_ti
     idx = draw_ring_16x16(idx, sx - 38, sy - 6, ring_tlo);
     idx = draw_ring_16x16(idx, sx + 22, sy - 6, ring_tlo);
 
-    oam = HW_SPR_DATA + ((u16)idx << 2);
+    oam = g_shadow_oam + ((u16)idx << 2);
     for (i = idx; i < SPR_MAX; ++i) {
         oam[1] = 0u;
         oam += 4;
     }
+    ngpc_copy_words(HW_SPR_DATA, g_shadow_oam, 128u);
+    ngpc_copy_words(HW_SPR_PAL, g_shadow_pal, 32u);
     s_prev_spr_count = idx;
 }
 
@@ -441,7 +443,7 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
     sn_s16 min_ry;
     sn_s16 max_ry;
 
-    sn_camera_get_view(&p->cam, sonic_wx, sonic_wy, p->facing_left, &cam_x, &cam_y);
+    sn_camera_get_active_view(&cam_x, &cam_y);
     s_oam_rot++;
     s_pending_sonic_frame = sonic_frame;
     ring_tlo = (sn_u8)((NGHZ1_RING_VRAM_BASE & 0xFFu) + (((anim_tick >> 3) & 3u) << 2));
@@ -699,10 +701,11 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
                 if (ry < min_ry || ry > max_ry) {
                     continue;
                 }
+                /* SA1 ring origin (rx, ry) is bottom-center ([rx-8..rx+8, ry-16..ry]). */
                 idx = draw_ring_16x16(
                     idx,
                     (sn_s16)ring_x[ridx] - cam_x - 8,
-                    ry - cam_y - 8,
+                    ry - cam_y - 16,
                     ring_tlo
                 );
             }

@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""
+check_tlcs900_asm.py - Automated NgpCraft 0.1.0-alpha TLCS-900/H codegen auditor.
+
+Scans compiled .asm units for known NgpCraft 0.1.0-alpha codegen bugs,
+specifically functions that read an uninitialized caller-saved register
+(XWA/WA, XBC/BC, XDE/DE) at function entry instead of loading a stack argument
+(the exact bug that broke _sn_player_add_score32).
+
+Usage:
+    python tools/check_tlcs900_asm.py
+    python tools/check_tlcs900_asm.py --since-minutes 10
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import pathlib
+import re
+import sys
+import time
+from typing import List, Tuple
+
+REG_GROUP = {
+    "XWA": "WA", "WA": "WA", "A": "WA", "W": "WA",
+    "XBC": "BC", "BC": "BC", "B": "BC", "C": "BC",
+    "XDE": "DE", "DE": "DE", "D": "DE", "E": "DE",
+}
+
+SRC_RE = re.compile(
+    r"^\s*(?:add|sub|adc|sbc|cp|and|or|xor|mul|muls|div|divs|ld)\s+([^,]+),\s*(XWA|WA|XBC|BC|XDE|DE)\b"
+)
+DST_RE = re.compile(
+    r"^\s*(?:ld|lda|ldb|ldw|extz|exts|pop|inc|dec)\s+(XWA|WA|A|W|XBC|BC|B|C|XDE|DE|D|E)\b"
+)
+PUSH_REG_RE = re.compile(r"^\s*push\s+(XWA|WA|XBC|BC|XDE|DE)\b")
+MEM_USE_RE = re.compile(r"\((XWA|XBC|XDE)(?:[+-][^)]+)?\)")
+
+
+def scan_asm_text(txt: str, filename: str) -> List[Tuple[str, str, str]]:
+    """Return list of (func_name, filename, offending_line) for uninitialized register reads."""
+    findings: List[Tuple[str, str, str]] = []
+    parts = re.split(r"\n(_[A-Za-z0-9_]+:)\n", txt)
+    for i in range(1, len(parts), 2):
+        fname = parts[i].rstrip(":")
+        body = parts[i + 1]
+        code_idx = body.find("f_code section code")
+        if code_idx != -1:
+            body = body[code_idx:]
+        lines = [
+            ln.strip()
+            for ln in body.splitlines()[:16]
+            if ln.strip()
+            and not ln.strip().startswith(";")
+            and not ln.strip().startswith("f_")
+            and not ln.strip().startswith("db ")
+            and not ln.strip().startswith("dw ")
+            and not ln.strip().startswith("dd ")
+        ]
+        written = set()
+        for ln in lines:
+            # Stop at control-flow transfer or label
+            if (
+                ln.startswith("cal ")
+                or ln.startswith("j ")
+                or ln.startswith("jr ")
+                or ln == "ret"
+                or ln.endswith(":")
+            ):
+                break
+            # Check memory indirect via XWA/XBC/XDE before write
+            for mm in MEM_USE_RE.finditer(ln):
+                grp = REG_GROUP[mm.group(1)]
+                if grp not in written:
+                    findings.append((fname, filename, ln))
+                    written.add(grp)
+                    break
+            else:
+                # Check direct source operand
+                ms = SRC_RE.match(ln)
+                if ms:
+                    dst_op = ms.group(1).strip()
+                    src_reg = ms.group(2)
+                    grp = REG_GROUP[src_reg]
+                    if grp not in written and not dst_op.startswith("XSP"):
+                        findings.append((fname, filename, ln))
+                        break
+            # Record destination write
+            md = DST_RE.match(ln)
+            if md:
+                written.add(REG_GROUP[md.group(1)])
+    return findings
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Audit compiled TLCS-900/H ASM for NgpCraft codegen bugs.")
+    ap.add_argument("--asm-dir", type=pathlib.Path, default=None, help="Directory of .asm files to scan")
+    ap.add_argument("--latest", type=int, default=45, help="Number of most recent .asm files to scan from cache")
+    ap.add_argument("--since-minutes", type=float, default=0.0, help="Only scan .asm files modified within N minutes")
+    args = ap.parse_args()
+
+    if args.asm_dir is not None:
+        asm_dir = args.asm_dir
+    else:
+        local_app = os.environ.get("LOCALAPPDATA", "")
+        asm_dir = pathlib.Path(local_app) / "NgpCraft" / "cache" / "0.1.0-alpha" / "asm"
+
+    if not asm_dir.exists():
+        print(f"SKIP: ASM directory not found: {asm_dir}")
+        return 0
+
+    asms = sorted(asm_dir.glob("*.asm"), key=lambda p: p.stat().st_mtime, reverse=True)
+    if args.since_minutes > 0.0:
+        cutoff = time.time() - args.since_minutes * 60.0
+        asms = [p for p in asms if p.stat().st_mtime >= cutoff]
+    else:
+        asms = asms[: args.latest]
+
+    # Deduplicate by function symbol: keep newest occurrence per symbol
+    seen_funcs = set()
+    all_findings: List[Tuple[str, str, str]] = []
+    for a in asms:
+        txt = a.read_text(errors="ignore")
+        for fname, fn, ln in scan_asm_text(txt, a.name):
+            if fname not in seen_funcs:
+                all_findings.append((fname, fn, ln))
+        for m in re.finditer(r"\n(_[A-Za-z0-9_]+:)\n", txt):
+            seen_funcs.add(m.group(1).rstrip(":"))
+
+    if all_findings:
+        print(f"FAIL: Found {len(all_findings)} TLCS-900/H uninitialized-register codegen anomaly(ies):")
+        for fname, fn, ln in all_findings:
+            print(f"  {fname} ({fn}): {ln}")
+        return 1
+
+    print(f"PASS: Scanned {len(asms)} compiled TLCS-900/H ASM units ({len(seen_funcs)} functions), 0 codegen anomalies.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

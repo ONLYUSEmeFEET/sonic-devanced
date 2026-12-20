@@ -184,8 +184,20 @@ sn_u8 sn_player_try_award_act_emerald(SnPlayerState *p, sn_u8 act_index, sn_u8 h
     return 0u;
 }
 
+void sn_player_clear_grinding(SnPlayerState *p) {
+    if (p && p->grinding) {
+        p->grinding = 0u;
+        p->layer ^= 1u;
+    }
+}
+
 void sn_player_add_score32(SnPlayerState *p, sn_u32 points) {
-    sn_u32 total = p->score + points;
+    volatile sn_u32 pts = points;
+    sn_u32 total;
+    if (!p || pts == 0UL) {
+        return;
+    }
+    total = p->score + pts;
     if (total > 999999UL) {
         total = 999999UL;
     }
@@ -238,7 +250,7 @@ sn_u8 sn_player_apply_damage(SnPlayerState *p, sn_s16 hazard_x) {
     p->hidden = 0u;
     p->enemy_chain = 0u;
     p->spindashing = 0u;
-    p->grinding = 0u;
+    sn_player_clear_grinding(p);
     p->attack_kind = SN_ATK_NONE;
     p->attack_timer = 0u;
     p->combo_stage = 0u;
@@ -348,7 +360,7 @@ void sn_player_respawn(SnPlayerState *p, SnTerrainCtx *tctx) {
     p->cam_lock_active = 0u;
 
     /* Retail SA1: always respawn all stage rings upon losing a life */
-    for (i = 0u; i < 44u; ++i) {
+    for (i = 0u; i < SN_RING_BITS_BYTES; ++i) {
         p->ring_bits[i] = 0u;
     }
     p->underwater = 0u;
@@ -396,7 +408,7 @@ void sn_player_init(SnPlayerState *p, SnTerrainCtx *tctx, sn_s16 spawn_x, sn_s16
     p->underwater      = 0u;
     p->air_timer       = 0u;
 
-    for (i = 0u; i < 44u; ++i) {
+    for (i = 0u; i < SN_RING_BITS_BYTES; ++i) {
         p->ring_bits[i] = 0u;
     }
 
@@ -428,7 +440,7 @@ static void collect_rings(SnPlayerState *p, const sn_u16 *ring_x, const sn_u16 *
         sn_s16 ry;
         sn_u8  mask;
         if (rx > max_x) break;
-        if ((lo >> 3) >= 44u) break;
+        if ((lo >> 3) >= SN_RING_BITS_BYTES) break;
         mask = (sn_u8)(1u << (lo & 7u));
         if (!(p->ring_bits[lo >> 3] & mask)) {
             ry = (sn_s16)ring_y[lo];
@@ -1114,7 +1126,7 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
                         p->on_platform = 0u;
                         p->rolling = 1u;
                         change_shift_offsets(p, PHYS_OFF_X, 9);
-                        p->grinding = 0u;
+                        sn_player_clear_grinding(p);
                         p->attack_kind = SN_ATK_NONE;
                         p->attack_timer = 0u;
                         p->combo_stage = 0u;
@@ -1341,7 +1353,7 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
                 p->spring_state = 0u;
                 p->on_platform = 0u;
                 p->rolling = 0u;
-                p->grinding = 0u;
+                sn_player_clear_grinding(p);
                 p->hurt_air = 0u;
                 p->airdash_used = 0u;
                 p->enemy_chain = 0u;
@@ -1394,7 +1406,7 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
                     p->spring_state = 0u;
                     p->on_platform = 0u;
                     p->rolling = 0u;
-                    p->grinding = 0u;
+                    sn_player_clear_grinding(p);
                     p->hurt_air = 0u;
                     p->airdash_used = 0u;
                     p->enemy_chain = 0u;
@@ -1405,8 +1417,8 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
         /* Grinding maintains forward speed while still following sloped rail terrain below */
         if (p->grinding) {
             p->rolling = 0u;
-            if (p->qSpeedGround < 0x03C0 && p->qSpeedGround > -0x03C0) {
-                p->qSpeedGround = p->facing_left ? -0x03C0 : 0x03C0;
+            if (p->qSpeedGround < 0x0100 && p->qSpeedGround > -0x0100) {
+                p->qSpeedGround = p->facing_left ? -0x0100 : 0x0100;
             }
         }
         /* Bidirectional 4-quadrant surface adhesion for 360-degree loops (SA1 sub_8022D6C) */
@@ -1430,7 +1442,7 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
                 p->ground_mode = 0u;
             } else {
                 p->in_air = 1u;
-                p->grinding = 0u;
+                sn_player_clear_grinding(p);
                 p->pushing = 0u;
             }
         } else if (p->ground_mode == 3u) {
