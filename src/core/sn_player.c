@@ -458,7 +458,7 @@ static void collect_rings(SnPlayerState *p, const sn_u16 *ring_x, const sn_u16 *
             } else {
                 /* ref: sa2-main rings_manager.c:67-71 SA1 256px region window bounds */
                 sn_s16 rrx = (sn_s16)((rx - 8) >> 8);
-                sn_s16 rry = (sn_s16)(ry >> 8);
+                sn_s16 rry = (sn_s16)((ry - 16) >> 8);
                 if (rrx >= (sn_s16)((px - ox - 8) >> 8) && rrx <= (sn_s16)((px + ox - 8) >> 8) &&
                     rry >= (sn_s16)((py - oy) >> 8) && rry <= (sn_s16)((py + oy - 16) >> 8) &&
                     py + oy >= (sn_s16)(ry - 16) && py - oy <= ry) {

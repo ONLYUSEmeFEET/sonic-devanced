@@ -162,6 +162,22 @@ static void test_sbz_pipe_networks_enter_and_exit(void) {
     }
 }
 
+static void test_sbz1_region_boundary_ring_collect(void) {
+    /* SBZ1 ring 129 at (5832, 768) sits on y%256==0 region seam; must collect at y=750 just like GBA */
+    const SnActDesc *act = sn_act_get(SN_ACT_SBZ_1);
+    SnTerrainCtx tctx;
+    SnPlayerState p;
+
+    memset(&p, 0, sizeof(p));
+    tctx.map = act->coll_map;
+    sn_div12_caches_clear(&tctx);
+    sn_player_init(&p, &tctx, 5832, 750);
+    p.qWorldX = SN_Q(5832);
+    p.qWorldY = SN_Q(750);
+    sn_player_collect_rings(&p, act->ring_x, act->ring_y, act->ring_count);
+    CHECK(p.ring_count >= 2u, "SBZ1 y=768 region-seam ring collects immediately at y=750");
+}
+
 int main(void) {
     test_view_cam_smoothness();
     test_score_arithmetic();
@@ -169,6 +185,7 @@ int main(void) {
     test_all_acts_ring_capacity();
     test_monitor_side_attack_break();
     test_sbz_pipe_networks_enter_and_exit();
+    test_sbz1_region_boundary_ring_collect();
 
     if (g_fails > 0) {
         fprintf(stderr, "test_systemic_anomalies: %d failure(s)\n", g_fails);

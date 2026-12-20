@@ -40,7 +40,7 @@ BG_MAP_H = 16      # 256x128 px (covers 160x120 LetterBox cleanly)
 # sky_key_dist2 keys near-backdrop GBA sky-gradient shades cleanly to transparent SCR2 backdrop
 # so clouds and mountains do not fragment into mismatched 8x8 sky-band boxes under 64-tile pruning.
 ZONE_ROM_SPECS = [
-    ("z1_nghz", "nghz", 0x634378,  6656, 0x635D78, 32, 32, 0x4AE574,  0, 32, 24000),
+    ("z1_nghz", "nghz", 0x634378,  6656, 0x635D78, 32, 32, 0x4AE574,  0, 32, 40000),
     ("z2_sbz",  "sbz",  0x636594,  5120, 0x637994, 32, 64, 0x4DD5D4,  0, 32,     0),
     ("z3_cpz",  "cpz",  0x6389B0,  4608, 0x639BB0, 32, 32, 0x50E08C,  0, 32,  4000),
     ("z4_imz",  "imz",  0x63A3CC, 16384, 0x63E3CC, 32, 64, 0x544840, 12,  8, 16000),
@@ -382,6 +382,9 @@ def extract_zone_bg_from_rom(
                 best_d = 1 << 60
                 best_entry = (0, 0, 0, 0)
                 for new_i, kp, khf, dst_rgb in kept_variants:
+                    # Prefer same palette family so cloud cells never remap to cyan ocean palettes
+                    if name == "z1_nghz" and kp != p:
+                        continue
                     d = sum(rgb_dist2(a, b) for a, b in zip(src_rgb, dst_rgb))
                     if d < best_d:
                         best_d = d

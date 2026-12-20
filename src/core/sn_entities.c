@@ -2590,7 +2590,7 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                     }
                     sn_entities_add_draw(w, ix, iy, tspr, 0u);
                 }
-                if (dx >= -18 && dx <= 18 && dy >= -22 && dy <= 8 && (!p->in_air || p->qSpeedAirY >= 0)) {
+                if (dx >= -24 && dx <= 24 && dy >= -22 && dy <= 8 && (!p->in_air || p->qSpeedAirY >= 0)) {
                     /* ref: sa2-main (unverified) trampoline.c: (vy >> 5) - (vy + (vy >> 2)) clamped [-Q(10.99), -Q(3.75)] */
                     sn_s32 vy = p->in_air ? (sn_s32)p->qSpeedAirY : 0;
                     sn_s32 bvy = (vy >> 5) - (vy + (vy >> 2));
