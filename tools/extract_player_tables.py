@@ -15,8 +15,11 @@ import struct
 import sys
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT / "tools"))
+import provenance
+
 SA1_EU_ROM = REPO_ROOT / "reference" / "sonic_advance" / "roms" / "Sonic Advance (Europe) (En,Ja,Fr,De,Es).gba"
-SONICN_APP = REPO_ROOT / "reference" / "ngage_platform" / "emulators" / "eka2l1" / "data" / "drives" / "e" / "System" / "Apps" / "SONICN" / "SONICN.APP"
+SONICN_APP = REPO_ROOT / "reference" / "sonicn" / "retail_v1.0.14" / "system" / "apps" / "sonicn" / "sonicn.app"
 OUT_HEADER = REPO_ROOT / "src" / "core" / "sn_player_tables.h"
 
 SA1_SPINDASH_NORM_OFF = 0x4AE188
@@ -30,8 +33,7 @@ def sha256_bytes(b: bytes) -> str:
 
 
 def main() -> int:
-    eu_bytes = SA1_EU_ROM.read_bytes()
-    eu_sha256 = sha256_bytes(eu_bytes)
+    eu_bytes, eu_sha256 = provenance.verify_and_read(SA1_EU_ROM, "sa1")
     eu_sha1 = hashlib.sha1(eu_bytes).hexdigest()
 
     norm_raw = eu_bytes[SA1_SPINDASH_NORM_OFF : SA1_SPINDASH_NORM_OFF + 18]
@@ -41,15 +43,16 @@ def main() -> int:
 
     sn_sha256 = "not_checked"
     sn_match = False
+    sources = [(SA1_EU_ROM, eu_sha256)]
     if SONICN_APP.is_file():
-        sn_bytes = SONICN_APP.read_bytes()
-        sn_sha256 = sha256_bytes(sn_bytes)
+        sn_bytes, sn_sha256 = provenance.verify_and_read(SONICN_APP, "sonicn")
         sn_norm = sn_bytes[SONICN_SPINDASH_NORM_OFF : SONICN_SPINDASH_NORM_OFF + 18]
         sn_shoes = sn_bytes[SONICN_SPINDASH_SHOES_OFF : SONICN_SPINDASH_SHOES_OFF + 18]
         if sn_norm != norm_raw or sn_shoes != shoes_raw:
             print("[FAIL] Spindash table mismatch between SA1 Europe ROM and SonicN!", file=sys.stderr)
             return 1
         sn_match = True
+        sources.append((SONICN_APP, sn_sha256))
 
     def fmt_arr(vals: list[int]) -> str:
         return ", ".join(f"0x{v:04X}" for v in vals)
@@ -82,6 +85,7 @@ static const sn_s16 k_sn_spindash_shoes[9] = {{
 #endif /* SN_PLAYER_TABLES_H */
 """
     OUT_HEADER.write_text(header, encoding="utf-8", newline="\n")
+    provenance.stamp(OUT_HEADER, sources, generator="tools/extract_player_tables.py")
     print(f"[PASS] Wrote {OUT_HEADER.relative_to(REPO_ROOT)} (SA1==SonicN: {sn_match})")
     print(f"  norm : [{fmt_arr(norm_vals)}]")
     print(f"  shoes: [{fmt_arr(shoes_vals)}]")

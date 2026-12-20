@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-extract_cpz_assets.py - Exact script-extracted Casino Paradise Zone (Act 1 & Act 2)
+extract_cpz_assets.py - Script-extracted Casino Paradise Zone (Act 1 & Act 2)
 collision, K2GE 2bpp graphics, and entity tables for Sonic Devanced (NGPC).
 
 Verified retail etcdata.bin offsets (from canonical sonicn.app v1.0.14):
@@ -12,13 +12,16 @@ from __future__ import annotations
 import pathlib
 import struct
 import sys
-from typing import Dict, List, Tuple
+from collections import Counter
+from typing import Dict, List, Sequence, Tuple
 
 from PIL import Image
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "tools"))
 import extract_nghz_assets as ex
+import k2ge_palette_from_gba as kpal
+import provenance
 from k2ge_slot_color import color_fg_slots, pack_fg_meta_word
 
 # Verified Casino Paradise Zone Act 1 offsets (sonicn.app Level 4)
@@ -53,32 +56,64 @@ CPZ2_RINGS      = 0x1410F0
 CPZ2_MAP_W_META = 80
 CPZ2_MAP_H_META = 29
 
-# Deep velvet midnight-indigo casino backdrop (maximizes neon magenta, gold, cyan & Sonic contrast)
-CPZ_BG_BACKDROP_K2GE = 0x0302
 
-# 16 curated material-coherent K2GE 0x0BGR palettes derived directly from etcdata.bin @ 0x0982E0
-CPZ_SCR1_MATERIAL_PALS: List[Tuple[int, int, int, int]] = [
-    (0, 0x0505, 0x0A0A, 0x0F0F),  #  0: Neon magenta-purple casino trim & blocks (SP1/SP2)
-    (0, 0x0404, 0x090F, 0x0E0E),  #  1: Hot pink-violet marquee borders (SP7)
-    (0, 0x0029, 0x007F, 0x00FF),  #  2: Warm casino gold & glowing bulbs (SP1/SP2/SP9)
-    (0, 0x0049, 0x009F, 0x06DF),  #  3: Bright yellow-gold carpet & brass railings (SP6/SP9)
-    (0, 0x0006, 0x003F, 0x056F),  #  4: Ruby red velvet & warning lights (SP3/SP4)
-    (0, 0x0016, 0x024F, 0x08BF),  #  5: Crimson-salmon neon panels & pipes (SP4/SP5)
-    (0, 0x0050, 0x00A0, 0x00F0),  #  6: Emerald green felt & neon accents (SP1/SP2/SP12)
-    (0, 0x0393, 0x04C7, 0x00F0),  #  7: Mint-emerald casino tables & trim (SP5)
-    (0, 0x0700, 0x0F00, 0x0FF0),  #  8: Electric royal-blue to cyan neon tubes (SP8)
-    (0, 0x0770, 0x0BB0, 0x0FF0),  #  9: Turquoise-cyan glass & light strips (SP7/SP11)
-    (0, 0x0335, 0x0666, 0x0BCC),  # 10: Cool silver-slate chrome structure (SP0/SP4)
-    (0, 0x0559, 0x08AB, 0x0EFF),  # 11: Polished lavender-white casino marble (SP0/SP9)
-    (0, 0x0000, 0x0777, 0x0FFF),  # 12: High-contrast white-on-black marquee & checkers (SP2/SP3)
-    (0, 0x0301, 0x0724, 0x0A57),  # 13: Dark plum-indigo shadowed columns (SP13/SP14)
-    (0, 0x0412, 0x0874, 0x0EF9),  # 14: Royal blue-violet floor base & stairs (SP13/SP14/SP15)
-    (0, 0x0000, 0x009F, 0x0FFF),  # 15: Dark outline gold-white slot frame & numbers (SP9/SP10)
-]
+def collect_cpz_act_tile_weights(
+    etc: bytes,
+    fg_pal_off: int,
+    fg_tiles_off: int,
+    coll_hmap_off: int,
+    metatiles_off: int,
+    map_front_off: int,
+    map_back_off: int,
+    mw: int,
+    mh: int,
+    out_weights: Dict[Tuple[int, ...], int],
+) -> List[int]:
+    meta_raw = ex.sn_etc_decomp(etc, metatiles_off)
+    map_front = ex.sn_etc_decomp(etc, map_front_off)
+    map_back = ex.sn_etc_decomp(etc, map_back_off)
+    meta_u16 = struct.unpack(f"<{len(meta_raw) // 2}H", meta_raw)
+    n_static_tiles = (coll_hmap_off - fg_tiles_off) // 32
+    fg_pal12 = [kpal.bgr555_to_k2ge(c) for c in struct.unpack_from("<256H", etc, fg_pal_off)]
+
+    pair_counts = Counter((map_back[i], map_front[i]) for i in range(mw * mh))
+    tile_cols_cache: Dict[Tuple[int, int], Tuple[int, ...]] = {}
+    empty = tuple([-1] * 64)
+
+    def get_cols(tid: int, sp: int) -> Tuple[int, ...]:
+        key = (tid, sp)
+        if key in tile_cols_cache:
+            return tile_cols_cache[key]
+        if tid == 0 or tid >= n_static_tiles:
+            tile_cols_cache[key] = empty
+            return empty
+        px4 = ex.decode_4bpp_tile(etc, fg_tiles_off + tid * 32)
+        if all(p == 0 for p in px4):
+            tile_cols_cache[key] = empty
+            return empty
+        cols = tuple(-1 if p == 0 else fg_pal12[sp * 16 + p] for p in px4)
+        tile_cols_cache[key] = cols
+        return cols
+
+    for (mb_id, mf_id), w in pair_counts.items():
+        for cell in range(144):
+            for mid in (mf_id, mb_id):
+                e = meta_u16[mid * 144 + cell]
+                tid = e & 0x3FF
+                sp = (e >> 12) & 0xF
+                cols = get_cols(tid, sp)
+                if cols != empty:
+                    out_weights[cols] = out_weights.get(cols, 0) + w
+                    break
+    return fg_pal12
 
 
 def extract_cpz_act(
     etc: bytes,
+    scr1_pals: Sequence[Tuple[int, int, int, int]],
+    bg_backdrop_k2ge: int,
+    coll_sources: list,
+    gfx_sources: list,
     prefix: str,
     upper: str,
     fg_pal_off: int,
@@ -111,7 +146,7 @@ def extract_cpz_act(
     n_static_tiles = (coll_hmap_off - fg_tiles_off) // 32
 
     fg_pal_raw = struct.unpack_from("<256H", etc, fg_pal_off)
-    fg_pal12 = [ex.bgr555_to_k2ge(c) for c in fg_pal_raw]
+    fg_pal12 = [kpal.bgr555_to_k2ge(c) for c in fg_pal_raw]
 
     fg_tile_cache: Dict[Tuple[int, int], Tuple[int, int, int, int]] = {}
     rom_pool = ex.TilePool()
@@ -128,7 +163,7 @@ def extract_cpz_act(
             fg_tile_cache[key] = (0, 0, 0, 0)
             return (0, 0, 0, 0)
         cols64 = [-1 if p == 0 else fg_pal12[subpal * 16 + p] for p in px4]
-        pal_i, idx64 = ex.quantize_tile_to_best_pal(cols64, CPZ_SCR1_MATERIAL_PALS)
+        pal_i, idx64 = ex.quantize_tile_to_best_pal(cols64, scr1_pals)
         rtid, hf, vf = rom_pool.add_or_find(idx64)
         res = (rtid, pal_i, hf, vf)
         fg_tile_cache[key] = res
@@ -169,7 +204,6 @@ def extract_cpz_act(
         fg_meta_tid, comp_map, mw, mh, len(rom_pool.tiles), ex.VRAM_FG_CACHE_SIZE
     )
 
-    # Check peak simultaneous unique FG tiles across entire map on 160x152 viewport (21x20 tiles)
     peak_fg = 0
     for wy in range(0, px_h - 152 + 1, 32):
         ty0 = wy >> 3
@@ -203,11 +237,11 @@ def extract_cpz_act(
 
     # Emit coll.{h,c}
     coll_flg_u16 = struct.unpack(f"<{len(coll_flg) // 2}H", coll_flg)
-    with open(out_gen / f"{prefix}_coll.h", "w", encoding="utf-8", newline="\n") as f:
-        f.write(f"""#ifndef {upper}_COLL_H
+    coll_h = out_gen / f"{prefix}_coll.h"
+    coll_c = out_gen / f"{prefix}_coll.c"
+    coll_h.write_text(f"""#ifndef {upper}_COLL_H
 #define {upper}_COLL_H
 
-/* Generated by tools/extract_cpz_assets.py from canonical SonicN Retail v1.0.14. */
 #include "../../src/core/sn_terrain.h"
 
 #define {upper}_MAP_W_META  {mw}u
@@ -225,18 +259,18 @@ extern const sn_u16 g_{prefix}_coll_flags[{len(coll_flg_u16)}];
 extern const SnCollisionMap g_{prefix}_coll_map;
 
 #endif /* {upper}_COLL_H */
-""")
+""", encoding="utf-8", newline="\n")
+    provenance.stamp(coll_h, coll_sources, generator="tools/extract_cpz_assets.py")
 
-    with open(out_gen / f"{prefix}_coll.c", "w", encoding="utf-8", newline="\n") as f:
-        f.write("\n\n".join([
-            f'#include "{prefix}_coll.h"',
-            ex.format_c_array_s8(f"g_{prefix}_height_map", coll_hmap),
-            ex.format_c_array_u8(f"g_{prefix}_tile_rot", coll_rot),
-            ex.format_c_array_u16(f"g_{prefix}_metatiles", meta_u16),
-            ex.format_c_array_u8(f"g_{prefix}_map_front", map_front),
-            ex.format_c_array_u8(f"g_{prefix}_map_back", map_back),
-            ex.format_c_array_u16(f"g_{prefix}_coll_flags", coll_flg_u16),
-            f"""const SnCollisionMap g_{prefix}_coll_map = {{
+    coll_c.write_text("\n\n".join([
+        f'#include "{prefix}_coll.h"',
+        ex.format_c_array_s8(f"g_{prefix}_height_map", coll_hmap),
+        ex.format_c_array_u8(f"g_{prefix}_tile_rot", coll_rot),
+        ex.format_c_array_u16(f"g_{prefix}_metatiles", meta_u16),
+        ex.format_c_array_u8(f"g_{prefix}_map_front", map_front),
+        ex.format_c_array_u8(f"g_{prefix}_map_back", map_back),
+        ex.format_c_array_u16(f"g_{prefix}_coll_flags", coll_flg_u16),
+        f"""const SnCollisionMap g_{prefix}_coll_map = {{
     g_{prefix}_height_map,
     g_{prefix}_tile_rot,
     g_{prefix}_metatiles,
@@ -248,25 +282,26 @@ extern const SnCollisionMap g_{prefix}_coll_map;
     {px_w}u,
     {px_h}u
 }};""",
-        ]) + "\n")
+    ]) + "\n", encoding="utf-8", newline="\n")
+    provenance.stamp(coll_c, coll_sources, generator="tools/extract_cpz_assets.py")
 
     # Emit gfx.{h,c}
     flat_tiles = [w for tile in rom_pool.tiles for w in tile]
-    flat_scr1 = [c for p in CPZ_SCR1_MATERIAL_PALS for c in p]
+    flat_scr1 = [c for p in scr1_pals for c in p]
     ring_x = [r[0] for r in rings]
     ring_y = [r[1] for r in rings]
 
     extra_pal_h = ""
     extra_pal_c: List[str] = []
     if prefix == "cpz_act1":
-        extra_pal_h = f"#define CPZ_BG_BACKDROP_COLOR 0x{CPZ_BG_BACKDROP_K2GE:04X}u\nextern const sn_u16 g_cpz_scr1_pals[{len(flat_scr1)}];\n"
+        extra_pal_h = f"#define CPZ_BG_BACKDROP_COLOR 0x{bg_backdrop_k2ge:04X}u\nextern const sn_u16 g_cpz_scr1_pals[{len(flat_scr1)}];\n"
         extra_pal_c = [ex.format_c_array_u16("g_cpz_scr1_pals", flat_scr1, 4)]
 
-    with open(out_gen / f"{prefix}_gfx.h", "w", encoding="utf-8", newline="\n") as f:
-        f.write(f"""#ifndef {upper}_GFX_H
+    gfx_h = out_gen / f"{prefix}_gfx.h"
+    gfx_c = out_gen / f"{prefix}_gfx.c"
+    gfx_h.write_text(f"""#ifndef {upper}_GFX_H
 #define {upper}_GFX_H
 
-/* Generated by tools/extract_cpz_assets.py from canonical SonicN Retail v1.0.14. */
 #include "../../src/core/sn_types.h"
 
 #define {upper}_ROM_FG_TILE_COUNT {len(rom_pool.tiles)}u
@@ -281,18 +316,19 @@ extern const sn_u16 g_{prefix}_ring_spawn_x[{len(ring_x)}];
 extern const sn_u16 g_{prefix}_ring_spawn_y[{len(ring_y)}];
 
 #endif /* {upper}_GFX_H */
-""")
+""", encoding="utf-8", newline="\n")
+    provenance.stamp(gfx_h, gfx_sources, generator="tools/extract_cpz_assets.py")
 
-    with open(out_gen / f"{prefix}_gfx.c", "w", encoding="utf-8", newline="\n") as f:
-        parts = [f'#include "{prefix}_gfx.h"'] + extra_pal_c + [
-            ex.format_c_array_u16(f"g_{prefix}_rom_fg_tiles", flat_tiles),
-            ex.format_c_array_u16(f"g_{prefix}_fg_meta_tid", fg_meta_tid),
-            ex.format_c_array_u8(f"g_{prefix}_rom_to_slot", rom_to_slot),
-            ex.format_c_array_u16(f"g_{prefix}_comp_map", comp_map),
-            ex.format_c_array_u16(f"g_{prefix}_ring_spawn_x", ring_x),
-            ex.format_c_array_u16(f"g_{prefix}_ring_spawn_y", ring_y),
-        ]
-        f.write("\n\n".join(parts) + "\n")
+    parts = [f'#include "{prefix}_gfx.h"'] + extra_pal_c + [
+        ex.format_c_array_u16(f"g_{prefix}_rom_fg_tiles", flat_tiles),
+        ex.format_c_array_u16(f"g_{prefix}_fg_meta_tid", fg_meta_tid),
+        ex.format_c_array_u8(f"g_{prefix}_rom_to_slot", rom_to_slot),
+        ex.format_c_array_u16(f"g_{prefix}_comp_map", comp_map),
+        ex.format_c_array_u16(f"g_{prefix}_ring_spawn_x", ring_x),
+        ex.format_c_array_u16(f"g_{prefix}_ring_spawn_y", ring_y),
+    ]
+    gfx_c.write_text("\n\n".join(parts) + "\n", encoding="utf-8", newline="\n")
+    provenance.stamp(gfx_c, gfx_sources, generator="tools/extract_cpz_assets.py")
 
     # Emit entities.{h,c}
     ia_x = [e[0] for e in ias]
@@ -315,11 +351,11 @@ extern const sn_u16 g_{prefix}_ring_spawn_y[{len(ring_y)}];
     en_d2 = [e[2][3] for e in enemies]
     en_d3 = [e[2][4] for e in enemies]
 
-    with open(out_gen / f"{prefix}_entities.h", "w", encoding="utf-8", newline="\n") as f:
-        f.write(f"""#ifndef {upper}_ENTITIES_H
+    ent_h = out_gen / f"{prefix}_entities.h"
+    ent_c = out_gen / f"{prefix}_entities.c"
+    ent_h.write_text(f"""#ifndef {upper}_ENTITIES_H
 #define {upper}_ENTITIES_H
 
-/* Generated by tools/extract_cpz_assets.py from canonical SonicN Retail v1.0.14. */
 #include "../../src/core/sn_types.h"
 
 #define {upper}_IA_COUNT      {len(ias)}u
@@ -347,29 +383,30 @@ extern const sn_u8  g_{prefix}_enemy_d2[{len(en_d2)}];
 extern const sn_u8  g_{prefix}_enemy_d3[{len(en_d3)}];
 
 #endif /* {upper}_ENTITIES_H */
-""")
+""", encoding="utf-8", newline="\n")
+    provenance.stamp(ent_h, coll_sources, generator="tools/extract_cpz_assets.py")
 
-    with open(out_gen / f"{prefix}_entities.c", "w", encoding="utf-8", newline="\n") as f:
-        f.write("\n\n".join([
-            f'#include "{prefix}_entities.h"',
-            ex.format_c_array_u16(f"g_{prefix}_ia_x", ia_x),
-            ex.format_c_array_u16(f"g_{prefix}_ia_y", ia_y),
-            ex.format_c_array_u8(f"g_{prefix}_ia_type", ia_t),
-            ex.format_c_array_s8(f"g_{prefix}_ia_d0", ia_d0),
-            ex.format_c_array_s8(f"g_{prefix}_ia_d1", ia_d1),
-            ex.format_c_array_u8(f"g_{prefix}_ia_d2", ia_d2),
-            ex.format_c_array_u8(f"g_{prefix}_ia_d3", ia_d3),
-            ex.format_c_array_u16(f"g_{prefix}_item_x", it_x),
-            ex.format_c_array_u16(f"g_{prefix}_item_y", it_y),
-            ex.format_c_array_u8(f"g_{prefix}_item_type", it_t),
-            ex.format_c_array_u16(f"g_{prefix}_enemy_x", en_x),
-            ex.format_c_array_u16(f"g_{prefix}_enemy_y", en_y),
-            ex.format_c_array_u8(f"g_{prefix}_enemy_type", en_t),
-            ex.format_c_array_s8(f"g_{prefix}_enemy_d0", en_d0),
-            ex.format_c_array_s8(f"g_{prefix}_enemy_d1", en_d1),
-            ex.format_c_array_u8(f"g_{prefix}_enemy_d2", en_d2),
-            ex.format_c_array_u8(f"g_{prefix}_enemy_d3", en_d3),
-        ]) + "\n")
+    ent_c.write_text("\n\n".join([
+        f'#include "{prefix}_entities.h"',
+        ex.format_c_array_u16(f"g_{prefix}_ia_x", ia_x),
+        ex.format_c_array_u16(f"g_{prefix}_ia_y", ia_y),
+        ex.format_c_array_u8(f"g_{prefix}_ia_type", ia_t),
+        ex.format_c_array_s8(f"g_{prefix}_ia_d0", ia_d0),
+        ex.format_c_array_s8(f"g_{prefix}_ia_d1", ia_d1),
+        ex.format_c_array_u8(f"g_{prefix}_ia_d2", ia_d2),
+        ex.format_c_array_u8(f"g_{prefix}_ia_d3", ia_d3),
+        ex.format_c_array_u16(f"g_{prefix}_item_x", it_x),
+        ex.format_c_array_u16(f"g_{prefix}_item_y", it_y),
+        ex.format_c_array_u8(f"g_{prefix}_item_type", it_t),
+        ex.format_c_array_u16(f"g_{prefix}_enemy_x", en_x),
+        ex.format_c_array_u16(f"g_{prefix}_enemy_y", en_y),
+        ex.format_c_array_u8(f"g_{prefix}_enemy_type", en_t),
+        ex.format_c_array_s8(f"g_{prefix}_enemy_d0", en_d0),
+        ex.format_c_array_s8(f"g_{prefix}_enemy_d1", en_d1),
+        ex.format_c_array_u8(f"g_{prefix}_enemy_d2", en_d2),
+        ex.format_c_array_u8(f"g_{prefix}_enemy_d3", en_d3),
+    ]) + "\n", encoding="utf-8", newline="\n")
+    provenance.stamp(ent_c, coll_sources, generator="tools/extract_cpz_assets.py")
 
     print(
         f"[cpz] {upper}: ROM FG={len(rom_pool.tiles)} tiles ({len(pair_list)} comp meta), "
@@ -387,8 +424,15 @@ extern const sn_u8  g_{prefix}_enemy_d3[{len(en_d3)}];
     }
 
 
-def render_cpz_preview(out_png: pathlib.Path, act_data: Dict, cam_x: int, cam_y: int) -> None:
-    img = Image.new("RGB", (160, 152), ex.k2ge_to_rgb8(CPZ_BG_BACKDROP_K2GE))
+def render_cpz_preview(
+    out_png: pathlib.Path,
+    act_data: Dict,
+    scr1_pals: Sequence[Tuple[int, int, int, int]],
+    bg_backdrop_k2ge: int,
+    cam_x: int,
+    cam_y: int,
+) -> None:
+    img = Image.new("RGB", (160, 152), kpal.k2ge_to_rgb8(bg_backdrop_k2ge))
     px = img.load()
     rom_tiles = act_data["rom_tiles"]
     fg_meta = act_data["fg_meta_tuples"]
@@ -416,7 +460,7 @@ def render_cpz_preview(out_png: pathlib.Path, act_data: Dict, cam_x: int, cam_y:
                 sx = (7 - (wx & 7)) if fhf else (wx & 7)
                 fc = (words[sy] >> (14 - sx * 2)) & 3
                 if fc != 0:
-                    px[x_lcd, y_lcd] = ex.k2ge_to_rgb8(CPZ_SCR1_MATERIAL_PALS[fpal][fc])
+                    px[x_lcd, y_lcd] = kpal.k2ge_to_rgb8(scr1_pals[fpal][fc])
     out_png.parent.mkdir(parents=True, exist_ok=True)
     img.resize((480, 456), Image.NEAREST).save(out_png)
 
@@ -428,28 +472,52 @@ def main() -> int:
     out_gen.mkdir(parents=True, exist_ok=True)
     out_prev.mkdir(parents=True, exist_ok=True)
 
-    canon = ex.load_canonical_manifest(REPO)
-    _app, _sha_app = ex.verify_and_load(retail_root, "system/apps/sonicn/sonicn.app", canon)
-    etc, _sha_etc  = ex.verify_and_load(retail_root, "system/apps/sonicn/etcdata.bin", canon)
+    app_path = retail_root / "system/apps/sonicn/sonicn.app"
+    etc_path = retail_root / "system/apps/sonicn/etcdata.bin"
+    _app, sha_app = provenance.verify_and_read(app_path, "sonicn")
+    etc, sha_etc  = provenance.verify_and_read(etc_path, "sonicn")
+    coll_sources = [(etc_path, sha_etc), (app_path, sha_app)]
+    gfx_sources = [(etc_path, sha_etc), (app_path, sha_app), kpal.DEFAULT_OVERRIDES_PATH]
+
+    zone_weights: Dict[Tuple[int, ...], int] = {}
+    pal12_a1 = collect_cpz_act_tile_weights(
+        etc, CPZ1_FG_PAL, CPZ1_FG_TILES, CPZ1_COLL_HMAP, CPZ1_METATILES,
+        CPZ1_MAP_FRONT, CPZ1_MAP_BACK, CPZ1_MAP_W_META, CPZ1_MAP_H_META, zone_weights,
+    )
+    collect_cpz_act_tile_weights(
+        etc, CPZ2_FG_PAL, CPZ2_FG_TILES, CPZ2_COLL_HMAP, CPZ2_METATILES,
+        CPZ2_MAP_FRONT, CPZ2_MAP_BACK, CPZ2_MAP_W_META, CPZ2_MAP_H_META, zone_weights,
+    )
+    bg_backdrop_k2ge = kpal.derive_backdrop_k2ge(pal12_a1, "cpz")
+    cpz_scr1_pals, cpz_meta = kpal.build_scr1_palettes_from_tiles(
+        list(zone_weights.items()), pal12_a1, "cpz"
+    )
+    print(
+        f"[cpz] SCR1 palettes derived: {cpz_meta['algo_slots']} algo, "
+        f"{len(cpz_meta['overridden_slots'])} overrides, backdrop=0x{bg_backdrop_k2ge:04X}, "
+        f"hash={cpz_meta['palette_hash16']}"
+    )
 
     cpz1 = extract_cpz_act(
-        etc, "cpz_act1", "CPZ1",
+        etc, cpz_scr1_pals, bg_backdrop_k2ge, coll_sources, gfx_sources,
+        "cpz_act1", "CPZ1",
         CPZ1_FG_PAL, CPZ1_FG_TILES, CPZ1_COLL_HMAP, CPZ1_COLL_ROT,
         CPZ1_METATILES, CPZ1_MAP_FRONT, CPZ1_MAP_BACK, CPZ1_COLL_FLAGS,
         CPZ1_ENEMIES, CPZ1_ITEMS, CPZ1_IAS, CPZ1_RINGS,
         CPZ1_MAP_W_META, CPZ1_MAP_H_META, out_gen,
     )
     cpz2 = extract_cpz_act(
-        etc, "cpz_act2", "CPZ2",
+        etc, cpz_scr1_pals, bg_backdrop_k2ge, coll_sources, gfx_sources,
+        "cpz_act2", "CPZ2",
         CPZ2_FG_PAL, CPZ2_FG_TILES, CPZ2_COLL_HMAP, CPZ2_COLL_ROT,
         CPZ2_METATILES, CPZ2_MAP_FRONT, CPZ2_MAP_BACK, CPZ2_COLL_FLAGS,
         CPZ2_ENEMIES, CPZ2_ITEMS, CPZ2_IAS, CPZ2_RINGS,
         CPZ2_MAP_W_META, CPZ2_MAP_H_META, out_gen,
     )
 
-    render_cpz_preview(out_prev / "cpz1_spawn_3x.png", cpz1, 56, 88)
-    render_cpz_preview(out_prev / "cpz2_spawn_3x.png", cpz2, 56, 560)
-    render_cpz_preview(out_prev / "cpz2_boss_3x.png", cpz2, 7504, 2128)
+    render_cpz_preview(out_prev / "cpz1_spawn_3x.png", cpz1, cpz_scr1_pals, bg_backdrop_k2ge, 56, 88)
+    render_cpz_preview(out_prev / "cpz2_spawn_3x.png", cpz2, cpz_scr1_pals, bg_backdrop_k2ge, 56, 560)
+    render_cpz_preview(out_prev / "cpz2_boss_3x.png", cpz2, cpz_scr1_pals, bg_backdrop_k2ge, 7504, 2128)
     print("[cpz] Rendered offline K2GE previews in build/ngpc_preview/cpz*_3x.png")
     return 0
 

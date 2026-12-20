@@ -1,0 +1,41 @@
+{
+  "_comment": "Explicit K2GE 3-color + transparent palette overrides logged under DV-007 in docs/divergences.md. All non-overridden slots are derived algorithmically by tools/k2ge_palette_from_gba.py from canonical GBA SA1 / SonicN BGR555 palettes.",
+  "divergence_id": "DV-007",
+  "overrides": [
+    {
+      "zone": "shared",
+      "layer": "spr",
+      "slot": 3,
+      "colors": ["0x0000", "0x0222", "0x00BF", "0x0FFF"],
+      "reason": "NGPC-native HUD digits, icons, and pause overlay text (not a GBA OAM sprite; requires dark drop-shadow, gold ring icon, and white text)."
+    },
+    {
+      "zone": "sbz",
+      "layer": "backdrop",
+      "slot": 0,
+      "colors": ["0x0221"],
+      "reason": "GBA SBZ palette[0] (0x0472 olive) is hidden behind GBA's full-screen industrial BG3; dark charcoal-teal matches the pruned SCR2 interior cavity."
+    },
+    {
+      "zone": "cpz",
+      "layer": "backdrop",
+      "slot": 0,
+      "colors": ["0x0302"],
+      "reason": "GBA CPZ palette[0] (0x0873 slate) is hidden behind GBA's full-screen night BG3; deep midnight-indigo matches the night sky behind neon casino sprites."
+    },
+    {
+      "zone": "imz",
+      "layer": "scr1",
+      "slot": 13,
+      "colors": ["0x0000", "0x0271", "0x0E96", "0x0FFF"],
+      "reason": "Mixed-hue IMZ pine-needle plus snow tiles combine dark evergreen and white in one 8x8 cell; dedicated K2GE slot prevents greyscale fallback."
+    },
+    {
+      "zone": "title",
+      "layer": "backdrop",
+      "slot": 0,
+      "colors": ["0x0400"],
+      "reason": "SA1 title BG palette[0] is transparent border; deep royal blue matches the outer check/portrait sky fill on NGPC."
+    }
+  ]
+}

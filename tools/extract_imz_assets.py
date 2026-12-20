@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-extract_imz_assets.py - Exact script-extracted Ice Mountain Zone (Act 1 & Act 2)
+extract_imz_assets.py - Script-extracted Ice Mountain Zone (Act 1 & Act 2)
 collision, K2GE 2bpp graphics, and entity tables for Sonic Devanced (NGPC).
 
 Verified retail etcdata.bin offsets (from canonical sonicn.app v1.0.14):
@@ -12,13 +12,16 @@ from __future__ import annotations
 import pathlib
 import struct
 import sys
-from typing import Dict, List, Tuple
+from collections import Counter
+from typing import Dict, List, Sequence, Tuple
 
 from PIL import Image
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "tools"))
 import extract_nghz_assets as ex
+import k2ge_palette_from_gba as kpal
+import provenance
 from k2ge_slot_color import color_fg_slots, pack_fg_meta_word
 
 # Verified Ice Mountain Zone Act 1 offsets (sonicn.app Level 6)
@@ -53,32 +56,67 @@ IMZ2_RINGS      = 0x142B20
 IMZ2_MAP_W_META = 92
 IMZ2_MAP_H_META = 26
 
-# Crisp alpine sky-blue backdrop for Ice Mountain
-IMZ_BG_BACKDROP_K2GE = 0x0E94
 
-# 16 curated material-coherent K2GE 0x0BGR palettes derived directly from etcdata.bin @ 0x0B6970
-IMZ_SCR1_MATERIAL_PALS: List[Tuple[int, int, int, int]] = [
-    (0, 0x0FCA, 0x0FED, 0x0FFF),  #  0: Crisp snow-white & glacial ice highlight (SP0/SP9/SP11)
-    (0, 0x0C20, 0x0FCA, 0x0FFF),  #  1: Deep arctic blue shadow to snow crest (SP0/SP1)
-    (0, 0x0050, 0x03A1, 0x07E9),  #  2: Snowy evergreen pines & frosted moss (SP2)
-    (0, 0x0820, 0x0F5A, 0x0FAF),  #  3: Glacial lavender-violet ice crystal (SP3)
-    (0, 0x0360, 0x07A1, 0x0FA3),  #  4: Turquoise-teal frozen cavern ice (SP4)
-    (0, 0x0A26, 0x0E68, 0x0DC9),  #  5: Plum-violet cavern walls & icicles (SP5)
-    (0, 0x0019, 0x007C, 0x00CF),  #  6: Warm lava/amber hazard & torches (SP6)
-    (0, 0x0336, 0x078B, 0x0DFF),  #  7: Frosted tan stone & timber bridges (SP7)
-    (0, 0x0638, 0x0A6A, 0x0FAD),  #  8: Mauve-slate icy rock cliff face (SP8)
-    (0, 0x0820, 0x0C42, 0x0E76),  #  9: Cobalt-cyan deep ice blocks (SP10)
-    (0, 0x0000, 0x0C31, 0x0E76),  # 10: High-contrast dark outline blue ice (SP10)
-    (0, 0x0F7A, 0x0FAD, 0x0FDF),  # 11: Pale lilac-frost snowdrifts (SP12)
-    (0, 0x0224, 0x0779, 0x0FFF),  # 12: Cool icy steel railings & snow shadows
-    (0, 0x0271, 0x0E96, 0x0FFF),  # 13: Snow-dusted evergreen pine needles (pine green, icy snow shadow, white)
-    (0, 0x0000, 0x0820, 0x0FCA),  # 14: Underwater cavern rock & deep ice
-    (0, 0x0000, 0x00CF, 0x0FFF),  # 15: Warning markers & glowing ice crystals
-]
+def collect_imz_act_tile_weights(
+    etc: bytes,
+    fg_pal_off: int,
+    fg_tiles_off: int,
+    coll_hmap_off: int,
+    metatiles_off: int,
+    map_front_off: int,
+    map_back_off: int,
+    mw: int,
+    mh: int,
+    out_weights: Dict[Tuple[int, ...], int],
+) -> List[int]:
+    meta_raw = ex.sn_etc_decomp(etc, metatiles_off)
+    map_front = ex.sn_etc_decomp(etc, map_front_off)
+    map_back = ex.sn_etc_decomp(etc, map_back_off)
+    num_meta = len(meta_raw) // 288
+    meta_u16 = struct.unpack(f"<{len(meta_raw) // 2}H", meta_raw)
+    n_static_tiles = (coll_hmap_off - fg_tiles_off) // 32
+    fg_pal12 = [kpal.bgr555_to_k2ge(c) for c in struct.unpack_from("<256H", etc, fg_pal_off)]
+
+    pair_counts = Counter((map_front[i], map_back[i]) for i in range(mw * mh))
+    tile_cols_cache: Dict[Tuple[int, int], Tuple[int, ...]] = {}
+    empty = tuple([-1] * 64)
+
+    def get_cols(tid: int, sp: int) -> Tuple[int, ...]:
+        key = (tid, sp)
+        if key in tile_cols_cache:
+            return tile_cols_cache[key]
+        if tid == 0 or tid >= n_static_tiles:
+            tile_cols_cache[key] = empty
+            return empty
+        px4 = ex.decode_4bpp_tile(etc, fg_tiles_off + tid * 32)
+        if all(p == 0 for p in px4):
+            tile_cols_cache[key] = empty
+            return empty
+        cols = tuple(-1 if p == 0 else fg_pal12[sp * 16 + p] for p in px4)
+        tile_cols_cache[key] = cols
+        return cols
+
+    for (mf_id, mb_id), w in pair_counts.items():
+        for cell in range(144):
+            for mid in (mf_id, mb_id):
+                if mid == 0 or mid >= num_meta:
+                    continue
+                e = meta_u16[mid * 144 + cell]
+                tid = e & 0x3FF
+                sp = (e >> 12) & 0xF
+                cols = get_cols(tid, sp)
+                if cols != empty:
+                    out_weights[cols] = out_weights.get(cols, 0) + w
+                    break
+    return fg_pal12
 
 
 def extract_imz_act(
     etc: bytes,
+    scr1_pals: Sequence[Tuple[int, int, int, int]],
+    bg_backdrop_k2ge: int,
+    coll_sources: list,
+    gfx_sources: list,
     prefix: str,
     upper: str,
     fg_pal_off: int,
@@ -111,7 +149,7 @@ def extract_imz_act(
     n_static_tiles = (coll_hmap_off - fg_tiles_off) // 32
 
     fg_pal_raw = struct.unpack_from("<256H", etc, fg_pal_off)
-    fg_pal12 = [ex.bgr555_to_k2ge(c) for c in fg_pal_raw]
+    fg_pal12 = [kpal.bgr555_to_k2ge(c) for c in fg_pal_raw]
 
     fg_tile_cache: Dict[Tuple[int, int], Tuple[int, int, int, int]] = {}
     rom_pool = ex.TilePool()
@@ -128,13 +166,12 @@ def extract_imz_act(
             fg_tile_cache[key] = (0, 0, 0, 0)
             return (0, 0, 0, 0)
         cols64 = [-1 if p == 0 else fg_pal12[subpal * 16 + p] for p in px4]
-        pal_i, idx64 = ex.quantize_tile_to_best_pal(cols64, IMZ_SCR1_MATERIAL_PALS)
+        pal_i, idx64 = ex.quantize_tile_to_best_pal(cols64, scr1_pals)
         rtid, hf, vf = rom_pool.add_or_find(idx64)
         res = (rtid, pal_i, hf, vf)
         fg_tile_cache[key] = res
         return res
 
-    # Deduplicate (front, back) metatile composite pairs
     pair_to_cid: Dict[Tuple[int, int], int] = {}
     pair_list: List[Tuple[int, int]] = []
     comp_map: List[int] = []
@@ -173,9 +210,9 @@ def extract_imz_act(
             fg_meta_tid.append(pack_fg_meta_word(rtid, fpal, fhf, fvf))
 
     # Offline VRAM slot graph coloring (255 slots, 0 collisions).
-    # If a dense viewport clique exceeds 255 slots (e.g. IMZ1's ice cavern slopes),
-    # merge ONLY tiles participating in dense (>240-tile) windows into their closest
-    # SAME-PALETTE neighbor (stopping immediately once <= 255 slots).
+    # If a dense viewport clique exceeds 255 slots, merge only tiles in dense (>220-tile)
+    # windows into their closest same-palette neighbor and log the count for docs/divergences.md.
+    merged_cnt = 0
     try:
         rom_to_slot, _slots_used = color_fg_slots(
             fg_meta_tid, comp_map, mw, mh, len(rom_pool.tiles), ex.VRAM_FG_CACHE_SIZE
@@ -196,7 +233,6 @@ def extract_imz_act(
             for h in tile_pal_hist
         ]
 
-        # Collect tiles that actually appear in dense 24x19 windows (> 220 unique tiles)
         tw, th = mw * 12, mh * 12
         grid = [0] * (tw * th)
         for my in range(mh):
@@ -222,7 +258,6 @@ def extract_imz_act(
         if not dense_tiles:
             dense_tiles = set(range(1, n_rt))
 
-        # Decode 64-pixel index tuples for fast same-palette Hamming distance
         px64 = []
         for words in rom_pool.tiles:
             arr = []
@@ -231,11 +266,9 @@ def extract_imz_act(
                     arr.append((w >> (14 - sx * 2)) & 3)
             px64.append(tuple(arr))
 
-        # Sort dense-window tiles by ascending usage; merge strictly within the SAME palette
         order = sorted(dense_tiles, key=lambda t: tile_use[t])
         remap = list(range(n_rt))
         active = set(range(1, n_rt))
-        merged_cnt = 0
         for batch in range(0, len(order), 6):
             for t in order[batch : batch + 6]:
                 if t not in active:
@@ -244,7 +277,6 @@ def extract_imz_act(
                 tp = tile_pal[t]
                 best_d = 65
                 best_k = t
-                # Prefer merging into another tile in the SAME palette (and in dense_tiles if possible)
                 for k in active:
                     if k == t or tile_pal[k] != tp:
                         continue
@@ -259,11 +291,13 @@ def extract_imz_act(
                     remap[t] = best_k
                     active.remove(t)
                     merged_cnt += 1
+
             def root(x: int) -> int:
                 while remap[x] != x:
                     remap[x] = remap[remap[x]]
                     x = remap[x]
                 return x
+
             new_tuples = []
             new_tid = []
             for rtid, fpal, fhf, fvf in fg_meta_tuples:
@@ -283,7 +317,6 @@ def extract_imz_act(
         else:
             raise RuntimeError(f"{upper} still exceeded 255 VRAM slots after same-palette tile merging!")
 
-    # Verify peak FG unique tiles per 160x152 viewport <= 255
     peak_fg = 0
     for wy in range(0, px_h - 152 + 1, 32):
         ty0 = wy >> 3
@@ -317,11 +350,11 @@ def extract_imz_act(
 
     # Emit coll.{h,c}
     coll_flg_u16 = struct.unpack(f"<{len(coll_flg) // 2}H", coll_flg)
-    with open(out_gen / f"{prefix}_coll.h", "w", encoding="utf-8", newline="\n") as f:
-        f.write(f"""#ifndef {upper}_COLL_H
+    coll_h = out_gen / f"{prefix}_coll.h"
+    coll_c = out_gen / f"{prefix}_coll.c"
+    coll_h.write_text(f"""#ifndef {upper}_COLL_H
 #define {upper}_COLL_H
 
-/* Generated by tools/extract_imz_assets.py from canonical SonicN Retail v1.0.14. */
 #include "../../src/core/sn_terrain.h"
 
 #define {upper}_MAP_W_META  {mw}u
@@ -339,18 +372,18 @@ extern const sn_u16 g_{prefix}_coll_flags[{len(coll_flg_u16)}];
 extern const SnCollisionMap g_{prefix}_coll_map;
 
 #endif /* {upper}_COLL_H */
-""")
+""", encoding="utf-8", newline="\n")
+    provenance.stamp(coll_h, coll_sources, generator="tools/extract_imz_assets.py")
 
-    with open(out_gen / f"{prefix}_coll.c", "w", encoding="utf-8", newline="\n") as f:
-        f.write("\n\n".join([
-            f'#include "{prefix}_coll.h"',
-            ex.format_c_array_s8(f"g_{prefix}_height_map", coll_hmap),
-            ex.format_c_array_u8(f"g_{prefix}_tile_rot", coll_rot),
-            ex.format_c_array_u16(f"g_{prefix}_metatiles", meta_u16),
-            ex.format_c_array_u8(f"g_{prefix}_map_front", map_front),
-            ex.format_c_array_u8(f"g_{prefix}_map_back", map_back),
-            ex.format_c_array_u16(f"g_{prefix}_coll_flags", coll_flg_u16),
-            f"""const SnCollisionMap g_{prefix}_coll_map = {{
+    coll_c.write_text("\n\n".join([
+        f'#include "{prefix}_coll.h"',
+        ex.format_c_array_s8(f"g_{prefix}_height_map", coll_hmap),
+        ex.format_c_array_u8(f"g_{prefix}_tile_rot", coll_rot),
+        ex.format_c_array_u16(f"g_{prefix}_metatiles", meta_u16),
+        ex.format_c_array_u8(f"g_{prefix}_map_front", map_front),
+        ex.format_c_array_u8(f"g_{prefix}_map_back", map_back),
+        ex.format_c_array_u16(f"g_{prefix}_coll_flags", coll_flg_u16),
+        f"""const SnCollisionMap g_{prefix}_coll_map = {{
     g_{prefix}_height_map,
     g_{prefix}_tile_rot,
     g_{prefix}_metatiles,
@@ -362,25 +395,27 @@ extern const SnCollisionMap g_{prefix}_coll_map;
     {px_w}u,
     {px_h}u
 }};""",
-        ]) + "\n")
+    ]) + "\n", encoding="utf-8", newline="\n")
+    provenance.stamp(coll_c, coll_sources, generator="tools/extract_imz_assets.py")
 
     # Emit gfx.{h,c}
     flat_tiles = [w for tile in rom_pool.tiles for w in tile]
-    flat_scr1 = [c for p in IMZ_SCR1_MATERIAL_PALS for c in p]
+    flat_scr1 = [c for p in scr1_pals for c in p]
     ring_x = [r[0] for r in rings]
     ring_y = [r[1] for r in rings]
 
     extra_pal_h = ""
     extra_pal_c: List[str] = []
     if prefix == "imz_act1":
-        extra_pal_h = f"#define IMZ_BG_BACKDROP_COLOR 0x{IMZ_BG_BACKDROP_K2GE:04X}u\nextern const sn_u16 g_imz_scr1_pals[{len(flat_scr1)}];\n"
+        extra_pal_h = f"#define IMZ_BG_BACKDROP_COLOR 0x{bg_backdrop_k2ge:04X}u\nextern const sn_u16 g_imz_scr1_pals[{len(flat_scr1)}];\n"
         extra_pal_c = [ex.format_c_array_u16("g_imz_scr1_pals", flat_scr1, 4)]
 
-    with open(out_gen / f"{prefix}_gfx.h", "w", encoding="utf-8", newline="\n") as f:
-        f.write(f"""#ifndef {upper}_GFX_H
+    gfx_notes = [f"dense_window_same_pal_merges={merged_cnt}"] if merged_cnt > 0 else None
+    gfx_h = out_gen / f"{prefix}_gfx.h"
+    gfx_c = out_gen / f"{prefix}_gfx.c"
+    gfx_h.write_text(f"""#ifndef {upper}_GFX_H
 #define {upper}_GFX_H
 
-/* Generated by tools/extract_imz_assets.py from canonical SonicN Retail v1.0.14. */
 #include "../../src/core/sn_types.h"
 
 #define {upper}_ROM_FG_TILE_COUNT {len(rom_pool.tiles)}u
@@ -395,18 +430,19 @@ extern const sn_u16 g_{prefix}_ring_spawn_x[{len(ring_x)}];
 extern const sn_u16 g_{prefix}_ring_spawn_y[{len(ring_y)}];
 
 #endif /* {upper}_GFX_H */
-""")
+""", encoding="utf-8", newline="\n")
+    provenance.stamp(gfx_h, gfx_sources, generator="tools/extract_imz_assets.py", notes=gfx_notes)
 
-    with open(out_gen / f"{prefix}_gfx.c", "w", encoding="utf-8", newline="\n") as f:
-        parts = [f'#include "{prefix}_gfx.h"'] + extra_pal_c + [
-            ex.format_c_array_u16(f"g_{prefix}_rom_fg_tiles", flat_tiles),
-            ex.format_c_array_u16(f"g_{prefix}_fg_meta_tid", fg_meta_tid),
-            ex.format_c_array_u8(f"g_{prefix}_rom_to_slot", rom_to_slot),
-            ex.format_c_array_u16(f"g_{prefix}_comp_map", comp_map),
-            ex.format_c_array_u16(f"g_{prefix}_ring_spawn_x", ring_x),
-            ex.format_c_array_u16(f"g_{prefix}_ring_spawn_y", ring_y),
-        ]
-        f.write("\n\n".join(parts) + "\n")
+    parts = [f'#include "{prefix}_gfx.h"'] + extra_pal_c + [
+        ex.format_c_array_u16(f"g_{prefix}_rom_fg_tiles", flat_tiles),
+        ex.format_c_array_u16(f"g_{prefix}_fg_meta_tid", fg_meta_tid),
+        ex.format_c_array_u8(f"g_{prefix}_rom_to_slot", rom_to_slot),
+        ex.format_c_array_u16(f"g_{prefix}_comp_map", comp_map),
+        ex.format_c_array_u16(f"g_{prefix}_ring_spawn_x", ring_x),
+        ex.format_c_array_u16(f"g_{prefix}_ring_spawn_y", ring_y),
+    ]
+    gfx_c.write_text("\n\n".join(parts) + "\n", encoding="utf-8", newline="\n")
+    provenance.stamp(gfx_c, gfx_sources, generator="tools/extract_imz_assets.py", notes=gfx_notes)
 
     # Emit entities.{h,c}
     ia_x = [e[0] for e in ias]
@@ -429,11 +465,11 @@ extern const sn_u16 g_{prefix}_ring_spawn_y[{len(ring_y)}];
     en_d2 = [e[2][3] for e in enemies]
     en_d3 = [e[2][4] for e in enemies]
 
-    with open(out_gen / f"{prefix}_entities.h", "w", encoding="utf-8", newline="\n") as f:
-        f.write(f"""#ifndef {upper}_ENTITIES_H
+    ent_h = out_gen / f"{prefix}_entities.h"
+    ent_c = out_gen / f"{prefix}_entities.c"
+    ent_h.write_text(f"""#ifndef {upper}_ENTITIES_H
 #define {upper}_ENTITIES_H
 
-/* Generated by tools/extract_imz_assets.py from canonical SonicN Retail v1.0.14. */
 #include "../../src/core/sn_types.h"
 
 #define {upper}_IA_COUNT      {len(ias)}u
@@ -461,29 +497,30 @@ extern const sn_u8  g_{prefix}_enemy_d2[{len(en_d2)}];
 extern const sn_u8  g_{prefix}_enemy_d3[{len(en_d3)}];
 
 #endif /* {upper}_ENTITIES_H */
-""")
+""", encoding="utf-8", newline="\n")
+    provenance.stamp(ent_h, coll_sources, generator="tools/extract_imz_assets.py")
 
-    with open(out_gen / f"{prefix}_entities.c", "w", encoding="utf-8", newline="\n") as f:
-        f.write("\n\n".join([
-            f'#include "{prefix}_entities.h"',
-            ex.format_c_array_u16(f"g_{prefix}_ia_x", ia_x),
-            ex.format_c_array_u16(f"g_{prefix}_ia_y", ia_y),
-            ex.format_c_array_u8(f"g_{prefix}_ia_type", ia_t),
-            ex.format_c_array_s8(f"g_{prefix}_ia_d0", ia_d0),
-            ex.format_c_array_s8(f"g_{prefix}_ia_d1", ia_d1),
-            ex.format_c_array_u8(f"g_{prefix}_ia_d2", ia_d2),
-            ex.format_c_array_u8(f"g_{prefix}_ia_d3", ia_d3),
-            ex.format_c_array_u16(f"g_{prefix}_item_x", it_x),
-            ex.format_c_array_u16(f"g_{prefix}_item_y", it_y),
-            ex.format_c_array_u8(f"g_{prefix}_item_type", it_t),
-            ex.format_c_array_u16(f"g_{prefix}_enemy_x", en_x),
-            ex.format_c_array_u16(f"g_{prefix}_enemy_y", en_y),
-            ex.format_c_array_u8(f"g_{prefix}_enemy_type", en_t),
-            ex.format_c_array_s8(f"g_{prefix}_enemy_d0", en_d0),
-            ex.format_c_array_s8(f"g_{prefix}_enemy_d1", en_d1),
-            ex.format_c_array_u8(f"g_{prefix}_enemy_d2", en_d2),
-            ex.format_c_array_u8(f"g_{prefix}_enemy_d3", en_d3),
-        ]) + "\n")
+    ent_c.write_text("\n\n".join([
+        f'#include "{prefix}_entities.h"',
+        ex.format_c_array_u16(f"g_{prefix}_ia_x", ia_x),
+        ex.format_c_array_u16(f"g_{prefix}_ia_y", ia_y),
+        ex.format_c_array_u8(f"g_{prefix}_ia_type", ia_t),
+        ex.format_c_array_s8(f"g_{prefix}_ia_d0", ia_d0),
+        ex.format_c_array_s8(f"g_{prefix}_ia_d1", ia_d1),
+        ex.format_c_array_u8(f"g_{prefix}_ia_d2", ia_d2),
+        ex.format_c_array_u8(f"g_{prefix}_ia_d3", ia_d3),
+        ex.format_c_array_u16(f"g_{prefix}_item_x", it_x),
+        ex.format_c_array_u16(f"g_{prefix}_item_y", it_y),
+        ex.format_c_array_u8(f"g_{prefix}_item_type", it_t),
+        ex.format_c_array_u16(f"g_{prefix}_enemy_x", en_x),
+        ex.format_c_array_u16(f"g_{prefix}_enemy_y", en_y),
+        ex.format_c_array_u8(f"g_{prefix}_enemy_type", en_t),
+        ex.format_c_array_s8(f"g_{prefix}_enemy_d0", en_d0),
+        ex.format_c_array_s8(f"g_{prefix}_enemy_d1", en_d1),
+        ex.format_c_array_u8(f"g_{prefix}_enemy_d2", en_d2),
+        ex.format_c_array_u8(f"g_{prefix}_enemy_d3", en_d3),
+    ]) + "\n", encoding="utf-8", newline="\n")
+    provenance.stamp(ent_c, coll_sources, generator="tools/extract_imz_assets.py")
 
     print(
         f"[imz] {upper}: ROM FG={len(rom_pool.tiles)} tiles ({len(pair_list)} comp meta), "
@@ -501,8 +538,15 @@ extern const sn_u8  g_{prefix}_enemy_d3[{len(en_d3)}];
     }
 
 
-def render_imz_preview(out_png: pathlib.Path, act_data: Dict, cam_x: int, cam_y: int) -> None:
-    img = Image.new("RGB", (160, 120), ex.k2ge_to_rgb8(IMZ_BG_BACKDROP_K2GE))
+def render_imz_preview(
+    out_png: pathlib.Path,
+    act_data: Dict,
+    scr1_pals: Sequence[Tuple[int, int, int, int]],
+    bg_backdrop_k2ge: int,
+    cam_x: int,
+    cam_y: int,
+) -> None:
+    img = Image.new("RGB", (160, 120), kpal.k2ge_to_rgb8(bg_backdrop_k2ge))
     px = img.load()
     rom_tiles = act_data["rom_tiles"]
     fg_meta = act_data["fg_meta_tuples"]
@@ -530,7 +574,7 @@ def render_imz_preview(out_png: pathlib.Path, act_data: Dict, cam_x: int, cam_y:
                 sx = (7 - (wx & 7)) if fhf else (wx & 7)
                 fc = (words[sy] >> (14 - sx * 2)) & 3
                 if fc != 0:
-                    px[x_lcd, y_lcd] = ex.k2ge_to_rgb8(IMZ_SCR1_MATERIAL_PALS[fpal][fc])
+                    px[x_lcd, y_lcd] = kpal.k2ge_to_rgb8(scr1_pals[fpal][fc])
     out_png.parent.mkdir(parents=True, exist_ok=True)
     img.resize((480, 360), Image.NEAREST).save(out_png)
 
@@ -542,28 +586,52 @@ def main() -> int:
     out_gen.mkdir(parents=True, exist_ok=True)
     out_prev.mkdir(parents=True, exist_ok=True)
 
-    canon = ex.load_canonical_manifest(REPO)
-    _app, _sha_app = ex.verify_and_load(retail_root, "system/apps/sonicn/sonicn.app", canon)
-    etc, _sha_etc  = ex.verify_and_load(retail_root, "system/apps/sonicn/etcdata.bin", canon)
+    app_path = retail_root / "system/apps/sonicn/sonicn.app"
+    etc_path = retail_root / "system/apps/sonicn/etcdata.bin"
+    _app, sha_app = provenance.verify_and_read(app_path, "sonicn")
+    etc, sha_etc  = provenance.verify_and_read(etc_path, "sonicn")
+    coll_sources = [(etc_path, sha_etc), (app_path, sha_app)]
+    gfx_sources = [(etc_path, sha_etc), (app_path, sha_app), kpal.DEFAULT_OVERRIDES_PATH]
+
+    zone_weights: Dict[Tuple[int, ...], int] = {}
+    pal12_a1 = collect_imz_act_tile_weights(
+        etc, IMZ1_FG_PAL, IMZ1_FG_TILES, IMZ1_COLL_HMAP, IMZ1_METATILES,
+        IMZ1_MAP_FRONT, IMZ1_MAP_BACK, IMZ1_MAP_W_META, IMZ1_MAP_H_META, zone_weights,
+    )
+    collect_imz_act_tile_weights(
+        etc, IMZ2_FG_PAL, IMZ2_FG_TILES, IMZ2_COLL_HMAP, IMZ2_METATILES,
+        IMZ2_MAP_FRONT, IMZ2_MAP_BACK, IMZ2_MAP_W_META, IMZ2_MAP_H_META, zone_weights,
+    )
+    bg_backdrop_k2ge = kpal.derive_backdrop_k2ge(pal12_a1, "imz")
+    imz_scr1_pals, imz_meta = kpal.build_scr1_palettes_from_tiles(
+        list(zone_weights.items()), pal12_a1, "imz"
+    )
+    print(
+        f"[imz] SCR1 palettes derived: {imz_meta['algo_slots']} algo, "
+        f"{len(imz_meta['overridden_slots'])} overrides, backdrop=0x{bg_backdrop_k2ge:04X}, "
+        f"hash={imz_meta['palette_hash16']}"
+    )
 
     imz1 = extract_imz_act(
-        etc, "imz_act1", "IMZ1",
+        etc, imz_scr1_pals, bg_backdrop_k2ge, coll_sources, gfx_sources,
+        "imz_act1", "IMZ1",
         IMZ1_FG_PAL, IMZ1_FG_TILES, IMZ1_COLL_HMAP, IMZ1_COLL_ROT,
         IMZ1_METATILES, IMZ1_MAP_FRONT, IMZ1_MAP_BACK, IMZ1_COLL_FLAGS,
         IMZ1_ENEMIES, IMZ1_ITEMS, IMZ1_IAS, IMZ1_RINGS,
         IMZ1_MAP_W_META, IMZ1_MAP_H_META, out_gen,
     )
     imz2 = extract_imz_act(
-        etc, "imz_act2", "IMZ2",
+        etc, imz_scr1_pals, bg_backdrop_k2ge, coll_sources, gfx_sources,
+        "imz_act2", "IMZ2",
         IMZ2_FG_PAL, IMZ2_FG_TILES, IMZ2_COLL_HMAP, IMZ2_COLL_ROT,
         IMZ2_METATILES, IMZ2_MAP_FRONT, IMZ2_MAP_BACK, IMZ2_COLL_FLAGS,
         IMZ2_ENEMIES, IMZ2_ITEMS, IMZ2_IAS, IMZ2_RINGS,
         IMZ2_MAP_W_META, IMZ2_MAP_H_META, out_gen,
     )
 
-    render_imz_preview(out_prev / "imz1_spawn_3x.png", imz1, 56, 120)
-    render_imz_preview(out_prev / "imz2_spawn_3x.png", imz2, 56, 790)
-    render_imz_preview(out_prev / "imz2_boss_3x.png", imz2, 8656, 1688)
+    render_imz_preview(out_prev / "imz1_spawn_3x.png", imz1, imz_scr1_pals, bg_backdrop_k2ge, 56, 120)
+    render_imz_preview(out_prev / "imz2_spawn_3x.png", imz2, imz_scr1_pals, bg_backdrop_k2ge, 56, 790)
+    render_imz_preview(out_prev / "imz2_boss_3x.png", imz2, imz_scr1_pals, bg_backdrop_k2ge, 8656, 1688)
     print("[imz] Rendered offline K2GE previews in build/ngpc_preview/imz*_3x.png")
     return 0
 

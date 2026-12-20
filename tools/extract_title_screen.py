@@ -1,66 +1,41 @@
 #!/usr/bin/env python3
 """
-extract_title_screen.py - Repurpose authentic Sonic Advance 1 title screen artwork
-(sa1_title_bg + sa1_title_logo from sa2-main.zip) into a full-screen 160x152 K2GE
-2bpp SCR1 tilemap (<= 255 VRAM tiles, 16 palettes) for Sonic Devanced's Splash Title.
+extract_title_screen.py - Extract GBA Sonic Advance (Europe ASOP) title screen artwork
+(sa1_title_bg + sa1_title_logo) directly from the hash-verified ROM into a 160x152 K2GE
+2bpp SCR1 tilemap (<= 380 VRAM tiles, 16 palettes) with SHA-256 provenance headers.
 """
 from __future__ import annotations
 
 import collections
-import io
 import pathlib
-import re
 import struct
-import zipfile
+import sys
 from typing import Dict, List, Tuple
 
 from PIL import Image
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
-SA2_ZIP = REPO / "reference" / "sonic_advance" / "sa2-main.zip"
+sys.path.insert(0, str(REPO / "tools"))
+
+import k2ge_palette_from_gba as kpal
+import provenance
+
+SA1_EU_ROM = REPO / "reference" / "sonic_advance" / "roms" / "Sonic Advance (Europe) (En,Ja,Fr,De,Es).gba"
 GEN_DIR = REPO / "build" / "gen_assets"
 PREV_DIR = REPO / "build" / "ngpc_preview"
 
 TITLE_W_TILES = 20
 TITLE_H_TILES = 19
-MAX_VRAM_TILES = 380  # 100% lossless 20x19 screen in SCR1 VRAM slots 1..380 (UI font is 480..511)
+MAX_VRAM_TILES = 380  # 20x19 screen in SCR1 VRAM slots 1..380 (UI font is 480..511)
 
-
-def parse_header_bgr555_pal(header_text: str) -> List[Tuple[int, int, int]]:
-    m = re.search(r"Palette_\w+\[\]\s*=\s*\{(.*?)\};", header_text, re.S)
-    assert m, "Could not find Palette array in header.c"
-    vals = [int(x, 0) for x in re.findall(r"0x[0-9A-Fa-f]+|\d+", m.group(1))]
-    out: List[Tuple[int, int, int]] = []
-    for c in vals:
-        r = (c & 0x1F) * 255 // 31
-        g = ((c >> 5) & 0x1F) * 255 // 31
-        b = ((c >> 10) & 0x1F) * 255 // 31
-        out.append((r, g, b))
-    return out
-
-
-def decode_4bpp_as_8bpp_tiles(png_bytes: bytes) -> List[bytes]:
-    img = Image.open(io.BytesIO(png_bytes)).convert("L")
-    px = list(img.getdata())
-    # gbagfx exports 4bpp grayscale PNGs inverted: 255 = nibble 0, 0 = nibble 15!
-    raw = bytearray()
-    for i in range(0, len(px), 2):
-        lo = (15 - (px[i] // 17)) & 0xF
-        hi = (15 - (px[i + 1] // 17)) & 0xF
-        raw.append(lo | (hi << 4))
-    n = len(raw) // 64
-    return [bytes(raw[t * 64 : (t + 1) * 64]) for t in range(n)]
-
-
-def rgb_to_k2ge(r: int, g: int, b: int) -> int:
-    r4 = min(15, (r + 8) >> 4)
-    g4 = min(15, (g + 8) >> 4)
-    b4 = min(15, (b + 8) >> 4)
-    return (b4 << 8) | (g4 << 4) | r4
-
-
-def k2ge_to_rgb(c: int) -> Tuple[int, int, int]:
-    return ((c & 0xF) * 17, ((c >> 4) & 0xF) * 17, ((c >> 8) & 0xF) * 17)
+# Verified SA1 Europe (ASOP) ROM offsets for title screen 8bpp art
+TITLE_PAL_OFF = 0x0BB5E8         # 512 B (256 BGR555 colors)
+TITLE_BG_TILES_OFF = 0x0C2940    # 33,600 B (525 8bpp tiles)
+TITLE_BG_TILES_CNT = 525
+TITLE_BG_MAP_OFF = 0x0CAC80      # 1,200 B (30x20 u16)
+TITLE_LOGO_TILES_OFF = 0x0BEEB4  # 14,208 B (222 8bpp tiles)
+TITLE_LOGO_TILES_CNT = 222
+TITLE_LOGO_MAP_OFF = 0x0C2634    # 240 B (24x10 u8)
 
 
 def rgb_dist2(a: Tuple[int, int, int], b: Tuple[int, int, int]) -> int:
@@ -91,21 +66,21 @@ def build_16_palettes(
     for trgb in cell_rgbs:
         counts: Dict[int, int] = {}
         for rgb in trgb:
-            k = rgb_to_k2ge(*rgb)
+            k = kpal.rgb8_to_k2ge(*rgb)
             if k == backdrop_k:
                 continue
             counts[k] = counts.get(k, 0) + 1
             freq[k] = freq.get(k, 0) + 1
         if counts:
-            items = sorted(counts.items(), key=lambda x: -x[1])
+            items = sorted(counts.items(), key=lambda x: (-x[1], x[0]))
             tile_color_counts.append(items)
-            top3 = sorted(c for c, _ in items[:3])
+            top3 = sorted([c for c, _ in items[:3]], key=kpal.k2ge_luma)
             while len(top3) < 3:
                 top3.append(top3[-1])
             cand_set.add((0, top3[0], top3[1], top3[2]))
 
     candidates = sorted(cand_set)
-    k_rgb = {k: k2ge_to_rgb(k) for k in freq}
+    k_rgb = {k: kpal.k2ge_to_rgb8(k) for k in freq}
 
     def tile_err(items: List[Tuple[int, int]], p: Tuple[int, int, int, int]) -> int:
         p1, p2, p3 = k_rgb[p[1]], k_rgb[p[2]], k_rgb[p[3]]
@@ -151,7 +126,7 @@ def build_16_palettes(
             if costs[ti] < best_per_tile[ti]:
                 best_per_tile[ti] = costs[ti]
 
-    top_global = [c for c, _ in sorted(freq.items(), key=lambda x: -x[1])]
+    top_global = [c for c, _ in sorted(freq.items(), key=lambda x: (-x[1], x[0]))]
     while len(chosen) < 16:
         c0 = top_global[0] if len(top_global) > 0 else 0x000
         c1 = top_global[1] if len(top_global) > 1 else c0
@@ -161,72 +136,76 @@ def build_16_palettes(
 
 
 def main() -> int:
-    with zipfile.ZipFile(SA2_ZIP) as z:
-        # 1. Decode SA1 title background (240x160) using exact header.c BGR555 palette
-        base_bg = "sa2-main/data/sa2/tilemaps/sa1_title_bg/"
-        pal_bg = parse_header_bgr555_pal(z.read(base_bg + "header.c").decode("ascii", errors="replace"))
-        tiles_bg = decode_4bpp_as_8bpp_tiles(z.read(base_bg + "tiles.png"))
-        tm_bg = struct.unpack("<600H", z.read(base_bg + "tilemap.tilemap2"))
-        bg = Image.new("RGB", (240, 160), (0, 24, 96))
-        bpx = bg.load()
-        for ty in range(20):
-            for tx in range(30):
-                e = tm_bg[ty * 30 + tx]
-                tid, hf, vf = e & 0x3FF, (e >> 10) & 1, (e >> 11) & 1
-                if tid >= len(tiles_bg):
-                    continue
-                t = tiles_bg[tid]
-                for y in range(8):
-                    sy = 7 - y if vf else y
-                    for x in range(8):
-                        sx = 7 - x if hf else x
-                        v = t[sy * 8 + sx]
-                        if v != 0:
-                            bpx[tx * 8 + x, ty * 8 + y] = pal_bg[v]
+    rom, rom_sha = provenance.verify_and_read(SA1_EU_ROM, "sa1")
+    sources = [
+        (SA1_EU_ROM, rom_sha),
+        kpal.DEFAULT_OVERRIDES_PATH,
+    ]
 
-        # 2. Decode SA1 title logo (192x80) and flood-fill outer white margin to transparent
-        base_lg = "sa2-main/data/sa2/tilemaps/sa1_title_logo/"
-        pal_lg = parse_header_bgr555_pal(z.read(base_lg + "header.c").decode("ascii", errors="replace"))
-        tiles_lg = decode_4bpp_as_8bpp_tiles(z.read(base_lg + "tiles.png"))
-        tm_lg = z.read(base_lg + "tilemap.tilemap2")
-        logo = Image.new("RGBA", (192, 80), (0, 0, 0, 0))
-        lpx = logo.load()
-        for ty in range(10):
-            for tx in range(24):
-                tid = tm_lg[ty * 24 + tx]
-                if tid >= len(tiles_lg):
-                    continue
-                t = tiles_lg[tid]
-                for y in range(8):
-                    for x in range(8):
-                        v = t[y * 8 + x]
-                        if v != 0:
-                            r, g, b = pal_lg[v]
-                            lpx[tx * 8 + x, ty * 8 + y] = (r, g, b, 255)
+    pal_raw = struct.unpack_from("<256H", rom, TITLE_PAL_OFF)
+    pal_rgb = [
+        ((c & 31) * 255 // 31, ((c >> 5) & 31) * 255 // 31, ((c >> 10) & 31) * 255 // 31)
+        for c in pal_raw
+    ]
+    pal_k2ge = [kpal.bgr555_to_k2ge(c) for c in pal_raw]
 
-        # Flood-fill near-white border pixels of logo to transparent
-        vis = [[False] * 192 for _ in range(80)]
-        q: collections.deque[Tuple[int, int]] = collections.deque()
-        for x in range(192):
-            for y in (0, 79):
-                q.append((x, y))
-        for y in range(80):
-            for x in (0, 191):
-                q.append((x, y))
-        while q:
-            x, y = q.popleft()
-            if vis[y][x]:
+    # 1. Decode SA1 title background (240x160, 8bpp tiles)
+    tm_bg = struct.unpack_from("<600H", rom, TITLE_BG_MAP_OFF)
+    bg = Image.new("RGB", (240, 160), (0, 24, 96))
+    bpx = bg.load()
+    for ty in range(20):
+        for tx in range(30):
+            e = tm_bg[ty * 30 + tx]
+            tid, hf, vf = e & 0x3FF, (e >> 10) & 1, (e >> 11) & 1
+            if tid >= TITLE_BG_TILES_CNT:
                 continue
-            vis[y][x] = True
-            r, g, b, a = lpx[x, y]
-            if a == 0 or (r >= 235 and g >= 235 and b >= 235):
-                lpx[x, y] = (0, 0, 0, 0)
-                for nx, ny in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
-                    if 0 <= nx < 192 and 0 <= ny < 80 and not vis[ny][nx]:
-                        q.append((nx, ny))
+            toff = TITLE_BG_TILES_OFF + tid * 64
+            for y in range(8):
+                sy = 7 - y if vf else y
+                for x in range(8):
+                    sx = 7 - x if hf else x
+                    v = rom[toff + sy * 8 + sx]
+                    if v != 0:
+                        bpx[tx * 8 + x, ty * 8 + y] = pal_rgb[v]
 
-    # 3. Compose 160x152 NGPC title screen:
-    # Crop/resize Sonic portrait + checkered bg cleanly to 160x152, overlay crisp SA1 logo
+    # 2. Decode SA1 title logo (192x80, 8bpp tiles) and flood-fill outer white border to transparent
+    tm_lg = rom[TITLE_LOGO_MAP_OFF : TITLE_LOGO_MAP_OFF + 240]
+    logo = Image.new("RGBA", (192, 80), (0, 0, 0, 0))
+    lpx = logo.load()
+    for ty in range(10):
+        for tx in range(24):
+            tid = tm_lg[ty * 24 + tx]
+            if tid >= TITLE_LOGO_TILES_CNT:
+                continue
+            toff = TITLE_LOGO_TILES_OFF + tid * 64
+            for y in range(8):
+                for x in range(8):
+                    v = rom[toff + y * 8 + x]
+                    if v != 0:
+                        r, g, b = pal_rgb[v]
+                        lpx[tx * 8 + x, ty * 8 + y] = (r, g, b, 255)
+
+    vis = [[False] * 192 for _ in range(80)]
+    q: collections.deque[Tuple[int, int]] = collections.deque()
+    for x in range(192):
+        for y in (0, 79):
+            q.append((x, y))
+    for y in range(80):
+        for x in (0, 191):
+            q.append((x, y))
+    while q:
+        x, y = q.popleft()
+        if vis[y][x]:
+            continue
+        vis[y][x] = True
+        r, g, b, a = lpx[x, y]
+        if a == 0 or (r >= 235 and g >= 235 and b >= 235):
+            lpx[x, y] = (0, 0, 0, 0)
+            for nx, ny in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
+                if 0 <= nx < 192 and 0 <= ny < 80 and not vis[ny][nx]:
+                    q.append((nx, ny))
+
+    # 3. Compose 160x152 NGPC title screen
     bg_crop = bg.crop((0, 0, 210, 160)).resize((160, 152), Image.LANCZOS)
     logo_scaled = logo.resize((152, 64), Image.BILINEAR)
     comp = bg_crop.convert("RGBA")
@@ -234,9 +213,8 @@ def main() -> int:
     comp_rgb = comp.convert("RGB")
     cpx = comp_rgb.load()
 
-    # Extract 20x19 = 380 cells (8x8 RGB)
-    backdrop_k = 0x0400  # deep royal blue backdrop
-    backdrop_rgb = k2ge_to_rgb(backdrop_k)
+    backdrop_k = kpal.derive_backdrop_k2ge(pal_k2ge, "title")
+    backdrop_rgb = kpal.k2ge_to_rgb8(backdrop_k)
     cell_rgbs: List[List[Tuple[int, int, int]]] = []
     for ty in range(TITLE_H_TILES):
         for tx in range(TITLE_W_TILES):
@@ -244,9 +222,8 @@ def main() -> int:
             cell_rgbs.append(trgb)
 
     pals = build_16_palettes(cell_rgbs, backdrop_k)
-    pal_rgbs = [[k2ge_to_rgb(c) for c in p] for p in pals]
+    pal_rgbs = [[kpal.k2ge_to_rgb8(c) for c in p] for p in pals]
 
-    # Quantize every cell to best of 16 palettes
     cell_quant: List[Tuple[Tuple[int, ...], int]] = []
     for trgb in cell_rgbs:
         best_err = 1 << 60
@@ -275,10 +252,9 @@ def main() -> int:
                 best_pal = pi
         cell_quant.append((best_idx, best_pal))
 
-    # Deduplicate tiles
     uniq_tiles: List[Tuple[int, ...]] = []
     tile_map: Dict[Tuple[int, ...], int] = {}
-    cell_map: List[Tuple[int, int]] = []  # (utid, pal)
+    cell_map: List[Tuple[int, int]] = []
     for idx64, pi in cell_quant:
         if all(v == 0 for v in idx64):
             cell_map.append((-1, 0))
@@ -292,7 +268,6 @@ def main() -> int:
             tile_map[idx64] = utid
             cell_map.append((utid, pi))
 
-    # If > MAX_VRAM_TILES, iteratively prune lowest-error tiles (keeping all logo/face detail!)
     if len(uniq_tiles) > MAX_VRAM_TILES:
         n_u = len(uniq_tiles)
         use_cnt = [0] * n_u
@@ -360,7 +335,6 @@ def main() -> int:
         uniq_tiles = [uniq_tiles[k] for k in kept]
         cell_map = new_cm
 
-    # Build SCR1 map words (VRAM slots 1..len(uniq_tiles), palettes 0..15)
     scr1_words: List[int] = []
     for u, pi in cell_map:
         if u < 0:
@@ -374,7 +348,6 @@ def main() -> int:
         tile_words.extend(encode_k2ge_tile(t))
     flat_pals = [c for p in pals for c in p]
 
-    # Render 3x preview PNG
     PREV_DIR.mkdir(parents=True, exist_ok=True)
     prev = Image.new("RGB", (160, 152), backdrop_rgb)
     ppx = prev.load()
@@ -392,13 +365,14 @@ def main() -> int:
                         ppx[tx * 8 + x, ty * 8 + y] = prgb[ci]
     prev.resize((480, 456), Image.NEAREST).save(PREV_DIR / "title_screen_ngpc_3x.png")
 
-    # Emit build/gen_assets/title_screen_gfx.{h,c}
     GEN_DIR.mkdir(parents=True, exist_ok=True)
-    (GEN_DIR / "title_screen_gfx.h").write_text(
+    h_path = GEN_DIR / "title_screen_gfx.h"
+    c_path = GEN_DIR / "title_screen_gfx.c"
+
+    h_path.write_text(
         f"""#ifndef TITLE_SCREEN_GFX_H
 #define TITLE_SCREEN_GFX_H
 
-/* Generated by tools/extract_title_screen.py from SA1 retail title screen art. */
 #include "../../src/core/sn_types.h"
 
 #define TITLE_GFX_BACKDROP_COLOR 0x{backdrop_k:04X}u
@@ -414,6 +388,7 @@ extern const sn_u16 g_title_gfx_map[{len(scr1_words)}];
         encoding="utf-8",
         newline="\n",
     )
+    provenance.stamp(h_path, sources, generator="tools/extract_title_screen.py")
 
     def fmt_arr(name: str, arr: List[int], per_line: int = 16) -> str:
         lines = [f"const sn_u16 {name}[{len(arr)}] = {{"]
@@ -422,7 +397,7 @@ extern const sn_u16 g_title_gfx_map[{len(scr1_words)}];
         lines.append("};")
         return "\n".join(lines)
 
-    (GEN_DIR / "title_screen_gfx.c").write_text(
+    c_path.write_text(
         '#include "title_screen_gfx.h"\n\n'
         + fmt_arr("g_title_gfx_pals", flat_pals, 4) + "\n\n"
         + fmt_arr("g_title_gfx_tiles", tile_words, 16) + "\n\n"
@@ -430,6 +405,7 @@ extern const sn_u16 g_title_gfx_map[{len(scr1_words)}];
         encoding="utf-8",
         newline="\n",
     )
+    provenance.stamp(c_path, sources, generator="tools/extract_title_screen.py")
     print(f"[title_gfx] {len(uniq_tiles)}/{MAX_VRAM_TILES} VRAM tiles ({len(tile_words)*2} B), map {len(scr1_words)*2} B")
     return 0
 

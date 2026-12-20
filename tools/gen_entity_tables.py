@@ -19,6 +19,9 @@ import sys
 import zipfile
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT / "tools"))
+import provenance
+
 SA1_EU_ROM = REPO_ROOT / "reference" / "sonic_advance" / "roms" / "Sonic Advance (Europe) (En,Ja,Fr,De,Es).gba"
 SA2_ZIP = REPO_ROOT / "reference" / "sonic_advance" / "sa2-main.zip"
 OUT_HEADER = REPO_ROOT / "src" / "core" / "sn_entity_tables.h"
@@ -200,10 +203,9 @@ def fmt_flags(vals: list[int]) -> str:
 
 
 def main() -> int:
-    eu_bytes = SA1_EU_ROM.read_bytes()
+    eu_bytes, eu_sha256 = provenance.verify_and_read(SA1_EU_ROM, "sa1")
     eu_sha1 = hashlib.sha1(eu_bytes).hexdigest()
-    eu_sha256 = sha256_bytes(eu_bytes)
-    zip_sha256 = sha256_bytes(SA2_ZIP.read_bytes())
+    zip_sha256 = provenance.sha256_file(SA2_ZIP)
 
     sine_off, sine_tbl = find_sine_table(eu_bytes)
     sc_vx, sc_vy = compute_scatter_table(sine_tbl, 32)
@@ -276,6 +278,11 @@ static const sn_s16 k_sn_steam_lid_acc[SN_STEAM_LID_LUT_LEN] = {{
 #endif /* SN_ENTITY_TABLES_H */
 """
     OUT_HEADER.write_text(header, encoding="utf-8", newline="\n")
+    provenance.stamp(
+        OUT_HEADER,
+        [(SA1_EU_ROM, eu_sha256), (SA2_ZIP, zip_sha256)],
+        generator="tools/gen_entity_tables.py",
+    )
     print(f"[PASS] Wrote {OUT_HEADER.relative_to(REPO_ROOT)} (gSineTable=0x{sine_off:06X})")
     print(f"  scatter_vx[0..3] = {sc_vx[:4]}")
     print(f"  scatter_vy[0..3] = {sc_vy[:4]}")

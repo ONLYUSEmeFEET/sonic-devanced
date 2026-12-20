@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-extract_sbz_assets.py - Exact script-extracted Secret Base Zone (Act 1 & Act 2)
+extract_sbz_assets.py - Script-extracted Secret Base Zone (Act 1 & Act 2)
 collision, K2GE 2bpp graphics, and entity tables for Sonic Devanced (NGPC).
 
 Verified retail etcdata.bin offsets (from canonical sonicn.app v1.0.14):
@@ -12,13 +12,16 @@ from __future__ import annotations
 import pathlib
 import struct
 import sys
+from collections import Counter
 from typing import Dict, List, Sequence, Tuple
 
-from PIL import Image, ImageDraw
+from PIL import Image
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "tools"))
 import extract_nghz_assets as ex
+import k2ge_palette_from_gba as kpal
+import provenance
 from k2ge_slot_color import color_fg_slots, pack_fg_meta_word
 
 # Verified Secret Base Zone Act 1 offsets (sonicn.app Level 2)
@@ -53,34 +56,64 @@ SBZ2_RINGS      = 0x13E970
 SBZ2_MAP_W_META = 94
 SBZ2_MAP_H_META = 20
 
-# Dark industrial charcoal-teal factory backdrop (maximizes contrast for mint steel, girders, Sonic & rings)
-SBZ_BG_BACKDROP_K2GE = 0x0221
 
-# 16 curated material-coherent K2GE 0x0BGR palettes derived directly from etcdata.bin @ 0x07CD80
-SBZ_SCR1_MATERIAL_PALS: List[Tuple[int, int, int, int]] = [
-    (0, 0x0365, 0x05B8, 0x07FD),  #  0: Industrial teal-mint steel walls (SP0)
-    (0, 0x0244, 0x0496, 0x05DB),  #  1: Shaded teal steel & rivets (SP0)
-    (0, 0x0367, 0x08BB, 0x0DEE),  #  2: Cool blue-grey steel girders & floors (SP0/SP2)
-    (0, 0x0599, 0x0BCC, 0x0FFF),  #  3: Bright chrome / white steel highlights (SP0/SP8)
-    (0, 0x0023, 0x009F, 0x00DF),  #  4: Yellow-amber caution hazard stripes (SP0/SP1/SP2)
-    (0, 0x0036, 0x006F, 0x04FF),  #  5: Warm orange-gold industrial pipes (SP0/SP2)
-    (0, 0x0221, 0x0672, 0x0BD9),  #  6: Slate-blue columns & trusses (SP1/SP2)
-    (0, 0x0672, 0x09A5, 0x0DFE),  #  7: Bright steel-blue panels (SP1/SP2)
-    (0, 0x0000, 0x0255, 0x0577),  #  8: Dark shadow iron & outlines (SP2)
-    (0, 0x0255, 0x0577, 0x09BB),  #  9: Mid blue-grey pipes & tubes (SP2)
-    (0, 0x0007, 0x000F, 0x00AF),  # 10: Red warning lights & glowing vents (SP3/SP5)
-    (0, 0x000D, 0x005F, 0x00FF),  # 11: Molten lava / orange-yellow glow (SP5)
-    (0, 0x0435, 0x068A, 0x0BEF),  # 12: Purple-indigo machinery & ducts (SP4)
-    (0, 0x0230, 0x0685, 0x07FE),  # 13: Dark olive-teal plates (SP3)
-    (0, 0x0244, 0x069A, 0x0BFF),  # 14: Cyan-lavender steel trim (SP3/SP4)
-    (0, 0x0000, 0x08BB, 0x0FFF),  # 15: High-contrast steel on dark outline (SP0/SP2)
-]
+def collect_sbz_act_tile_weights(
+    etc: bytes,
+    fg_pal_off: int,
+    fg_tiles_off: int,
+    coll_hmap_off: int,
+    metatiles_off: int,
+    map_front_off: int,
+    map_back_off: int,
+    mw: int,
+    mh: int,
+    out_weights: Dict[Tuple[int, ...], int],
+) -> List[int]:
+    meta_raw = ex.sn_etc_decomp(etc, metatiles_off)
+    map_front = ex.sn_etc_decomp(etc, map_front_off)
+    map_back = ex.sn_etc_decomp(etc, map_back_off)
+    meta_u16 = struct.unpack(f"<{len(meta_raw) // 2}H", meta_raw)
+    n_static_tiles = (coll_hmap_off - fg_tiles_off) // 32
+    fg_pal12 = [kpal.bgr555_to_k2ge(c) for c in struct.unpack_from("<256H", etc, fg_pal_off)]
+
+    pair_counts = Counter((map_back[i], map_front[i]) for i in range(mw * mh))
+    tile_cols_cache: Dict[Tuple[int, int], Tuple[int, ...]] = {}
+    empty = tuple([-1] * 64)
+
+    def get_cols(tid: int, sp: int) -> Tuple[int, ...]:
+        key = (tid, sp)
+        if key in tile_cols_cache:
+            return tile_cols_cache[key]
+        if tid == 0 or tid >= n_static_tiles:
+            tile_cols_cache[key] = empty
+            return empty
+        px4 = ex.decode_4bpp_tile(etc, fg_tiles_off + tid * 32)
+        if all(p == 0 for p in px4):
+            tile_cols_cache[key] = empty
+            return empty
+        cols = tuple(-1 if p == 0 else fg_pal12[sp * 16 + p] for p in px4)
+        tile_cols_cache[key] = cols
+        return cols
+
+    for (mb_id, mf_id), w in pair_counts.items():
+        for cell in range(144):
+            for mid in (mf_id, mb_id):
+                e = meta_u16[mid * 144 + cell]
+                tid = e & 0x3FF
+                sp = (e >> 12) & 0xF
+                cols = get_cols(tid, sp)
+                if cols != empty:
+                    out_weights[cols] = out_weights.get(cols, 0) + w
+                    break
+    return fg_pal12
 
 
 def extract_sbz_act(
     etc: bytes,
-    sha_etc: str,
-    sha_app: str,
+    scr1_pals: Sequence[Tuple[int, int, int, int]],
+    bg_backdrop_k2ge: int,
+    coll_sources: list,
+    gfx_sources: list,
     prefix: str,
     upper: str,
     fg_pal_off: int,
@@ -113,9 +146,8 @@ def extract_sbz_act(
     n_static_tiles = (coll_hmap_off - fg_tiles_off) // 32
 
     fg_pal_raw = struct.unpack_from("<256H", etc, fg_pal_off)
-    fg_pal12 = [ex.bgr555_to_k2ge(c) for c in fg_pal_raw]
+    fg_pal12 = [kpal.bgr555_to_k2ge(c) for c in fg_pal_raw]
 
-    # Build lossless flip-deduplicated 2bpp FG tile pool from composite front+back metatiles
     fg_tile_cache: Dict[Tuple[int, int], Tuple[int, int, int, int]] = {}
     rom_pool = ex.TilePool()
 
@@ -131,7 +163,7 @@ def extract_sbz_act(
             fg_tile_cache[key] = (0, 0, 0, 0)
             return (0, 0, 0, 0)
         cols64 = [-1 if p == 0 else fg_pal12[subpal * 16 + p] for p in px4]
-        pal_i, idx64 = ex.quantize_tile_to_best_pal(cols64, SBZ_SCR1_MATERIAL_PALS)
+        pal_i, idx64 = ex.quantize_tile_to_best_pal(cols64, scr1_pals)
         rtid, hf, vf = rom_pool.add_or_find(idx64)
         res = (rtid, pal_i, hf, vf)
         fg_tile_cache[key] = res
@@ -172,7 +204,6 @@ def extract_sbz_act(
         fg_meta_tid, comp_map, mw, mh, len(rom_pool.tiles), ex.VRAM_FG_CACHE_SIZE
     )
 
-    # Check peak simultaneous unique FG tiles across entire map on 160x152 viewport (21x20 tiles)
     peak_fg = 0
     for wy in range(0, px_h - 152 + 1, 32):
         ty0 = wy >> 3
@@ -199,7 +230,6 @@ def extract_sbz_act(
     assert peak_fg <= ex.VRAM_FG_CACHE_SIZE, f"{upper} peak FG tiles {peak_fg} > {ex.VRAM_FG_CACHE_SIZE}!"
     assert len(rom_pool.tiles) <= 1024, f"{upper} ROM FG tiles {len(rom_pool.tiles)} > 1024!"
 
-    # Parse entities
     rings   = ex.parse_etc_ring_grid(ex.sn_etc_decomp(etc, rings_off))
     items   = ex.parse_etc_entity_grid(ex.sn_etc_decomp(etc, items_off), 3)
     enemies = ex.parse_etc_entity_grid(ex.sn_etc_decomp(etc, enemies_off), 7)
@@ -207,11 +237,11 @@ def extract_sbz_act(
 
     # Emit coll.{h,c}
     coll_flg_u16 = struct.unpack(f"<{len(coll_flg) // 2}H", coll_flg)
-    with open(out_gen / f"{prefix}_coll.h", "w", encoding="utf-8", newline="\n") as f:
-        f.write(f"""#ifndef {upper}_COLL_H
+    coll_h = out_gen / f"{prefix}_coll.h"
+    coll_c = out_gen / f"{prefix}_coll.c"
+    coll_h.write_text(f"""#ifndef {upper}_COLL_H
 #define {upper}_COLL_H
 
-/* Generated by tools/extract_sbz_assets.py from canonical SonicN Retail v1.0.14. */
 #include "../../src/core/sn_terrain.h"
 
 #define {upper}_MAP_W_META  {mw}u
@@ -229,18 +259,18 @@ extern const sn_u16 g_{prefix}_coll_flags[{len(coll_flg_u16)}];
 extern const SnCollisionMap g_{prefix}_coll_map;
 
 #endif /* {upper}_COLL_H */
-""")
+""", encoding="utf-8", newline="\n")
+    provenance.stamp(coll_h, coll_sources, generator="tools/extract_sbz_assets.py")
 
-    with open(out_gen / f"{prefix}_coll.c", "w", encoding="utf-8", newline="\n") as f:
-        f.write("\n\n".join([
-            f'#include "{prefix}_coll.h"',
-            ex.format_c_array_s8(f"g_{prefix}_height_map", coll_hmap),
-            ex.format_c_array_u8(f"g_{prefix}_tile_rot", coll_rot),
-            ex.format_c_array_u16(f"g_{prefix}_metatiles", meta_u16),
-            ex.format_c_array_u8(f"g_{prefix}_map_front", map_front),
-            ex.format_c_array_u8(f"g_{prefix}_map_back", map_back),
-            ex.format_c_array_u16(f"g_{prefix}_coll_flags", coll_flg_u16),
-            f"""const SnCollisionMap g_{prefix}_coll_map = {{
+    coll_c.write_text("\n\n".join([
+        f'#include "{prefix}_coll.h"',
+        ex.format_c_array_s8(f"g_{prefix}_height_map", coll_hmap),
+        ex.format_c_array_u8(f"g_{prefix}_tile_rot", coll_rot),
+        ex.format_c_array_u16(f"g_{prefix}_metatiles", meta_u16),
+        ex.format_c_array_u8(f"g_{prefix}_map_front", map_front),
+        ex.format_c_array_u8(f"g_{prefix}_map_back", map_back),
+        ex.format_c_array_u16(f"g_{prefix}_coll_flags", coll_flg_u16),
+        f"""const SnCollisionMap g_{prefix}_coll_map = {{
     g_{prefix}_height_map,
     g_{prefix}_tile_rot,
     g_{prefix}_metatiles,
@@ -252,25 +282,26 @@ extern const SnCollisionMap g_{prefix}_coll_map;
     {px_w}u,
     {px_h}u
 }};""",
-        ]) + "\n")
+    ]) + "\n", encoding="utf-8", newline="\n")
+    provenance.stamp(coll_c, coll_sources, generator="tools/extract_sbz_assets.py")
 
     # Emit gfx.{h,c}
     flat_tiles = [w for tile in rom_pool.tiles for w in tile]
-    flat_scr1 = [c for p in SBZ_SCR1_MATERIAL_PALS for c in p]
+    flat_scr1 = [c for p in scr1_pals for c in p]
     ring_x = [r[0] for r in rings]
     ring_y = [r[1] for r in rings]
 
     extra_pal_h = ""
     extra_pal_c: List[str] = []
     if prefix == "sbz_act1":
-        extra_pal_h = f"#define SBZ_BG_BACKDROP_COLOR 0x{SBZ_BG_BACKDROP_K2GE:04X}u\nextern const sn_u16 g_sbz_scr1_pals[{len(flat_scr1)}];\n"
+        extra_pal_h = f"#define SBZ_BG_BACKDROP_COLOR 0x{bg_backdrop_k2ge:04X}u\nextern const sn_u16 g_sbz_scr1_pals[{len(flat_scr1)}];\n"
         extra_pal_c = [ex.format_c_array_u16("g_sbz_scr1_pals", flat_scr1, 4)]
 
-    with open(out_gen / f"{prefix}_gfx.h", "w", encoding="utf-8", newline="\n") as f:
-        f.write(f"""#ifndef {upper}_GFX_H
+    gfx_h = out_gen / f"{prefix}_gfx.h"
+    gfx_c = out_gen / f"{prefix}_gfx.c"
+    gfx_h.write_text(f"""#ifndef {upper}_GFX_H
 #define {upper}_GFX_H
 
-/* Generated by tools/extract_sbz_assets.py from canonical SonicN Retail v1.0.14. */
 #include "../../src/core/sn_types.h"
 
 #define {upper}_ROM_FG_TILE_COUNT {len(rom_pool.tiles)}u
@@ -285,18 +316,19 @@ extern const sn_u16 g_{prefix}_ring_spawn_x[{len(ring_x)}];
 extern const sn_u16 g_{prefix}_ring_spawn_y[{len(ring_y)}];
 
 #endif /* {upper}_GFX_H */
-""")
+""", encoding="utf-8", newline="\n")
+    provenance.stamp(gfx_h, gfx_sources, generator="tools/extract_sbz_assets.py")
 
-    with open(out_gen / f"{prefix}_gfx.c", "w", encoding="utf-8", newline="\n") as f:
-        parts = [f'#include "{prefix}_gfx.h"'] + extra_pal_c + [
-            ex.format_c_array_u16(f"g_{prefix}_rom_fg_tiles", flat_tiles),
-            ex.format_c_array_u16(f"g_{prefix}_fg_meta_tid", fg_meta_tid),
-            ex.format_c_array_u8(f"g_{prefix}_rom_to_slot", rom_to_slot),
-            ex.format_c_array_u16(f"g_{prefix}_comp_map", comp_map),
-            ex.format_c_array_u16(f"g_{prefix}_ring_spawn_x", ring_x),
-            ex.format_c_array_u16(f"g_{prefix}_ring_spawn_y", ring_y),
-        ]
-        f.write("\n\n".join(parts) + "\n")
+    parts = [f'#include "{prefix}_gfx.h"'] + extra_pal_c + [
+        ex.format_c_array_u16(f"g_{prefix}_rom_fg_tiles", flat_tiles),
+        ex.format_c_array_u16(f"g_{prefix}_fg_meta_tid", fg_meta_tid),
+        ex.format_c_array_u8(f"g_{prefix}_rom_to_slot", rom_to_slot),
+        ex.format_c_array_u16(f"g_{prefix}_comp_map", comp_map),
+        ex.format_c_array_u16(f"g_{prefix}_ring_spawn_x", ring_x),
+        ex.format_c_array_u16(f"g_{prefix}_ring_spawn_y", ring_y),
+    ]
+    gfx_c.write_text("\n\n".join(parts) + "\n", encoding="utf-8", newline="\n")
+    provenance.stamp(gfx_c, gfx_sources, generator="tools/extract_sbz_assets.py")
 
     # Emit entities.{h,c}
     ia_x = [e[0] for e in ias]
@@ -319,11 +351,11 @@ extern const sn_u16 g_{prefix}_ring_spawn_y[{len(ring_y)}];
     en_d2 = [e[2][3] for e in enemies]
     en_d3 = [e[2][4] for e in enemies]
 
-    with open(out_gen / f"{prefix}_entities.h", "w", encoding="utf-8", newline="\n") as f:
-        f.write(f"""#ifndef {upper}_ENTITIES_H
+    ent_h = out_gen / f"{prefix}_entities.h"
+    ent_c = out_gen / f"{prefix}_entities.c"
+    ent_h.write_text(f"""#ifndef {upper}_ENTITIES_H
 #define {upper}_ENTITIES_H
 
-/* Generated by tools/extract_sbz_assets.py from canonical SonicN Retail v1.0.14. */
 #include "../../src/core/sn_types.h"
 
 #define {upper}_IA_COUNT      {len(ias)}u
@@ -351,29 +383,30 @@ extern const sn_u8  g_{prefix}_enemy_d2[{len(en_d2)}];
 extern const sn_u8  g_{prefix}_enemy_d3[{len(en_d3)}];
 
 #endif /* {upper}_ENTITIES_H */
-""")
+""", encoding="utf-8", newline="\n")
+    provenance.stamp(ent_h, coll_sources, generator="tools/extract_sbz_assets.py")
 
-    with open(out_gen / f"{prefix}_entities.c", "w", encoding="utf-8", newline="\n") as f:
-        f.write("\n\n".join([
-            f'#include "{prefix}_entities.h"',
-            ex.format_c_array_u16(f"g_{prefix}_ia_x", ia_x),
-            ex.format_c_array_u16(f"g_{prefix}_ia_y", ia_y),
-            ex.format_c_array_u8(f"g_{prefix}_ia_type", ia_t),
-            ex.format_c_array_s8(f"g_{prefix}_ia_d0", ia_d0),
-            ex.format_c_array_s8(f"g_{prefix}_ia_d1", ia_d1),
-            ex.format_c_array_u8(f"g_{prefix}_ia_d2", ia_d2),
-            ex.format_c_array_u8(f"g_{prefix}_ia_d3", ia_d3),
-            ex.format_c_array_u16(f"g_{prefix}_item_x", it_x),
-            ex.format_c_array_u16(f"g_{prefix}_item_y", it_y),
-            ex.format_c_array_u8(f"g_{prefix}_item_type", it_t),
-            ex.format_c_array_u16(f"g_{prefix}_enemy_x", en_x),
-            ex.format_c_array_u16(f"g_{prefix}_enemy_y", en_y),
-            ex.format_c_array_u8(f"g_{prefix}_enemy_type", en_t),
-            ex.format_c_array_s8(f"g_{prefix}_enemy_d0", en_d0),
-            ex.format_c_array_s8(f"g_{prefix}_enemy_d1", en_d1),
-            ex.format_c_array_u8(f"g_{prefix}_enemy_d2", en_d2),
-            ex.format_c_array_u8(f"g_{prefix}_enemy_d3", en_d3),
-        ]) + "\n")
+    ent_c.write_text("\n\n".join([
+        f'#include "{prefix}_entities.h"',
+        ex.format_c_array_u16(f"g_{prefix}_ia_x", ia_x),
+        ex.format_c_array_u16(f"g_{prefix}_ia_y", ia_y),
+        ex.format_c_array_u8(f"g_{prefix}_ia_type", ia_t),
+        ex.format_c_array_s8(f"g_{prefix}_ia_d0", ia_d0),
+        ex.format_c_array_s8(f"g_{prefix}_ia_d1", ia_d1),
+        ex.format_c_array_u8(f"g_{prefix}_ia_d2", ia_d2),
+        ex.format_c_array_u8(f"g_{prefix}_ia_d3", ia_d3),
+        ex.format_c_array_u16(f"g_{prefix}_item_x", it_x),
+        ex.format_c_array_u16(f"g_{prefix}_item_y", it_y),
+        ex.format_c_array_u8(f"g_{prefix}_item_type", it_t),
+        ex.format_c_array_u16(f"g_{prefix}_enemy_x", en_x),
+        ex.format_c_array_u16(f"g_{prefix}_enemy_y", en_y),
+        ex.format_c_array_u8(f"g_{prefix}_enemy_type", en_t),
+        ex.format_c_array_s8(f"g_{prefix}_enemy_d0", en_d0),
+        ex.format_c_array_s8(f"g_{prefix}_enemy_d1", en_d1),
+        ex.format_c_array_u8(f"g_{prefix}_enemy_d2", en_d2),
+        ex.format_c_array_u8(f"g_{prefix}_enemy_d3", en_d3),
+    ]) + "\n", encoding="utf-8", newline="\n")
+    provenance.stamp(ent_c, coll_sources, generator="tools/extract_sbz_assets.py")
 
     print(
         f"[sbz] {upper}: ROM FG={len(rom_pool.tiles)} tiles ({len(pair_list)} comp meta), "
@@ -391,8 +424,15 @@ extern const sn_u8  g_{prefix}_enemy_d3[{len(en_d3)}];
     }
 
 
-def render_sbz_preview(out_png: pathlib.Path, act_data: Dict, cam_x: int, cam_y: int) -> None:
-    img = Image.new("RGB", (160, 152), ex.k2ge_to_rgb8(SBZ_BG_BACKDROP_K2GE))
+def render_sbz_preview(
+    out_png: pathlib.Path,
+    act_data: Dict,
+    scr1_pals: Sequence[Tuple[int, int, int, int]],
+    bg_backdrop_k2ge: int,
+    cam_x: int,
+    cam_y: int,
+) -> None:
+    img = Image.new("RGB", (160, 152), kpal.k2ge_to_rgb8(bg_backdrop_k2ge))
     px = img.load()
     rom_tiles = act_data["rom_tiles"]
     fg_meta = act_data["fg_meta_tuples"]
@@ -420,7 +460,7 @@ def render_sbz_preview(out_png: pathlib.Path, act_data: Dict, cam_x: int, cam_y:
                 sx = (7 - (wx & 7)) if fhf else (wx & 7)
                 fc = (words[sy] >> (14 - sx * 2)) & 3
                 if fc != 0:
-                    px[x_lcd, y_lcd] = ex.k2ge_to_rgb8(SBZ_SCR1_MATERIAL_PALS[fpal][fc])
+                    px[x_lcd, y_lcd] = kpal.k2ge_to_rgb8(scr1_pals[fpal][fc])
     out_png.parent.mkdir(parents=True, exist_ok=True)
     img.resize((480, 456), Image.NEAREST).save(out_png)
 
@@ -432,29 +472,53 @@ def main() -> int:
     out_gen.mkdir(parents=True, exist_ok=True)
     out_prev.mkdir(parents=True, exist_ok=True)
 
-    canon = ex.load_canonical_manifest(REPO)
-    _app, sha_app = ex.verify_and_load(retail_root, "system/apps/sonicn/sonicn.app", canon)
-    etc, sha_etc  = ex.verify_and_load(retail_root, "system/apps/sonicn/etcdata.bin", canon)
+    app_path = retail_root / "system/apps/sonicn/sonicn.app"
+    etc_path = retail_root / "system/apps/sonicn/etcdata.bin"
+    _app, sha_app = provenance.verify_and_read(app_path, "sonicn")
+    etc, sha_etc  = provenance.verify_and_read(etc_path, "sonicn")
+    coll_sources = [(etc_path, sha_etc), (app_path, sha_app)]
+    gfx_sources = [(etc_path, sha_etc), (app_path, sha_app), kpal.DEFAULT_OVERRIDES_PATH]
+
+    # Pass 1: Collect weighted FG tile colors across SBZ Act 1 & Act 2 for algorithmic SCR1 palettes
+    zone_weights: Dict[Tuple[int, ...], int] = {}
+    pal12_a1 = collect_sbz_act_tile_weights(
+        etc, SBZ1_FG_PAL, SBZ1_FG_TILES, SBZ1_COLL_HMAP, SBZ1_METATILES,
+        SBZ1_MAP_FRONT, SBZ1_MAP_BACK, SBZ1_MAP_W_META, SBZ1_MAP_H_META, zone_weights,
+    )
+    collect_sbz_act_tile_weights(
+        etc, SBZ2_FG_PAL, SBZ2_FG_TILES, SBZ2_COLL_HMAP, SBZ2_METATILES,
+        SBZ2_MAP_FRONT, SBZ2_MAP_BACK, SBZ2_MAP_W_META, SBZ2_MAP_H_META, zone_weights,
+    )
+    bg_backdrop_k2ge = kpal.derive_backdrop_k2ge(pal12_a1, "sbz")
+    sbz_scr1_pals, sbz_meta = kpal.build_scr1_palettes_from_tiles(
+        list(zone_weights.items()), pal12_a1, "sbz"
+    )
+    print(
+        f"[sbz] SCR1 palettes derived: {sbz_meta['algo_slots']} algo, "
+        f"{len(sbz_meta['overridden_slots'])} overrides, backdrop=0x{bg_backdrop_k2ge:04X}, "
+        f"hash={sbz_meta['palette_hash16']}"
+    )
 
     sbz1 = extract_sbz_act(
-        etc, sha_etc, sha_app, "sbz_act1", "SBZ1",
+        etc, sbz_scr1_pals, bg_backdrop_k2ge, coll_sources, gfx_sources,
+        "sbz_act1", "SBZ1",
         SBZ1_FG_PAL, SBZ1_FG_TILES, SBZ1_COLL_HMAP, SBZ1_COLL_ROT,
         SBZ1_METATILES, SBZ1_MAP_FRONT, SBZ1_MAP_BACK, SBZ1_COLL_FLAGS,
         SBZ1_ENEMIES, SBZ1_ITEMS, SBZ1_IAS, SBZ1_RINGS,
         SBZ1_MAP_W_META, SBZ1_MAP_H_META, out_gen,
     )
     sbz2 = extract_sbz_act(
-        etc, sha_etc, sha_app, "sbz_act2", "SBZ2",
+        etc, sbz_scr1_pals, bg_backdrop_k2ge, coll_sources, gfx_sources,
+        "sbz_act2", "SBZ2",
         SBZ2_FG_PAL, SBZ2_FG_TILES, SBZ2_COLL_HMAP, SBZ2_COLL_ROT,
         SBZ2_METATILES, SBZ2_MAP_FRONT, SBZ2_MAP_BACK, SBZ2_COLL_FLAGS,
         SBZ2_ENEMIES, SBZ2_ITEMS, SBZ2_IAS, SBZ2_RINGS,
         SBZ2_MAP_W_META, SBZ2_MAP_H_META, out_gen,
     )
 
-    # Render offline K2GE 3x previews of SBZ1 start, SBZ1 mid, SBZ2 start, SBZ2 Boss 2 arena!
-    render_sbz_preview(out_prev / "sbz1_spawn_3x.png", sbz1, 56, 36)
-    render_sbz_preview(out_prev / "sbz2_spawn_3x.png", sbz2, 56, 1520)
-    render_sbz_preview(out_prev / "sbz2_boss_3x.png", sbz2, 8848, 1304)
+    render_sbz_preview(out_prev / "sbz1_spawn_3x.png", sbz1, sbz_scr1_pals, bg_backdrop_k2ge, 56, 36)
+    render_sbz_preview(out_prev / "sbz2_spawn_3x.png", sbz2, sbz_scr1_pals, bg_backdrop_k2ge, 56, 1520)
+    render_sbz_preview(out_prev / "sbz2_boss_3x.png", sbz2, sbz_scr1_pals, bg_backdrop_k2ge, 8848, 1304)
     print("[sbz] Rendered offline K2GE previews in build/ngpc_preview/sbz*_3x.png")
     return 0
 

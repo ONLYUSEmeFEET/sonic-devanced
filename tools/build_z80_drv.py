@@ -1255,7 +1255,13 @@ def build_driver_binary() -> bytes:
 
 
 def export_c(drv_bytes: bytes) -> None:
+    import sys as _sys
+    _sys.path.insert(0, str(REPO_ROOT / "tools"))
+    import provenance
+
     GEN_DIR.mkdir(parents=True, exist_ok=True)
+    h_path = GEN_DIR / "z80_stereo_drv.h"
+    c_path = GEN_DIR / "z80_stereo_drv.c"
     h_txt = (
         "#ifndef Z80_STEREO_DRV_H\n"
         "#define Z80_STEREO_DRV_H\n\n"
@@ -1264,7 +1270,8 @@ def export_c(drv_bytes: bytes) -> None:
         "extern const sn_u8 g_z80_stereo_drv[Z80_STEREO_DRV_LEN];\n\n"
         "#endif /* Z80_STEREO_DRV_H */\n"
     )
-    (GEN_DIR / "z80_stereo_drv.h").write_text(h_txt, encoding="utf-8")
+    h_path.write_text(h_txt, encoding="utf-8", newline="\n")
+    provenance.stamp(h_path, [pathlib.Path(__file__).resolve()], generator="tools/build_z80_drv.py")
 
     rows = []
     for i in range(0, len(drv_bytes), 16):
@@ -1275,8 +1282,9 @@ def export_c(drv_bytes: bytes) -> None:
         + ",\n".join(rows)
         + "\n};\n"
     )
-    (GEN_DIR / "z80_stereo_drv.c").write_text(c_txt, encoding="utf-8")
-    print(f"Wrote {GEN_DIR / 'z80_stereo_drv.h'} and {GEN_DIR / 'z80_stereo_drv.c'}")
+    c_path.write_text(c_txt, encoding="utf-8", newline="\n")
+    provenance.stamp(c_path, [pathlib.Path(__file__).resolve()], generator="tools/build_z80_drv.py")
+    print(f"Wrote {h_path} and {c_path}")
 
 
 def main() -> int:

@@ -26,6 +26,9 @@ import sys
 from typing import Any, Dict, List, Optional, Tuple
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT / "tools"))
+import provenance
+
 RETAIL_DIR = REPO_ROOT / "reference" / "sonicn" / "retail_v1.0.14" / "system" / "apps" / "sonicn"
 MIX_CONFIG_PATH = pathlib.Path(__file__).resolve().parent / "sonicn_bgm_mix.json"
 OUT_DIR = REPO_ROOT / "build" / "audio_preview"
@@ -100,7 +103,7 @@ class KcmaBank:
 
     def __init__(self, path: pathlib.Path) -> None:
         self.path = path
-        self.data = path.read_bytes()
+        self.data, self.sha256 = provenance.verify_and_read(path, "sonicn")
         if self.data[:4] != b"KCMA":
             raise ValueError(f"{path} is not a valid KCMA archive")
         u = struct.unpack_from("<8I", self.data, 0)
@@ -908,11 +911,15 @@ def main() -> int:
     out_json.write_text(json.dumps(pkg, indent=2), encoding="utf-8")
     print(f"Wrote {out_json}")
 
-    export_c_bank(compiled_tracks, compiled_sfx)
+    export_c_bank(compiled_tracks, compiled_sfx, banks)
     return 0
 
 
-def export_c_bank(compiled_tracks: List[Dict[str, Any]], compiled_sfx: List[Dict[str, Any]]) -> None:
+def export_c_bank(
+    compiled_tracks: List[Dict[str, Any]],
+    compiled_sfx: List[Dict[str, Any]],
+    banks: Optional[Dict[str, KcmaBank]] = None,
+) -> None:
     """
     Export build/gen_assets/zone1_audio_bank.{h,c} for NGPC Cartridge ROM:
       - 7 Smart Hybrid Zone 1 BGM songs (streamed lock-free into Z80 256B page rings)
@@ -1061,7 +1068,9 @@ def export_c_bank(compiled_tracks: List[Dict[str, Any]], compiled_sfx: List[Dict
         "#endif /* ZONE1_AUDIO_BANK_H */",
         "",
     ]
-    (gen_dir / "zone1_audio_bank.h").write_text("\n".join(h_lines), encoding="utf-8")
+    h_path = gen_dir / "zone1_audio_bank.h"
+    c_path = gen_dir / "zone1_audio_bank.c"
+    h_path.write_text("\n".join(h_lines), encoding="utf-8", newline="\n")
 
     # Write C source
     def fmt_bytes(arr: bytes) -> str:
@@ -1089,7 +1098,13 @@ def export_c_bank(compiled_tracks: List[Dict[str, Any]], compiled_sfx: List[Dict
             c_lines.append(f"        {{ {off}u, {ln}u, 0x{loff:04X}u }},")
         c_lines.append("    } },")
     c_lines += ["};", ""]
-    (gen_dir / "zone1_audio_bank.c").write_text("\n".join(c_lines), encoding="utf-8")
+    c_path.write_text("\n".join(c_lines), encoding="utf-8", newline="\n")
+    src_list = [MIX_CONFIG_PATH]
+    if banks:
+        for b in banks.values():
+            src_list.append((b.path, b.sha256))
+    provenance.stamp(h_path, src_list, generator="tools/extract_sonicn_audio.py")
+    provenance.stamp(c_path, src_list, generator="tools/extract_sonicn_audio.py")
     print(f"\nExported C audio bank: BGM blob = {len(bgm_blob)} bytes ({len(bgm_order)} songs), Z80 SFX blob = {len(sfx_blob)} / 512 bytes (18 SFX)")
 
 

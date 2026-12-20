@@ -1,3 +1,8 @@
+/* === PROVENANCE_BEGIN ===
+ * generator: tools/gen_entity_tables.py
+ * source: reference/sonic_advance/roms/Sonic Advance (Europe) (En,Ja,Fr,De,Es).gba sha256=a57c8c1a3e19a65baadc4a2fb4aa669e5ef462153ae9536634adbe6e03154b08
+ * source: reference/sonic_advance/sa2-main.zip sha256=30338d8835681058c812e42399f62f1f61d311c262cf5666d9f68ff1799aca23
+ * === PROVENANCE_END === */
 #ifndef SN_ENTITY_TABLES_H
 #define SN_ENTITY_TABLES_H
 

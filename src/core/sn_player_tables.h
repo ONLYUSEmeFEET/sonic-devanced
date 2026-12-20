@@ -1,3 +1,8 @@
+/* === PROVENANCE_BEGIN ===
+ * generator: tools/extract_player_tables.py
+ * source: reference/sonic_advance/roms/Sonic Advance (Europe) (En,Ja,Fr,De,Es).gba sha256=a57c8c1a3e19a65baadc4a2fb4aa669e5ef462153ae9536634adbe6e03154b08
+ * source: reference/sonicn/retail_v1.0.14/system/apps/sonicn/sonicn.app sha256=cd39a26ef1d077f2f9b76ca6e62c633b5310781d01f7a50fc72514d5f7a42a35
+ * === PROVENANCE_END === */
 #ifndef SN_PLAYER_TABLES_H
 #define SN_PLAYER_TABLES_H
 
@@ -8,7 +13,7 @@
  *   SA1 Europe ROM (ASOP): sha1=eb00f101af23d728075ac2117e27ecd8a4b4c3e9
  *                          sha256=a57c8c1a3e19a65baadc4a2fb4aa669e5ef462153ae9536634adbe6e03154b08
  *                          normal offset=0x4AE188, shoes offset=0x4AE19A
- *   SonicN SONICN.APP:     sha256=48c9bf00186c9531e57eef5140911d5cdb320cbfec20f8e5df9f7a33919e00b9
+ *   SonicN SONICN.APP:     sha256=cd39a26ef1d077f2f9b76ca6e62c633b5310781d01f7a50fc72514d5f7a42a35
  *                          normal offset=0x13F214, shoes offset=0x13F226
  *                          cross-check match=True
  */

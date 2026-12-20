@@ -14,6 +14,7 @@ from typing import Any, Dict, List
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 import extract_sonicn_audio as ea
+import provenance
 
 SND004_PATH = REPO_ROOT / "reference" / "sonicn" / "retail_v1.0.14" / "system" / "apps" / "sonicn" / "snd004.bin"
 GEN_DIR = REPO_ROOT / "build" / "gen_assets"
@@ -90,7 +91,10 @@ extern const SnBgmSongDesc g_imz_bgm_songs[SN_IMZ_BGM_COUNT];
 
 #endif /* IMZ_AUDIO_BANK_H */
 """
-    (GEN_DIR / "imz_audio_bank.h").write_text(h_text, encoding="utf-8", newline="\n")
+    h_path = GEN_DIR / "imz_audio_bank.h"
+    c_path = GEN_DIR / "imz_audio_bank.c"
+    h_path.write_text(h_text, encoding="utf-8", newline="\n")
+    provenance.stamp(h_path, [(bank.path, bank.sha256)], generator="tools/extract_imz_audio.py")
 
     lines = [
         '#include "imz_audio_bank.h"',
@@ -110,7 +114,8 @@ extern const SnBgmSongDesc g_imz_bgm_songs[SN_IMZ_BGM_COUNT];
         lines.append("    } },")
     lines.append("};")
     lines.append("")
-    (GEN_DIR / "imz_audio_bank.c").write_text("\n".join(lines), encoding="utf-8", newline="\n")
+    c_path.write_text("\n".join(lines), encoding="utf-8", newline="\n")
+    provenance.stamp(c_path, [(bank.path, bank.sha256)], generator="tools/extract_imz_audio.py")
     print(f"[imz_audio] Extracted 2 IMZ tracks -> {len(blob)} B blob in build/gen_assets/imz_audio_bank.{{h,c}}")
     return 0
 
