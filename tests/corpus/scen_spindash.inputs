@@ -1,0 +1,11 @@
+# act=0
+# frames=240
+# Scenario: crouch + spindash charge + release right
+0-10:DOWN
+11-12:DOWN+A
+13-18:DOWN
+19-20:DOWN+A
+21-26:DOWN
+27-28:DOWN+A
+29-34:DOWN
+35-239:RIGHT

@@ -712,13 +712,17 @@ static void handle_euser(SymbianHost *sh, ArmCpu *cpu, uint32_t ord) {
         case 1111: { /* CPeriodic::Start(delay, interval, TCallBack{fn=r3, ptr=[sp]}) */
             uint32_t obj = cpu->r[0];
             sh->periodic_obj_va = obj;
+            sh->periodic_delay_us = cpu->r[1];
+            sh->periodic_interval_us = cpu->r[2];
+            sh->periodic_has_timing = true;
             sh->periodic_fn_va = cpu->r[3];
             sh->periodic_arg_va = arm_r32(cpu, cpu->r[13]);
             sh->periodic_active = true;
             if (obj && arm_is_mapped(cpu, obj + 8u)) arm_w32(cpu, obj + 8u, 1u);
             if (sh->verbose && sh->frame_index == 0) {
-                printf("[symbian] CPeriodic::Start(obj=0x%08X, fn=0x%08X, arg=0x%08X)\n",
-                       obj, sh->periodic_fn_va, sh->periodic_arg_va);
+                printf("[symbian] CPeriodic::Start(obj=0x%08X, delay_us=%u, interval_us=%u, fn=0x%08X, arg=0x%08X)\n",
+                       obj, sh->periodic_delay_us, sh->periodic_interval_us,
+                       sh->periodic_fn_va, sh->periodic_arg_va);
             }
             return;
         }

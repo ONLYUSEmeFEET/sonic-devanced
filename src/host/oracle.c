@@ -36,6 +36,12 @@ bool sn_oracle_start_record(SnOracle *o, const char *path) {
     return true;
 }
 
+void sn_oracle_set_periodic(SnOracle *o, uint32_t delay_us, uint32_t interval_us) {
+    o->has_periodic = true;
+    o->periodic_delay_us = delay_us;
+    o->periodic_interval_us = interval_us;
+}
+
 bool sn_oracle_load_replay(SnOracle *o, const char *path) {
     FILE *f = fopen(path, "rb");
     if (!f) {
@@ -47,6 +53,21 @@ bool sn_oracle_load_replay(SnOracle *o, const char *path) {
         fprintf(stderr, "[oracle] invalid .snrec header in %s\n", path);
         fclose(f);
         return false;
+    }
+    if (hdr.flags & SNREC_FLAG_HAS_PERIODIC) {
+        uint32_t ext[2] = {0, 0};
+        if (fread(ext, sizeof(ext), 1, f) != 1) {
+            fprintf(stderr, "[oracle] truncated periodic metadata in %s\n", path);
+            fclose(f);
+            return false;
+        }
+        o->has_periodic = true;
+        o->periodic_delay_us = ext[0];
+        o->periodic_interval_us = ext[1];
+    } else {
+        o->has_periodic = false;
+        o->periodic_delay_us = 0;
+        o->periodic_interval_us = 0;
     }
     o->frames = (SnRecFrame *)calloc(hdr.frame_count ? hdr.frame_count : 1u, sizeof(SnRecFrame));
     if (!o->frames) { fclose(f); return false; }
@@ -76,7 +97,7 @@ bool sn_oracle_save_record(const SnOracle *o) {
     SnRecHeader hdr;
     hdr.magic = SNREC_MAGIC;
     hdr.version = SNREC_VERSION;
-    hdr.flags = 0;
+    hdr.flags = o->has_periodic ? SNREC_FLAG_HAS_PERIODIC : 0u;
     hdr.rng_seed = o->rng_seed;
     hdr.frame_count = o->frame_count;
     hdr.reserved = 0;
@@ -85,13 +106,26 @@ bool sn_oracle_save_record(const SnOracle *o) {
         fclose(f);
         return false;
     }
+    if (o->has_periodic) {
+        uint32_t ext[2] = { o->periodic_delay_us, o->periodic_interval_us };
+        if (fwrite(ext, sizeof(ext), 1, f) != 1) {
+            fprintf(stderr, "[oracle] failed writing periodic metadata to %s\n", o->record_path);
+            fclose(f);
+            return false;
+        }
+    }
     if (o->frame_count > 0 && fwrite(o->frames, sizeof(SnRecFrame), o->frame_count, f) != o->frame_count) {
         fprintf(stderr, "[oracle] failed writing frames to %s\n", o->record_path);
         fclose(f);
         return false;
     }
     fclose(f);
-    printf("[oracle] saved %u frames to %s\n", o->frame_count, o->record_path);
+    if (o->has_periodic) {
+        printf("[oracle] saved %u frames to %s (periodic_delay_us=%u, periodic_interval_us=%u)\n",
+               o->frame_count, o->record_path, o->periodic_delay_us, o->periodic_interval_us);
+    } else {
+        printf("[oracle] saved %u frames to %s\n", o->frame_count, o->record_path);
+    }
     return true;
 }
 

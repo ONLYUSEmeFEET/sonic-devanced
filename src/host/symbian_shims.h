@@ -80,6 +80,9 @@ typedef struct SymbianHost {
     uint32_t     periodic_obj_va;
     uint32_t     periodic_fn_va;
     uint32_t     periodic_arg_va;
+    uint32_t     periodic_delay_us;
+    uint32_t     periodic_interval_us;
+    bool         periodic_has_timing;
     bool         periodic_active;
 
     /* CleanupStack */

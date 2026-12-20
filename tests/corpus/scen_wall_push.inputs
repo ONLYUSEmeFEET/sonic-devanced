@@ -1,0 +1,5 @@
+# act=0
+# frames=240
+# Scenario: wall push left and right boundary test
+0-119:LEFT
+120-239:RIGHT

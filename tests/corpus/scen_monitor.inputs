@@ -1,0 +1,7 @@
+# act=0
+# frames=240
+# Scenario: jump and attack monitor / badnik check
+0-80:RIGHT
+81-95:RIGHT+A
+96-110:RIGHT+B
+111-239:RIGHT

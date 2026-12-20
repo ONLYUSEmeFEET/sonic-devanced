@@ -11,14 +11,51 @@ $RepoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $RepoRoot
 
 if ($Category -eq "trace") {
-    $PcTrace = Join-Path $RepoRoot "tests\trace\pc_trace.c"
+    $BuildPcTrace = Join-Path $RepoRoot "tests\trace\build_pc_trace.ps1"
     $TraceDiff = Join-Path $RepoRoot "tools\trace_diff.py"
-    if (-not (Test-Path $PcTrace) -or -not (Test-Path $TraceDiff)) {
+    $CorpusDir = Join-Path $RepoRoot "tests\corpus"
+    $PcOutDir = Join-Path $RepoRoot "build\traces\pc"
+    $GbaDir = Join-Path $RepoRoot "build\traces\gba"
+    $PcExe = Join-Path $RepoRoot "build\trace_bin\pc_trace.exe"
+
+    if (-not (Test-Path $BuildPcTrace) -or -not (Test-Path $TraceDiff)) {
         Write-Host "[SKIP/UNAVAILABLE] Trace category (GBA vs PC) is not populated yet (Phase 2)." -ForegroundColor Yellow
         exit 2
     }
-    Write-Host "[INFO] Running trace category..."
-    exit 0
+
+    Write-Host "[INFO] Building pc_trace.exe..."
+    & $BuildPcTrace
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+    New-Item -ItemType Directory -Force -Path $PcOutDir | Out-Null
+    $Scripts = Get-ChildItem $CorpusDir -Filter "*.inputs" | Sort-Object Name
+    if ($Scripts.Count -eq 0) {
+        Write-Host "[FAIL] No .inputs scripts found in $CorpusDir" -ForegroundColor Red
+        exit 1
+    }
+
+    foreach ($sc in $Scripts) {
+        $outTrace = Join-Path $PcOutDir ($sc.BaseName + ".pctrace")
+        & $PcExe $sc.FullName $outTrace
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host ("[FAIL] pc_trace failed on " + $sc.Name) -ForegroundColor Red
+            exit $LASTEXITCODE
+        }
+    }
+
+    $GbaFiles = @()
+    if (Test-Path $GbaDir) {
+        $GbaFiles = @(Get-ChildItem $GbaDir -Filter "*.gbatrace")
+    }
+    if ($GbaFiles.Count -eq 0) {
+        Write-Host ("[FAIL] Missing .gbatrace oracle traces in $GbaDir. " +
+                    "Generated $($Scripts.Count) PC traces in $PcOutDir. " +
+                    "Capture GBA oracle traces via tools/gba_oracle/trace.lua in mGBA before running trace diff.") -ForegroundColor Red
+        exit 1
+    }
+
+    python $TraceDiff --corpus-a $PcOutDir --corpus-b $GbaDir
+    exit $LASTEXITCODE
 }
 
 if ($Category -eq "device") {

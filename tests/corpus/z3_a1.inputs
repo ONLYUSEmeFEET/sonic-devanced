@@ -1,0 +1,6 @@
+# act=4
+# frames=300
+# Zone 3 Act 1 (Casino Paradise Zone Act 1) baseline run + jump
+0-160:RIGHT
+161-175:RIGHT+A
+176-299:RIGHT

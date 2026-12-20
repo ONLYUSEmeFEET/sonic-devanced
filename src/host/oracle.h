@@ -9,8 +9,9 @@
 extern "C" {
 #endif
 
-#define SNREC_MAGIC   0x524E5331u /* "1SNR" */
-#define SNREC_VERSION 1u
+#define SNREC_MAGIC             0x524E5331u /* "1SNR" */
+#define SNREC_VERSION           1u
+#define SNREC_FLAG_HAS_PERIODIC (1u << 0)
 
 /* Standardized input bitmask for deterministic .snrec recordings */
 #define SN_BTN_A       (1u << 0)  /* N-Gage '5' / Jump */
@@ -51,6 +52,9 @@ typedef struct SnOracle {
     uint32_t    frame_cap;
     uint32_t    replay_mismatches_sim;
     uint32_t    replay_mismatches_fb;
+    bool        has_periodic;
+    uint32_t    periodic_delay_us;
+    uint32_t    periodic_interval_us;
     char        record_path[512];
 } SnOracle;
 
@@ -62,6 +66,7 @@ uint64_t sn_fnv1a_update(uint64_t h, const void *data, size_t len);
 void sn_oracle_init(SnOracle *o, uint32_t rng_seed);
 void sn_oracle_destroy(SnOracle *o);
 bool sn_oracle_start_record(SnOracle *o, const char *path);
+void sn_oracle_set_periodic(SnOracle *o, uint32_t delay_us, uint32_t interval_us);
 bool sn_oracle_load_replay(SnOracle *o, const char *path);
 bool sn_oracle_save_record(const SnOracle *o);
 

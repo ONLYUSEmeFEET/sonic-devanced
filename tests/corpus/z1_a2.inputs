@@ -1,0 +1,6 @@
+# act=1
+# frames=300
+# Zone 1 Act 2 (Neo Green Hill Zone Act 2) baseline run + jump
+0-150:RIGHT
+151-165:RIGHT+A
+166-299:RIGHT
