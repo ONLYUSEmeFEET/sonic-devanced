@@ -1,4 +1,5 @@
 #include "sn_save_v2.h"
+#include "sn_rom_layout.h"
 
 #ifndef SN_HOST_TEST
 #include "../hw/ngpc_regs.h"
@@ -7,9 +8,11 @@
 /*
  * Unified 256-byte 2-bank journal cartridge Flash Save for Sonic Devanced + TCG.
  *
- *   - Supports 4 Mbit (512 KB), 8 Mbit (1 MB), 16 Mbit (2 MB), and 32 Mbit (4 MB, Chip 0 top)
- *   - Reads both SNDV v1 (migrates cleanly) and SNDV v2 (preserves ring_bank + CHAO + garden)
- *   - Writes SNDV v2 records with wrap-aware 32-bit monotonic sequence and CRC16-CCITT
+ *   - Supports 4 Mbit (512 KB), 8 Mbit (1 MB), 16 Mbit (2 MB) on Chip 0 (CS0),
+ *     and 32 Mbit (4 MB) on Chip 1 (CS1: Bank B 0x9F8000, Bank A 0x9FA000)
+ *   - Strict SNDV v3 format (rejects legacy v1 and v2 records)
+ *   - Preserves ring_bank + CHAO + garden_local at 0x18..0xF7
+ *   - Writes SNDV v3 records with wrap-aware 32-bit monotonic sequence and CRC16-CCITT
  *   - Zero .data section (all statics initialized in sn_save_v2_init)
  */
 
@@ -48,7 +51,7 @@ sn_u8 sn_save_v2_validate_record(const sn_u8 *rec) {
     if (rec[0] != (sn_u8)'S' || rec[1] != (sn_u8)'N' || rec[2] != (sn_u8)'D' || rec[3] != (sn_u8)'V') {
         return 0u;
     }
-    if (rec[4] != SN_SAVE_VERSION_V1 && rec[4] != SN_SAVE_VERSION_V2) {
+    if (rec[4] != SN_SAVE_VERSION_V3) {
         return 0u;
     }
     if (rec[TAG_AT] != SN_SAVE_TAG || rec[COMMIT_AT] != SN_SAVE_COMMIT) {
@@ -78,6 +81,7 @@ void sn_save_v2_defaults(SnSaveData *out) {
     out->best_time_sbz2 = 0xFFFFu;
     out->best_time_cpz1 = 0xFFFFu;
     out->best_time_cpz2 = 0xFFFFu;
+    out->act_emeralds_mask = 0u;
     out->ring_bank = 0UL;
     out->chao_flags = 0u;
     for (i = 0u; i < SN_SAVE_CHAO_BYTES; ++i) {
@@ -106,8 +110,9 @@ void sn_save_v2_unpack(const sn_u8 *p, SnSaveData *out) {
     out->best_time_sbz2 = (sn_u16)((sn_u16)p[16] | ((sn_u16)p[17] << 8));
     out->best_time_cpz1 = (sn_u16)((sn_u16)p[18] | ((sn_u16)p[19] << 8));
     out->best_time_cpz2 = (sn_u16)((sn_u16)p[20] | ((sn_u16)p[21] << 8));
+    out->act_emeralds_mask = (sn_u16)((sn_u16)p[22] | ((sn_u16)p[23] << 8));
 
-    if (p[4] >= SN_SAVE_VERSION_V2 &&
+    if (p[4] == SN_SAVE_VERSION_V3 &&
         p[0x1C] == (sn_u8)'C' && p[0x1D] == (sn_u8)'H' &&
         p[0x1E] == (sn_u8)'A' && p[0x1F] == (sn_u8)'O') {
         out->ring_bank = (sn_u32)p[0x18]
@@ -139,7 +144,7 @@ void sn_save_v2_pack(const SnSaveData *in, sn_u32 seq, sn_u8 *out_rec) {
     out_rec[1] = (sn_u8)'N';
     out_rec[2] = (sn_u8)'D';
     out_rec[3] = (sn_u8)'V';
-    out_rec[4] = SN_SAVE_VERSION_V2;
+    out_rec[4] = SN_SAVE_VERSION_V3;
     out_rec[5] = in->unlocked_act;
     out_rec[6] = (sn_u8)((in->zone1_cleared ? 1u : 0u)
                        | (in->zone2_cleared ? 2u : 0u)
@@ -160,8 +165,8 @@ void sn_save_v2_pack(const SnSaveData *in, sn_u32 seq, sn_u8 *out_rec) {
     out_rec[19] = (sn_u8)(in->best_time_cpz1 >> 8);
     out_rec[20] = (sn_u8)(in->best_time_cpz2 & 0xFFu);
     out_rec[21] = (sn_u8)(in->best_time_cpz2 >> 8);
-    out_rec[22] = 0u;
-    out_rec[23] = 0u;
+    out_rec[22] = (sn_u8)(in->act_emeralds_mask & 0xFFu);
+    out_rec[23] = (sn_u8)(in->act_emeralds_mask >> 8);
 
     /* Shared TCG ring bank + CHAO section (0x18..0xF7) */
     out_rec[0x18] = (sn_u8)(rings & 0xFFu);
@@ -195,7 +200,6 @@ void sn_save_v2_pack(const SnSaveData *in, sn_u32 seq, sn_u8 *out_rec) {
 #ifndef SN_HOST_TEST
 
 #define HW_CART_SIZE  (*(volatile u8 *)0x6C58)
-#define CART_ROM_BASE 0x200000UL
 #define BANK_BYTES    8192UL
 #define SAVE_SHIFT    8u
 #define SLOTS         32u
@@ -203,11 +207,13 @@ void sn_save_v2_pack(const SnSaveData *in, sn_u32 seq, sn_u8 *out_rec) {
 #define SLOT_NONE     255u
 
 extern void ngpc_flash_erase_asm(u32 abs_block);
-extern void ngpc_flash_write_bios(const void *src, u32 offset, u32 pages);
+extern void ngpc_flash_write_chip_bios(const void *src, u32 offset, u32 pages, u8 chip);
 extern const sn_u8 ngpc_flash_rom_end[4];
 
+static u32   s_cart_base;
 static u32   s_offset;
 static u32   s_sequence;
+static sn_u8 s_chip;
 static sn_u8 s_current;
 static sn_u8 s_buf[SN_SAVE_RECORD_SIZE];
 
@@ -221,7 +227,7 @@ static u32 slot_offset(sn_u8 slot) {
 }
 
 static volatile u8 *slot_ptr(sn_u8 slot) {
-    return (volatile u8 *)(CART_ROM_BASE + slot_offset(slot));
+    return (volatile u8 *)(s_cart_base + slot_offset(slot));
 }
 
 static sn_u8 slot_erased(sn_u8 slot) {
@@ -249,7 +255,7 @@ static sn_u8 bank_of(sn_u8 slot) {
 
 static sn_u8 erase_bank(sn_u8 bank) {
     sn_u8 i;
-    ngpc_flash_erase_asm(CART_ROM_BASE + slot_offset(bank));
+    ngpc_flash_erase_asm(s_cart_base + slot_offset(bank));
     for (i = bank; i < (sn_u8)(bank + SLOTS); ++i) {
         if (!slot_erased(i)) {
             return 0u;
@@ -266,27 +272,49 @@ void sn_save_v2_init(SnSaveData *out) {
     u32 code_end_est;
     volatile u8 *p;
 
+    s_cart_base = SN_ROM_CHIP0_BASE;
+    s_chip = SN_FLASH_CHIP0;
     s_offset = 0UL;
     s_sequence = 0UL;
     s_current = SLOT_NONE;
     sn_save_v2_defaults(out);
 
     switch (HW_CART_SIZE) {
-        case 1u: s_offset = 0x07A000UL; break; /* 4 Mbit (512 KB) */
-        case 2u: s_offset = 0x0FA000UL; break; /* 8 Mbit (1 MB)   */
-        case 3u: s_offset = 0x1FA000UL; break; /* 16 Mbit (2 MB)  */
-        case 4u: s_offset = 0x1FA000UL; break; /* 32 Mbit (4 MB, Chip 0 top) */
-        default: s_offset = 0UL; break;
+        case 1u:
+            s_chip = SN_FLASH_CHIP0;
+            s_cart_base = SN_ROM_CHIP0_BASE;
+            s_offset = SN_SAVE_CHIP0_512K_OFF; /* 4 Mbit (512 KB) */
+            break;
+        case 2u:
+            s_chip = SN_FLASH_CHIP0;
+            s_cart_base = SN_ROM_CHIP0_BASE;
+            s_offset = SN_SAVE_CHIP0_1M_OFF;   /* 8 Mbit (1 MB) */
+            break;
+        case 3u:
+            s_chip = SN_FLASH_CHIP0;
+            s_cart_base = SN_ROM_CHIP0_BASE;
+            s_offset = SN_SAVE_CHIP0_2M_OFF;   /* 16 Mbit (2 MB) */
+            break;
+        case 4u:
+            s_chip = SN_FLASH_CHIP1;
+            s_cart_base = SN_ROM_CHIP1_BASE;
+            s_offset = SN_SAVE_CHIP1_BANK_A_OFF; /* 32 Mbit (4 MB, Chip 1: Bank B 0x9F8000, Bank A 0x9FA000) */
+            break;
+        default:
+            s_offset = 0UL;
+            break;
     }
     if (s_offset == 0UL) {
         return;
     }
 
-    bank_b_abs = CART_ROM_BASE + s_offset - BANK_BYTES;
-    code_end_est = (u32)&ngpc_flash_rom_end[0] + 512UL;
-    if (code_end_est >= bank_b_abs) {
-        s_offset = 0UL;
-        return;
+    if (s_chip == SN_FLASH_CHIP0) {
+        bank_b_abs = s_cart_base + s_offset - BANK_BYTES;
+        code_end_est = (u32)&ngpc_flash_rom_end[0] + 512UL;
+        if (code_end_est >= bank_b_abs) {
+            s_offset = 0UL;
+            return;
+        }
     }
 
     for (slot = 0u; slot < (sn_u8)(SLOTS + SLOTS); ++slot) {
@@ -297,7 +325,7 @@ void sn_save_v2_init(SnSaveData *out) {
         if (p[0] != (u8)'S' || p[1] != (u8)'N' || p[2] != (u8)'D' || p[3] != (u8)'V') {
             continue;
         }
-        if ((p[4] != SN_SAVE_VERSION_V1 && p[4] != SN_SAVE_VERSION_V2) ||
+        if (p[4] != SN_SAVE_VERSION_V3 ||
             p[TAG_AT] != SN_SAVE_TAG || p[COMMIT_AT] != SN_SAVE_COMMIT) {
             continue;
         }
@@ -358,7 +386,7 @@ sn_u8 sn_save_v2_write(const SnSaveData *in) {
 
     seq = s_sequence + 1UL;
     sn_save_v2_pack(in, seq, s_buf);
-    ngpc_flash_write_bios(s_buf, slot_offset(slot), PAGES);
+    ngpc_flash_write_chip_bios(s_buf, slot_offset(slot), PAGES, s_chip);
 
     p = slot_ptr(slot);
     for (i = 0u; i < SN_SAVE_RECORD_SIZE; ++i) {
