@@ -704,7 +704,7 @@ void main(void)
                 sn_u8 resume_bgm = g_cur_act->bgm_id;
                 g_invinc_bgm_active = 0u;
                 if (g_cur_act->has_boss) {
-                    if (g_cur_act->zone_id == SN_ZONE_IMZ && g_boss4.state >= SN_B4_INTRO_DESCEND && g_boss4.state < SN_B4_EXPLODE) {
+                    if (g_cur_act->zone_id == SN_ZONE_IMZ && g_boss4.state >= SN_B4_INTRO && g_boss4.state < SN_B4_EXPLODE) {
                         resume_bgm = SN_BGM_BOSS_1;
                     } else if (g_cur_act->zone_id == SN_ZONE_CPZ && g_boss3.state >= SN_B3_INTRO_PIPES && g_boss3.state < SN_B3_EXPLODE) {
                         resume_bgm = SN_BGM_BOSS_1;

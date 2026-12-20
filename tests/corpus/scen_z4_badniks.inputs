@@ -1,0 +1,11 @@
+# act=6
+# frames=300
+# warp_x=540
+# warp_y=656
+# Scenario: IMZ Act 1 slowing snow (IA 69) and Yukimaru badnik encounter at (656, 656)
+0-55:RIGHT
+56-75:RIGHT+A
+76-150:RIGHT
+151-170:RIGHT+A
+171-240:LEFT
+241-299:RIGHT

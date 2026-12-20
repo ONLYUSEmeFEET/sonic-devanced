@@ -299,7 +299,7 @@ const SnActDesc g_sn_acts[SN_ACT_COUNT] = {
         SN_BGM_IMZ_1,
         IMZ_BG_BACKDROP_COLOR,
         g_imz_scr1_pals,
-        g_nghz1_spr_pals,
+        g_imz_spr_pals,
         104, 180,
         0, 0, 0, 0, 0, 1546,
         &g_imz_act1_coll_map,
@@ -334,7 +334,7 @@ const SnActDesc g_sn_acts[SN_ACT_COUNT] = {
         g_imz_act1_enemy_d3,
         IMZ1_ENEMY_COUNT
     },
-    /* Ice Mountain Zone Act 2 (retail spawn 104, 852; water 1664; Boss 4 Egg Spider floor y=1792, cam y=1688) */
+    /* Ice Mountain Zone Act 2 (retail spawn 104, 852; water 1664; Boss 4 Egg Spider origin (8816,1616), trigger cam.x=8448, cam min_x=8496, floor=1792) */
     {
         SN_ACT_IMZ_2,
         SN_ZONE_IMZ,
@@ -343,9 +343,9 @@ const SnActDesc g_sn_acts[SN_ACT_COUNT] = {
         SN_BGM_IMZ_2,
         IMZ_BG_BACKDROP_COLOR,
         g_imz_scr1_pals,
-        g_nghz1_spr_pals,
+        g_imz_spr_pals,
         104, 852,
-        8560, 8656, 1688, 8736, 1792, 1664,
+        8448, 8496, 1616, 8816, 1792, 1664,
         &g_imz_act2_coll_map,
         g_imz_act2_rom_fg_tiles,
         IMZ2_ROM_FG_TILE_COUNT,

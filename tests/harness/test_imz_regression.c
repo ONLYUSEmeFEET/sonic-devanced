@@ -7,7 +7,10 @@
 #include "sn_act.h"
 #include "sn_player.h"
 #include "sn_entities.h"
+#include "sn_boss_z4.h"
 #include "sn_save_v2.h"
+#include "nghz_act1_gfx.h"
+#include "nghz_act1_entities.h"
 
 static int g_fail = 0;
 
@@ -143,10 +146,62 @@ static void test_chao_export128_and_ring_bank_contract(void) {
     CHECK(s_out.garden_raw[8] == 2u && s_out.garden_raw[9] == 1u, "TcgGardenLocal counters preserved");
 }
 
+static void test_imz_slowing_snow_and_boss4(void) {
+    const SnActDesc *act1 = sn_act_get(SN_ACT_IMZ_1);
+    const SnActDesc *act2 = sn_act_get(SN_ACT_IMZ_2);
+    SnTerrainCtx tctx;
+    SnPlayerState p;
+    SnEntityWorld w;
+    SnBossZ4 b4;
+    int f;
+    sn_u8 saw_boss4_spr = 0u;
+    sn_u8 saw_eggman_spr = 0u;
+    sn_u8 i;
+
+    /* 1. IMZ acts use dedicated algorithmic IMZ sprite palette, not NGHZ1 fallback */
+    CHECK(act1->spr_pals == g_imz_spr_pals, "IMZ1 uses dedicated g_imz_spr_pals");
+    CHECK(act2->spr_pals == g_imz_spr_pals, "IMZ2 uses dedicated g_imz_spr_pals");
+
+    /* 2. Boss 4 Egg Spider init, spawn trigger at cam.x >= 8448, bounds, and real Z4 sprites */
+    memset(&tctx, 0, sizeof(tctx));
+    memset(&p, 0, sizeof(p));
+    memset(&w, 0, sizeof(w));
+    tctx.map = act2->coll_map;
+    sn_div12_caches_clear(&tctx);
+    sn_player_init(&p, &tctx, 8448, 1770);
+    p.water_level = act2->water_level;
+    sn_entities_init(&w, act2);
+    sn_boss_z4_init(&b4, act2);
+
+    /* Walk right across cam.x >= 8448 to trigger Boss 4 intro */
+    for (f = 0; f < 160; ++f) {
+        sn_entities_begin_frame(&w);
+        sn_player_update_camera(&p, tctx.map);
+        sn_entities_step(&w, &p, &tctx, (sn_u8)(f & 0xFFu));
+        sn_boss_z4_step(&b4, &p, &w, act2);
+        sn_player_step_after_cam(&p, &tctx, SN_IN_RIGHT, 0u, NULL, NULL, 0u);
+        for (i = 0u; i < w.draw_count; ++i) {
+            sn_u8 sid = w.draw_objs[i].spr_id;
+            if (sid == OBJ_SPR_BOSS4_WALK0 || sid == OBJ_SPR_BOSS4_WALK1 || sid == OBJ_SPR_BOSS4_SHAKE) {
+                saw_boss4_spr = 1u;
+            }
+            if (sid == OBJ_SPR_BOSS4_EGGMAN || sid == OBJ_SPR_BOSS4_EGG_LAUGH || sid == OBJ_SPR_BOSS4_EGG_HURT) {
+                saw_eggman_spr = 1u;
+            }
+        }
+    }
+    CHECK(b4.state == SN_B4_INTRO, "Boss 4 spawns into SN_B4_INTRO when cam.x >= 8448");
+    CHECK(p.cutscene_lock == 1u, "Boss 4 intro locks player input (MOVESTATE_IGNORE_INPUT)");
+    CHECK(p.cam.pan_min_x == 8496 && p.cam.max_x == 8816, "Boss 4 sets SA1 Bosses_SetCamBounds X (8496..8816)");
+    CHECK(saw_boss4_spr == 1u, "Boss 4 emits real extracted Egg Spider sprite");
+    CHECK(saw_eggman_spr == 1u, "Boss 4 emits real extracted Eggman cockpit sprite");
+}
+
 int main(void) {
     test_underwater_jump_and_spring();
     test_underwater_breath_and_drown();
     test_chao_export128_and_ring_bank_contract();
+    test_imz_slowing_snow_and_boss4();
     if (g_fail > 0) {
         fprintf(stderr, "test_imz_parity: %d failure(s)\n", g_fail);
         return 1;

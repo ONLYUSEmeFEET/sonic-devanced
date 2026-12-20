@@ -54,8 +54,7 @@ if ($Category -eq "trace") {
         exit 1
     }
 
-    Write-Host "[INFO] Excluding z4_a1 from Phase 4 GBA trace gate (Z4 Ice Mountain ice-drag physics is Phase 7; z4_a2 stays gated, -Category device runs 17/17)."
-    python $TraceDiff --corpus-a $PcOutDir --corpus-b $GbaDir --exclude z4_a1
+    python $TraceDiff --corpus-a $PcOutDir --corpus-b $GbaDir
     exit $LASTEXITCODE
 }
 

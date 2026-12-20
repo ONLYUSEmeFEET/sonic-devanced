@@ -45,9 +45,10 @@ typedef struct SnCamera {
     sn_s16 shake_x;
     sn_s16 shake_y;
     sn_s16 offset_y_cur;  /* SA1 unk64 (tracks spriteOffsetY - 4) */
-    sn_u8  pan_active;    /* SA1 Task_PreBossCameraPan active flag */
+    sn_u8  pan_active;    /* SA1 Task_PreBossCameraPan (1=Y) / Bosses_SetCamBounds (2=XY) */
     sn_s16 pan_min_y;     /* SA1 CameraPanning.unk0 */
     sn_s16 pan_max_y;     /* SA1 CameraPanning.unk2 */
+    sn_s16 pan_min_x;     /* SA1 CameraPanning.unk4 */
 } SnCamera;
 
 void sn_camera_init(SnCamera *cam, const SnCollisionMap *m, sn_s16 px, sn_s16 py, sn_s8 off_y);
@@ -56,6 +57,7 @@ void sn_camera_update_wh(SnCamera *cam, sn_s16 view_w, sn_s16 view_h,
 void sn_camera_update(SnCamera *cam, sn_s16 px, sn_s16 py, sn_s8 off_y, sn_u8 in_air, sn_u8 grav_inv);
 void sn_camera_lock(SnCamera *cam, sn_s16 min_x, sn_s16 max_x, sn_s16 min_y, sn_s16 max_y);
 void sn_camera_pan_to(SnCamera *cam, sn_s16 min_y, sn_s16 max_y);
+void sn_camera_set_boss_bounds(SnCamera *cam, sn_s16 min_y, sn_s16 max_y, sn_s16 min_x, sn_s16 max_x);
 void sn_camera_unlock(SnCamera *cam, const SnCollisionMap *m);
 
 /*

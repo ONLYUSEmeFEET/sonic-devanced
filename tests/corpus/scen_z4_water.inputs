@@ -1,0 +1,11 @@
+# act=6
+# frames=300
+# warp_x=4280
+# warp_y=1520
+# Scenario: IMZ Act 1 underwater plunge, run, jump, air-control, and brake (water_level=1546)
+0-80:RIGHT
+81-110:RIGHT+A
+111-160:RIGHT
+161-190:LEFT
+191-215:LEFT+A
+216-299:RIGHT

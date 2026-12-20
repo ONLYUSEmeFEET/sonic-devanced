@@ -229,7 +229,11 @@ typedef struct SnEntityWorld {
     sn_u16        anim_ia_idx;        /* last triggered spring/trampoline/bounce block IA index */
     sn_u8         anim_ia_timer;      /* remaining boing/recoil animation frames */
     sn_u8         goal_spin_timer;    /* remaining signpost spin frames after act clear */
-    /* Compact Zone 2 & Zone 3 active ride/tube/steam/bowl/launcher state */
+    /* Compact Zone 2, Zone 3 & Zone 4 active ride/tube/steam/ferris state */
+    sn_u32        stage_time;         /* SA1 gStageTime frame counter for periodic IAs (FerrisWheel) */
+    sn_u16        ferris_idx;         /* IA idx of FerrisWheel Sonic is currently riding, or 0xFFFF */
+    sn_s32        ferris_prev_a4;     /* SA1 wheel->unkA0 previous-frame SIN(ang)*radius */
+    sn_u8         moving_spring_active; /* SA1 moving_spring.c:254 active IA 81 clears MOVESTATE_20 */
     sn_u8         steam_tick;         /* 0..159 ref: sa2-main sa1 160-frame steam cycle */
     sn_u16        steam_ride_idx;     /* IA idx holding SA1 SteamExhaust2 unk74 carry bit, or 0xFFFF */
     sn_u8         ride_kind;          /* 0=none, 1..9=Z1/Z2 rides, 10=marble_track, 11=bowl, 12=launcher107 */

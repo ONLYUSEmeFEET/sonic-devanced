@@ -872,6 +872,10 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
     sn_u8  atk_mask;
     sn_s16 top_spd;
     sn_s16 accel;
+    sn_s16 decel;
+    sn_s16 air_accel;
+    sn_s16 fric;
+    sn_s16 roll_fric;
     sn_s32 dist;
     sn_s16 sin_r;
     sn_s16 cos_r;
@@ -954,7 +958,7 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
     p->last_pad_held = pad_held;
     p->last_pad_pressed = pad_pressed;
 
-    /* Underwater state & retail SA1 water entry/exit transitions (sa2-main player.c:4328-4415) */
+    /* Underwater state & SA1 water entry/exit transitions (sa2-main player.c:4328-4415) */
     {
         sn_u8 was_uw = p->underwater;
         sn_u8 now_uw = (sn_u8)(p->water_level > 0 && ((sn_s16)(p->qWorldY >> 8) - 4) >= p->water_level);
@@ -962,11 +966,8 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
         if (!was_uw && now_uw) {
             p->qSpeedAirX = (sn_s16)(p->qSpeedAirX >> 1);
             p->qSpeedAirY = (sn_s16)(p->qSpeedAirY >> 2);
-            p->qSpeedGround = (sn_s16)(p->qSpeedGround >> 1);
         } else if (was_uw && !now_uw) {
-            if (p->qSpeedAirY < 0) {
-                p->qSpeedAirY = clamp_s16((sn_s32)p->qSpeedAirY << 1, -0x0E00, 0);
-            }
+            p->qSpeedAirY = (sn_s16)(p->qSpeedAirY << 1);
         }
     }
     if (p->underwater && !p->act_cleared) {
@@ -1020,12 +1021,17 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
     jump_mask = p->control_swap ? SN_IN_A : SN_IN_B;
     atk_mask  = p->control_swap ? SN_IN_B : SN_IN_A;
     if (p->underwater) {
-        top_spd = (p->speed_timer > 0u) ? 0x03C0 : PHYS_UW_TOP_SPEED;
-        accel   = (p->speed_timer > 0u) ? 0x0012 : PHYS_UW_ACCEL;
+        top_spd = (p->speed_timer > 0u) ? 0x0480 : PHYS_UW_TOP_SPEED;
+        accel   = (p->speed_timer > 0u) ? 0x0008 : PHYS_UW_ACCEL;
+        decel   = (p->speed_timer > 0u) ? 0x0060 : 0x0030;
     } else {
         top_spd = (p->speed_timer > 0u) ? PHYS_SHOES_SPEED : PHYS_TOP_SPEED;
         accel   = (p->speed_timer > 0u) ? PHYS_SHOES_ACCEL : PHYS_ACCEL;
+        decel   = (p->speed_timer > 0u) ? 0x00C0 : PHYS_DECEL;
     }
+    air_accel = (sn_s16)(accel << 1);
+    fric      = accel;
+    roll_fric = (sn_s16)(accel >> 1);
 
     if (!p->in_air) {
         /* ---- GROUNDED / 360-DEGREE LOOP PHYSICS ---- */
@@ -1121,7 +1127,7 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
                         if (p->rolling) {
                         if (p->qSpeedGround > 0) {
                             if (pad_held & SN_IN_LEFT) p->qSpeedGround -= 0x0020;
-                            p->qSpeedGround -= PHYS_ROLL_FRICTION;
+                            p->qSpeedGround -= roll_fric;
                             if (p->qSpeedGround <= 0x0040) {
                                 p->qSpeedGround = 0;
                                 p->rolling = 0u;
@@ -1129,7 +1135,7 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
                             }
                         } else if (p->qSpeedGround < 0) {
                             if (pad_held & SN_IN_RIGHT) p->qSpeedGround += 0x0020;
-                            p->qSpeedGround += PHYS_ROLL_FRICTION;
+                            p->qSpeedGround += roll_fric;
                             if (p->qSpeedGround >= -0x0040) {
                                 p->qSpeedGround = 0;
                                 p->rolling = 0u;
@@ -1145,7 +1151,7 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
                             if (pad_held & SN_IN_RIGHT) {
                                 if (p->qSpeedGround < 0) {
                                     if (p->qSpeedGround <= -0x0180) p->skidding = 1u;
-                                    p->qSpeedGround += PHYS_DECEL;
+                                    p->qSpeedGround += decel;
                                     if (p->qSpeedGround > 0) p->qSpeedGround = 0x0060;
                                 } else {
                                     p->facing_left = 0u;
@@ -1157,7 +1163,7 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
                             } else if (pad_held & SN_IN_LEFT) {
                                 if (p->qSpeedGround > 0) {
                                     if (p->qSpeedGround >= 0x0180) p->skidding = 1u;
-                                    p->qSpeedGround -= PHYS_DECEL;
+                                    p->qSpeedGround -= decel;
                                     if (p->qSpeedGround < 0) p->qSpeedGround = -0x0060;
                                 } else {
                                     p->facing_left = 1u;
@@ -1169,13 +1175,13 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
                             }
                         }
                         if (!(pad_held & (SN_IN_LEFT | SN_IN_RIGHT))) {
-                            if (p->qSpeedGround > PHYS_FRICTION) p->qSpeedGround -= PHYS_FRICTION;
-                            else if (p->qSpeedGround < -PHYS_FRICTION) p->qSpeedGround += PHYS_FRICTION;
+                            if (p->qSpeedGround > fric) p->qSpeedGround -= fric;
+                            else if (p->qSpeedGround < -fric) p->qSpeedGround += fric;
                             else p->qSpeedGround = 0;
                         }
                     } else {
-                        if (p->qSpeedGround > PHYS_FRICTION) p->qSpeedGround -= PHYS_FRICTION;
-                        else if (p->qSpeedGround < -PHYS_FRICTION) p->qSpeedGround += PHYS_FRICTION;
+                        if (p->qSpeedGround > fric) p->qSpeedGround -= fric;
+                        else if (p->qSpeedGround < -fric) p->qSpeedGround += fric;
                         else p->qSpeedGround = 0;
                     }
                     }
@@ -1204,13 +1210,13 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
             if (pad_held & SN_IN_RIGHT) {
                 p->facing_left = 0u;
                 if (p->qSpeedAirX < top_spd) {
-                    p->qSpeedAirX += PHYS_AIR_ACCEL;
+                    p->qSpeedAirX += air_accel;
                     if (p->qSpeedAirX > top_spd) p->qSpeedAirX = top_spd;
                 }
             } else if (pad_held & SN_IN_LEFT) {
                 p->facing_left = 1u;
                 if (p->qSpeedAirX > -top_spd) {
-                    p->qSpeedAirX -= PHYS_AIR_ACCEL;
+                    p->qSpeedAirX -= air_accel;
                     if (p->qSpeedAirX < -top_spd) p->qSpeedAirX = -top_spd;
                 }
             }

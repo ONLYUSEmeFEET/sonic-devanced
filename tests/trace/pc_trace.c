@@ -342,7 +342,7 @@ int main(int argc, char **argv) {
                 }
             } else if (act->zone_id == SN_ZONE_IMZ) {
                 sn_boss_z4_step(&b4, &p, &w, act);
-                if (b4.state != SN_B4_IDLE && b4.state != SN_B4_DONE) {
+                if (b4.state != SN_B4_IDLE && b4.state != SN_B4_INTRO && b4.state != SN_B4_DONE) {
                     boss_hp = b4.hp; boss_state = b4.state;
                     boss_x = (int16_t)(b4.qx >> 8); boss_y = (int16_t)(b4.qy >> 8);
                 }

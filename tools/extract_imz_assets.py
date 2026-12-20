@@ -112,8 +112,30 @@ def collect_imz_act_tile_weights(
     return fg_pal12
 
 
+def _load_sa1_section_or_sonicn(
+    section_name: str,
+    sn_bytes: bytes,
+    diff_report: Dict,
+    sa1_rom: bytes,
+) -> Tuple[bytes, str]:
+    """Use GBA SA1 Europe ROM bytes whenever SonicN differs; prove equality otherwise."""
+    sec = diff_report["sections"][section_name]
+    if sec["common_bytes_match"] and sec["size_delta"] == 0:
+        return sn_bytes, "identical"
+    rom_off_hex = sec.get("sa1_eu_rom_offset")
+    if not rom_off_hex:
+        raise RuntimeError(
+            f"IMZ {diff_report['act']} section {section_name} differs from SA1 and has no uncompressed ROM offset"
+        )
+    off = int(rom_off_hex, 16) - 0x08000000
+    n = int(sec["sa1_bytes"])
+    return sa1_rom[off : off + n], f"sa1_rom@0x{off:06X}"
+
+
 def extract_imz_act(
     etc: bytes,
+    sa1_rom: bytes,
+    diff_report: Dict,
     scr1_pals: Sequence[Tuple[int, int, int, int]],
     bg_backdrop_k2ge: int,
     coll_sources: list,
@@ -136,12 +158,21 @@ def extract_imz_act(
     mh: int,
     out_gen: pathlib.Path,
 ) -> Dict:
-    coll_hmap = ex.sn_etc_decomp(etc, coll_hmap_off)
-    coll_rot  = ex.sn_etc_decomp(etc, coll_rot_off)
-    meta_raw  = ex.sn_etc_decomp(etc, metatiles_off)
-    map_front = ex.sn_etc_decomp(etc, map_front_off)
-    map_back  = ex.sn_etc_decomp(etc, map_back_off)
-    coll_flg  = ex.sn_etc_decomp(etc, coll_flags_off)
+    coll_hmap, src_hmap = _load_sa1_section_or_sonicn("height_map", ex.sn_etc_decomp(etc, coll_hmap_off), diff_report, sa1_rom)
+    coll_rot, src_rot = _load_sa1_section_or_sonicn("tile_rot", ex.sn_etc_decomp(etc, coll_rot_off), diff_report, sa1_rom)
+    meta_raw, src_meta = _load_sa1_section_or_sonicn("metatiles", ex.sn_etc_decomp(etc, metatiles_off), diff_report, sa1_rom)
+    map_front, src_front = _load_sa1_section_or_sonicn("map_front", ex.sn_etc_decomp(etc, map_front_off), diff_report, sa1_rom)
+    map_back, src_back = _load_sa1_section_or_sonicn("map_back", ex.sn_etc_decomp(etc, map_back_off), diff_report, sa1_rom)
+    coll_flg, src_flg = _load_sa1_section_or_sonicn("coll_flags", ex.sn_etc_decomp(etc, coll_flags_off), diff_report, sa1_rom)
+    section_sources = {
+        "height_map": src_hmap,
+        "tile_rot": src_rot,
+        "metatiles": src_meta,
+        "map_front": src_front,
+        "map_back": src_back,
+        "coll_flags": src_flg,
+    }
+    diff_note = f"level_diff={diff_report['act']}:all_common_terrain_match={diff_report['all_common_terrain_match']}"
 
     px_w = mw * 96
     px_h = mh * 96
@@ -374,7 +405,7 @@ extern const SnCollisionMap g_{prefix}_coll_map;
 
 #endif /* {upper}_COLL_H */
 """, encoding="utf-8", newline="\n")
-    provenance.stamp(coll_h, coll_sources, generator="tools/extract_imz_assets.py")
+    provenance.stamp(coll_h, coll_sources, generator="tools/extract_imz_assets.py", notes=[diff_note])
 
     coll_c.write_text("\n\n".join([
         f'#include "{prefix}_coll.h"',
@@ -397,7 +428,7 @@ extern const SnCollisionMap g_{prefix}_coll_map;
     {px_h}u
 }};""",
     ]) + "\n", encoding="utf-8", newline="\n")
-    provenance.stamp(coll_c, coll_sources, generator="tools/extract_imz_assets.py")
+    provenance.stamp(coll_c, coll_sources, generator="tools/extract_imz_assets.py", notes=[diff_note])
 
     # Emit gfx.{h,c}
     flat_tiles = [w for tile in rom_pool.tiles for w in tile]
@@ -411,7 +442,9 @@ extern const SnCollisionMap g_{prefix}_coll_map;
         extra_pal_h = f"#define IMZ_BG_BACKDROP_COLOR 0x{bg_backdrop_k2ge:04X}u\nextern const sn_u16 g_imz_scr1_pals[{len(flat_scr1)}];\n"
         extra_pal_c = [ex.format_c_array_u16("g_imz_scr1_pals", flat_scr1, 4)]
 
-    gfx_notes = [f"dense_window_same_pal_merges={merged_cnt}"] if merged_cnt > 0 else None
+    gfx_notes = [diff_note]
+    if merged_cnt > 0:
+        gfx_notes.append(f"dense_window_same_pal_merges={merged_cnt}")
     gfx_h = out_gen / f"{prefix}_gfx.h"
     gfx_c = out_gen / f"{prefix}_gfx.c"
     gfx_h.write_text(f"""#ifndef {upper}_GFX_H
@@ -447,6 +480,7 @@ extern const sn_u16 g_{prefix}_ring_spawn_y[{len(ring_y)}];
 
     # Emit entities.{h,c} (DV-001: remove SA1 special-stage entry objects)
     ias, removed_ias, ent_notes = ex.filter_dv001_interactables(ias)
+    ent_notes = [diff_note] + (ent_notes or [])
     ia_x = [e[0] for e in ias]
     ia_y = [e[1] for e in ias]
     ia_t = [e[2][0] for e in ias]
@@ -534,6 +568,7 @@ extern const sn_u8  g_{prefix}_enemy_d3[{len(en_d3)}];
         "fg_meta_tuples": fg_meta_tuples,
         "comp_map": comp_map,
         "removed_ias": removed_ias,
+        "section_sources": section_sources,
         "mw": mw,
         "mh": mh,
         "px_w": px_w,
@@ -591,10 +626,22 @@ def main() -> int:
 
     app_path = retail_root / "system/apps/sonicn/sonicn.app"
     etc_path = retail_root / "system/apps/sonicn/etcdata.bin"
+    sa1_rom_path = REPO / "reference/sonic_advance/roms/Sonic Advance (Europe) (En,Ja,Fr,De,Es).gba"
     _app, sha_app = provenance.verify_and_read(app_path, "sonicn")
     etc, sha_etc  = provenance.verify_and_read(etc_path, "sonicn")
-    coll_sources = [(etc_path, sha_etc), (app_path, sha_app)]
-    gfx_sources = [(etc_path, sha_etc), (app_path, sha_app), kpal.DEFAULT_OVERRIDES_PATH]
+    sa1_rom, sha_sa1 = provenance.verify_and_read(sa1_rom_path, "sa1")
+
+    diff_dir = REPO / "build/level_diff"
+    if not (diff_dir / "z4_a1.json").is_file() or not (diff_dir / "z4_a2.json").is_file():
+        import diff_sonicn_vs_sa1_levels as level_diff
+        rc = level_diff.main()
+        if rc != 0:
+            raise RuntimeError(f"diff_sonicn_vs_sa1_levels failed with exit code {rc}")
+    diff_z4_a1 = json.loads((diff_dir / "z4_a1.json").read_text(encoding="utf-8"))
+    diff_z4_a2 = json.loads((diff_dir / "z4_a2.json").read_text(encoding="utf-8"))
+
+    coll_sources = [(etc_path, sha_etc), (app_path, sha_app), (sa1_rom_path, sha_sa1)]
+    gfx_sources = [(etc_path, sha_etc), (app_path, sha_app), (sa1_rom_path, sha_sa1), kpal.DEFAULT_OVERRIDES_PATH]
 
     zone_weights: Dict[Tuple[int, ...], int] = {}
     pal12_a1 = collect_imz_act_tile_weights(
@@ -616,7 +663,7 @@ def main() -> int:
     )
 
     imz1 = extract_imz_act(
-        etc, imz_scr1_pals, bg_backdrop_k2ge, coll_sources, gfx_sources,
+        etc, sa1_rom, diff_z4_a1, imz_scr1_pals, bg_backdrop_k2ge, coll_sources, gfx_sources,
         "imz_act1", "IMZ1",
         IMZ1_FG_PAL, IMZ1_FG_TILES, IMZ1_COLL_HMAP, IMZ1_COLL_ROT,
         IMZ1_METATILES, IMZ1_MAP_FRONT, IMZ1_MAP_BACK, IMZ1_COLL_FLAGS,
@@ -624,7 +671,7 @@ def main() -> int:
         IMZ1_MAP_W_META, IMZ1_MAP_H_META, out_gen,
     )
     imz2 = extract_imz_act(
-        etc, imz_scr1_pals, bg_backdrop_k2ge, coll_sources, gfx_sources,
+        etc, sa1_rom, diff_z4_a2, imz_scr1_pals, bg_backdrop_k2ge, coll_sources, gfx_sources,
         "imz_act2", "IMZ2",
         IMZ2_FG_PAL, IMZ2_FG_TILES, IMZ2_COLL_HMAP, IMZ2_COLL_ROT,
         IMZ2_METATILES, IMZ2_MAP_FRONT, IMZ2_MAP_BACK, IMZ2_COLL_FLAGS,
@@ -634,7 +681,21 @@ def main() -> int:
 
     manifest = {
         "zone": "imz",
-        "sources": {"sonicn.app": sha_app, "etcdata.bin": sha_etc},
+        "sources": {
+            "sonicn.app": sha_app,
+            "etcdata.bin": sha_etc,
+            "sa1_europe.gba": sha_sa1,
+        },
+        "level_diff": {
+            "z4_a1": {
+                "all_common_terrain_match": diff_z4_a1["all_common_terrain_match"],
+                "section_sources": imz1["section_sources"],
+            },
+            "z4_a2": {
+                "all_common_terrain_match": diff_z4_a2["all_common_terrain_match"],
+                "section_sources": imz2["section_sources"],
+            },
+        },
         "dv001_removed_interactables": {
             "imz_act1": imz1["removed_ias"],
             "imz_act2": imz2["removed_ias"],

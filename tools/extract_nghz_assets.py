@@ -1367,6 +1367,23 @@ def main() -> int:
         crop = [row[min_x : max_x + 1] for row in grid[min_y : max_y + 1]]
         return [r + r[::-1] for r in crop]
 
+    def mirror_half_grid_v(grid: List[List[int]]) -> List[List[int]]:
+        """Composite a retail half-height symmetrical SA1 sprite (drawn twice with Y_FLIP)."""
+        h = len(grid)
+        w = len(grid[0])
+        min_x, max_x, min_y, max_y = w, -1, h, -1
+        for y in range(h):
+            for x in range(w):
+                if grid[y][x] != 0:
+                    if x < min_x: min_x = x
+                    if x > max_x: max_x = x
+                    if y < min_y: min_y = y
+                    if y > max_y: max_y = y
+        if max_x < min_x:
+            return grid
+        crop = [row[min_x : max_x + 1] for row in grid[min_y : max_y + 1]]
+        return crop[::-1] + crop
+
     # Native-proportion Object, Badnik, Shield, and Boss sprite frames (PAL_SPR 2..15).
     # Two-pass pipeline: decode all retail OAM frames first, derive K2GE 3-color sprite
     # palettes algorithmically via k2ge_palette_from_gba.py, then quantize all frames.
@@ -1519,6 +1536,37 @@ def main() -> int:
         ("boss3_pipe_v",       593, 1, 0, 14, "center",  8, 16, False),  # 127
     ]
 
+    # Zone 4 (Ice Mountain Zone) badniks, projectiles, interactables, and Boss 4 (Egg Spider)
+    # mirror mode: False=none, "h"=horizontal half-mirror (X_FLIP), "v"=vertical half-mirror (Y_FLIP)
+    z4_specs = [
+        ("imz_yukimaru_0",     422, 1, 0,  6, "bottom", 18, 24, "h"),    # 128: SA1_ANIM_YUKIMARU patrol
+        ("imz_yukimaru_1",     422, 0, 2,  6, "bottom", 18, 24, "h"),    # 129: SA1_ANIM_YUKIMARU shoot
+        ("imz_yukimaru_w",     423, 1, 0,  6, "center", 24, 18, "v"),    # 130: SA1_ANIM_YUKIMARU_SIDEWAYS
+        ("imz_snowball",       427, 0, 0,  5, "center",  0,  0, False),  # 131: SA1_ANIM_PEN_PROJ_1 (Yukimaru snowball)
+        ("imz_drisame_0",      424, 0, 0,  7, "center", 32, 16, False),  # 132: SA1_ANIM_DRISAME swim 0
+        ("imz_drisame_1",      424, 0, 2,  7, "center", 32, 16, False),  # 133: SA1_ANIM_DRISAME swim 1
+        ("imz_drisame_ice",    573, 0, 0, 13, "center", 32, 20, False),  # 134: SA1_ANIM_DRISAME_ICEBLOCK
+        ("imz_kuraa_0",        425, 0, 0,  9, "center", 18, 22, "h"),    # 135: SA1_ANIM_KURAA swim 0
+        ("imz_kuraa_1",        425, 0, 1,  9, "center", 20, 24, "h"),    # 136: SA1_ANIM_KURAA swim 1
+        ("imz_kuraa_zap",      425, 1, 0,  9, "center", 24, 24, "h"),    # 137: SA1_ANIM_KURAA electric shock
+        ("imz_pen_0",          426, 0, 0, 15, "bottom", 16, 24, False),  # 138: SA1_ANIM_PEN walk
+        ("imz_pen_1",          426, 1, 0, 15, "bottom", 16, 24, False),  # 139: SA1_ANIM_PEN shoot
+        ("imz_pen_proj",       428, 0, 0,  5, "center", 16, 14, False),  # 140: SA1_ANIM_PEN_PROJ_2 rolling snowball
+        ("imz_plat_horz",      523, 0, 0, 13, "center", 32, 16, False),  # 141: SA1_ANIM_PLATFORM_HORZ_4
+        ("imz_plat_sq",        524, 0, 0, 13, "center", 24, 24, False),  # 142: SA1_ANIM_PLATFORM_SQU_4
+        ("imz_skating_stone",  529, 0, 0, 13, "center", 32, 20, False),  # 143: SA1_ANIM_SKATING_STONE_4
+        ("imz_ice_block",      555, 0, 0, 13, "center", 24, 24, False),  # 144: SA1_ANIM_ICE_BLOCK
+        ("imz_air_bubble",     532, 0, 5,  5, "center", 16, 16, False),  # 145: SA1_ANIM_AIR_BUBBLES full breath bubble
+        ("boss4_walk0",        628, 0, 0, 10, "center", 32, 30, False),  # 146: SA1_ANIM_BOSS_4 walk 0
+        ("boss4_walk1",        628, 0, 2, 10, "center", 32, 30, False),  # 147: SA1_ANIM_BOSS_4 walk 1
+        ("boss4_shake",        628, 1, 0, 10, "center", 32, 30, False),  # 148: SA1_ANIM_BOSS_4 ceiling shake
+        ("boss4_body",         626, 0, 0, 10, "center", 32, 26, False),  # 149: SA1_ANIM_BOSS_4_BODY defeated body
+        ("boss4_eggman",       629, 0, 0, 11, "bottom", 24, 14, False),  # 150: SA1_ANIM_BOSS_4_EGGMAN normal
+        ("boss4_eggman_laugh", 629, 1, 0, 11, "bottom", 24, 14, False),  # 151: SA1_ANIM_BOSS_4_EGGMAN laugh
+        ("boss4_eggman_hurt",  629, 2, 0, 11, "bottom", 24, 14, False),  # 152: SA1_ANIM_BOSS_4_EGGMAN hurt
+        ("boss4_icicle",       630, 0, 0, 13, "center", 16, 24, False),  # 153: SA1_ANIM_BOSS_4_ICICLE platform
+    ]
+
     item_shell_grid, item_shell_pal = decode_sonicn_oam_sprite(app, app_code_off, chr4, 705, 0, 0)
 
     # Pass 1: Decode all retail OAM sprites and collect per-slot K2GE color histograms
@@ -1526,6 +1574,7 @@ def main() -> int:
     nghz_hists: Dict[int, Dict[int, int]] = {s: {} for s in range(16)}
     sbz_hists: Dict[int, Dict[int, int]] = {s: {} for s in range(16)}
     cpz_hists: Dict[int, Dict[int, int]] = {s: {} for s in range(16)}
+    imz_hists: Dict[int, Dict[int, int]] = {s: {} for s in range(16)}
     SHARED_SLOTS = (4, 5, 8, 12, 14)
 
     def key_out_gba_alpha_fill(grid: List[List[int]]) -> List[List[int]]:
@@ -1563,7 +1612,7 @@ def main() -> int:
                 "zone": zone_tag, "name": oname, "pal_slot": pal_slot, "anchor": anchor,
                 "kind": "itembox", "ic_grid": ic_grid, "ic_pal": ic_pal,
             })
-            target_hists = [nghz_hists, sbz_hists, cpz_hists] if pal_slot in SHARED_SLOTS else [nghz_hists]
+            target_hists = [nghz_hists, sbz_hists, cpz_hists, imz_hists] if pal_slot in SHARED_SLOTS else [nghz_hists]
             for hmap in target_hists:
                 kpal.collect_sprite_color_hist(ic_grid, ic_pal, hmap[pal_slot], weight=1)
             return
@@ -1573,7 +1622,9 @@ def main() -> int:
             ogrid = [row[::-1] for row in ogrid]
         if oname in ("shield", "mag_shield"):
             ogrid = key_out_gba_alpha_fill(ogrid)
-        if do_mirror:
+        if do_mirror == "v":
+            ogrid = mirror_half_grid_v(ogrid)
+        elif do_mirror:
             ogrid = mirror_half_grid_h(ogrid)
         if dw > 0 and dh > 0:
             ogrid = downsample_grid_nearest(ogrid, dw, dh)
@@ -1586,13 +1637,17 @@ def main() -> int:
             if pal_slot in SHARED_SLOTS:
                 kpal.collect_sprite_color_hist(ogrid, opal16, sbz_hists[pal_slot])
                 kpal.collect_sprite_color_hist(ogrid, opal16, cpz_hists[pal_slot])
+                kpal.collect_sprite_color_hist(ogrid, opal16, imz_hists[pal_slot])
         elif zone_tag == "sbz":
             kpal.collect_sprite_color_hist(ogrid, opal16, sbz_hists[pal_slot])
             if oname == "mag_shield":
                 kpal.collect_sprite_color_hist(ogrid, opal16, nghz_hists[pal_slot])
                 kpal.collect_sprite_color_hist(ogrid, opal16, cpz_hists[pal_slot])
+                kpal.collect_sprite_color_hist(ogrid, opal16, imz_hists[pal_slot])
         elif zone_tag == "cpz":
             kpal.collect_sprite_color_hist(ogrid, opal16, cpz_hists[pal_slot])
+        elif zone_tag == "imz":
+            kpal.collect_sprite_color_hist(ogrid, opal16, imz_hists[pal_slot])
 
     for oname, aid, var, fi, pal_slot, anchor, dw, dh in obj_sprite_specs:
         if oname == "itembox":
@@ -1618,18 +1673,23 @@ def main() -> int:
     for oname, aid, var, fi, pal_slot, anchor, dw, dh, do_mirror in z3_specs:
         decode_and_record("cpz", oname, aid, var, fi, pal_slot, anchor, dw, dh, do_mirror=do_mirror)
 
-    # Derive 16-entry K2GE sprite palettes for NGHZ, SBZ, CPZ algorithmically from retail OAM samples
+    for oname, aid, var, fi, pal_slot, anchor, dw, dh, do_mirror in z4_specs:
+        decode_and_record("imz", oname, aid, var, fi, pal_slot, anchor, dw, dh, do_mirror=do_mirror)
+
+    # Derive 16-entry K2GE sprite palettes for NGHZ, SBZ, CPZ, IMZ algorithmically from retail OAM samples
     spr_pals, nghz_spr_meta = kpal.build_spr_palettes_from_samples("nghz", fixed_spr_slots, nghz_hists)
     sbz_spr_pals, sbz_spr_meta = kpal.build_spr_palettes_from_samples("sbz", fixed_spr_slots, sbz_hists)
     cpz_spr_pals, cpz_spr_meta = kpal.build_spr_palettes_from_samples("cpz", fixed_spr_slots, cpz_hists)
+    imz_spr_pals, imz_spr_meta = kpal.build_spr_palettes_from_samples("imz", fixed_spr_slots, imz_hists)
     print(
         f"[extract] Sprite palettes derived: "
         f"NGHZ={nghz_spr_meta['palette_hash16']} ({nghz_spr_meta['algo_slots']} algo), "
         f"SBZ={sbz_spr_meta['palette_hash16']} ({sbz_spr_meta['algo_slots']} algo), "
-        f"CPZ={cpz_spr_meta['palette_hash16']} ({cpz_spr_meta['algo_slots']} algo)"
+        f"CPZ={cpz_spr_meta['palette_hash16']} ({cpz_spr_meta['algo_slots']} algo), "
+        f"IMZ={imz_spr_meta['palette_hash16']} ({imz_spr_meta['algo_slots']} algo)"
     )
 
-    zone_spr_pal_map = {"nghz": spr_pals, "sbz": sbz_spr_pals, "cpz": cpz_spr_pals}
+    zone_spr_pal_map = {"nghz": spr_pals, "sbz": sbz_spr_pals, "cpz": cpz_spr_pals, "imz": imz_spr_pals}
 
     # Pass 2: Quantize all decoded retail sprites onto their zone's derived K2GE sprite palettes
     obj_frames = []
@@ -1667,6 +1727,38 @@ def main() -> int:
 
     assert boss_total_cells <= 34, f"Boss 1 total cells {boss_total_cells} exceeds K2GE zero-flicker budget (34)!"
     print(f"[extract] Boss 1 (Egg Hammer Tank II): {boss_total_cells} total cells across 4 parts")
+
+    boss4_cells = (
+        len(obj_frames[146]["cells"])
+        + len(obj_frames[150]["cells"])
+        + 2 * len(obj_frames[153]["cells"])
+    )
+    assert boss4_cells <= 36, f"Boss 4 simultaneous cells {boss4_cells} exceeds K2GE zero-flicker budget (36)!"
+    print(
+        f"[extract] Boss 4 (Egg Spider): spider={len(obj_frames[146]['cells'])} + "
+        f"eggman={len(obj_frames[150]['cells'])} + 2*icicle={2*len(obj_frames[153]['cells'])} = {boss4_cells} cells"
+    )
+
+    # Render contact sheet preview of extracted Zone 4 badniks, IAs, and Boss 4 sprites
+    z4_cols = 6
+    z4_rows = (len(z4_specs) + z4_cols - 1) // z4_cols
+    z4_sheet = Image.new("RGBA", (z4_cols * 44, z4_rows * 44), (24, 36, 56, 255))
+    z4_px = z4_sheet.load()
+    for idx_off in range(len(z4_specs)):
+        ofr = obj_frames[128 + idx_off]
+        cx = (idx_off % z4_cols) * 44 + 22
+        cy = (idx_off // z4_cols) * 44 + 28
+        for cell in ofr["cells"]:
+            cpal = imz_spr_pals[cell["pal"]]
+            bx = cx + cell["dx"]
+            by = cy + cell["dy"]
+            for ly in range(8):
+                for lx in range(8):
+                    ci = (cell["words"][ly] >> (14 - lx * 2)) & 3
+                    if ci != 0 and 0 <= bx + lx < z4_sheet.width and 0 <= by + ly < z4_sheet.height:
+                        r, g, b = k2ge_to_rgb8(cpal[ci])
+                        z4_px[bx + lx, by + ly] = (r, g, b, 255)
+    z4_sheet.resize((z4_sheet.width * 3, z4_sheet.height * 3), Image.NEAREST).save(out_prev / "imz_z4_sprites_3x.png")
 
     # Render quick preview of extracted retail shields (OBJ_SPR_SHIELD & OBJ_SPR_MAG_SHIELD)
     for sh_idx, sh_fn in ((17, "shield_normal_k2ge_3x.png"), (91, "shield_magnetic_k2ge_3x.png")):
@@ -1757,6 +1849,7 @@ extern const SnCollisionMap g_nghz1_coll_map;
     flat_spr_pals  = [c for p in spr_pals for c in p]
     flat_sbz_spr_pals = [c for p in sbz_spr_pals for c in p]
     flat_cpz_spr_pals = [c for p in cpz_spr_pals for c in p]
+    flat_imz_spr_pals = [c for p in imz_spr_pals for c in p]
 
     sonic_cell_dx: List[int] = []
     sonic_cell_dy: List[int] = []
@@ -1804,6 +1897,7 @@ extern const sn_u16 g_nghz1_scr1_pals[{len(flat_scr1_pals)}];
 extern const sn_u16 g_nghz1_spr_pals[{len(flat_spr_pals)}];
 extern const sn_u16 g_sbz_spr_pals[{len(flat_sbz_spr_pals)}];
 extern const sn_u16 g_cpz_spr_pals[{len(flat_cpz_spr_pals)}];
+extern const sn_u16 g_imz_spr_pals[{len(flat_imz_spr_pals)}];
 extern const sn_u16 g_nghz1_fg_meta_tid[{len(fg_meta_tid_u16)}];
 extern const sn_u8  g_nghz1_rom_to_slot[{len(nghz1_rom_to_slot)}];
 extern const sn_u16 g_nghz1_comp_map[{len(comp_map)}];
@@ -1829,6 +1923,7 @@ extern const sn_u16 g_nghz1_ring_spawn_y[{len(ring_y_u16)}];
             format_c_array_u16("g_nghz1_spr_pals", flat_spr_pals, 4),
             format_c_array_u16("g_sbz_spr_pals", flat_sbz_spr_pals, 4),
             format_c_array_u16("g_cpz_spr_pals", flat_cpz_spr_pals, 4),
+            format_c_array_u16("g_imz_spr_pals", flat_imz_spr_pals, 4),
             format_c_array_u16("g_nghz1_fg_meta_tid", fg_meta_tid_u16),
             format_c_array_u8("g_nghz1_rom_to_slot", nghz1_rom_to_slot),
             format_c_array_u16("g_nghz1_comp_map", comp_map),
@@ -2010,6 +2105,32 @@ extern const sn_u16 g_nghz1_ring_spawn_y[{len(ring_y_u16)}];
 #define OBJ_SPR_BOSS3_SPIKEBALL 125u
 #define OBJ_SPR_CPZ_BOWL_1      126u
 #define OBJ_SPR_BOSS3_PIPE_V    127u
+#define OBJ_SPR_IMZ_YUKIMARU_0  128u
+#define OBJ_SPR_IMZ_YUKIMARU_1  129u
+#define OBJ_SPR_IMZ_YUKIMARU_W  130u
+#define OBJ_SPR_IMZ_SNOWBALL    131u
+#define OBJ_SPR_IMZ_DRISAME_0   132u
+#define OBJ_SPR_IMZ_DRISAME_1   133u
+#define OBJ_SPR_IMZ_DRISAME_ICE 134u
+#define OBJ_SPR_IMZ_KURAA_0     135u
+#define OBJ_SPR_IMZ_KURAA_1     136u
+#define OBJ_SPR_IMZ_KURAA_ZAP   137u
+#define OBJ_SPR_IMZ_PEN_0       138u
+#define OBJ_SPR_IMZ_PEN_1       139u
+#define OBJ_SPR_IMZ_PEN_PROJ    140u
+#define OBJ_SPR_IMZ_PLAT_HORZ   141u
+#define OBJ_SPR_IMZ_PLAT_SQ     142u
+#define OBJ_SPR_IMZ_SKATING_STN 143u
+#define OBJ_SPR_IMZ_ICE_BLOCK   144u
+#define OBJ_SPR_IMZ_AIR_BUBBLE  145u
+#define OBJ_SPR_BOSS4_WALK0     146u
+#define OBJ_SPR_BOSS4_WALK1     147u
+#define OBJ_SPR_BOSS4_SHAKE     148u
+#define OBJ_SPR_BOSS4_BODY      149u
+#define OBJ_SPR_BOSS4_EGGMAN    150u
+#define OBJ_SPR_BOSS4_EGG_LAUGH 151u
+#define OBJ_SPR_BOSS4_EGG_HURT  152u
+#define OBJ_SPR_BOSS4_ICICLE    153u
 
 extern const sn_u16 g_nghz1_ia_x[{len(ia_x_u16)}];
 extern const sn_u16 g_nghz1_ia_y[{len(ia_y_u16)}];

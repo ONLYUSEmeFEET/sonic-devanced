@@ -39,6 +39,7 @@ void sn_camera_init(SnCamera *cam, const SnCollisionMap *m, sn_s16 px, sn_s16 py
     cam->pan_active = 0u;
     cam->pan_min_y = 0;
     cam->pan_max_y = 0;
+    cam->pan_min_x = 0;
 
     cam->target_x = (sn_s16)(px - SN_VIRT_CENTER_X);
     cam->target_y = (sn_s16)(py + cam->offset_y_base - SN_VIRT_CENTER_Y + cam->offset_y_cur);
@@ -58,8 +59,24 @@ void sn_camera_pan_to(SnCamera *cam, sn_s16 min_y, sn_s16 max_y) {
     cam->pan_active = 1u;
     cam->pan_min_y = min_y;
     cam->pan_max_y = max_y;
+    cam->pan_min_x = cam->min_x;
     cam->min_y = cam->y;
     cam->max_y = (sn_s16)(cam->y + SN_VIRT_H);
+    if ((sn_s32)max_y > (sn_s32)cam->max_y) {
+        cam->max_y = (sn_s16)(cam->y + 320);
+    }
+}
+
+void sn_camera_set_boss_bounds(SnCamera *cam, sn_s16 min_y, sn_s16 max_y, sn_s16 min_x, sn_s16 max_x) {
+    /* ref: sa2-main sa1/stage/enemies/bosses_misc.c Bosses_SetCamBounds (Task_8017244) */
+    cam->pan_active = 2u;
+    cam->pan_min_y = min_y;
+    cam->pan_max_y = max_y;
+    cam->pan_min_x = min_x;
+    cam->min_y = cam->y;
+    cam->max_y = (sn_s16)(cam->y + SN_VIRT_H);
+    cam->min_x = cam->x;
+    cam->max_x = max_x;
     if ((sn_s32)max_y > (sn_s32)cam->max_y) {
         cam->max_y = (sn_s16)(cam->y + 320);
     }
@@ -82,12 +99,18 @@ void sn_camera_update_wh(SnCamera *cam, sn_s16 view_w, sn_s16 view_h,
     sn_s32 max_cx;
     sn_s32 max_cy;
     if (cam->pan_active) {
-        /* ref: sa2-main sa1/stage/enemies/bosses_misc.c Task_PreBossCameraPan */
+        /* ref: sa2-main sa1/stage/enemies/bosses_misc.c Task_PreBossCameraPan / Task_8017244 */
         if (cam->pan_min_y > cam->min_y) cam->min_y++;
         else if (cam->pan_min_y < cam->min_y) cam->min_y--;
         if (cam->pan_max_y > cam->max_y) cam->max_y++;
         else if (cam->pan_max_y < cam->max_y) cam->max_y--;
-        if (cam->pan_min_y == cam->min_y && cam->pan_max_y == cam->max_y) {
+        if (cam->pan_active == 2u) {
+            if (cam->pan_min_x > cam->min_x) cam->min_x++;
+            else if (cam->pan_min_x < cam->min_x) cam->min_x--;
+            if (cam->pan_min_y == cam->min_y && cam->pan_max_y == cam->max_y && cam->pan_min_x == cam->min_x) {
+                cam->pan_active = 0u;
+            }
+        } else if (cam->pan_min_y == cam->min_y && cam->pan_max_y == cam->max_y) {
             cam->pan_active = 0u;
         }
     }

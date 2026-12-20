@@ -256,7 +256,7 @@ sn_u8 sn_trace_run_all(
                     }
                 } else if (act->zone_id == SN_ZONE_IMZ) {
                     sn_boss_z4_step(b4, p, w, act);
-                    if (b4->state != SN_B4_IDLE && b4->state != SN_B4_DONE) {
+                    if (b4->state != SN_B4_IDLE && b4->state != SN_B4_INTRO && b4->state != SN_B4_DONE) {
                         boss_hp = b4->hp; boss_state = b4->state;
                         boss_x = (sn_s16)(b4->qx >> 8); boss_y = (sn_s16)(b4->qy >> 8);
                     }

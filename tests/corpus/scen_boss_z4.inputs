@@ -1,0 +1,10 @@
+# act=7
+# frames=300
+# warp_x=8440
+# warp_y=1770
+# Scenario: IMZ Act 2 Egg Spider (Boss 4) trigger, intro camera lock, and underwater arena
+0-120:RIGHT
+121-150:RIGHT+A
+151-220:LEFT
+221-250:LEFT+A
+251-299:RIGHT
