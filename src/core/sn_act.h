@@ -14,12 +14,15 @@ extern "C" {
 #define SN_ACT_SBZ_2  3u
 #define SN_ACT_CPZ_1  4u
 #define SN_ACT_CPZ_2  5u
-#define SN_ACT_COUNT  6u
+#define SN_ACT_IMZ_1  6u
+#define SN_ACT_IMZ_2  7u
+#define SN_ACT_COUNT  8u
 
 #define SN_ZONE_NGHZ  0u
 #define SN_ZONE_SBZ   1u
 #define SN_ZONE_CPZ   2u
-#define SN_ZONE_COUNT 3u
+#define SN_ZONE_IMZ   3u
+#define SN_ZONE_COUNT 4u
 
 typedef struct SnActDesc {
     sn_u8  act_index;
@@ -37,13 +40,14 @@ typedef struct SnActDesc {
     sn_s16 boss_cam_y;
     sn_s16 boss_spawn_x;
     sn_s16 boss_floor_y;
+    sn_s16 water_level;   /* 0 = dry stage, else initial water Y (IMZ1=1546, IMZ2=1664) */
 
     const SnCollisionMap *coll_map;
 
     const sn_u16 *rom_fg_tiles;
     sn_u16        rom_fg_tile_count;
-    const sn_u16 *fg_meta_tid;
-    const sn_u8  *fg_meta_pal;
+    const sn_u16 *fg_meta_tid;   /* packed: HV[15:14] | pal[13:10] | rom_tid[9:0] */
+    const sn_u8  *rom_to_slot;   /* offline-colored VRAM slot 1..255 per rom_tid */
     const sn_u16 *comp_map;
     sn_u16        map_w_meta;
     sn_u16        map_h_meta;

@@ -37,6 +37,7 @@ from collections import Counter
 from typing import Dict, List, Sequence, Tuple
 
 from PIL import Image
+from k2ge_slot_color import color_fg_slots, pack_fg_meta_word
 
 
 def load_canonical_manifest(repo: pathlib.Path) -> Dict[str, str]:
@@ -134,7 +135,7 @@ PX_HEIGHT  = 0x0540  # 1,344
 K2GE_MAX_TILES     = 512
 K2GE_MAX_PALS      = 16
 VRAM_FG_CACHE_BASE = 1    # Tile 0 = blank transparent; 1..319 = 319 dynamic FG cache slots
-VRAM_FG_CACHE_SIZE = 319  # 2.7x headroom over peak 118 unique FG tiles on 160x152
+VRAM_FG_CACHE_SIZE = 255  # Tiles 1..255 offline-colored FG cache (frees 256..319 for SCR2 parallax!)
 VRAM_SONIC_BASE    = 320  # 32 dynamic Sonic slots (320..351)
 VRAM_OBJ_BASE      = 352  # 112 dynamic object/badnik/boss/VFX slots (352..463)
 VRAM_OBJ_SIZE      = 112
@@ -1162,25 +1163,29 @@ def main() -> int:
                 a2_fg_meta_tuples.append(a2_rgb_to_rom_entry[comb])
 
     a2_fg_meta_tid_u16 = [
-        (rtid & 0x0FFF) | (vf << 14) | (hf << 15)
-        for (rtid, _pal, hf, vf) in a2_fg_meta_tuples
+        pack_fg_meta_word(rtid, pal, hf, vf)
+        for (rtid, pal, hf, vf) in a2_fg_meta_tuples
     ]
-    a2_fg_meta_pal_u8 = [pal & 0x0F for (_rtid, pal, _hf, _vf) in a2_fg_meta_tuples]
 
     rom_fg_tile_count = len(rom_fg_pool.tiles)
     a2_rom_fg_tile_count = len(a2_rom_fg_pool.tiles)
     assert rom_fg_tile_count <= 1024, f"Act 1 ROM FG tile count {rom_fg_tile_count} exceeds 1024"
     assert a2_rom_fg_tile_count <= 1024, f"Act 2 ROM FG tile count {a2_rom_fg_tile_count} exceeds 1024"
-    print(
-        f"[extract] Option A solid sky: 0 BG tiles | Act1 ROM FG: {rom_fg_tile_count} tiles ({len(pair_list)} meta) "
-        f"| Act2 ROM FG: {a2_rom_fg_tile_count} tiles ({len(a2_pair_list)} meta), 0 merged"
-    )
 
     fg_meta_tid_u16 = [
-        (rtid & 0x0FFF) | (vf << 14) | (hf << 15)
-        for (rtid, _pal, hf, vf) in fg_meta_tuples
+        pack_fg_meta_word(rtid, pal, hf, vf)
+        for (rtid, pal, hf, vf) in fg_meta_tuples
     ]
-    fg_meta_pal_u8 = [pal & 0x0F for (_rtid, pal, _hf, _vf) in fg_meta_tuples]
+    nghz1_rom_to_slot, nghz1_slots_used = color_fg_slots(
+        fg_meta_tid_u16, comp_map, MAP_W_META, MAP_H_META, rom_fg_tile_count, VRAM_FG_CACHE_SIZE
+    )
+    nghz2_rom_to_slot, nghz2_slots_used = color_fg_slots(
+        a2_fg_meta_tid_u16, a2_comp_map, ACT2_MAP_W_META, ACT2_MAP_H_META, a2_rom_fg_tile_count, VRAM_FG_CACHE_SIZE
+    )
+    print(
+        f"[extract] Offline VRAM coloring: Act1 {nghz1_slots_used}/{VRAM_FG_CACHE_SIZE} slots "
+        f"| Act2 {nghz2_slots_used}/{VRAM_FG_CACHE_SIZE} slots (packed u16 meta)"
+    )
 
     # Scan worst-case simultaneous unique FG tiles across BOTH Act 1 and Act 2 in 160x152 windows
     peak_screen_fg = 0
@@ -1845,7 +1850,7 @@ extern const sn_u16 g_nghz1_spr_pals[{len(flat_spr_pals)}];
 extern const sn_u16 g_sbz_spr_pals[{len(flat_sbz_spr_pals)}];
 extern const sn_u16 g_cpz_spr_pals[{len(flat_cpz_spr_pals)}];
 extern const sn_u16 g_nghz1_fg_meta_tid[{len(fg_meta_tid_u16)}];
-extern const sn_u8  g_nghz1_fg_meta_pal[{len(fg_meta_pal_u8)}];
+extern const sn_u8  g_nghz1_rom_to_slot[{len(nghz1_rom_to_slot)}];
 extern const sn_u16 g_nghz1_comp_map[{len(comp_map)}];
 
 extern const sn_u16 g_nghz1_sonic_frame_start[{len(sonic_frame_start)}];
@@ -1870,7 +1875,7 @@ extern const sn_u16 g_nghz1_ring_spawn_y[{len(ring_y_u16)}];
             format_c_array_u16("g_sbz_spr_pals", flat_sbz_spr_pals, 4),
             format_c_array_u16("g_cpz_spr_pals", flat_cpz_spr_pals, 4),
             format_c_array_u16("g_nghz1_fg_meta_tid", fg_meta_tid_u16),
-            format_c_array_u8("g_nghz1_fg_meta_pal", fg_meta_pal_u8),
+            format_c_array_u8("g_nghz1_rom_to_slot", nghz1_rom_to_slot),
             format_c_array_u16("g_nghz1_comp_map", comp_map),
             format_c_array_u16("g_nghz1_sonic_frame_start", sonic_frame_start),
             format_c_array_u8("g_nghz1_sonic_frame_count", sonic_frame_count),
@@ -2182,7 +2187,7 @@ extern const SnCollisionMap g_nghz2_coll_map;
 
 extern const sn_u16 g_nghz2_rom_fg_tiles[{len(a2_flat_rom_fg_words)}];
 extern const sn_u16 g_nghz2_fg_meta_tid[{len(a2_fg_meta_tid_u16)}];
-extern const sn_u8  g_nghz2_fg_meta_pal[{len(a2_fg_meta_pal_u8)}];
+extern const sn_u8  g_nghz2_rom_to_slot[{len(nghz2_rom_to_slot)}];
 extern const sn_u16 g_nghz2_comp_map[{len(a2_comp_map)}];
 extern const sn_u16 g_nghz2_ring_spawn_x[{len(a2_ring_x_u16)}];
 extern const sn_u16 g_nghz2_ring_spawn_y[{len(a2_ring_y_u16)}];
@@ -2195,7 +2200,7 @@ extern const sn_u16 g_nghz2_ring_spawn_y[{len(a2_ring_y_u16)}];
             '#include "nghz_act2_gfx.h"',
             format_c_array_u16("g_nghz2_rom_fg_tiles", a2_flat_rom_fg_words),
             format_c_array_u16("g_nghz2_fg_meta_tid", a2_fg_meta_tid_u16),
-            format_c_array_u8("g_nghz2_fg_meta_pal", a2_fg_meta_pal_u8),
+            format_c_array_u8("g_nghz2_rom_to_slot", nghz2_rom_to_slot),
             format_c_array_u16("g_nghz2_comp_map", a2_comp_map),
             format_c_array_u16("g_nghz2_ring_spawn_x", a2_ring_x_u16),
             format_c_array_u16("g_nghz2_ring_spawn_y", a2_ring_y_u16),

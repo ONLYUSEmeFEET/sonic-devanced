@@ -1,6 +1,7 @@
 #include "ui_overlay.h"
 #include "spr_render.h"
 #include "../hw/ngpc_regs.h"
+#include "../core/sn_player.h"
 #include "../../build/gen_assets/nghz_act1_gfx.h"
 
 /*
@@ -219,6 +220,16 @@ static void clear_scr2_keep_font(void) {
     HW_SCR2_OFS_Y = 0u;
 }
 
+void ui_overlay_draw_splash(sn_u8 blink_on) {
+    load_ext_font();
+    clear_scr2_keep_font();
+    HW_SCR_PRIO = 0x80u; /* SCR2 prompt in front of SCR1 SA1 title art */
+    if (blink_on) {
+        draw_box(3u, 15u, 14u, 3u, 0u);
+        draw_text_pal(4u, 16u, "PRESS START", 1u);
+    }
+}
+
 void ui_overlay_draw_title(sn_u8 cursor, sn_u8 zone_id, sn_u8 control_swap, sn_u8 emeralds_mask) {
     sn_u8 ec = count_emeralds(emeralds_mask);
     load_ext_font();
@@ -232,37 +243,91 @@ void ui_overlay_draw_title(sn_u8 cursor, sn_u8 zone_id, sn_u8 control_swap, sn_u
         draw_text_pal(3u, 3u, "Z1 GREEN HILL", 0u);
     } else if (zone_id == 1u) {
         draw_text_pal(3u, 3u, "Z2 SECRET BASE", 0u);
-    } else {
+    } else if (zone_id == 2u) {
         draw_text_pal(2u, 3u, "Z3 CASINO PRDS", 0u);
+    } else {
+        draw_text_pal(2u, 3u, "Z4 ICE MOUNTN", 0u);
     }
 
-    /* Permanent 5-item Zone & Stage Select menu (Left/Right also cycles Zone) */
-    draw_box(1u, 10u, 18u, 8u, 0u);
+    /* Permanent Zone & Stage Select + Tiny Chao Garden menu */
+    draw_box(1u, 9u, 18u, 9u, 0u);
     if (zone_id == 0u) {
-        draw_text_pal(2u, 11u, (cursor == 0u) ? "> ZONE: Z1 NGHZ" : "  ZONE: Z1 NGHZ", 2u);
+        draw_text_pal(2u, 10u, (cursor == 0u) ? "> ZONE: Z1 NGHZ" : "  ZONE: Z1 NGHZ", 2u);
     } else if (zone_id == 1u) {
-        draw_text_pal(2u, 11u, (cursor == 0u) ? "> ZONE: Z2 SBZ" : "  ZONE: Z2 SBZ", 2u);
+        draw_text_pal(2u, 10u, (cursor == 0u) ? "> ZONE: Z2 SBZ" : "  ZONE: Z2 SBZ", 2u);
+    } else if (zone_id == 2u) {
+        draw_text_pal(2u, 10u, (cursor == 0u) ? "> ZONE: Z3 CPZ" : "  ZONE: Z3 CPZ", 2u);
     } else {
-        draw_text_pal(2u, 11u, (cursor == 0u) ? "> ZONE: Z3 CPZ" : "  ZONE: Z3 CPZ", 2u);
+        draw_text_pal(2u, 10u, (cursor == 0u) ? "> ZONE: Z4 IMZ" : "  ZONE: Z4 IMZ", 2u);
     }
-    draw_text(2u, 12u, (cursor == 1u) ? "> PLAY ACT 1" : "  PLAY ACT 1");
-    draw_text(2u, 13u, (cursor == 2u) ? "> PLAY ACT 2" : "  PLAY ACT 2");
+    draw_text(2u, 11u, (cursor == 1u) ? "> PLAY ACT 1" : "  PLAY ACT 1");
+    draw_text(2u, 12u, (cursor == 2u) ? "> PLAY ACT 2" : "  PLAY ACT 2");
+    draw_text_pal(2u, 13u, (cursor == 3u) ? "> CHAO GARDEN" : "  CHAO GARDEN", 1u);
+#ifdef SN_DEBUG
     if (zone_id == 0u) {
-        draw_text(2u, 14u, (cursor == 3u) ? "> BOSS: HAMMER" : "  BOSS: HAMMER");
+        draw_text(2u, 14u, (cursor == 4u) ? "> BOSS: HAMMER" : "  BOSS: HAMMER");
     } else if (zone_id == 1u) {
-        draw_text(2u, 14u, (cursor == 3u) ? "> BOSS: PRESS" : "  BOSS: PRESS");
+        draw_text(2u, 14u, (cursor == 4u) ? "> BOSS: PRESS" : "  BOSS: PRESS");
+    } else if (zone_id == 2u) {
+        draw_text(2u, 14u, (cursor == 4u) ? "> BOSS: BALL" : "  BOSS: BALL");
     } else {
-        draw_text(2u, 14u, (cursor == 3u) ? "> BOSS: BALL" : "  BOSS: BALL");
+        draw_text(2u, 14u, (cursor == 4u) ? "> BOSS: SPIDER" : "  BOSS: SPIDER");
     }
     if (control_swap) {
-        draw_text(2u, 15u, (cursor == 4u) ? "> CTRL A-JMP" : "  CTRL A-JMP");
+        draw_text(2u, 15u, (cursor == 5u) ? "> CTRL A-JMP" : "  CTRL A-JMP");
     } else {
-        draw_text(2u, 15u, (cursor == 4u) ? "> CTRL B-JMP" : "  CTRL B-JMP");
+        draw_text(2u, 15u, (cursor == 5u) ? "> CTRL B-JMP" : "  CTRL B-JMP");
     }
+#else
+    if (control_swap) {
+        draw_text(2u, 14u, (cursor == 4u) ? "> CTRL A-JMP" : "  CTRL A-JMP");
+    } else {
+        draw_text(2u, 14u, (cursor == 4u) ? "> CTRL B-JMP" : "  CTRL B-JMP");
+    }
+#endif
 
     draw_text_pal(4u, 17u, "EMERALDS:", 2u);
     draw_u16(14u, 17u, (sn_u16)ec, 2u);
     draw_text_pal(15u, 17u, "-7", 2u);
+}
+
+void ui_overlay_draw_tcg(sn_u8 cursor, sn_u32 ring_bank, sn_u8 chao_flags, sn_u8 happy, sn_u8 belly, sn_u8 stat_lvl, sn_u8 msg_id) {
+    sn_u32 rb = (ring_bank > 99999UL) ? 99999UL : ring_bank;
+    load_ext_font();
+    clear_scr2_keep_font();
+    HW_SCR_PRIO = 0x80u;
+
+    draw_box(1u, 1u, 18u, 4u, 1u);
+    draw_text_pal(2u, 2u, "TINY CHAO GARDEN", 1u);
+    draw_text_pal(3u, 3u, "RINGS:", 2u);
+    draw_u32(10u, 3u, rb, 2u);
+
+    draw_box(1u, 6u, 18u, 5u, 0u);
+    if ((chao_flags & 1u) == 0u) {
+        draw_text_pal(3u, 7u, "CHAO EGG READY", 1u);
+        draw_text(3u, 9u, "HATCH TO BEGIN");
+    } else {
+        draw_text_pal(2u, 7u, "HAPPY:", 2u);
+        draw_u16(9u, 7u, (sn_u16)happy, 0u);
+        draw_text_pal(2u, 8u, "BELLY:", 2u);
+        draw_u16(9u, 8u, (sn_u16)belly, 0u);
+        draw_text_pal(2u, 9u, "LEVEL:", 2u);
+        draw_u16(9u, 9u, (sn_u16)stat_lvl, 0u);
+    }
+
+    draw_box(1u, 12u, 18u, 6u, 0u);
+    if ((chao_flags & 1u) == 0u) {
+        draw_text(2u, 13u, (cursor == 0u) ? "> HATCH EGG" : "  HATCH EGG");
+    } else {
+        draw_text(2u, 13u, (cursor == 0u) ? "> PET CHAO" : "  PET CHAO");
+    }
+    draw_text(2u, 14u, (cursor == 1u) ? "> FEED FRUIT 10R" : "  FEED FRUIT 10R");
+    draw_text(2u, 15u, (cursor == 2u) ? "> SAVE AND EXIT" : "  SAVE AND EXIT");
+
+    if (msg_id == 1u)      draw_text_pal(3u, 16u, "CHAO IS HAPPY", 1u);
+    else if (msg_id == 2u) draw_text_pal(3u, 16u, "NEED 10 RINGS", 1u);
+    else if (msg_id == 3u) draw_text_pal(3u, 16u, "YUM STAT UP", 1u);
+    else if (msg_id == 4u) draw_text_pal(3u, 16u, "CHAO HATCHED", 1u);
 }
 
 void ui_overlay_draw_pause(sn_u8 cursor, sn_u8 control_swap, sn_u8 perf_hud, sn_u8 act_index) {
@@ -275,7 +340,9 @@ void ui_overlay_draw_pause(sn_u8 cursor, sn_u8 control_swap, sn_u8 perf_hud, sn_
     else if (act_index == 2u) draw_text_pal(3u, 4u, "PAUSED - Z2-1", 1u);
     else if (act_index == 3u) draw_text_pal(3u, 4u, "PAUSED - Z2-2", 1u);
     else if (act_index == 4u) draw_text_pal(3u, 4u, "PAUSED - Z3-1", 1u);
-    else                      draw_text_pal(3u, 4u, "PAUSED - Z3-2", 1u);
+    else if (act_index == 5u) draw_text_pal(3u, 4u, "PAUSED - Z3-2", 1u);
+    else if (act_index == 6u) draw_text_pal(3u, 4u, "PAUSED - Z4-1", 1u);
+    else                      draw_text_pal(3u, 4u, "PAUSED - Z4-2", 1u);
     draw_text(4u, 6u,  (cursor == 0u) ? "> RESUME" : "  RESUME");
     draw_text(4u, 8u,  (cursor == 1u) ? "> RESTART ACT" : "  RESTART ACT");
     if (control_swap) {
@@ -292,13 +359,8 @@ void ui_overlay_draw_pause(sn_u8 cursor, sn_u8 control_swap, sn_u8 perf_hud, sn_
 }
 
 void ui_overlay_draw_act_clear(sn_u8 act_index, sn_u16 ring_count, sn_u16 timer_secs, sn_u8 emerald_awarded, sn_u32 score) {
-    sn_u16 time_bonus = 500u;
-    sn_u16 ring_bonus = (sn_u16)(ring_count * 100u);
-
-    if (timer_secs < 45u)      time_bonus = 5000u;
-    else if (timer_secs < 60u) time_bonus = 3000u;
-    else if (timer_secs < 90u) time_bonus = 2000u;
-    else if (timer_secs < 120u) time_bonus = 1000u;
+    sn_u32 time_bonus = sn_calc_time_bonus(timer_secs);
+    sn_u32 ring_bonus = (sn_u32)ring_count * 100UL;
 
     load_ext_font();
     clear_scr2_keep_font();
@@ -315,15 +377,19 @@ void ui_overlay_draw_act_clear(sn_u8 act_index, sn_u16 ring_count, sn_u16 timer_
         draw_text_pal(4u, 3u, "ZONE 2 CLEAR", 1u);
     } else if (act_index == 4u) {
         draw_text_pal(3u, 3u, "Z3 ACT 1 CLEAR", 1u);
-    } else {
+    } else if (act_index == 5u) {
         draw_text_pal(4u, 3u, "ZONE 3 CLEAR", 1u);
+    } else if (act_index == 6u) {
+        draw_text_pal(3u, 3u, "Z4 ACT 1 CLEAR", 1u);
+    } else {
+        draw_text_pal(4u, 3u, "ZONE 4 CLEAR", 1u);
     }
 
     draw_text(3u, 6u, "TIME:");
-    draw_u16(10u, 6u, time_bonus, 0u);
+    draw_u32(10u, 6u, time_bonus, 0u);
 
     draw_text(3u, 8u, "RING:");
-    draw_u16(10u, 8u, ring_bonus, 0u);
+    draw_u32(10u, 8u, ring_bonus, 0u);
 
     draw_text_pal(3u, 10u, "SCORE:", 2u);
     draw_u32(10u, 10u, score, 2u);
@@ -334,10 +400,14 @@ void ui_overlay_draw_act_clear(sn_u8 act_index, sn_u16 ring_count, sn_u16 timer_
         draw_text(3u, 12u, "50 RING:EMRLD");
     }
 
-    if (act_index == 0u || act_index == 2u) {
+    if (act_index == 0u || act_index == 2u || act_index == 4u || act_index == 6u) {
         draw_text_pal(5u, 15u, "B: NEXT ACT", 1u);
     } else if (act_index == 1u) {
         draw_text_pal(5u, 15u, "B: ZONE 2", 1u);
+    } else if (act_index == 3u) {
+        draw_text_pal(5u, 15u, "B: ZONE 3", 1u);
+    } else if (act_index == 5u) {
+        draw_text_pal(5u, 15u, "B: ZONE 4", 1u);
     } else {
         draw_text_pal(5u, 15u, "B: TITLE", 1u);
     }

@@ -13,8 +13,8 @@ $MAXIMUM
 
         public  _sn_mul_s16_shr8
         public  _ngpc_copy_words
-        public  _ngpc_k2ge_release_col
-        public  _ngpc_k2ge_release_row
+        public  _ngpc_k2ge_clear_col
+        public  _ngpc_k2ge_clear_row
         public  _ngpc_k2ge_draw_col_span
         public  _ngpc_k2ge_draw_row_span
         public  _ngpc_put_metacells
@@ -22,11 +22,11 @@ $MAXIMUM
         public  _ngpc_height_y_rot_16
         public  _ngpc_height_x_rot_16
 
-        extern  _g_k2ge_rom_to_vram
-        extern  _g_k2ge_slot_ref
-        extern  _g_k2ge_free_slots
-        extern  _g_k2ge_free_top
-        extern  _k2ge_cache_load_miss
+        extern  _g_k2ge_slot_rom
+        extern  _g_k2ge_rom_to_slot
+        extern  _g_k2ge_rom_tiles
+        extern  _g_shadow_oam
+        extern  _g_shadow_pal
         extern  _g_sn_div12_lut256
         extern  _g_sn_rem12_lut256
         extern  _g_sn_mul12_lut
@@ -59,45 +59,12 @@ copy_done:
         ret
 
 ; ---------------------------------------------------------------------------
-; Helper (internal): release old SCR1 tile slot in WA (clobbers XWA, XHL, XBC)
+; void ngpc_k2ge_clear_col(sn_u16 map_x, sn_u16 map_y, sn_u16 rows)
 ; ---------------------------------------------------------------------------
-rel_slot_wa:
-        and     wa,0x01FF
-        cp      wa,0
-        j       eq,rel_slot_ret
-        cp      wa,0x0140
-        j       uge,rel_slot_ret
-        extz    xwa
-        ld      xhl,xwa
-        add     xhl,xhl
-        ld      xbc,_g_k2ge_slot_ref
-        add     xhl,xbc
-        cpw     (xhl),0
-        j       eq,rel_slot_ret
-        decw    1,(xhl)
-        cpw     (xhl),0
-        j       ne,rel_slot_ret
-        ld      bc,(_g_k2ge_free_top)
-        cp      bc,0x013F
-        j       uge,rel_slot_ret
-        ld      hl,bc
-        extz    xhl
-        inc     1,bc
-        ld      (_g_k2ge_free_top),bc
-        add     xhl,xhl
-        ld      xbc,_g_k2ge_free_slots
-        add     xhl,xbc
-        ld      (xhl),wa
-rel_slot_ret:
-        ret
-
-; ---------------------------------------------------------------------------
-; void ngpc_k2ge_release_col(sn_u16 map_x, sn_u16 map_y, sn_u16 rows)
-; ---------------------------------------------------------------------------
-_ngpc_k2ge_release_col:
+_ngpc_k2ge_clear_col:
         ld      ix,(xsp+8)
         cp      ix,0
-        j       eq,rcol_done
+        j       eq,ccol_done
         ld      de,(xsp+6)
         and     de,0x1F
         sll     6,de
@@ -107,56 +74,26 @@ _ngpc_k2ge_release_col:
         or      de,wa
         extz    xde
         add     xde,0x9000
-rcol_loop:
-        ld      wa,(xde)
-        cp      wa,0
-        j       eq,rcol_next
+ccol_loop:
         ldw     (xde),0
-        and     wa,0x01FF
-        cp      wa,0
-        j       eq,rcol_next
-        cp      wa,0x0140
-        j       uge,rcol_next
-        extz    xwa
-        ld      xhl,xwa
-        add     xhl,xhl
-        ld      xbc,_g_k2ge_slot_ref
-        add     xhl,xbc
-        cpw     (xhl),0
-        j       eq,rcol_next
-        decw    1,(xhl)
-        cpw     (xhl),0
-        j       ne,rcol_next
-        ld      bc,(_g_k2ge_free_top)
-        cp      bc,0x013F
-        j       uge,rcol_next
-        ld      hl,bc
-        extz    xhl
-        inc     1,bc
-        ld      (_g_k2ge_free_top),bc
-        add     xhl,xhl
-        ld      xbc,_g_k2ge_free_slots
-        add     xhl,xbc
-        ld      (xhl),wa
-rcol_next:
         add     xde,0x40
         cp      xde,0x9800
-        j       ult,rcol_nowrap
+        j       ult,ccol_nowrap
         sub     xde,0x0800
-rcol_nowrap:
+ccol_nowrap:
         dec     1,ix
         cp      ix,0
-        j       ne,rcol_loop
-rcol_done:
+        j       ne,ccol_loop
+ccol_done:
         ret
 
 ; ---------------------------------------------------------------------------
-; void ngpc_k2ge_release_row(sn_u16 map_x, sn_u16 map_y, sn_u16 cols)
+; void ngpc_k2ge_clear_row(sn_u16 map_x, sn_u16 map_y, sn_u16 cols)
 ; ---------------------------------------------------------------------------
-_ngpc_k2ge_release_row:
+_ngpc_k2ge_clear_row:
         ld      ix,(xsp+8)
         cp      ix,0
-        j       eq,rrow_done
+        j       eq,crow_done
         ld      de,(xsp+6)
         and     de,0x1F
         sll     6,de
@@ -169,55 +106,26 @@ _ngpc_k2ge_release_row:
         add     wa,wa
         extz    xwa
         add     xde,xwa
-rrow_loop:
-        ld      wa,(xde)
-        cp      wa,0
-        j       eq,rrow_next
+crow_loop:
         ldw     (xde),0
-        and     wa,0x01FF
-        cp      wa,0
-        j       eq,rrow_next
-        cp      wa,0x0140
-        j       uge,rrow_next
-        extz    xwa
-        ld      xhl,xwa
-        add     xhl,xhl
-        ld      xbc,_g_k2ge_slot_ref
-        add     xhl,xbc
-        cpw     (xhl),0
-        j       eq,rrow_next
-        decw    1,(xhl)
-        cpw     (xhl),0
-        j       ne,rrow_next
-        ld      bc,(_g_k2ge_free_top)
-        cp      bc,0x013F
-        j       uge,rrow_next
-        ld      hl,bc
-        extz    xhl
-        inc     1,bc
-        ld      (_g_k2ge_free_top),bc
-        add     xhl,xhl
-        ld      xbc,_g_k2ge_free_slots
-        add     xhl,xbc
-        ld      (xhl),wa
-rrow_next:
         add     xde,2
         cp      xde,xiy
-        j       ult,rrow_nowrap
+        j       ult,crow_nowrap
         sub     xde,0x40
-rrow_nowrap:
+crow_nowrap:
         dec     1,ix
         cp      ix,0
-        j       ne,rrow_loop
-rrow_done:
+        j       ne,crow_loop
+crow_done:
         ret
 
 ; ---------------------------------------------------------------------------
-; void ngpc_k2ge_draw_col_span(map_x, map_y, mt_tid, mt_pal, count)
+; void ngpc_k2ge_draw_col_span(map_x, map_y, mt_packed, count)
+;   Offline-colored slot lookup + inline LDIRW tile upload on miss
 ; ---------------------------------------------------------------------------
 _ngpc_k2ge_draw_col_span:
         push    xiz
-        ld      iz,(xsp+20)
+        ld      iz,(xsp+16)
         cp      iz,0
         j       eq,dcol_done
         ld      de,(xsp+10)
@@ -230,70 +138,55 @@ _ngpc_k2ge_draw_col_span:
         extz    xde
         add     xde,0x9000
         ld      xix,(xsp+12)
-        ld      xiy,(xsp+16)
+        ld      xiy,(_g_k2ge_rom_to_slot)
 dcol_loop:
         ld      bc,(xix)
         ld      wa,bc
-        and     wa,0x0FFF
+        and     wa,0x03FF
         cp      wa,0
         j       ne,dcol_solid
-        ld      wa,(xde)
-        cp      wa,0
-        j       eq,dcol_next
         ldw     (xde),0
-        cal     rel_slot_wa
         j       dcol_next
 dcol_solid:
-        ld      qiz,bc
-        ld      bc,wa
-        ld      wa,(xde)
-        cp      wa,0
-        j       eq,dcol_no_old
-        push    bc
-        cal     rel_slot_wa
-        pop     bc
-dcol_no_old:
-        cp      bc,0x0400
-        j       uge,dcol_zero_slot
+        ld      qiz,bc                  ; save packed u16 (HV[15:14] | pal[13:10])
+        ld      bc,wa                   ; bc = rom_tid
+        extz    xwa
+        ld      xhl,xiy
+        add     xhl,xwa
+        ld      l,(xhl)                 ; l = offline-colored VRAM slot (1..255)
+        extz    hl
+        extz    xhl                     ; xhl = slot
+        ld      xwa,_g_k2ge_slot_rom
+        add     xwa,xhl
+        add     xwa,xhl
+        cp      (xwa),bc
+        j       eq,dcol_hit
+        ld      (xwa),bc                ; update g_k2ge_slot_rom[slot] = rom_tid
+        push    xde
+        push    xhl
+        ld      xde,xhl
+        sll     4,xde
+        add     xde,0xA000              ; dst = HW_TILE_DATA + (slot << 4)
         ld      hl,bc
         extz    xhl
-        add     xhl,xhl
-        ld      xwa,_g_k2ge_rom_to_vram
-        add     xhl,xwa
-        ld      hl,(xhl)
-        cp      hl,0
-        j       ne,dcol_have_slot
-        push    xde
-        push    xix
-        push    xiy
-        push    bc
-        cal     _k2ge_cache_load_miss
-        inc     2,xsp
-        pop     xiy
-        pop     xix
+        sll     4,xhl
+        ld      xwa,(_g_k2ge_rom_tiles)
+        add     xhl,xwa                 ; src = rom_fg_tiles + (rom_tid << 4)
+        ld      bc,8
+        ldirw
+        pop     xhl
         pop     xde
-        j       dcol_have_slot
-dcol_zero_slot:
-        ld      hl,0
-dcol_have_slot:
-        ld      wa,hl
-        extz    xwa
-        add     xwa,xwa
-        ld      xbc,_g_k2ge_slot_ref
-        add     xwa,xbc
-        incw    1,(xwa)
-        ld      a,(xiy)
-        add     a,a
-        ld      w,a
-        ld      a,0
+dcol_hit:
         ld      bc,qiz
+        ld      wa,bc
+        and     wa,0x3C00
+        srl     1,wa                    ; pal bits 13..10 -> K2GE bits 12..9
         and     bc,0xC000
         or      wa,bc
         or      wa,hl
         ld      (xde),wa
 dcol_next:
         add     xix,0x18
-        add     xiy,0x0C
         add     xde,0x40
         cp      xde,0x9800
         j       ult,dcol_nowrap
@@ -307,11 +200,12 @@ dcol_done:
         ret
 
 ; ---------------------------------------------------------------------------
-; void ngpc_k2ge_draw_row_span(map_x, map_y, mt_tid, mt_pal, count)
+; void ngpc_k2ge_draw_row_span(map_x, map_y, mt_packed, count)
+;   Offline-colored slot lookup + inline LDIRW tile upload on miss
 ; ---------------------------------------------------------------------------
 _ngpc_k2ge_draw_row_span:
         push    xiz
-        ld      iz,(xsp+20)
+        ld      iz,(xsp+16)
         cp      iz,0
         j       eq,drow_done
         ld      de,(xsp+10)
@@ -325,70 +219,55 @@ _ngpc_k2ge_draw_row_span:
         extz    xwa
         add     xde,xwa
         ld      xix,(xsp+12)
-        ld      xiy,(xsp+16)
+        ld      xiy,(_g_k2ge_rom_to_slot)
 drow_loop:
         ld      bc,(xix)
         ld      wa,bc
-        and     wa,0x0FFF
+        and     wa,0x03FF
         cp      wa,0
         j       ne,drow_solid
-        ld      wa,(xde)
-        cp      wa,0
-        j       eq,drow_next
         ldw     (xde),0
-        cal     rel_slot_wa
         j       drow_next
 drow_solid:
         ld      qiz,bc
         ld      bc,wa
-        ld      wa,(xde)
-        cp      wa,0
-        j       eq,drow_no_old
-        push    bc
-        cal     rel_slot_wa
-        pop     bc
-drow_no_old:
-        cp      bc,0x0400
-        j       uge,drow_zero_slot
+        extz    xwa
+        ld      xhl,xiy
+        add     xhl,xwa
+        ld      l,(xhl)
+        extz    hl
+        extz    xhl
+        ld      xwa,_g_k2ge_slot_rom
+        add     xwa,xhl
+        add     xwa,xhl
+        cp      (xwa),bc
+        j       eq,drow_hit
+        ld      (xwa),bc
+        push    xde
+        push    xhl
+        ld      xde,xhl
+        sll     4,xde
+        add     xde,0xA000
         ld      hl,bc
         extz    xhl
-        add     xhl,xhl
-        ld      xwa,_g_k2ge_rom_to_vram
+        sll     4,xhl
+        ld      xwa,(_g_k2ge_rom_tiles)
         add     xhl,xwa
-        ld      hl,(xhl)
-        cp      hl,0
-        j       ne,drow_have_slot
-        push    xde
-        push    xix
-        push    xiy
-        push    bc
-        cal     _k2ge_cache_load_miss
-        inc     2,xsp
-        pop     xiy
-        pop     xix
+        ld      bc,8
+        ldirw
+        pop     xhl
         pop     xde
-        j       drow_have_slot
-drow_zero_slot:
-        ld      hl,0
-drow_have_slot:
-        ld      wa,hl
-        extz    xwa
-        add     xwa,xwa
-        ld      xbc,_g_k2ge_slot_ref
-        add     xwa,xbc
-        incw    1,(xwa)
-        ld      a,(xiy)
-        add     a,a
-        ld      w,a
-        ld      a,0
+drow_hit:
         ld      bc,qiz
+        ld      wa,bc
+        and     wa,0x3C00
+        srl     1,wa
         and     bc,0xC000
         or      wa,bc
         or      wa,hl
         ld      (xde),wa
 drow_next:
         add     xix,2
-        inc     1,xiy
         add     xde,2
         ld      wa,de
         and     wa,0x3E
@@ -418,10 +297,10 @@ _ngpc_put_metacells:
         ld      a,c
         extz    wa
         extz    xwa
-        ld      xhl,0x8C00
+        ld      xhl,_g_shadow_pal
         add     xhl,xwa
         sll     2,xwa
-        ld      xde,0x8800
+        ld      xde,_g_shadow_oam
         add     xde,xwa
 
         ld      xix,(xsp+14)
@@ -446,7 +325,7 @@ pm_norm_loop:
         add     wa,(xsp+12)
         ld      (xde+3),a
         add     wa,7
-        cp      wa,159
+        cp      wa,127
         j       uge,pm_norm_adv
         ld      wa,(xsp+28)
         ld      (xde),wa
@@ -485,7 +364,7 @@ pm_hf_loop:
         add     wa,(xsp+12)
         ld      (xde+3),a
         add     wa,7
-        cp      wa,159
+        cp      wa,127
         j       uge,pm_hf_adv
         ld      wa,(xsp+28)
         ld      (xde),wa
@@ -521,32 +400,32 @@ _ngpc_put_ring16:
         j       uge,pr_ret
         ld      ix,(xsp+6)              ; IX = rsx
         ld      iy,(xsp+8)              ; IY = rsy
-        ; Coarse cull: rsx <= -16 || rsx >= 160 || rsy <= -16 || rsy >= 152
+        ; Coarse cull: rsx <= -16 || rsx >= 160 || rsy <= -16 || rsy >= 120
         ld      wa,ix
         add     wa,15
         cp      wa,175
         j       uge,pr_ret
         ld      wa,iy
         add     wa,15
-        cp      wa,167
+        cp      wa,135
         j       uge,pr_ret
 
         ; XDE = HW_SPR_DATA + (idx << 2), XHL = HW_SPR_PAL + idx
         ld      a,c
         extz    wa
         extz    xwa
-        ld      xhl,0x8C00
+        ld      xhl,_g_shadow_pal
         add     xhl,xwa
         sll     2,xwa
-        ld      xde,0x8800
+        ld      xde,_g_shadow_oam
         add     xde,xwa
 
-        ; Fast-path: fully on-screen (0 <= rsx <= 144, 0 <= rsy <= 136, idx <= 60)
+        ; Fast-path: fully on-screen (0 <= rsx <= 144, 0 <= rsy <= 104, idx <= 60)
         cp      c,61
         j       uge,pr_clip
         cp      ix,145
         j       uge,pr_clip
-        cp      iy,137
+        cp      iy,105
         j       uge,pr_clip
 
         ; Emit all 4 tiles straight into OAM with zero branch checks!
@@ -597,10 +476,10 @@ _ngpc_put_ring16:
 
 pr_clip:
         ld      b,(xsp+10)              ; B = ring_tlo
-        ; Top row (rsy > -8 && rsy < 152)
+        ; Top row (rsy > -8 && rsy < 120)
         ld      wa,iy
         add     wa,7
-        cp      wa,159
+        cp      wa,127
         j       uge,pr_bot
         ld      wa,ix
         add     wa,7
@@ -642,7 +521,7 @@ pr_tr:
 pr_bot:
         ld      wa,iy
         add     wa,15
-        cp      wa,159
+        cp      wa,127
         j       uge,pr_ret
         ld      wa,ix
         add     wa,7

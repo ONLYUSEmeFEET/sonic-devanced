@@ -22,6 +22,9 @@ typedef void __interrupt Isr(void);
 #define SCREEN_H        152
 #define SCREEN_TW       20
 #define SCREEN_TH       19
+/* Gameplay 160x120 LetterBox hardware window (16 px black bars top & bottom) */
+#define VIEW_WIN_Y      16u
+#define VIEW_WIN_H      120u
 
 /* Watchdog timer: write 0x4E at least every ~100 ms or the CPU resets */
 #define HW_WATCHDOG     (*(volatile u8 *)0x006F)

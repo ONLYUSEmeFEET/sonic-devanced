@@ -27,6 +27,11 @@ extern "C" {
 #define SN_BGM_GAME_OVER     11u
 #define SN_BGM_CPZ_1         12u
 #define SN_BGM_CPZ_2         13u
+#define SN_BGM_TCG_GARDEN    14u
+#define SN_BGM_TCG_MINIGAME  15u
+#define SN_BGM_TCG_GOODBYE   16u
+#define SN_BGM_IMZ_1         17u
+#define SN_BGM_IMZ_2         18u
 
 /* Resident Z80 T6W28 PSG Sound Effects (1..18) */
 #define SN_SFX_NONE          0u

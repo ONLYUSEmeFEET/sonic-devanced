@@ -19,6 +19,7 @@ from PIL import Image
 REPO = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "tools"))
 import extract_nghz_assets as ex
+from k2ge_slot_color import color_fg_slots, pack_fg_meta_word
 
 # Verified Casino Paradise Zone Act 1 offsets (sonicn.app Level 4)
 CPZ1_FG_PAL     = 0x0982E0
@@ -146,7 +147,6 @@ def extract_cpz_act(
         comp_map.append(cid)
 
     fg_meta_tid: List[int] = []
-    fg_meta_pal: List[int] = []
     fg_meta_tuples: List[Tuple[int, int, int, int]] = []
     for mb_id, mf_id in pair_list:
         for cell in range(144):
@@ -164,8 +164,10 @@ def extract_cpz_act(
                         break
             rtid, pal_i, hf, vf = chosen
             fg_meta_tuples.append(chosen)
-            fg_meta_tid.append((rtid & 0x0FFF) | (vf << 14) | (hf << 15))
-            fg_meta_pal.append(pal_i)
+            fg_meta_tid.append(pack_fg_meta_word(rtid, pal_i, hf, vf))
+    rom_to_slot, slots_used = color_fg_slots(
+        fg_meta_tid, comp_map, mw, mh, len(rom_pool.tiles), ex.VRAM_FG_CACHE_SIZE
+    )
 
     # Check peak simultaneous unique FG tiles across entire map on 160x152 viewport (21x20 tiles)
     peak_fg = 0
@@ -273,7 +275,7 @@ extern const SnCollisionMap g_{prefix}_coll_map;
 {extra_pal_h}
 extern const sn_u16 g_{prefix}_rom_fg_tiles[{len(flat_tiles)}];
 extern const sn_u16 g_{prefix}_fg_meta_tid[{len(fg_meta_tid)}];
-extern const sn_u8  g_{prefix}_fg_meta_pal[{len(fg_meta_pal)}];
+extern const sn_u8  g_{prefix}_rom_to_slot[{len(rom_to_slot)}];
 extern const sn_u16 g_{prefix}_comp_map[{len(comp_map)}];
 extern const sn_u16 g_{prefix}_ring_spawn_x[{len(ring_x)}];
 extern const sn_u16 g_{prefix}_ring_spawn_y[{len(ring_y)}];
@@ -285,7 +287,7 @@ extern const sn_u16 g_{prefix}_ring_spawn_y[{len(ring_y)}];
         parts = [f'#include "{prefix}_gfx.h"'] + extra_pal_c + [
             ex.format_c_array_u16(f"g_{prefix}_rom_fg_tiles", flat_tiles),
             ex.format_c_array_u16(f"g_{prefix}_fg_meta_tid", fg_meta_tid),
-            ex.format_c_array_u8(f"g_{prefix}_fg_meta_pal", fg_meta_pal),
+            ex.format_c_array_u8(f"g_{prefix}_rom_to_slot", rom_to_slot),
             ex.format_c_array_u16(f"g_{prefix}_comp_map", comp_map),
             ex.format_c_array_u16(f"g_{prefix}_ring_spawn_x", ring_x),
             ex.format_c_array_u16(f"g_{prefix}_ring_spawn_y", ring_y),

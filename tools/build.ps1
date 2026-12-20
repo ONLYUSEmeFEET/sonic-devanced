@@ -40,4 +40,19 @@ if ($DebugInfo) {
 }
 
 & python @ArgsList
-exit $LASTEXITCODE
+if ($LASTEXITCODE -ne 0) {
+    exit $LASTEXITCODE
+}
+
+$BudgetScript = Join-Path $PSScriptRoot "check_budget.py"
+$MapFile = Join-Path $BuildDir "ngpcraft\sonic_devanced.map"
+if ((Test-Path $BudgetScript) -and (Test-Path $MapFile)) {
+    $BudgetArgs = @($BudgetScript, "--map", $MapFile, "--rom", $OutRom, "--mode", "devanced")
+    $NgdbgFile = Join-Path $BuildDir "sonic_devanced.ngdbg"
+    if (Test-Path $NgdbgFile) {
+        $BudgetArgs += @("--ngdbg", $NgdbgFile)
+    }
+    & python @BudgetArgs
+    exit $LASTEXITCODE
+}
+exit 0

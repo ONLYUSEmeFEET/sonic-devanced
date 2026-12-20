@@ -215,7 +215,6 @@ static sn_s16 height_x_16(SnTerrainCtx *ctx, sn_s16 x, sn_s16 y, sn_u8 flags) {
     SN_CLAMP16(x, m->px_width, cx);
     SN_CLAMP16(y, m->px_height, cy);
     SN_GET_TILE_16(ctx, m, cx, cy, (flags & 1u), tile);
-    if (tile == 0u) return 0;
 
     tile_id = (sn_u16)(tile & SN_TILE_MASK_ID);
     row = (tile & SN_TILE_FLAG_VFLIP) ? (sn_u16)(7u - ((sn_u16)cy & 7u)) : ((sn_u16)cy & 7u);
@@ -242,7 +241,6 @@ static sn_s16 height_y_16(SnTerrainCtx *ctx, sn_s16 y, sn_s16 x, sn_u8 flags) {
     SN_CLAMP16(x, m->px_width, cx);
     SN_CLAMP16(y, m->px_height, cy);
     SN_GET_TILE_16(ctx, m, cx, cy, (flags & 1u), tile);
-    if (tile == 0u) return 0;
 
     tile_id = (sn_u16)(tile & SN_TILE_MASK_ID);
     col = (tile & SN_TILE_FLAG_HFLIP) ? (sn_u16)(7u - ((sn_u16)cx & 7u)) : ((sn_u16)cx & 7u);
@@ -270,10 +268,6 @@ static sn_s16 height_x_rot_16(SnTerrainCtx *ctx, sn_s16 x, sn_s16 y, sn_u8 flags
     SN_CLAMP16(x, m->px_width, cx);
     SN_CLAMP16(y, m->px_height, cy);
     SN_GET_TILE_16(ctx, m, cx, cy, (flags & 1u), tile);
-    if (tile == 0u) {
-        if (out_rot) *out_rot = 0u;
-        return 0;
-    }
 
     tile_id = (sn_u16)(tile & SN_TILE_MASK_ID);
     row = (tile & SN_TILE_FLAG_VFLIP) ? (sn_u16)(7u - ((sn_u16)cy & 7u)) : ((sn_u16)cy & 7u);
@@ -310,10 +304,6 @@ static sn_s16 height_y_rot_16(SnTerrainCtx *ctx, sn_s16 y, sn_s16 x, sn_u8 flags
     SN_CLAMP16(x, m->px_width, cx);
     SN_CLAMP16(y, m->px_height, cy);
     SN_GET_TILE_16(ctx, m, cx, cy, (flags & 1u), tile);
-    if (tile == 0u) {
-        if (out_rot) *out_rot = 0u;
-        return 0;
-    }
 
     tile_id = (sn_u16)(tile & SN_TILE_MASK_ID);
     col = (tile & SN_TILE_FLAG_HFLIP) ? (sn_u16)(7u - ((sn_u16)cx & 7u)) : ((sn_u16)cx & 7u);

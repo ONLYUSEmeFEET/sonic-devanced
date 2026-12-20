@@ -90,8 +90,15 @@ extern "C" {
 #define SN_IA_SWING_ROPE            78u
 #define SN_IA_STEAM_EXHAUST         79u
 #define SN_IA_CRANE_CLAW            80u
+#define SN_IA_MOVING_SPRING         81u
+#define SN_IA_SKATING_STONE         84u
+#define SN_IA_PLAT_85               85u
+#define SN_IA_PLAT_89               89u
 #define SN_IA_FERRIS_WHEEL          91u
+#define SN_IA_AIR_BUBBLES           94u
+#define SN_IA_ICE_BLOCK             95u
 #define SN_IA_SBZ_FORCE_SPIN        96u
+#define SN_IA_UNDERWATER_LAVA_PLAT  98u
 #define SN_IA_SPECIAL_SPRING        102u
 #define SN_IA_LAVA                  105u
 #define SN_IA_TRACK                 106u
@@ -123,10 +130,16 @@ extern "C" {
 #define SN_ENEMY_SLOT               9u
 #define SN_ENEMY_PIERROT            10u
 #define SN_ENEMY_MOLE               15u
+#define SN_ENEMY_YUKIMARU           16u
+#define SN_ENEMY_YUKIMARU_SIDEWAYS  17u
+#define SN_ENEMY_DRISAME            18u
+#define SN_ENEMY_KURAA              19u
+#define SN_ENEMY_PEN                20u
 #define SN_ENEMY_BOSS_1_INTRO       21u
 #define SN_ENEMY_EGG_HAMMER_TANK    22u
 #define SN_ENEMY_EGG_PRESS          23u
 #define SN_ENEMY_EGG_BALL           24u
+#define SN_ENEMY_EGG_SPIDER         25u
 
 /* Fixed-RAM pool limits (compact for 11 KiB NGPC user RAM) */
 #define SN_MAX_ACTIVE_ENEMIES       8u

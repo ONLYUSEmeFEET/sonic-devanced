@@ -22,9 +22,14 @@
 #define PHYS_FRICTION       0x0008  /* exact 0x100BB75C: coasting friction (8/256) */
 #define PHYS_ROLL_FRICTION  0x0004  /* exact 0x100B9AD4: rolling friction (accel >> 1) */
 #define PHYS_GRAVITY        0x002A  /* exact 0x100B9D10: downward air gravity (42/256) */
+#define PHYS_UW_GRAVITY     0x000C  /* exact sa2-main characters.h: PLAYER_GRAVITY_UNDER_WATER (12/256) */
 #define PHYS_HURT_GRAVITY   0x002A  /* exact retail Player_Hurt uses PLAYER_GRAVITY (0x2A) */
 #define PHYS_JUMP_SPEED    -0x04E0  /* exact 0x100BA3A8: jump impulse (-4.875 px/f) */
+#define PHYS_UW_JUMP_SPEED -0x02A0  /* exact sa2-main characters.h: PLAYER_JUMP_HEIGHT_UNDER_WATER (-2.625 px/f) */
 #define PHYS_JUMP_CUT      -0x0300  /* exact 0x100BA9E4: jump cut threshold (-3.0 px/f) */
+#define PHYS_UW_JUMP_CUT   -0x0180  /* exact sa2-main player.c:3993 underwater jump cut (-1.5 px/f) */
+#define PHYS_UW_TOP_SPEED   0x0240  /* exact sa2-main player.c:4344 underwater maxSpeed (2.25 px/f) */
+#define PHYS_UW_ACCEL       0x0004  /* exact sa2-main player.c:4345 underwater acceleration (4/256) */
 #define PHYS_MAX_FALL       0x0800  /* terminal fall velocity */
 #define PHYS_LOOP_MIN_SPD   0x0240  /* min speed to stay adhered to wall/ceiling */
 #define PHYS_OFF_X          6       /* exact 0x100B7240 */
@@ -167,19 +172,37 @@ void sn_player_add_rings(SnPlayerState *p, sn_u16 amount) {
     sn_sfx_play(got_1up ? SN_SFX_1UP : SN_SFX_RING);
 }
 
-void sn_player_add_score(SnPlayerState *p, sn_u16 points) {
-    sn_u32 total = p->score + (sn_u32)points;
-    if (total > 999999u) {
-        total = 999999u;
+/* Source: sa2-main/src/game/sa1/ui/stage_results.c:259-279 (SA1 retail) */
+sn_u32 sn_calc_time_bonus(sn_u16 timer_secs) {
+    if (timer_secs >= 360u) return 0UL;
+    if (timer_secs >= 300u) return 500UL;
+    if (timer_secs >= 240u) return 1000UL;
+    if (timer_secs >= 180u) return 2000UL;
+    if (timer_secs >= 120u) return 3000UL;
+    if (timer_secs >= 90u)  return 4000UL;
+    if (timer_secs >= 60u)  return 5000UL;
+    if (timer_secs >= 50u)  return 10000UL;
+    if (timer_secs >= 30u)  return 50000UL;
+    return 80000UL;
+}
+
+void sn_player_add_score32(SnPlayerState *p, sn_u32 points) {
+    sn_u32 total = p->score + points;
+    if (total > 999999UL) {
+        total = 999999UL;
     }
     p->score = total;
-    while (p->score >= p->next_1up_score && p->next_1up_score > 0u) {
+    while (p->score >= p->next_1up_score && p->next_1up_score > 0UL) {
         if (p->lives < 9u) {
             p->lives++;
         }
-        p->next_1up_score += 50000u;
+        p->next_1up_score += 50000UL;
         sn_sfx_play(SN_SFX_1UP);
     }
+}
+
+void sn_player_add_score(SnPlayerState *p, sn_u16 points) {
+    sn_player_add_score32(p, (sn_u32)points);
 }
 
 int sn_player_is_attacking(const SnPlayerState *p) {
@@ -313,9 +336,11 @@ void sn_player_respawn(SnPlayerState *p, SnTerrainCtx *tctx) {
     p->cam_lock_active = 0u;
 
     /* Retail SA1: always respawn all stage rings upon losing a life */
-    for (i = 0u; i < 40u; ++i) {
+    for (i = 0u; i < 44u; ++i) {
         p->ring_bits[i] = 0u;
     }
+    p->underwater = 0u;
+    p->air_timer  = 0u;
 
     fill_probe_box(p, &box);
     d = sn_player_probe_down_grav(tctx, &box, 0, rot, (sn_s32 *)0);
@@ -360,8 +385,11 @@ void sn_player_init(SnPlayerState *p, SnTerrainCtx *tctx, sn_s16 spawn_x, sn_s16
     p->cam_lock_active = 0u;
     p->cam_lock_x      = 0;
     p->cam_lock_y      = 0;
+    p->water_level     = 0;
+    p->underwater      = 0u;
+    p->air_timer       = 0u;
 
-    for (i = 0u; i < 40u; ++i) {
+    for (i = 0u; i < 44u; ++i) {
         p->ring_bits[i] = 0u;
     }
 
@@ -392,7 +420,7 @@ static void collect_rings(SnPlayerState *p, const sn_u16 *ring_x, const sn_u16 *
         sn_s16 dy;
         sn_u8  mask;
         if (rx > max_x) break;
-        if ((lo >> 3) >= 40u) break;
+        if ((lo >> 3) >= 44u) break;
         mask = (sn_u8)(1u << (lo & 7u));
         if (!(p->ring_bits[lo >> 3] & mask)) {
             ry = (sn_s16)ring_y[lo];
@@ -838,6 +866,44 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
     p->last_pad_held = pad_held;
     p->last_pad_pressed = pad_pressed;
 
+    /* Underwater state & retail SA1 water entry/exit transitions (sa2-main player.c:4328-4415) */
+    {
+        sn_u8 was_uw = p->underwater;
+        sn_u8 now_uw = (sn_u8)(p->water_level > 0 && ((sn_s16)(p->qWorldY >> 8) - 4) >= p->water_level);
+        p->underwater = now_uw;
+        if (!was_uw && now_uw) {
+            p->qSpeedAirX = (sn_s16)(p->qSpeedAirX >> 1);
+            p->qSpeedAirY = (sn_s16)(p->qSpeedAirY >> 2);
+            p->qSpeedGround = (sn_s16)(p->qSpeedGround >> 1);
+        } else if (was_uw && !now_uw) {
+            if (p->qSpeedAirY < 0) {
+                p->qSpeedAirY = clamp_s16((sn_s32)p->qSpeedAirY << 1, -0x0E00, 0);
+            }
+        }
+    }
+    if (p->underwater && !p->act_cleared) {
+        p->air_timer++;
+        if (p->air_timer == 1200u || p->air_timer == 1500u || p->air_timer == 1560u ||
+            p->air_timer == 1620u || p->air_timer == 1680u || p->air_timer == 1740u) {
+            sn_sfx_play(SN_SFX_MENU_MOVE);
+        } else if (p->air_timer >= 1800u) {
+            p->air_timer = 0u;
+            p->in_air = 1u;
+            p->ia_override = 0u;
+            p->hanging = 0u;
+            p->hidden = 0u;
+            p->dead_timer = 90u;
+            p->qSpeedAirX = 0;
+            p->qSpeedAirY = -0x0280;
+            p->qSpeedGround = 0;
+            p->anim_frame = SN_FRAME_DEATH;
+            sn_sfx_play(SN_SFX_HURT_SCATTER);
+            return;
+        }
+    } else {
+        p->air_timer = 0u;
+    }
+
     if (p->invuln_timer > 0u) p->invuln_timer--;
     if (p->invinc_timer > 0u) p->invinc_timer--;
     if (p->speed_timer > 0u)  p->speed_timer--;
@@ -862,8 +928,13 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
     /* Physical NGPC button mapping (default: B=Jump, A=Attack; swappable in Pause) */
     jump_mask = p->control_swap ? SN_IN_A : SN_IN_B;
     atk_mask  = p->control_swap ? SN_IN_B : SN_IN_A;
-    top_spd   = (p->speed_timer > 0u) ? PHYS_SHOES_SPEED : PHYS_TOP_SPEED;
-    accel     = (p->speed_timer > 0u) ? PHYS_SHOES_ACCEL : PHYS_ACCEL;
+    if (p->underwater) {
+        top_spd = (p->speed_timer > 0u) ? 0x03C0 : PHYS_UW_TOP_SPEED;
+        accel   = (p->speed_timer > 0u) ? 0x0012 : PHYS_UW_ACCEL;
+    } else {
+        top_spd = (p->speed_timer > 0u) ? PHYS_SHOES_SPEED : PHYS_TOP_SPEED;
+        accel   = (p->speed_timer > 0u) ? PHYS_SHOES_ACCEL : PHYS_ACCEL;
+    }
 
     if (!p->in_air) {
         /* ---- GROUNDED / 360-DEGREE LOOP PHYSICS ---- */
@@ -1001,16 +1072,17 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
                         p->control_lock = 30u;
                     }
 
-                    /* Jump takeoff along surface normal (B button by default) */
+                    /* Jump takeoff along surface normal (B button by default; retail underwater impulse -0x02A0) */
                     if (!p->in_air && (pad_pressed & jump_mask)) {
+                        sn_s16 jspd = p->underwater ? PHYS_UW_JUMP_SPEED : PHYS_JUMP_SPEED;
                         if (p->rotation == 0u) {
                             p->qSpeedAirX = p->qSpeedGround;
-                            p->qSpeedAirY = PHYS_JUMP_SPEED;
+                            p->qSpeedAirY = jspd;
                         } else {
                             cos_r = SN_COS_24_8(p->rotation);
                             sin_r = SN_SIN_24_8(p->rotation);
-                            p->qSpeedAirX = (sn_s16)(SN_MUL_S16_SHR8(p->qSpeedGround, cos_r) - SN_MUL_S16_SHR8(PHYS_JUMP_SPEED, sin_r));
-                            p->qSpeedAirY = (sn_s16)(SN_MUL_S16_SHR8(p->qSpeedGround, sin_r) + SN_MUL_S16_SHR8(PHYS_JUMP_SPEED, cos_r));
+                            p->qSpeedAirX = (sn_s16)(SN_MUL_S16_SHR8(p->qSpeedGround, cos_r) - SN_MUL_S16_SHR8(jspd, sin_r));
+                            p->qSpeedAirY = (sn_s16)(SN_MUL_S16_SHR8(p->qSpeedGround, sin_r) + SN_MUL_S16_SHR8(jspd, cos_r));
                         }
                         p->in_air = 1u;
                         p->jumping = 1u;
@@ -1086,16 +1158,23 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
             }
 
             /* Variable jump height on release: ONLY on manual jumps, NEVER springs/ramps/bounces */
-            if (p->jumping && !(pad_held & jump_mask) && p->qSpeedAirY < PHYS_JUMP_CUT) {
-                p->qSpeedAirY = PHYS_JUMP_CUT;
+            {
+                sn_s16 jcut = p->underwater ? PHYS_UW_JUMP_CUT : PHYS_JUMP_CUT;
+                if (p->jumping && !(pad_held & jump_mask) && p->qSpeedAirY < jcut) {
+                    p->qSpeedAirY = jcut;
+                }
             }
         }
 
-        p->qSpeedAirY = clamp_s16(
-            (sn_s32)p->qSpeedAirY + (p->hurt_air ? PHYS_HURT_GRAVITY : PHYS_GRAVITY),
-            -0x0E00,
-            PHYS_MAX_FALL
-        );
+        {
+            sn_s16 grav = p->underwater ? PHYS_UW_GRAVITY : (p->hurt_air ? PHYS_HURT_GRAVITY : PHYS_GRAVITY);
+            /* Never clamp upward qSpeedAirY underwater: springs & boosters launch Sonic at full velocity */
+            p->qSpeedAirY = clamp_s16(
+                (sn_s32)p->qSpeedAirY + grav,
+                -0x0E00,
+                p->underwater ? (sn_s16)(PHYS_MAX_FALL >> 1) : PHYS_MAX_FALL
+            );
+        }
         p->qWorldX += (sn_s32)p->qSpeedAirX;
         p->qWorldY += (sn_s32)p->qSpeedAirY;
     }

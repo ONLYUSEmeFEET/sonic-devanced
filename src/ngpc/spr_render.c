@@ -19,7 +19,14 @@ extern sn_u8 ngpc_put_ring16(sn_u16 idx, sn_s16 rsx, sn_s16 rsy, sn_u16 ring_tlo
  *   - Zero divisions in VBlank (cached BCD HUD digits recomputed only on value change)
  */
 
+/* Shadow OAM + palette buffers (written during active display, LDIRW-copied in VBlank) */
+sn_u8         g_shadow_oam[256];
+sn_u8         g_shadow_pal[64];
+
 static sn_u8  s_loaded_sonic_frame;
+static sn_u8  s_pending_sonic_frame;
+static sn_u8  s_pending_obj_ids[16];
+static sn_u8  s_pending_obj_cnt;
 static sn_u16 s_obj_vram_base[NGHZ1_OBJ_SPR_COUNT];
 static sn_u8  s_seen_stamp[NGHZ1_OBJ_SPR_COUNT];
 static sn_u8  s_seen_gen;
@@ -144,6 +151,18 @@ static void upload_hud_font(void) {
     for (r = 0u; r < 8u; ++r) {
         dst[r] = 0x5555u;
     }
+
+    /* Dedicated tile 351 (NGHZ1_SONIC_VRAM_BASE + 31, unused gap before OBJ_VRAM_BASE 352):
+     * shimmering transparent-background water surface wave crest for IMZ water overlay */
+    dst = HW_TILE_DATA + (((u32)NGHZ1_SONIC_VRAM_BASE + 31u) << 3);
+    dst[0] = 0x0000u;
+    dst[1] = 0x3C0Fu; /* bright foam peaks */
+    dst[2] = 0xEAAFu; /* mid-blue + white wave crest */
+    dst[3] = 0x5A5Au; /* translucent cyan ripple */
+    dst[4] = 0x0000u;
+    dst[5] = 0x0000u;
+    dst[6] = 0x0000u;
+    dst[7] = 0x0000u;
 }
 
 static void upload_sonic_frame(sn_u8 frame_idx) {
@@ -183,11 +202,11 @@ static void reset_obj_vram_cache(void) {
         s_obj_vram_base[i] = 0u;
     }
     s_obj_vram_used = 0u;
+    s_pending_obj_cnt = 0u;
 }
 
-static sn_u16 ensure_obj_sprite_loaded(sn_u8 spr_id) {
+static sn_u16 ensure_obj_sprite_queued(sn_u8 spr_id) {
     sn_u16 base;
-    sn_u16 start;
     sn_u8  count;
 
     if (spr_id >= NGHZ1_OBJ_SPR_COUNT) {
@@ -204,15 +223,30 @@ static sn_u16 ensure_obj_sprite_loaded(sn_u8 spr_id) {
     }
 
     base = (sn_u16)(NGHZ1_OBJ_VRAM_BASE + (sn_u16)s_obj_vram_used);
-    start = g_nghz1_obj_frame_start[spr_id];
-    ngpc_copy_words(
-        HW_TILE_DATA + ((u32)base << 3),
-        g_nghz1_obj_tiles + ((u32)start << 3),
-        (sn_u16)((sn_u16)count << 3)
-    );
     s_obj_vram_base[spr_id] = base;
     s_obj_vram_used = (sn_u8)(s_obj_vram_used + count);
+    if (s_pending_obj_cnt < 16u) {
+        s_pending_obj_ids[s_pending_obj_cnt++] = spr_id;
+    }
     return base;
+}
+
+static void commit_pending_obj_tiles(void) {
+    sn_u8 i;
+    for (i = 0u; i < s_pending_obj_cnt; ++i) {
+        sn_u8  spr_id = s_pending_obj_ids[i];
+        sn_u16 base   = s_obj_vram_base[spr_id];
+        sn_u16 start  = g_nghz1_obj_frame_start[spr_id];
+        sn_u8  count  = g_nghz1_obj_frame_count[spr_id];
+        if (base != 0u && count > 0u) {
+            ngpc_copy_words(
+                HW_TILE_DATA + ((u32)base << 3),
+                g_nghz1_obj_tiles + ((u32)start << 3),
+                (sn_u16)((sn_u16)count << 3)
+            );
+        }
+    }
+    s_pending_obj_cnt = 0u;
 }
 
 void spr_render_init(void) {
@@ -223,9 +257,13 @@ void spr_render_init(void) {
     for (i = 0u; i < SPR_MAX; ++i) {
         oam[1] = 0u;
         oam += 4;
+        g_shadow_oam[((u16)i << 2) + 1u] = 0u;
+        g_shadow_pal[i] = 0u;
     }
-    s_prev_spr_count = 0u;
+    s_prev_spr_count = SPR_MAX;
     s_loaded_sonic_frame = 0xFFu;
+    s_pending_sonic_frame = 0u;
+    s_pending_obj_cnt = 0u;
     s_oam_rot = 0u;
     s_seen_gen = 0u;
     for (i = 0u; i < NGHZ1_OBJ_SPR_COUNT; ++i) {
@@ -252,10 +290,10 @@ static sn_u8 draw_one_obj(sn_u8 idx, const SnDrawObj *obj, sn_s16 cam_x, sn_s16 
     sn_s16 oy = obj->y - cam_y;
     sn_u8  fl1 = obj->hflip ? (sn_u8)(SPR_FRONT | SPR_HFLIP | 1u) : (sn_u8)(SPR_FRONT | 1u);
 
-    if (ox < -32 || ox > 192 || oy < -40 || oy > 188 || idx >= SPR_MAX) {
+    if (ox < -32 || ox > 192 || oy < -40 || oy > 156 || idx >= SPR_MAX) {
         return idx;
     }
-    vbase = ensure_obj_sprite_loaded(obj->spr_id);
+    vbase = ensure_obj_sprite_queued(obj->spr_id);
     if (vbase == 0u) {
         return idx;
     }
@@ -277,6 +315,7 @@ void spr_render_hide_all(void) {
     for (i = 0u; i < SPR_MAX; ++i) {
         oam[1] = 0u;
         oam += 4;
+        g_shadow_oam[((u16)i << 2) + 1u] = 0u;
     }
     s_prev_spr_count = 0u;
 }
@@ -287,6 +326,7 @@ void spr_render_hide_gameplay(void) {
     for (i = 10u; i < SPR_MAX; ++i) {
         oam[1] = 0u;
         oam += 4;
+        g_shadow_oam[((u16)i << 2) + 1u] = 0u;
     }
     s_prev_spr_count = 10u;
 }
@@ -365,11 +405,11 @@ void spr_render_title_sonic(sn_s16 sx, sn_s16 sy, sn_u8 frame_idx, sn_u8 anim_ti
     s_prev_spr_count = idx;
 }
 
-void spr_render_frame(const SnPlayerState *p, const SnEntityWorld *world, const SnActDesc *act, sn_u8 anim_tick) {
+void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, const SnActDesc *act, sn_u8 anim_tick) {
     sn_u8  idx = 0u;
     sn_u8  used_cnt;
-    volatile u8 *oam = HW_SPR_DATA;
-    volatile u8 *pal_p = HW_SPR_PAL;
+    sn_u8 *oam = g_shadow_oam;
+    sn_u8 *pal_p = g_shadow_pal;
     sn_s16 cam_x = p->cam_x;
     sn_s16 cam_y = p->cam_y;
     sn_s16 sonic_wx = (sn_s16)(p->qWorldX >> 8);
@@ -398,7 +438,7 @@ void spr_render_frame(const SnPlayerState *p, const SnEntityWorld *world, const 
     sn_s16 max_ry;
 
     s_oam_rot++;
-    upload_sonic_frame(sonic_frame);
+    s_pending_sonic_frame = sonic_frame;
     ring_tlo = (sn_u8)((NGHZ1_RING_VRAM_BASE & 0xFFu) + (((anim_tick >> 3) & 3u) << 2));
 
     /* 1. Compact 10-sprite HUD (direct running OAM pointers, zero divisions) */
@@ -420,8 +460,37 @@ void spr_render_frame(const SnPlayerState *p, const SnEntityWorld *world, const 
     PUT_SPR_HI(oam, pal_p, idx, 138u, 4u,   (sn_u8)(hud_base + s_hud_s10), 3u, hud_fl1);
     PUT_SPR_HI(oam, pal_p, idx, 146u, 4u,   (sn_u8)(hud_base + s_hud_s1),  3u, hud_fl1);
 
-    PUT_SPR_HI(oam, pal_p, idx, 6u,   140u, (sn_u8)(hud_base + 12u),       0u, hud_fl1);
-    PUT_SPR_HI(oam, pal_p, idx, 16u,  140u, (sn_u8)(hud_base + lives_d),   3u, hud_fl1);
+    PUT_SPR_HI(oam, pal_p, idx, 6u,   108u, (sn_u8)(hud_base + 12u),       0u, hud_fl1);
+    PUT_SPR_HI(oam, pal_p, idx, 16u,  108u, (sn_u8)(hud_base + lives_d),   3u, hud_fl1);
+
+    /* 1b. Underwater 5-4-3-2-1 drowning countdown above Sonic's head (last 5 seconds of breath) */
+    if (p->underwater && p->air_timer >= 1500u && !p->dead_timer) {
+        sn_u8 cd = 5u;
+        sn_s16 cdx_s = (sn_s16)(sonic_wx - cam_x - 4);
+        sn_s16 cdy_s = (sn_s16)(sonic_wy - cam_y - 26);
+        if (p->air_timer >= 1740u)      cd = 1u;
+        else if (p->air_timer >= 1680u) cd = 2u;
+        else if (p->air_timer >= 1620u) cd = 3u;
+        else if (p->air_timer >= 1560u) cd = 4u;
+        if ((anim_tick & 8u) == 0u && cdx_s >= 0 && cdx_s < 152 && cdy_s >= 0 && cdy_s < 112) {
+            PUT_SPR_HI(oam, pal_p, idx, (sn_u8)cdx_s, (sn_u8)cdy_s, (sn_u8)(hud_base + cd), 3u, hud_fl1);
+        }
+    }
+
+    /* 1c. Shimmering water-surface wave line across screen when water_level is visible */
+    if (act && act->water_level > 0) {
+        sn_s16 wy = (sn_s16)(act->water_level - cam_y);
+        if (wy >= -4 && wy < 120) {
+            sn_u8 wx_off = (sn_u8)((anim_tick >> 2) & 7u);
+            sn_u8 wy_u = (wy < 2) ? 0u : (sn_u8)(wy - 2);
+            sn_u8 wave_tlo = (sn_u8)((NGHZ1_SONIC_VRAM_BASE + 31u) & 0xFFu);
+            sn_u8 wcol;
+            for (wcol = 0u; wcol < 10u && idx < SPR_MAX; ++wcol) {
+                sn_u8 wx = (sn_u8)((wcol << 4) + wx_off);
+                PUT_SPR_HI(oam, pal_p, idx, wx, wy_u, wave_tlo, 0u, hud_fl1);
+            }
+        }
+    }
 
     if (s_perf_on) {
         PUT_SPR_HI(oam, pal_p, idx, 58u,  4u,  (sn_u8)(hud_base + s_perf_d2), 3u, hud_fl1);
@@ -493,7 +562,7 @@ void spr_render_frame(const SnPlayerState *p, const SnEntityWorld *world, const 
                 sn_s16 px = hf ? (sx_base - 8 - dx) : (sx_base + dx);
                 sn_s16 py = sy_base - 8 - dy;
                 sn_u8  cp = *cpal++;
-                if (px > -8 && px < 160 && py > -8 && py < 152) {
+                if (px > -8 && px < 160 && py > -8 && py < 120) {
                     PUT_SPR_HI(oam, pal_p, idx, px, py, vtile, cp, fl1);
                 }
                 vtile++;
@@ -581,7 +650,7 @@ void spr_render_frame(const SnPlayerState *p, const SnEntityWorld *world, const 
         min_rx = cam_x - 16;
         max_rx = cam_x + 176;
         min_ry = cam_y - 16;
-        max_ry = cam_y + 168;
+        max_ry = cam_y + 136;
         lo = 0u;
         hi = rcnt;
         while (lo < hi) {
@@ -633,10 +702,10 @@ void spr_render_frame(const SnPlayerState *p, const SnEntityWorld *world, const 
         }
     }
 
-    /* Hide only newly unused hardware sprite slots (delta clear) */
+    /* Hide only newly unused shadow OAM slots (delta clear) */
     used_cnt = idx;
     if (idx < s_prev_spr_count) {
-        oam = HW_SPR_DATA + ((u16)idx << 2);
+        oam = g_shadow_oam + ((u16)idx << 2);
         while (idx < s_prev_spr_count) {
             oam[1] = 0u;
             oam += 4;
@@ -644,4 +713,18 @@ void spr_render_frame(const SnPlayerState *p, const SnEntityWorld *world, const 
         }
     }
     s_prev_spr_count = used_cnt;
+}
+
+void spr_render_commit(void) {
+    upload_sonic_frame(s_pending_sonic_frame);
+    if (s_pending_obj_cnt > 0u) {
+        commit_pending_obj_tiles();
+    }
+    ngpc_copy_words(HW_SPR_DATA, g_shadow_oam, 128u);
+    ngpc_copy_words(HW_SPR_PAL, g_shadow_pal, 32u);
+}
+
+void spr_render_frame(const SnPlayerState *p, const SnEntityWorld *world, const SnActDesc *act, sn_u8 anim_tick) {
+    spr_render_prepare(p, world, act, anim_tick);
+    spr_render_commit();
 }

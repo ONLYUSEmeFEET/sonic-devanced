@@ -23,6 +23,8 @@ void sn_bgm_pause(sn_u8 paused) { (void)paused; }
 #include "../hw/ngpc_regs.h"
 #include "../../build/gen_assets/z80_stereo_drv.h"
 #include "../../build/gen_assets/zone1_audio_bank.h"
+#include "../../build/gen_assets/tcg_audio_bank.h"
+#include "../../build/gen_assets/imz_audio_bank.h"
 
 /*
  * Z80 Shared RAM Map (TLCS-900 view 0x7000..0x7FFF <-> Z80 0x0000..0x0FFF):
@@ -37,6 +39,7 @@ void sn_bgm_pause(sn_u8 paused) { (void)paused; }
 #define Z80_SFX_ADDR       ((volatile u8 *)0x7800)
 #define Z80_RING_CH0       ((volatile u8 *)0x7A00)
 #define Z80_BGM_ACTIVE     (*(volatile u8 *)0x7E01)
+#define Z80_CMD_WR         (*(volatile u8 *)0x7E02)
 #define Z80_RING_RD        ((volatile u8 *)0x7E04)
 #define Z80_RING_WR        ((volatile u8 *)0x7E08)
 
@@ -46,10 +49,11 @@ void sn_bgm_pause(sn_u8 paused) { (void)paused; }
 #define Z80_CMD_BGM_RESUME 0x83u
 #define Z80_CMD_MUTE_ALL   0x84u
 
-/* BSS-only TLCS-900 stream cursors (zero .data, ~36 bytes total RAM!) */
+/* BSS-only TLCS-900 stream cursors (zero .data, ~40 bytes total RAM!) */
 static sn_u8  s_audio_ready;
 static sn_u8  s_cur_bgm;
 static sn_u8  s_bgm_streaming;
+static const sn_u8 *s_cur_blob;
 static sn_u8  s_ch_done[4];
 static sn_u16 s_ch_base[4];
 static sn_u16 s_ch_len[4];
@@ -57,17 +61,23 @@ static sn_u16 s_ch_loop[4];
 static sn_u16 s_ch_pos[4];
 
 static void z80_send_cmd(sn_u8 cmd) {
+    sn_u8 prev_wr = Z80_CMD_WR;
+    sn_u16 wait;
     HW_Z80_COMM = cmd;
     HW_Z80_NMI = 1u;
+    /* Wait until Z80 NMI ISR latches HW_Z80_COMM into VAR_CMD_Q */
+    for (wait = 0u; wait < 2000u; ++wait) {
+        if (Z80_CMD_WR != prev_wr) {
+            break;
+        }
+    }
 }
 
 static void bgm_fill_channel(sn_u8 ch, sn_u8 count) {
     volatile u8 *ring_base;
+    const sn_u8 *src;
     sn_u8 wr;
     sn_u8 i;
-    sn_u16 base;
-    sn_u16 len;
-    sn_u16 loop_off;
     sn_u16 pos;
 
     if (s_ch_done[ch]) {
@@ -75,17 +85,15 @@ static void bgm_fill_channel(sn_u8 ch, sn_u8 count) {
     }
 
     ring_base = Z80_RING_CH0 + ((u16)ch << 8);
+    src = s_cur_blob + s_ch_base[ch];
     wr = Z80_RING_WR[ch];
-    base = s_ch_base[ch];
-    len = s_ch_len[ch];
-    loop_off = s_ch_loop[ch];
     pos = s_ch_pos[ch];
 
     for (i = 0u; i < count; ++i) {
         sn_u8 b;
-        if (pos >= len) {
-            if (loop_off != 0xFFFFu && loop_off < len) {
-                pos = loop_off;
+        if (pos >= s_ch_len[ch]) {
+            if (s_ch_loop[ch] != 0xFFFFu && s_ch_loop[ch] < s_ch_len[ch]) {
+                pos = s_ch_loop[ch];
             } else {
                 ring_base[wr] = 0x00u; /* OP_END for one-shot tracks */
                 wr = (sn_u8)(wr + 1u);
@@ -93,12 +101,12 @@ static void bgm_fill_channel(sn_u8 ch, sn_u8 count) {
                 break;
             }
         }
-        b = g_z1_bgm_blob[(u16)(base + pos)];
+        b = src[pos];
         pos++;
         /* Never send trailing OP_END on looping channels; wrap immediately at loop_off */
-        if (b == 0x00u && loop_off != 0xFFFFu && pos >= len) {
-            pos = loop_off;
-            b = g_z1_bgm_blob[(u16)(base + pos)];
+        if (b == 0x00u && s_ch_loop[ch] != 0xFFFFu && pos >= s_ch_len[ch]) {
+            pos = s_ch_loop[ch];
+            b = src[pos];
             pos++;
         }
         ring_base[wr] = b;
@@ -115,6 +123,7 @@ void sn_sfx_init(void) {
     s_audio_ready = 0u;
     s_cur_bgm = SN_BGM_NONE;
     s_bgm_streaming = 0u;
+    s_cur_blob = g_z1_bgm_blob;
     for (i = 0u; i < 4u; ++i) {
         s_ch_done[i] = 1u;
         s_ch_base[i] = 0u;
@@ -165,9 +174,12 @@ void sn_bgm_stop(void) {
     s_bgm_streaming = 0u;
     s_cur_bgm = SN_BGM_NONE;
     z80_send_cmd(Z80_CMD_BGM_STOP);
-    for (wait = 0u; wait < 2000u; ++wait) {
+    for (wait = 0u; wait < 24000u; ++wait) {
         if (Z80_BGM_ACTIVE == 0u) {
             break;
+        }
+        if ((wait & 0x00FFu) == 0u) {
+            HW_WATCHDOG = WATCHDOG_CLEAR;
         }
     }
 }
@@ -180,22 +192,37 @@ void sn_bgm_play(sn_u8 bgm_id) {
     if (!s_audio_ready) {
         return;
     }
-    if (bgm_id == SN_BGM_NONE || bgm_id > SN_BGM_COUNT) {
+    if (bgm_id == SN_BGM_NONE || bgm_id > (sn_u8)(SN_BGM_COUNT + SN_TCG_BGM_COUNT + SN_IMZ_BGM_COUNT)) {
         sn_bgm_stop();
         return;
     }
+    if (bgm_id == s_cur_bgm && s_bgm_streaming) {
+        return;
+    }
 
-    /* Stop any running BGM cleanly so Z80 stops reading 0x7A00..0x7DFF */
+    /* Stop any running BGM cleanly and wait for Z80 ack so PSG silences before ring refill */
     s_bgm_streaming = 0u;
     z80_send_cmd(Z80_CMD_BGM_STOP);
-    for (wait = 0u; wait < 2000u; ++wait) {
+    for (wait = 0u; wait < 24000u; ++wait) {
         if (Z80_BGM_ACTIVE == 0u) {
             break;
+        }
+        if ((wait & 0x00FFu) == 0u) {
+            HW_WATCHDOG = WATCHDOG_CLEAR;
         }
     }
 
     /* Load ROM cursors and pre-fill 192 bytes into each 256-byte page ring */
-    song = &g_z1_bgm_songs[(sn_u8)(bgm_id - 1u)];
+    if (bgm_id <= SN_BGM_COUNT) {
+        s_cur_blob = g_z1_bgm_blob;
+        song = &g_z1_bgm_songs[(sn_u8)(bgm_id - 1u)];
+    } else if (bgm_id <= (sn_u8)(SN_BGM_COUNT + SN_TCG_BGM_COUNT)) {
+        s_cur_blob = g_tcg_bgm_blob;
+        song = &g_tcg_bgm_songs[(sn_u8)(bgm_id - SN_BGM_COUNT - 1u)];
+    } else {
+        s_cur_blob = g_imz_bgm_blob;
+        song = &g_imz_bgm_songs[(sn_u8)(bgm_id - SN_BGM_COUNT - SN_TCG_BGM_COUNT - 1u)];
+    }
     for (ch = 0u; ch < 4u; ++ch) {
         s_ch_base[ch] = song->ch[ch].off;
         s_ch_len[ch]  = song->ch[ch].len;

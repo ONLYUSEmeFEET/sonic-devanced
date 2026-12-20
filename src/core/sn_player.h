@@ -76,15 +76,15 @@ extern "C" {
 #define SN_ATK_AIRDASH      4u
 #define SN_ATK_ROLL         5u
 
-/* Lookahead camera targets on native 160x152 NGPC display:
+/* Lookahead camera targets on 160x120 LetterBox NGPC gameplay viewport:
  *   Facing right -> Sonic at X = 52 (108 px forward visibility)
  *   Facing left  -> Sonic at X = 108 (108 px leftward visibility)
- *   Vertical anchor = 86 (retail DISPLAY_HEIGHT/2 + 10 = 76 + 10, 66 px below Sonic) */
+ *   Vertical anchor = 70 (VIEW_H/2 + 10 = 60 + 10, 50 px below Sonic) */
 #define SN_VIEW_W            160
-#define SN_VIEW_H            152
+#define SN_VIEW_H            120
 #define SN_CAM_ANCHOR_RIGHT  52
 #define SN_CAM_ANCHOR_LEFT   108
-#define SN_CAM_ANCHOR_Y      86
+#define SN_CAM_ANCHOR_Y      70
 
 typedef struct SnPlayerState {
     sn_s32 qWorldX;         /* Q24.8 world X */
@@ -163,13 +163,18 @@ typedef struct SnPlayerState {
     /* Ring collection state */
     sn_u16 ring_count;
     sn_u16 next_1up_rings;  /* 100, 200, ... */
-    sn_u8  ring_bits[40];   /* 1 bit per canonical ring (up to 320 rings) */
+    sn_u8  ring_bits[44];   /* 1 bit per canonical ring (up to 352 rings) */
+    sn_s16 water_level;     /* 0 = no water, else world Y of water surface (IMZ1=1546, IMZ2=1664) */
+    sn_u8  underwater;      /* 1 while Sonic center is below water_level */
+    sn_u16 air_timer;       /* underwater breath frames (0..1800 = 30s; resets on surface or air bubble) */
 } SnPlayerState;
 
 void sn_player_init(SnPlayerState *p, SnTerrainCtx *tctx, sn_s16 spawn_x, sn_s16 spawn_y);
 void sn_player_respawn(SnPlayerState *p, SnTerrainCtx *tctx);
 void sn_player_add_rings(SnPlayerState *p, sn_u16 amount);
 void sn_player_add_score(SnPlayerState *p, sn_u16 points);
+void sn_player_add_score32(SnPlayerState *p, sn_u32 points);
+sn_u32 sn_calc_time_bonus(sn_u16 timer_secs);
 int  sn_player_is_attacking(const SnPlayerState *p);
 sn_u8 sn_player_apply_damage(SnPlayerState *p, sn_s16 hazard_x);
 

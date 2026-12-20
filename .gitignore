@@ -20,12 +20,24 @@
 *.rom
 *.iso
 *.sav
+*.srm
+*.sps
+*.xps
+*.vms
+*.vmi
+*.dci
+*.gci
+*.cht
+*.lrtl
 *.fla
 *.nvram
 *.state
 *.st[0-9]
 roms/
 dumps/
+savs/
+cheats/
+console-bios/
 reference/*
 !reference/.gitkeep
 !reference/README.md
@@ -86,3 +98,6 @@ desktop.ini
 .idea/
 *.swp
 *.swo
+
+# --- Third-party GBA decomp reference copies (sa2-main), keep local ---
+tests/reference/ref_*.c
