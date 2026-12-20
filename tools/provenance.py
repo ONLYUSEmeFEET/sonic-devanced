@@ -49,6 +49,7 @@ TRACKED_GENERATED_FILES: Tuple[str, ...] = (
     "src/core/sn_math.c",
     "src/core/sn_player_tables.h",
     "src/core/sn_entity_tables.h",
+    "src/core/sn_time_bonus_table.h",
 )
 
 PROVENANCE_BEGIN = "/* === PROVENANCE_BEGIN ==="

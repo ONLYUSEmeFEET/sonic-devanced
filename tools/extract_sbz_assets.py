@@ -9,6 +9,7 @@ Verified retail etcdata.bin offsets (from canonical sonicn.app v1.0.14):
 """
 from __future__ import annotations
 
+import json
 import pathlib
 import struct
 import sys
@@ -330,7 +331,8 @@ extern const sn_u16 g_{prefix}_ring_spawn_y[{len(ring_y)}];
     gfx_c.write_text("\n\n".join(parts) + "\n", encoding="utf-8", newline="\n")
     provenance.stamp(gfx_c, gfx_sources, generator="tools/extract_sbz_assets.py")
 
-    # Emit entities.{h,c}
+    # Emit entities.{h,c} (DV-001: remove SA1 special-stage entry objects)
+    ias, removed_ias, ent_notes = ex.filter_dv001_interactables(ias)
     ia_x = [e[0] for e in ias]
     ia_y = [e[1] for e in ias]
     ia_t = [e[2][0] for e in ias]
@@ -384,7 +386,7 @@ extern const sn_u8  g_{prefix}_enemy_d3[{len(en_d3)}];
 
 #endif /* {upper}_ENTITIES_H */
 """, encoding="utf-8", newline="\n")
-    provenance.stamp(ent_h, coll_sources, generator="tools/extract_sbz_assets.py")
+    provenance.stamp(ent_h, coll_sources, generator="tools/extract_sbz_assets.py", notes=ent_notes)
 
     ent_c.write_text("\n\n".join([
         f'#include "{prefix}_entities.h"',
@@ -406,17 +408,18 @@ extern const sn_u8  g_{prefix}_enemy_d3[{len(en_d3)}];
         ex.format_c_array_u8(f"g_{prefix}_enemy_d2", en_d2),
         ex.format_c_array_u8(f"g_{prefix}_enemy_d3", en_d3),
     ]) + "\n", encoding="utf-8", newline="\n")
-    provenance.stamp(ent_c, coll_sources, generator="tools/extract_sbz_assets.py")
+    provenance.stamp(ent_c, coll_sources, generator="tools/extract_sbz_assets.py", notes=ent_notes)
 
     print(
         f"[sbz] {upper}: ROM FG={len(rom_pool.tiles)} tiles ({len(pair_list)} comp meta), "
         f"peak screen FG={peak_fg}/{ex.VRAM_FG_CACHE_SIZE} | "
-        f"rings={len(rings)}, ias={len(ias)}, items={len(items)}, enemies={len(enemies)}"
+        f"rings={len(rings)}, ias={len(ias)} (removed {len(removed_ias)}), items={len(items)}, enemies={len(enemies)}"
     )
     return {
         "rom_tiles": rom_pool.tiles,
         "fg_meta_tuples": fg_meta_tuples,
         "comp_map": comp_map,
+        "removed_ias": removed_ias,
         "mw": mw,
         "mh": mh,
         "px_w": px_w,
@@ -515,6 +518,16 @@ def main() -> int:
         SBZ2_ENEMIES, SBZ2_ITEMS, SBZ2_IAS, SBZ2_RINGS,
         SBZ2_MAP_W_META, SBZ2_MAP_H_META, out_gen,
     )
+
+    manifest = {
+        "zone": "sbz",
+        "sources": {"sonicn.app": sha_app, "etcdata.bin": sha_etc},
+        "dv001_removed_interactables": {
+            "sbz_act1": sbz1["removed_ias"],
+            "sbz_act2": sbz2["removed_ias"],
+        },
+    }
+    (out_gen / "sbz_manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n")
 
     render_sbz_preview(out_prev / "sbz1_spawn_3x.png", sbz1, sbz_scr1_pals, bg_backdrop_k2ge, 56, 36)
     render_sbz_preview(out_prev / "sbz2_spawn_3x.png", sbz2, sbz_scr1_pals, bg_backdrop_k2ge, 56, 1520)

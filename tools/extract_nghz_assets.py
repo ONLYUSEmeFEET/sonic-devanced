@@ -829,6 +829,33 @@ def render_k2ge_preview(
     return len(active_fg_tids)
 
 
+# DV-001: SA1 special-stage entry interactable IDs removed from NGPC layouts.
+# Verified in sa2-main/include/constants/sa1/interactables.h and special_spring.c:
+# IA__SPECIAL_SPRING = 102 is the sole special-stage entry interactable in SA1.
+DV001_REMOVED_IA_IDS = (102,)
+
+
+def filter_dv001_interactables(ias):
+    """Filter out SA1 special-stage entry objects (DV-001).
+
+    Returns (kept_ias, removed_records, provenance_notes).
+    """
+    kept = []
+    removed = []
+    for e in ias:
+        ia_id = int(e[2][0])
+        if ia_id in DV001_REMOVED_IA_IDS:
+            removed.append({"ia_id": ia_id, "x": int(e[0]), "y": int(e[1])})
+        else:
+            kept.append(e)
+    if removed:
+        pos_list = ", ".join(f"IA {r['ia_id']} @ ({r['x']},{r['y']})" for r in removed)
+        notes = [f"DV-001 removed special-stage entry objects ({len(removed)}): {pos_list}"]
+    else:
+        notes = ["DV-001 removed special-stage entry objects (0): none in act"]
+    return kept, removed, notes
+
+
 def format_c_array_u8(name: str, data: Sequence[int], per_line: int = 16) -> str:
     lines = [f"const sn_u8 {name}[{len(data)}] = {{"]
     for i in range(0, len(data), per_line):
@@ -897,6 +924,7 @@ def main() -> int:
     assert len(act1_ias) == 115, f"Expected 115 NGHZ Act 1 interactables, got {len(act1_ias)}"
     assert len(act1_items) == 13, f"Expected 13 NGHZ Act 1 itemboxes, got {len(act1_items)}"
     assert len(act1_enems) == 27, f"Expected 27 NGHZ Act 1 enemies, got {len(act1_enems)}"
+    act1_ias, act1_removed_ias, act1_ent_notes = filter_dv001_interactables(act1_ias)
 
     # Parse all 291 exact NGHZ Act 1 ring positions sorted by world X
     _rw0, ring_rw, ring_rh = struct.unpack_from("<III", rings_raw, 0)
@@ -1031,6 +1059,7 @@ def main() -> int:
     assert len(act2_ias) == 172, f"Expected 172 NGHZ Act 2 interactables, got {len(act2_ias)}"
     assert len(act2_items) == 15, f"Expected 15 NGHZ Act 2 itemboxes, got {len(act2_items)}"
     assert len(act2_enems) == 25, f"Expected 25 NGHZ Act 2 enemies, got {len(act2_enems)}"
+    act2_ias, act2_removed_ias, act2_ent_notes = filter_dv001_interactables(act2_ias)
     assert len(a2_ring_coords) == 305, f"Expected 305 NGHZ Act 2 rings, got {len(a2_ring_coords)}"
     assert len(a2_coll_hmap) == FG_STATIC_TILES * 8
     assert len(a2_coll_rot) == FG_STATIC_TILES
@@ -2242,6 +2271,10 @@ extern const sn_u8  g_nghz2_enemy_d3[{len(a2_en_d3_u8)}];
             "spr_hash16": nghz_spr_meta["palette_hash16"],
             "backdrop_k2ge": f"0x{bg_backdrop_k2ge:04X}",
         },
+        "dv001_removed_interactables": {
+            "nghz_act1": act1_removed_ias,
+            "nghz_act2": act2_removed_ias,
+        },
         "sonic_frames": [
             {
                 "name": fr["name"],
@@ -2281,21 +2314,21 @@ extern const sn_u8  g_nghz2_enemy_d3[{len(a2_en_d3_u8)}];
     coll_srcs = [(etc_path, sha_etc), (app_path, sha_app)]
     gfx_srcs = [(etc_path, sha_etc), (chr4_path, sha_chr4), (app_path, sha_app), kpal.DEFAULT_OVERRIDES_PATH]
     ent_srcs = [(etc_path, sha_etc), (chr4_path, sha_chr4), (app_path, sha_app), kpal.DEFAULT_OVERRIDES_PATH]
-    for fn, srcs in [
-        ("nghz_act1_coll.h", coll_srcs),
-        ("nghz_act1_coll.c", coll_srcs),
-        ("nghz_act2_coll.h", coll_srcs),
-        ("nghz_act2_coll.c", coll_srcs),
-        ("nghz_act1_gfx.h", gfx_srcs),
-        ("nghz_act1_gfx.c", gfx_srcs),
-        ("nghz_act2_gfx.h", gfx_srcs),
-        ("nghz_act2_gfx.c", gfx_srcs),
-        ("nghz_act1_entities.h", ent_srcs),
-        ("nghz_act1_entities.c", ent_srcs),
-        ("nghz_act2_entities.h", ent_srcs),
-        ("nghz_act2_entities.c", ent_srcs),
+    for fn, srcs, notes in [
+        ("nghz_act1_coll.h", coll_srcs, None),
+        ("nghz_act1_coll.c", coll_srcs, None),
+        ("nghz_act2_coll.h", coll_srcs, None),
+        ("nghz_act2_coll.c", coll_srcs, None),
+        ("nghz_act1_gfx.h", gfx_srcs, None),
+        ("nghz_act1_gfx.c", gfx_srcs, None),
+        ("nghz_act2_gfx.h", gfx_srcs, None),
+        ("nghz_act2_gfx.c", gfx_srcs, None),
+        ("nghz_act1_entities.h", ent_srcs, act1_ent_notes),
+        ("nghz_act1_entities.c", ent_srcs, act1_ent_notes),
+        ("nghz_act2_entities.h", ent_srcs, act2_ent_notes),
+        ("nghz_act2_entities.c", ent_srcs, act2_ent_notes),
     ]:
-        provenance.stamp(out_gen / fn, srcs, generator="tools/extract_nghz_assets.py")
+        provenance.stamp(out_gen / fn, srcs, generator="tools/extract_nghz_assets.py", notes=notes)
 
     # Preview Sonic with extended lookahead framing (X = 48 on 160x152 screen -> 112px forward visibility!)
     y_spawn = find_surface_y(112, 280)

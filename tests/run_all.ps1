@@ -87,6 +87,8 @@ $CoreSources = @(
     "src/core/sn_boss_z3.c",
     "src/core/sn_boss_z4.c",
     "src/ngpc/sn_save_v2.c",
+    "src/ngpc/sn_menu_flow.c",
+    "src/ngpc/sn_scenes.c",
     "build/gen_assets/nghz_act1_coll.c",
     "build/gen_assets/nghz_act1_gfx.c",
     "build/gen_assets/nghz_act1_entities.c",

@@ -1,5 +1,6 @@
 #include "sn_player.h"
 #include "sn_player_tables.h"
+#include "sn_time_bonus_table.h"
 #include "sn_math.h"
 #include "../audio/sn_sfx.h"
 
@@ -140,18 +141,47 @@ void sn_player_add_rings(SnPlayerState *p, sn_u16 amount) {
     sn_sfx_play(got_1up ? SN_SFX_1UP : SN_SFX_RING);
 }
 
-/* Source: sa2-main/src/game/sa1/ui/stage_results.c:259-279 (SA1 retail) */
+/* Extracted from SA1 Europe ROM CreateStageResults (src/core/sn_time_bonus_table.h) */
 sn_u32 sn_calc_time_bonus(sn_u16 timer_secs) {
-    if (timer_secs >= 360u) return 0UL;
-    if (timer_secs >= 300u) return 500UL;
-    if (timer_secs >= 240u) return 1000UL;
-    if (timer_secs >= 180u) return 2000UL;
-    if (timer_secs >= 120u) return 3000UL;
-    if (timer_secs >= 90u)  return 4000UL;
-    if (timer_secs >= 60u)  return 5000UL;
-    if (timer_secs >= 50u)  return 10000UL;
-    if (timer_secs >= 30u)  return 50000UL;
-    return 80000UL;
+    sn_u8 i;
+    for (i = 0u; i < SN_TIME_BONUS_TIER_COUNT; ++i) {
+        if (timer_secs >= k_sn_time_bonus_min_secs[i]) {
+            return k_sn_time_bonus_points[i];
+        }
+    }
+    return SN_TIME_BONUS_DEFAULT;
+}
+
+/* DV-001: Ring-check Chaos Emerald award at a non-boss act goal post.
+ * Rules: non-boss act only, rings >= SN_EMERALD_RING_REQ, max one emerald per
+ * act (tracked in act_emeralds_mask), awarded sequentially in bits 0..6. */
+sn_u8 sn_player_try_award_act_emerald(SnPlayerState *p, sn_u8 act_index, sn_u8 has_boss) {
+    sn_u16 act_bit;
+    sn_u8  i;
+
+    if (has_boss != 0u) {
+        return 0u;
+    }
+    if (p->ring_count < SN_EMERALD_RING_REQ) {
+        return 0u;
+    }
+    if (act_index >= 16u) {
+        return 0u;
+    }
+    act_bit = (sn_u16)(1u << act_index);
+    if ((p->act_emeralds_mask & act_bit) != 0u) {
+        return 0u;
+    }
+    for (i = 0u; i < 7u; ++i) {
+        sn_u8 em_bit = (sn_u8)(1u << i);
+        if ((p->emeralds_mask & em_bit) == 0u) {
+            p->emeralds_mask = (sn_u8)((p->emeralds_mask | em_bit) & SN_EMERALD_ALL_MASK);
+            p->act_emeralds_mask = (sn_u16)(p->act_emeralds_mask | act_bit);
+            p->emerald_awarded = 1u;
+            return 1u;
+        }
+    }
+    return 0u;
 }
 
 void sn_player_add_score32(SnPlayerState *p, sn_u32 points) {
@@ -335,12 +365,14 @@ void sn_player_respawn(SnPlayerState *p, SnTerrainCtx *tctx) {
 }
 
 void sn_player_init(SnPlayerState *p, SnTerrainCtx *tctx, sn_s16 spawn_x, sn_s16 spawn_y) {
-    sn_u8 i;
-    sn_u8 keep_swap = p->control_swap;
-    sn_u8 keep_emeralds = p->emeralds_mask;
+    sn_u8  i;
+    sn_u8  keep_swap = p->control_swap;
+    sn_u8  keep_emeralds = (sn_u8)(p->emeralds_mask & SN_EMERALD_ALL_MASK);
+    sn_u16 keep_act_emeralds = p->act_emeralds_mask;
 
-    p->control_swap    = keep_swap;
-    p->emeralds_mask   = keep_emeralds;
+    p->control_swap      = keep_swap;
+    p->emeralds_mask     = keep_emeralds;
+    p->act_emeralds_mask = keep_act_emeralds;
     p->lives           = 3u;
     p->game_over       = 0u;
     p->time_over       = 0u;

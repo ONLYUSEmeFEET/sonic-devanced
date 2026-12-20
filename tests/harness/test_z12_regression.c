@@ -27,6 +27,7 @@ static void init_act(sn_u8 act_id, const SnActDesc **out_act, SnTerrainCtx *tctx
     tctx->map = (*out_act)->coll_map;
     p->control_swap = 0u;
     p->emeralds_mask = 0u;
+    p->act_emeralds_mask = 0u;
     sn_player_init(p, tctx, (*out_act)->spawn_x, (*out_act)->spawn_y);
     sn_entities_init(w, *out_act);
 }

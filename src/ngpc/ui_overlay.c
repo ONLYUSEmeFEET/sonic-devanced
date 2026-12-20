@@ -232,71 +232,114 @@ void ui_overlay_draw_splash(sn_u8 blink_on) {
 }
 #endif
 
-void ui_overlay_draw_title(sn_u8 cursor, sn_u8 zone_id, sn_u8 control_swap, sn_u8 emeralds_mask) {
+void ui_overlay_draw_menu(const SnMenuFlow *menu, sn_u8 emeralds_mask, sn_u8 blink_on) {
     sn_u8 ec = count_emeralds(emeralds_mask);
+
     load_ext_font();
     clear_scr2_keep_font();
     HW_SCR_PRIO = 0x80u;
 
+    if (menu->screen == (sn_u8)SN_MENU_TITLE) {
+        draw_box(1u, 1u, 18u, 3u, 1u);
+        draw_text_pal(3u, 2u, "SONIC DEVANCED", 1u);
+
+        draw_box(1u, 11u, 18u, 6u, 0u);
+        if (blink_on) {
+            draw_text_pal(4u, 12u, "PRESS START", 1u);
+        }
+        draw_text_pal(4u, 15u, "EMERALDS:", 2u);
+        draw_u16(14u, 15u, (sn_u16)ec, 2u);
+        draw_text_pal(15u, 15u, "-7", 2u);
+    } else if (menu->screen == (sn_u8)SN_MENU_MAIN) {
+        draw_box(1u, 1u, 18u, 3u, 1u);
+        draw_text_pal(5u, 2u, "MAIN MENU", 1u);
+
 #if SN_DEBUG_BUILD
-    /* Top title banner over active Zone backdrop (debug build shows zone select) */
-    draw_box(1u, 1u, 18u, 4u, 1u);
-    draw_text_pal(3u, 2u, "SONIC DEVANCED", 1u);
-    if (zone_id == 0u) {
-        draw_text_pal(3u, 3u, "Z1 GREEN HILL", 0u);
-    } else if (zone_id == 1u) {
-        draw_text_pal(3u, 3u, "Z2 SECRET BASE", 0u);
-    } else if (zone_id == 2u) {
-        draw_text_pal(2u, 3u, "Z3 CASINO PRDS", 0u);
-    } else {
-        draw_text_pal(2u, 3u, "Z4 ICE MOUNTN", 0u);
-    }
-
-    draw_box(1u, 9u, 18u, 9u, 0u);
-    if (zone_id == 0u) {
-        draw_text_pal(2u, 10u, (cursor == 0u) ? "> ZONE: Z1 NGHZ" : "  ZONE: Z1 NGHZ", 2u);
-    } else if (zone_id == 1u) {
-        draw_text_pal(2u, 10u, (cursor == 0u) ? "> ZONE: Z2 SBZ" : "  ZONE: Z2 SBZ", 2u);
-    } else if (zone_id == 2u) {
-        draw_text_pal(2u, 10u, (cursor == 0u) ? "> ZONE: Z3 CPZ" : "  ZONE: Z3 CPZ", 2u);
-    } else {
-        draw_text_pal(2u, 10u, (cursor == 0u) ? "> ZONE: Z4 IMZ" : "  ZONE: Z4 IMZ", 2u);
-    }
-    draw_text(2u, 11u, (cursor == 1u) ? "> PLAY ACT 1" : "  PLAY ACT 1");
-    draw_text(2u, 12u, (cursor == 2u) ? "> PLAY ACT 2" : "  PLAY ACT 2");
-    if (zone_id == 0u) {
-        draw_text(2u, 13u, (cursor == 3u) ? "> BOSS: HAMMER" : "  BOSS: HAMMER");
-    } else if (zone_id == 1u) {
-        draw_text(2u, 13u, (cursor == 3u) ? "> BOSS: PRESS" : "  BOSS: PRESS");
-    } else if (zone_id == 2u) {
-        draw_text(2u, 13u, (cursor == 3u) ? "> BOSS: BALL" : "  BOSS: BALL");
-    } else {
-        draw_text(2u, 13u, (cursor == 3u) ? "> BOSS: SPIDER" : "  BOSS: SPIDER");
-    }
-    if (control_swap) {
-        draw_text(2u, 14u, (cursor == 4u) ? "> CTRL A-JMP" : "  CTRL A-JMP");
-    } else {
-        draw_text(2u, 14u, (cursor == 4u) ? "> CTRL B-JMP" : "  CTRL B-JMP");
-    }
-    draw_text_pal(4u, 17u, "EMERALDS:", 2u);
-    draw_u16(14u, 17u, (sn_u16)ec, 2u);
-    draw_text_pal(15u, 17u, "-7", 2u);
+        draw_box(1u, 10u, 18u, 8u, 0u);
+        draw_text(3u, 11u, (menu->main_cursor == SN_MAIN_ITEM_START) ? "> START" : "  START");
+        draw_text(3u, 12u, (menu->main_cursor == SN_MAIN_ITEM_OPTIONS) ? "> OPTIONS" : "  OPTIONS");
+        draw_text_pal(3u, 13u, (menu->main_cursor == SN_MAIN_ITEM_DEBUG) ? "> DEBUG SELECT" : "  DEBUG SELECT", 2u);
+        draw_text_pal(4u, 16u, "EMERALDS:", 2u);
+        draw_u16(14u, 16u, (sn_u16)ec, 2u);
+        draw_text_pal(15u, 16u, "-7", 2u);
 #else
-    (void)zone_id;
-    draw_box(1u, 1u, 18u, 3u, 1u);
-    draw_text_pal(3u, 2u, "SONIC DEVANCED", 1u);
-
-    draw_box(1u, 10u, 18u, 7u, 0u);
-    draw_text(2u, 11u, (cursor == 0u) ? "> PLAY GAME" : "  PLAY GAME");
-    if (control_swap) {
-        draw_text(2u, 13u, (cursor == 1u) ? "> CTRL A-JMP" : "  CTRL A-JMP");
-    } else {
-        draw_text(2u, 13u, (cursor == 1u) ? "> CTRL B-JMP" : "  CTRL B-JMP");
-    }
-    draw_text_pal(4u, 15u, "EMERALDS:", 2u);
-    draw_u16(14u, 15u, (sn_u16)ec, 2u);
-    draw_text_pal(15u, 15u, "-7", 2u);
+        draw_box(1u, 10u, 18u, 7u, 0u);
+        draw_text(4u, 11u, (menu->main_cursor == SN_MAIN_ITEM_START) ? "> START" : "  START");
+        draw_text(4u, 13u, (menu->main_cursor == SN_MAIN_ITEM_OPTIONS) ? "> OPTIONS" : "  OPTIONS");
+        draw_text_pal(4u, 15u, "EMERALDS:", 2u);
+        draw_u16(14u, 15u, (sn_u16)ec, 2u);
+        draw_text_pal(15u, 15u, "-7", 2u);
 #endif
+    } else if (menu->screen == (sn_u8)SN_MENU_CHAR_SELECT) {
+        /* DV-005: Sonic selectable; Tails, Knuckles, and Amy shown locked */
+        draw_box(1u, 1u, 18u, 3u, 1u);
+        draw_text_pal(2u, 2u, "PLAYER SELECT", 1u);
+
+        draw_box(1u, 9u, 18u, 9u, 0u);
+        draw_text_pal(2u, 10u, (menu->char_cursor == (sn_u8)SN_CHAR_SONIC) ? "> SONIC" : "  SONIC", 1u);
+        draw_text(2u, 11u, (menu->char_cursor == (sn_u8)SN_CHAR_TAILS) ? "> TAILS    LOCK" : "  TAILS    LOCK");
+        draw_text(2u, 12u, (menu->char_cursor == (sn_u8)SN_CHAR_KNUCKLES) ? "> KNUCKLES LOCK" : "  KNUCKLES LOCK");
+        draw_text(2u, 13u, (menu->char_cursor == (sn_u8)SN_CHAR_AMY) ? "> AMY      LOCK" : "  AMY      LOCK");
+        if (menu->locked_flash_timer > 0u) {
+            draw_text_pal(3u, 15u, "SLOT LOCKED", 2u);
+        } else {
+            draw_text_pal(2u, 15u, "B:PLAY  A:BACK", 2u);
+        }
+    } else if (menu->screen == (sn_u8)SN_MENU_OPTIONS) {
+        draw_box(1u, 1u, 18u, 3u, 1u);
+        draw_text_pal(6u, 2u, "OPTIONS", 1u);
+
+        draw_box(1u, 10u, 18u, 7u, 0u);
+        if (menu->control_swap) {
+            draw_text(2u, 11u, (menu->opt_cursor == SN_OPT_ITEM_CONTROLS) ? "> CTRL: A-JMP" : "  CTRL: A-JMP");
+        } else {
+            draw_text(2u, 11u, (menu->opt_cursor == SN_OPT_ITEM_CONTROLS) ? "> CTRL: B-JMP" : "  CTRL: B-JMP");
+        }
+        if (menu->bgm_enabled) {
+            draw_text(2u, 13u, (menu->opt_cursor == SN_OPT_ITEM_BGM) ? "> BGM:  ON" : "  BGM:  ON");
+        } else {
+            draw_text(2u, 13u, (menu->opt_cursor == SN_OPT_ITEM_BGM) ? "> BGM:  OFF" : "  BGM:  OFF");
+        }
+        draw_text(2u, 15u, (menu->opt_cursor == SN_OPT_ITEM_BACK) ? "> BACK" : "  BACK");
+#if SN_DEBUG_BUILD
+    } else if (menu->screen == (sn_u8)SN_MENU_DEBUG_SELECT) {
+        sn_u8 zone_id = menu->debug_zone;
+        draw_box(1u, 1u, 18u, 4u, 1u);
+        draw_text_pal(3u, 2u, "DEBUG SELECT", 1u);
+        if (zone_id == 0u) {
+            draw_text_pal(3u, 3u, "Z1 GREEN HILL", 0u);
+        } else if (zone_id == 1u) {
+            draw_text_pal(3u, 3u, "Z2 SECRET BASE", 0u);
+        } else if (zone_id == 2u) {
+            draw_text_pal(2u, 3u, "Z3 CASINO PRDS", 0u);
+        } else {
+            draw_text_pal(2u, 3u, "Z4 ICE MOUNTN", 0u);
+        }
+
+        draw_box(1u, 9u, 18u, 9u, 0u);
+        if (zone_id == 0u) {
+            draw_text_pal(2u, 10u, (menu->debug_cursor == SN_DBG_ITEM_ZONE) ? "> ZONE: Z1 NGHZ" : "  ZONE: Z1 NGHZ", 2u);
+        } else if (zone_id == 1u) {
+            draw_text_pal(2u, 10u, (menu->debug_cursor == SN_DBG_ITEM_ZONE) ? "> ZONE: Z2 SBZ" : "  ZONE: Z2 SBZ", 2u);
+        } else if (zone_id == 2u) {
+            draw_text_pal(2u, 10u, (menu->debug_cursor == SN_DBG_ITEM_ZONE) ? "> ZONE: Z3 CPZ" : "  ZONE: Z3 CPZ", 2u);
+        } else {
+            draw_text_pal(2u, 10u, (menu->debug_cursor == SN_DBG_ITEM_ZONE) ? "> ZONE: Z4 IMZ" : "  ZONE: Z4 IMZ", 2u);
+        }
+        draw_text(2u, 11u, (menu->debug_cursor == SN_DBG_ITEM_ACT1) ? "> PLAY ACT 1" : "  PLAY ACT 1");
+        draw_text(2u, 12u, (menu->debug_cursor == SN_DBG_ITEM_ACT2) ? "> PLAY ACT 2" : "  PLAY ACT 2");
+        if (zone_id == 0u) {
+            draw_text(2u, 13u, (menu->debug_cursor == SN_DBG_ITEM_BOSS) ? "> BOSS: HAMMER" : "  BOSS: HAMMER");
+        } else if (zone_id == 1u) {
+            draw_text(2u, 13u, (menu->debug_cursor == SN_DBG_ITEM_BOSS) ? "> BOSS: PRESS" : "  BOSS: PRESS");
+        } else if (zone_id == 2u) {
+            draw_text(2u, 13u, (menu->debug_cursor == SN_DBG_ITEM_BOSS) ? "> BOSS: BALL" : "  BOSS: BALL");
+        } else {
+            draw_text(2u, 13u, (menu->debug_cursor == SN_DBG_ITEM_BOSS) ? "> BOSS: SPIDER" : "  BOSS: SPIDER");
+        }
+        draw_text(2u, 15u, (menu->debug_cursor == SN_DBG_ITEM_BACK) ? "> BACK" : "  BACK");
+#endif
+    }
 }
 
 void ui_overlay_draw_pause(sn_u8 cursor, sn_u8 control_swap, sn_u8 perf_hud, sn_u8 act_index) {
@@ -336,9 +379,11 @@ void ui_overlay_draw_pause(sn_u8 cursor, sn_u8 control_swap, sn_u8 perf_hud, sn_
 #endif
 }
 
-void ui_overlay_draw_act_clear(sn_u8 act_index, sn_u16 ring_count, sn_u16 timer_secs, sn_u8 emerald_awarded, sn_u32 score) {
+void ui_overlay_draw_act_clear(sn_u8 act_index, sn_u16 ring_count, sn_u16 timer_secs,
+                               sn_u8 emerald_awarded, sn_u8 moon_unlocked, sn_u32 score) {
     sn_u32 time_bonus = sn_calc_time_bonus(timer_secs);
     sn_u32 ring_bonus = (sn_u32)ring_count * 100UL;
+    sn_u8  is_boss_act = (sn_u8)(act_index & 1u);
 
     load_ext_font();
     clear_scr2_keep_font();
@@ -372,10 +417,16 @@ void ui_overlay_draw_act_clear(sn_u8 act_index, sn_u16 ring_count, sn_u16 timer_
     draw_text_pal(3u, 10u, "SCORE:", 2u);
     draw_u32(10u, 10u, score, 2u);
 
-    if (emerald_awarded) {
-        draw_text_pal(3u, 12u, "CHAOS EMERALD", 2u);
+    if (!is_boss_act) {
+        if (emerald_awarded) {
+            draw_text_pal(3u, 12u, "CHAOS EMERALD", 2u);
+        } else {
+            draw_text(3u, 12u, "50 RING:EMRLD");
+        }
+    } else if (moon_unlocked) {
+        draw_text_pal(3u, 12u, "MOON ZONE OPEN", 2u);
     } else {
-        draw_text(3u, 12u, "50 RING:EMRLD");
+        draw_text_pal(3u, 12u, "BOSS DEFEATED", 1u);
     }
 
     if (act_index == 0u || act_index == 2u || act_index == 4u || act_index == 6u) {
@@ -386,6 +437,8 @@ void ui_overlay_draw_act_clear(sn_u8 act_index, sn_u16 ring_count, sn_u16 timer_
         draw_text_pal(5u, 15u, "B: ZONE 3", 1u);
     } else if (act_index == 5u) {
         draw_text_pal(5u, 15u, "B: ZONE 4", 1u);
+    } else if (moon_unlocked) {
+        draw_text_pal(4u, 15u, "B: MOON ZONE", 2u);
     } else {
         draw_text_pal(5u, 15u, "B: TITLE", 1u);
     }

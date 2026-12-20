@@ -3037,9 +3037,7 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                 if (!p->act_cleared && px >= ix) {
                     p->act_cleared = 1u;
                     w->goal_spin_timer = 90u;
-                    if (p->ring_count >= 50u) {
-                        p->emerald_awarded = 1u;
-                        p->emeralds_mask |= act->emerald_bit;
+                    if (sn_player_try_award_act_emerald(p, act->act_index, act->has_boss)) {
                         sn_sfx_play(SN_SFX_EMERALD);
                     } else {
                         sn_sfx_play(SN_SFX_GOAL_CLEAR);

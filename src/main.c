@@ -1,12 +1,13 @@
 /*
  * Sonic Devanced - Neo Geo Pocket Color Native Port
  *
- * Playable Zones 1 to 4 prototype in 160x120 LetterBox framing:
- *   - Terrain collision (src/core/sn_terrain.c; device asm unverified)
+ * Playable Zones 1 to 4 in 160x120 LetterBox framing (DV-002):
+ *   - Terrain collision (src/core/sn_terrain.c; device gate verified)
  *   - Multi-act data-driven engine (src/core/sn_act.c)
  *   - Z80 T6W28 PSG sound effects driver (src/audio/sn_sfx.c)
  *   - Boss fights in Act 2 arenas (src/core/sn_boss_z1..z4.c)
- *   - SCR2 menus, Pause Menu, Act Clear tally, and 2-bank Flash Save
+ *   - SonicN-order SCR2 menus (DV-003, DV-005), Pause, Act Clear, SNDV v3 Save
+ *   - DV-008+ cutscene slot hooks and Moon Zone unlock gate (src/ngpc/sn_scenes.c)
  */
 
 #include "../build/sn_build_config.h"
@@ -23,6 +24,8 @@
 #include "ngpc/k2ge_stream.h"
 #include "ngpc/spr_render.h"
 #include "ngpc/ui_overlay.h"
+#include "ngpc/sn_menu_flow.h"
+#include "ngpc/sn_scenes.h"
 #include "ngpc/sn_save_v2.h"
 #include "ngpc/sn_trace_runner.h"
 
@@ -42,16 +45,13 @@ const long  cart_reserved[4]  = { 0, 0, 0, 0 };
 /* --------------------------------------------------------------------------
  * Game states
  * -------------------------------------------------------------------------- */
-#define STATE_TITLE      0u
+#define STATE_MENU       0u
 #define STATE_PLAYING    1u
 #define STATE_PAUSED     2u
 #define STATE_ACT_CLEAR  3u
 #define STATE_GAME_OVER  4u
 #if SN_DEBUG_BUILD
 #define STATE_SPLASH     5u
-#define SN_TITLE_DEFAULT_CURSOR 1u
-#else
-#define SN_TITLE_DEFAULT_CURSOR 0u
 #endif
 
 /* --------------------------------------------------------------------------
@@ -67,10 +67,10 @@ static SnBossZ2        g_boss2;
 static SnBossZ3        g_boss3;
 static SnBossZ4        g_boss4;
 static SnSaveData      g_save;
+static SnMenuFlow      g_menu;
 static const SnActDesc *g_cur_act;
 static sn_u8           g_state;
 static sn_u8           g_act_idx;
-static sn_u8           g_title_zone;
 static sn_u8           g_clear_started;
 static sn_u8           g_clear_delay;
 static sn_u8           g_invinc_bgm_active;
@@ -133,19 +133,31 @@ static void wait_vblank(void)
     }
 }
 
-static sn_u8 zone_act1(sn_u8 zone_id)
+static void play_bgm_checked(sn_u8 bgm_id)
 {
-    if (zone_id == SN_ZONE_IMZ) return SN_ACT_IMZ_1;
-    if (zone_id == SN_ZONE_CPZ) return SN_ACT_CPZ_1;
-    if (zone_id == SN_ZONE_SBZ) return SN_ACT_SBZ_1;
-    return SN_ACT_NGHZ_1;
+    if (g_menu.bgm_enabled) {
+        sn_bgm_play(bgm_id);
+    } else {
+        sn_bgm_stop();
+    }
+}
+
+static void play_menu_sfx(sn_u8 sfx_event)
+{
+    if (sfx_event == (sn_u8)SN_MENU_SFX_MOVE || sfx_event == (sn_u8)SN_MENU_SFX_BACK) {
+        sn_sfx_play(SN_SFX_MENU_MOVE);
+    } else if (sfx_event == (sn_u8)SN_MENU_SFX_SELECT) {
+        sn_sfx_play(SN_SFX_MENU_SELECT);
+    } else if (sfx_event == (sn_u8)SN_MENU_SFX_REJECT) {
+        sn_sfx_play(SN_SFX_BOSS_HIT);
+    }
 }
 
 #if SN_DEBUG_BUILD
 static void enter_splash(void)
 {
     g_state = STATE_SPLASH;
-    sn_bgm_play(SN_BGM_TITLE);
+    play_bgm_checked(SN_BGM_TITLE);
     wait_vblank();
     HW_WIN_Y = 0u;
     HW_WIN_W = SCREEN_W;
@@ -158,11 +170,13 @@ static void enter_splash(void)
 }
 #endif
 
-static void enter_title(sn_u8 cursor)
+static void enter_menu(SnMenuScreen screen)
 {
-    const SnActDesc *tact = sn_act_get(zone_act1(g_title_zone));
-    g_state = STATE_TITLE;
-    sn_bgm_play(SN_BGM_TITLE);
+    const SnActDesc *tact;
+    g_state = STATE_MENU;
+    sn_menu_flow_enter_screen(&g_menu, screen);
+    tact = sn_act_get(sn_menu_zone_act1(g_menu.debug_zone));
+    play_bgm_checked(SN_BGM_TITLE);
     wait_vblank();
     HW_WIN_Y = 0u;
     HW_WIN_W = SCREEN_W;
@@ -171,7 +185,7 @@ static void enter_title(sn_u8 cursor)
     HW_PAL_BG[0] = tact->bg_color;
     k2ge_stream_clear_scr1();
     spr_render_hide_all();
-    ui_overlay_draw_title(cursor, g_title_zone, g_player.control_swap, g_player.emeralds_mask);
+    ui_overlay_draw_menu(&g_menu, g_player.emeralds_mask, 1u);
     spr_render_title_sonic(80, 62, SN_FRAME_IDLE, 0u);
     sn_sfx_update();
 }
@@ -193,7 +207,7 @@ static void start_act_at(sn_u8 act_index, sn_s16 spawn_x, sn_s16 spawn_y, sn_u16
 {
     g_act_idx = (act_index < SN_ACT_COUNT) ? act_index : 0u;
     g_cur_act = sn_act_get(g_act_idx);
-    g_title_zone = g_cur_act->zone_id;
+    g_menu.debug_zone = g_cur_act->zone_id;
     g_state = STATE_PLAYING;
     g_clear_started = 0u;
     g_clear_delay = 0u;
@@ -220,7 +234,7 @@ static void start_act_at(sn_u8 act_index, sn_s16 spawn_x, sn_s16 spawn_y, sn_u16
     step_active_boss();
     sn_entities_mark_prio_end(&g_world);
     sn_entities_step(&g_world, &g_player, &g_terrain, 0u);
-    sn_bgm_play(g_cur_act->bgm_id);
+    play_bgm_checked(g_cur_act->bgm_id);
 
     /* Blank display window across full tilemap reset so VRAM writes never tear active scanlines */
     wait_vblank();
@@ -279,10 +293,8 @@ static void start_boss_z4(void)
 static void save_progress_on_clear(void)
 {
     g_save.valid = 1u;
-    g_save.emeralds_mask |= g_player.emeralds_mask;
-    if (g_player.emerald_awarded && g_act_idx < 16u) {
-        g_save.act_emeralds_mask |= (sn_u16)(1u << g_act_idx);
-    }
+    g_save.emeralds_mask = (sn_u8)((g_save.emeralds_mask | g_player.emeralds_mask) & SN_EMERALD_ALL_MASK);
+    g_save.act_emeralds_mask = (sn_u16)(g_save.act_emeralds_mask | g_player.act_emeralds_mask);
     g_save.control_swap = g_player.control_swap;
     if (g_act_idx == SN_ACT_NGHZ_1) {
         if (g_save.unlocked_act < SN_ACT_NGHZ_2) g_save.unlocked_act = SN_ACT_NGHZ_2;
@@ -324,7 +336,7 @@ void main(void)
     u8 pad;
     u8 pressed;
     u8 anim_tick = 0u;
-    u8 menu_cursor = SN_TITLE_DEFAULT_CURSOR;
+    u8 pause_cursor = 0u;
     u8 clear_lock = 0u;
 
     /* Clear BIOS ten-minute idle auto-off bit while keeping shutdown active */
@@ -335,9 +347,8 @@ void main(void)
     g_perf_hud = 0u; /* off by default; toggleable in Pause menu (PERF ON/OFF) */
 #endif
     g_act_idx = 0u;
-    g_title_zone = SN_ZONE_NGHZ;
     g_cur_act = sn_act_get(SN_ACT_NGHZ_1);
-    g_state = STATE_TITLE;
+    g_state = STATE_MENU;
 
     __asm(" di");
     for (i = 0u; i < HW_INT_COUNT; i++) {
@@ -364,10 +375,16 @@ void main(void)
     }
 #endif
 
-    /* Load persistent Flash Save before opening display */
+    /* Load persistent SNDV v3 Flash Save before opening display */
     sn_save_v2_init(&g_save);
     g_player.control_swap = g_save.control_swap;
     g_player.emeralds_mask = g_save.emeralds_mask;
+    g_player.act_emeralds_mask = g_save.act_emeralds_mask;
+#if SN_DEBUG_BUILD
+    sn_menu_flow_init(&g_menu, g_save.control_swap, 1u);
+#else
+    sn_menu_flow_init(&g_menu, g_save.control_swap, 0u);
+#endif
 
     /* Keep window blanked while initializing Z80 audio, K2GE palettes, and Title Screen */
     wait_vblank();
@@ -382,7 +399,7 @@ void main(void)
 #if SN_DEBUG_BUILD
     enter_splash();
 #else
-    enter_title(SN_TITLE_DEFAULT_CURSOR);
+    enter_menu(SN_MENU_TITLE);
 #endif
     wait_vblank();
     HW_WIN_W = SCREEN_W;
@@ -403,112 +420,70 @@ void main(void)
                 HW_WIN_H = 0u;
                 spr_render_init();
                 k2ge_stream_clear_scr1();
-                menu_cursor = SN_TITLE_DEFAULT_CURSOR;
-                enter_title(SN_TITLE_DEFAULT_CURSOR);
+                enter_menu(SN_MENU_TITLE);
                 wait_vblank();
                 HW_WIN_W = SCREEN_W;
                 HW_WIN_H = SCREEN_H;
-                continue;
+            } else {
+                anim_tick++;
+                wait_vblank();
+                if ((anim_tick & 31u) == 0u) {
+                    ui_overlay_draw_splash((sn_u8)((anim_tick & 32u) ? 0u : 1u));
+                }
+                sn_sfx_update();
             }
-            anim_tick++;
-            wait_vblank();
-            if ((anim_tick & 31u) == 0u) {
-                ui_overlay_draw_splash((sn_u8)((anim_tick & 32u) ? 0u : 1u));
-            }
-            sn_sfx_update();
-            continue;
-        }
+        } else
 #endif
-
-        /* ---- TITLE / MENU (debug builds include zone and boss select) ---- */
-        if (g_state == STATE_TITLE) {
-            u8 redraw = 0u;
+        /* ---- SONICN-FLOW MENU BACKBONE (DV-003, DV-005) ---- */
+        if (g_state == STATE_MENU) {
+            SnMenuAction mact = sn_menu_flow_step(&g_menu, pressed);
             sn_u8 title_frame;
+            sn_u8 blink_on;
 
-#if SN_DEBUG_BUILD
-#define TITLE_MENU_MAX 4u
-#else
-#define TITLE_MENU_MAX 1u
-#endif
-            if (pressed & PAD_UP) {
-                menu_cursor = (menu_cursor == 0u) ? TITLE_MENU_MAX : (u8)(menu_cursor - 1u);
-                sn_sfx_play(SN_SFX_MENU_MOVE);
-                redraw = 1u;
-            } else if (pressed & PAD_DOWN) {
-                menu_cursor = (menu_cursor >= TITLE_MENU_MAX) ? 0u : (u8)(menu_cursor + 1u);
-                sn_sfx_play(SN_SFX_MENU_MOVE);
-                redraw = 1u;
-#if SN_DEBUG_BUILD
-            } else if (pressed & PAD_LEFT) {
-                g_title_zone = (g_title_zone == 0u) ? (SN_ZONE_COUNT - 1u) : (sn_u8)(g_title_zone - 1u);
-                sn_sfx_play(SN_SFX_MENU_MOVE);
-                redraw = 1u;
-            } else if (pressed & PAD_RIGHT) {
-                g_title_zone = (sn_u8)((g_title_zone + 1u) % SN_ZONE_COUNT);
-                sn_sfx_play(SN_SFX_MENU_MOVE);
-                redraw = 1u;
-#endif
+            play_menu_sfx(g_menu.sfx_event);
+            if (g_menu.save_dirty) {
+                g_player.control_swap = g_menu.control_swap;
+                g_save.control_swap = g_menu.control_swap;
+                g_save.valid = 1u;
+                sn_save_v2_write(&g_save);
+            }
+            if (g_menu.bgm_dirty) {
+                play_bgm_checked(SN_BGM_TITLE);
             }
 
-            if (pressed & (PAD_B | PAD_A | PAD_OPTION)) {
-                sn_sfx_play(SN_SFX_MENU_SELECT);
+            if (mact == SN_MENU_ACT_START_GAME) {
+                g_save.active_char = g_menu.selected_char;
+                sn_scene_play(SN_SCENE_INTRO);
+                start_act(g_menu.launch_act);
 #if SN_DEBUG_BUILD
-                if (menu_cursor == 0u) {
-                    g_title_zone = (sn_u8)((g_title_zone + 1u) % SN_ZONE_COUNT);
-                    redraw = 1u;
-                } else if (menu_cursor == 1u) {
-                    start_act(zone_act1(g_title_zone));
-                    continue;
-                } else if (menu_cursor == 2u) {
-                    start_act((sn_u8)(zone_act1(g_title_zone) + 1u));
-                    continue;
-                } else if (menu_cursor == 3u) {
-                    if (g_title_zone == SN_ZONE_NGHZ) {
-                        start_boss_z1();
-                    } else if (g_title_zone == SN_ZONE_SBZ) {
-                        start_boss_z2();
-                    } else if (g_title_zone == SN_ZONE_CPZ) {
-                        start_boss_z3();
-                    } else {
-                        start_boss_z4();
-                    }
-                    continue;
+            } else if (mact == SN_MENU_ACT_START_ACT) {
+                start_act(g_menu.launch_act);
+            } else if (mact == SN_MENU_ACT_START_BOSS) {
+                if (g_menu.debug_zone == SN_ZONE_NGHZ) {
+                    start_boss_z1();
+                } else if (g_menu.debug_zone == SN_ZONE_SBZ) {
+                    start_boss_z2();
+                } else if (g_menu.debug_zone == SN_ZONE_CPZ) {
+                    start_boss_z3();
                 } else {
-                    g_player.control_swap = (u8)!g_player.control_swap;
-                    g_save.control_swap = g_player.control_swap;
-                    g_save.valid = 1u;
-                    sn_save_v2_write(&g_save);
-                    redraw = 1u;
-                }
-#else
-                if (menu_cursor == 0u) {
-                    start_act(SN_ACT_NGHZ_1);
-                    continue;
-                } else {
-                    g_player.control_swap = (u8)!g_player.control_swap;
-                    g_save.control_swap = g_player.control_swap;
-                    g_save.valid = 1u;
-                    sn_save_v2_write(&g_save);
-                    redraw = 1u;
+                    start_boss_z4();
                 }
 #endif
+            } else {
+                anim_tick++;
+                blink_on = (sn_u8)((anim_tick & 32u) ? 0u : 1u);
+                title_frame = (sn_u8)((anim_tick & 64u) ? (SN_FRAME_RUN0 + ((anim_tick >> 2) & 3u)) : SN_FRAME_IDLE);
+                wait_vblank();
+                if (g_menu.redraw || (g_menu.screen == (sn_u8)SN_MENU_TITLE && (anim_tick & 31u) == 0u)) {
+                    const SnActDesc *tact = sn_act_get(sn_menu_zone_act1(g_menu.debug_zone));
+                    HW_PAL_BG[0] = tact->bg_color;
+                    ui_overlay_draw_menu(&g_menu, g_player.emeralds_mask, blink_on);
+                }
+                spr_render_title_sonic(80, 62, title_frame, anim_tick);
+                sn_sfx_update();
             }
-
-            anim_tick++;
-            title_frame = (sn_u8)((anim_tick & 64u) ? (SN_FRAME_RUN0 + ((anim_tick >> 2) & 3u)) : SN_FRAME_IDLE);
-            wait_vblank();
-            if (redraw) {
-                const SnActDesc *tact = sn_act_get(zone_act1(g_title_zone));
-                HW_PAL_BG[0] = tact->bg_color;
-                ui_overlay_draw_title(menu_cursor, g_title_zone, g_player.control_swap, g_player.emeralds_mask);
-            }
-            spr_render_title_sonic(80, 62, title_frame, anim_tick);
-            sn_sfx_update();
-            continue;
-        }
-
-        /* ---- ACT CLEAR / ZONE CLEAR OVERLAY ---- */
-        if (g_state == STATE_ACT_CLEAR) {
+        } else if (g_state == STATE_ACT_CLEAR) {
+            /* ---- ACT CLEAR / ZONE CLEAR OVERLAY ---- */
             if (clear_lock > 0u) {
                 clear_lock--;
             }
@@ -519,6 +494,7 @@ void main(void)
                 sn_u32 keep_next1up = g_player.next_1up_score;
                 sn_u8  keep_lives = g_player.lives;
                 sn_sfx_play(SN_SFX_MENU_SELECT);
+                sn_scene_play(sn_scene_for_act_clear(g_act_idx));
                 if (g_act_idx == SN_ACT_NGHZ_1) {
                     start_act(SN_ACT_NGHZ_2);
                     g_player.score = keep_score;
@@ -555,15 +531,12 @@ void main(void)
                     g_player.next_1up_score = keep_next1up;
                     g_player.lives = keep_lives;
                 } else {
-                    menu_cursor = SN_TITLE_DEFAULT_CURSOR;
-                    enter_title(SN_TITLE_DEFAULT_CURSOR);
+                    sn_moon_zone_try_enter(g_save.emeralds_mask, g_save.zones_cleared_hi);
+                    enter_menu(SN_MENU_TITLE);
                 }
             }
-            continue;
-        }
-
-        /* ---- GAME OVER / TIME OVER OVERLAY ---- */
-        if (g_state == STATE_GAME_OVER) {
+        } else if (g_state == STATE_GAME_OVER) {
+            /* ---- GAME OVER / TIME OVER OVERLAY ---- */
             if (clear_lock > 0u) {
                 clear_lock--;
             }
@@ -575,35 +548,65 @@ void main(void)
                     start_act(g_act_idx);
                 } else if (pressed & PAD_A) {
                     sn_sfx_play(SN_SFX_MENU_SELECT);
-                    menu_cursor = SN_TITLE_DEFAULT_CURSOR;
-                    enter_title(SN_TITLE_DEFAULT_CURSOR);
+                    enter_menu(SN_MENU_TITLE);
                 }
             }
-            continue;
-        }
-
-        /* ---- PAUSE MENU ON OPTION ---- */
-        if (g_state == STATE_PAUSED) {
+        } else if (g_state == STATE_PAUSED) {
+            /* ---- PAUSE MENU ON OPTION ---- */
             u8 redraw = 0u;
+            u8 resumed = 0u;
 #if SN_DEBUG_BUILD
 #define PAUSE_MENU_MAX 4u
 #else
 #define PAUSE_MENU_MAX 3u
 #endif
             if (pressed & PAD_UP) {
-                menu_cursor = (menu_cursor == 0u) ? PAUSE_MENU_MAX : (u8)(menu_cursor - 1u);
+                pause_cursor = (pause_cursor == 0u) ? PAUSE_MENU_MAX : (u8)(pause_cursor - 1u);
                 sn_sfx_play(SN_SFX_MENU_MOVE);
                 redraw = 1u;
             } else if (pressed & PAD_DOWN) {
-                menu_cursor = (menu_cursor >= PAUSE_MENU_MAX) ? 0u : (u8)(menu_cursor + 1u);
+                pause_cursor = (pause_cursor >= PAUSE_MENU_MAX) ? 0u : (u8)(pause_cursor + 1u);
                 sn_sfx_play(SN_SFX_MENU_MOVE);
                 redraw = 1u;
             }
 
             if (pressed & PAD_OPTION) {
-                g_state = STATE_PLAYING;
+                resumed = 1u;
+            } else if (pressed & (PAD_B | PAD_A)) {
                 sn_sfx_play(SN_SFX_MENU_SELECT);
-                sn_bgm_pause(0u);
+                if (pause_cursor == 0u) {
+                    resumed = 1u;
+                } else if (pause_cursor == 1u) {
+                    start_act(g_act_idx);
+                    resumed = 2u;
+                } else if (pause_cursor == 2u) {
+                    g_player.control_swap = (u8)!g_player.control_swap;
+                    g_menu.control_swap = g_player.control_swap;
+                    g_save.control_swap = g_player.control_swap;
+                    g_save.valid = 1u;
+                    sn_save_v2_write(&g_save);
+                    redraw = 1u;
+#if SN_DEBUG_BUILD
+                } else if (pause_cursor == 3u) {
+                    g_perf_hud = (u8)!g_perf_hud;
+                    spr_render_set_perf(g_perf_hud, g_perf_peak_ras, g_perf_peak_vb);
+                    redraw = 1u;
+#endif
+                } else {
+                    sn_save_v2_write(&g_save);
+                    enter_menu(SN_MENU_TITLE);
+                    resumed = 2u;
+                }
+            }
+
+            if (resumed == 1u) {
+                g_state = STATE_PLAYING;
+                if (pressed & PAD_OPTION) {
+                    sn_sfx_play(SN_SFX_MENU_SELECT);
+                }
+                if (g_menu.bgm_enabled) {
+                    sn_bgm_pause(0u);
+                }
                 wait_vblank();
                 HW_WIN_Y = VIEW_WIN_Y;
                 HW_WIN_H = VIEW_WIN_H;
@@ -614,64 +617,21 @@ void main(void)
                 spr_render_invalidate_obj_cache();
                 spr_render_frame(&g_player, &g_world, g_cur_act, anim_tick);
                 sn_sfx_update();
-                continue;
-            }
-
-            if (pressed & (PAD_B | PAD_A)) {
-                sn_sfx_play(SN_SFX_MENU_SELECT);
-                if (menu_cursor == 0u) {
-                    g_state = STATE_PLAYING;
-                    sn_bgm_pause(0u);
-                    wait_vblank();
-                    HW_WIN_Y = VIEW_WIN_Y;
-                    HW_WIN_H = VIEW_WIN_H;
-                    HW_SPR_OFS_Y = VIEW_WIN_Y;
-                    g_vblank_ticks = 0u;
-                    ui_overlay_clear();
-                    k2ge_stream_load_parallax(g_cur_act->zone_id);
-                    spr_render_invalidate_obj_cache();
-                    spr_render_frame(&g_player, &g_world, g_cur_act, anim_tick);
-                    sn_sfx_update();
-                    continue;
-                } else if (menu_cursor == 1u) {
-                    start_act(g_act_idx);
-                    continue;
-                } else if (menu_cursor == 2u) {
-                    g_player.control_swap = (u8)!g_player.control_swap;
-                    g_save.control_swap = g_player.control_swap;
-                    g_save.valid = 1u;
-                    sn_save_v2_write(&g_save);
-                    redraw = 1u;
+            } else if (resumed == 0u) {
+                wait_vblank();
+                if (redraw) {
 #if SN_DEBUG_BUILD
-                } else if (menu_cursor == 3u) {
-                    g_perf_hud = (u8)!g_perf_hud;
-                    spr_render_set_perf(g_perf_hud, g_perf_peak_ras, g_perf_peak_vb);
-                    redraw = 1u;
-#endif
-                } else {
-                    sn_save_v2_write(&g_save);
-                    menu_cursor = SN_TITLE_DEFAULT_CURSOR;
-                    enter_title(SN_TITLE_DEFAULT_CURSOR);
-                    continue;
-                }
-            }
-
-            wait_vblank();
-            if (redraw) {
-#if SN_DEBUG_BUILD
-                ui_overlay_draw_pause(menu_cursor, g_player.control_swap, g_perf_hud, g_act_idx);
+                    ui_overlay_draw_pause(pause_cursor, g_player.control_swap, g_perf_hud, g_act_idx);
 #else
-                ui_overlay_draw_pause(menu_cursor, g_player.control_swap, 0u, g_act_idx);
+                    ui_overlay_draw_pause(pause_cursor, g_player.control_swap, 0u, g_act_idx);
 #endif
+                }
+                sn_sfx_update();
             }
-            sn_sfx_update();
-            continue;
-        }
-
-        /* ---- PAUSE TRIGGER ---- */
-        if ((pressed & PAD_OPTION) && !g_clear_started) {
+        } else if ((pressed & PAD_OPTION) && !g_clear_started) {
+            /* ---- PAUSE TRIGGER ---- */
             g_state = STATE_PAUSED;
-            menu_cursor = 0u;
+            pause_cursor = 0u;
             sn_bgm_pause(1u);
             sn_sfx_play(SN_SFX_MENU_SELECT);
             wait_vblank();
@@ -681,17 +641,15 @@ void main(void)
             HW_SPR_OFS_Y = VIEW_WIN_Y;
             spr_render_hide_gameplay();
 #if SN_DEBUG_BUILD
-            ui_overlay_draw_pause(menu_cursor, g_player.control_swap, g_perf_hud, g_act_idx);
+            ui_overlay_draw_pause(pause_cursor, g_player.control_swap, g_perf_hud, g_act_idx);
 #else
-            ui_overlay_draw_pause(menu_cursor, g_player.control_swap, 0u, g_act_idx);
+            ui_overlay_draw_pause(pause_cursor, g_player.control_swap, 0u, g_act_idx);
 #endif
             sn_sfx_update();
-            continue;
-        }
-
-        /* ---- ACTIVE GAMEPLAY STEP ---- */
-        {
+        } else {
+            /* ---- ACTIVE GAMEPLAY STEP ---- */
             sn_u8 was_dead = g_player.dead_timer;
+            sn_u8 entered_overlay = 0u;
 #if SN_DEBUG_BUILD
             sn_u16 t0 = g_perf_hud ? ras_now() : 0u;
             sn_u16 t1 = 0u;
@@ -713,7 +671,7 @@ void main(void)
                 sn_boss_z3_init(&g_boss3, g_cur_act);
                 sn_boss_z4_init(&g_boss4, g_cur_act);
                 g_invinc_bgm_active = 0u;
-                sn_bgm_play(g_cur_act->bgm_id);
+                play_bgm_checked(g_cur_act->bgm_id);
             }
             /* Queue Boss ahead of particles/shields so Boss sprites never flicker or lose OAM slots */
             sn_entities_begin_frame(&g_world);
@@ -726,7 +684,6 @@ void main(void)
                 if (t1 >= t0 && (sn_u16)(t1 - t0) > g_perf_dp) g_perf_dp = (sn_u16)(t1 - t0);
                 if (t2 >= t1 && (sn_u16)(t2 - t1) > g_perf_de) g_perf_de = (sn_u16)(t2 - t1);
             }
-            /* Build shadow OAM during active display so VBlank only does LDIRW copy */
             {
                 sn_u16 ts0 = g_perf_hud ? ras_now() : 0u;
                 spr_render_prepare(&g_player, &g_world, g_cur_act, anim_tick);
@@ -736,135 +693,137 @@ void main(void)
                 }
             }
 #else
-            /* Build shadow OAM during active display so VBlank only does LDIRW copy */
             spr_render_prepare(&g_player, &g_world, g_cur_act, anim_tick);
 #endif
-        }
-        anim_tick++;
+            anim_tick++;
 
-        /* Restore stage/boss BGM cleanly when Invincibility expires */
-        if (g_player.invinc_timer > 0u) {
-            g_invinc_bgm_active = 1u;
-        } else if (g_invinc_bgm_active && !g_player.act_cleared && !g_player.game_over) {
-            sn_u8 resume_bgm = g_cur_act->bgm_id;
-            g_invinc_bgm_active = 0u;
-            if (g_cur_act->has_boss) {
-                if (g_cur_act->zone_id == SN_ZONE_IMZ && g_boss4.state >= SN_B4_INTRO_DESCEND && g_boss4.state < SN_B4_EXPLODE) {
-                    resume_bgm = SN_BGM_BOSS_1;
-                } else if (g_cur_act->zone_id == SN_ZONE_CPZ && g_boss3.state >= SN_B3_INTRO_PIPES && g_boss3.state < SN_B3_EXPLODE) {
-                    resume_bgm = SN_BGM_BOSS_1;
-                } else if (g_cur_act->zone_id == SN_ZONE_SBZ && g_boss2.state >= SN_B2_INTRO_DROP && g_boss2.state < SN_B2_EXPLODE) {
-                    resume_bgm = SN_BGM_BOSS_1;
-                } else if (g_cur_act->zone_id == SN_ZONE_NGHZ && g_boss1.state >= SN_BOSS_INTRO && g_boss1.state < SN_BOSS_EXPLODE) {
-                    resume_bgm = SN_BGM_BOSS_1;
-                } else if (g_cur_act->zone_id == SN_ZONE_NGHZ && (g_boss1.state == SN_BOSS_CHASE_SHOCK || g_boss1.state == SN_BOSS_CHASE_FLEE)) {
-                    resume_bgm = SN_BGM_BOSS_INTRO;
-                }
-            }
-            sn_bgm_play(resume_bgm);
-        }
-
-        if (g_player.game_over) {
-            g_state = STATE_GAME_OVER;
-            clear_lock = 45u;
-            g_invinc_bgm_active = 0u;
-            sn_bgm_play(SN_BGM_GAME_OVER);
-            wait_vblank();
-            HW_WIN_Y = 0u;
-            HW_WIN_H = SCREEN_H;
-            HW_SPR_OFS_Y = 0u;
-            spr_render_hide_gameplay();
-            ui_overlay_draw_game_over(g_player.time_over, g_player.score);
-            sn_sfx_update();
-            continue;
-        }
-
-        if (g_player.act_cleared) {
-            if (!g_clear_started) {
-                g_clear_started = 1u;
-                g_clear_delay = g_cur_act->has_boss ? 110u : 135u;
+            /* Restore stage/boss BGM cleanly when Invincibility expires */
+            if (g_player.invinc_timer > 0u) {
+                g_invinc_bgm_active = 1u;
+            } else if (g_invinc_bgm_active && !g_player.act_cleared && !g_player.game_over) {
+                sn_u8 resume_bgm = g_cur_act->bgm_id;
                 g_invinc_bgm_active = 0u;
-                sn_bgm_play(g_cur_act->has_boss ? SN_BGM_BOSS_CLEAR : SN_BGM_ACT_CLEAR);
-            } else if (g_clear_delay > 0u) {
-                g_clear_delay--;
-            } else {
-                sn_u32 tb = sn_calc_time_bonus(g_player.timer_secs);
-                sn_u32 rb = (sn_u32)g_player.ring_count * 100UL;
-                sn_player_add_score32(&g_player, tb + rb);
-                g_state = STATE_ACT_CLEAR;
-                clear_lock = 30u;
-                save_progress_on_clear();
+                if (g_cur_act->has_boss) {
+                    if (g_cur_act->zone_id == SN_ZONE_IMZ && g_boss4.state >= SN_B4_INTRO_DESCEND && g_boss4.state < SN_B4_EXPLODE) {
+                        resume_bgm = SN_BGM_BOSS_1;
+                    } else if (g_cur_act->zone_id == SN_ZONE_CPZ && g_boss3.state >= SN_B3_INTRO_PIPES && g_boss3.state < SN_B3_EXPLODE) {
+                        resume_bgm = SN_BGM_BOSS_1;
+                    } else if (g_cur_act->zone_id == SN_ZONE_SBZ && g_boss2.state >= SN_B2_INTRO_DROP && g_boss2.state < SN_B2_EXPLODE) {
+                        resume_bgm = SN_BGM_BOSS_1;
+                    } else if (g_cur_act->zone_id == SN_ZONE_NGHZ && g_boss1.state >= SN_BOSS_INTRO && g_boss1.state < SN_BOSS_EXPLODE) {
+                        resume_bgm = SN_BGM_BOSS_1;
+                    } else if (g_cur_act->zone_id == SN_ZONE_NGHZ && (g_boss1.state == SN_BOSS_CHASE_SHOCK || g_boss1.state == SN_BOSS_CHASE_FLEE)) {
+                        resume_bgm = SN_BGM_BOSS_INTRO;
+                    }
+                }
+                play_bgm_checked(resume_bgm);
+            }
+
+            if (g_player.game_over) {
+                g_state = STATE_GAME_OVER;
+                clear_lock = 45u;
+                g_invinc_bgm_active = 0u;
+                play_bgm_checked(SN_BGM_GAME_OVER);
                 wait_vblank();
                 HW_WIN_Y = 0u;
                 HW_WIN_H = SCREEN_H;
                 HW_SPR_OFS_Y = 0u;
                 spr_render_hide_gameplay();
-                ui_overlay_draw_act_clear(
-                    g_act_idx, g_player.ring_count, g_player.timer_secs, g_player.emerald_awarded, g_player.score
-                );
+                ui_overlay_draw_game_over(g_player.time_over, g_player.score);
                 sn_sfx_update();
-                continue;
+                entered_overlay = 1u;
+            } else if (g_player.act_cleared) {
+                if (!g_clear_started) {
+                    g_clear_started = 1u;
+                    g_clear_delay = g_cur_act->has_boss ? 110u : 135u;
+                    g_invinc_bgm_active = 0u;
+                    play_bgm_checked(g_cur_act->has_boss ? SN_BGM_BOSS_CLEAR : SN_BGM_ACT_CLEAR);
+                } else if (g_clear_delay > 0u) {
+                    g_clear_delay--;
+                } else {
+                    sn_u32 tb = sn_calc_time_bonus(g_player.timer_secs);
+                    sn_u32 rb = (sn_u32)g_player.ring_count * 100UL;
+                    sn_u8  moon_open;
+                    sn_player_add_score32(&g_player, tb + rb);
+                    g_state = STATE_ACT_CLEAR;
+                    clear_lock = 30u;
+                    save_progress_on_clear();
+                    moon_open = sn_moon_zone_is_unlocked(g_save.emeralds_mask, g_save.zones_cleared_hi);
+                    wait_vblank();
+                    HW_WIN_Y = 0u;
+                    HW_WIN_H = SCREEN_H;
+                    HW_SPR_OFS_Y = 0u;
+                    spr_render_hide_gameplay();
+                    ui_overlay_draw_act_clear(
+                        g_act_idx, g_player.ring_count, g_player.timer_secs,
+                        g_player.emerald_awarded, moon_open, g_player.score
+                    );
+                    sn_sfx_update();
+                    entered_overlay = 1u;
+                }
             }
-        }
 
+            if (!entered_overlay) {
 #if SN_DEBUG_BUILD
-        /* Measure HW_RAS_V scanlines elapsed since last VBlank start (scanline 152) */
-        if (g_perf_hud) {
-            sn_u8  ras = HW_RAS_V;
-            sn_u8  vb_pre = g_vblank_ticks;
-            sn_u16 used = (ras >= 152u) ? (sn_u16)(ras - 152u) : (sn_u16)(ras + 47u);
-            if (vb_pre > 0u) {
-                used = (sn_u16)(used + (sn_u16)vb_pre * 199u);
-            }
-            if (used > g_perf_peak_ras) {
-                g_perf_peak_ras = used;
-            }
-            if ((sn_u8)(vb_pre + 1u) > g_perf_peak_vb) {
-                g_perf_peak_vb = (sn_u8)(vb_pre + 1u);
-            }
-            g_perf_win++;
-            if (g_perf_win >= 20u) {
-                spr_render_set_perf(1u, g_perf_peak_ras, g_perf_peak_vb);
-                spr_render_set_perf_split(g_perf_dp, g_perf_de, g_perf_ds, g_perf_dk);
-                g_perf_win = 0u;
-                g_perf_peak_ras = 0u;
-                g_perf_peak_vb = 1u;
-                g_perf_dp = 0u; g_perf_de = 0u; g_perf_ds = 0u; g_perf_dk = 0u;
-            }
-        }
+                /* Measure HW_RAS_V scanlines elapsed since last VBlank start (scanline 152) */
+                if (g_perf_hud) {
+                    sn_u8  ras = HW_RAS_V;
+                    sn_u8  vb_pre = g_vblank_ticks;
+                    sn_u16 used = (ras >= 152u) ? (sn_u16)(ras - 152u) : (sn_u16)(ras + 47u);
+                    if (vb_pre > 0u) {
+                        used = (sn_u16)(used + (sn_u16)vb_pre * 199u);
+                    }
+                    if (used > g_perf_peak_ras) {
+                        g_perf_peak_ras = used;
+                    }
+                    if ((sn_u8)(vb_pre + 1u) > g_perf_peak_vb) {
+                        g_perf_peak_vb = (sn_u8)(vb_pre + 1u);
+                    }
+                    g_perf_win++;
+                    if (g_perf_win >= 20u) {
+                        spr_render_set_perf(1u, g_perf_peak_ras, g_perf_peak_vb);
+                        spr_render_set_perf_split(g_perf_dp, g_perf_de, g_perf_ds, g_perf_dk);
+                        g_perf_win = 0u;
+                        g_perf_peak_ras = 0u;
+                        g_perf_peak_vb = 1u;
+                        g_perf_dp = 0u; g_perf_de = 0u; g_perf_ds = 0u; g_perf_dk = 0u;
+                    }
+                }
 #endif
 
-        /* Commit shadow OAM (LDIRW), tilemap scroll, water backdrop tint, and Z80 audio writes strictly in VBlank */
-        wait_vblank();
-        g_vblank_ticks = 0u;
-        {
-            sn_s16 vx, vy;
-            sn_camera_get_view(&g_player.cam, (sn_s16)(g_player.qWorldX >> 8), (sn_s16)(g_player.qWorldY >> 8), g_player.facing_left, &vx, &vy);
-            if (g_cur_act->water_level > 0) {
-                HW_PAL_BG[0] = (g_player.underwater || (vy + 60 > g_cur_act->water_level))
-                    ? 0x0940u
-                    : g_cur_act->bg_color;
-            }
+                /* Commit shadow OAM (LDIRW), tilemap scroll, water backdrop tint, and Z80 audio writes strictly in VBlank */
+                wait_vblank();
+                g_vblank_ticks = 0u;
+                {
+                    sn_s16 vx, vy;
+                    sn_camera_get_view(&g_player.cam, (sn_s16)(g_player.qWorldX >> 8), (sn_s16)(g_player.qWorldY >> 8), g_player.facing_left, &vx, &vy);
+                    if (g_cur_act->water_level > 0) {
+                        HW_PAL_BG[0] = (g_player.underwater || (vy + 60 > g_cur_act->water_level))
+                            ? 0x0940u
+                            : g_cur_act->bg_color;
+                    }
 #if SN_DEBUG_BUILD
-            if (g_perf_hud) {
-                sn_u16 tr0 = ras_now();
-                sn_u16 tr1;
-                sn_u16 tr2;
-                spr_render_commit();
-                tr1 = ras_now();
-                k2ge_stream_update(vx, vy);
-                tr2 = ras_now();
-                if (tr1 >= tr0 && (sn_u16)(tr1 - tr0) > g_perf_ds) g_perf_ds = (sn_u16)(tr1 - tr0);
-                if (tr2 >= tr1 && (sn_u16)(tr2 - tr1) > g_perf_dk) g_perf_dk = (sn_u16)(tr2 - tr1);
-            } else {
-                spr_render_commit();
-                k2ge_stream_update(vx, vy);
-            }
+                    if (g_perf_hud) {
+                        sn_u16 tr0 = ras_now();
+                        sn_u16 tr1;
+                        sn_u16 tr2;
+                        spr_render_commit();
+                        tr1 = ras_now();
+                        k2ge_stream_update(vx, vy);
+                        tr2 = ras_now();
+                        if (tr1 >= tr0 && (sn_u16)(tr1 - tr0) > g_perf_ds) g_perf_ds = (sn_u16)(tr1 - tr0);
+                        if (tr2 >= tr1 && (sn_u16)(tr2 - tr1) > g_perf_dk) g_perf_dk = (sn_u16)(tr2 - tr1);
+                    } else {
+                        spr_render_commit();
+                        k2ge_stream_update(vx, vy);
+                    }
 #else
-            spr_render_commit();
-            k2ge_stream_update(vx, vy);
+                    spr_render_commit();
+                    k2ge_stream_update(vx, vy);
 #endif
+                }
+                sn_sfx_update();
+            }
         }
-        sn_sfx_update();
     }
 }

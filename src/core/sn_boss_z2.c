@@ -331,11 +331,7 @@ void sn_boss_z2_step(SnBossZ2 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
                 p->qSpeedGround = 0;
                 p->qSpeedAirX = 0;
                 p->act_cleared = 1u;
-                if (p->ring_count >= 50u && !(p->emeralds_mask & act->emerald_bit)) {
-                    p->emeralds_mask |= act->emerald_bit;
-                    p->emerald_awarded = 1u;
-                    sn_sfx_play(SN_SFX_EMERALD);
-                }
+                /* DV-001: Boss acts never award Chaos Emeralds. */
             }
             return;
 

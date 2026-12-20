@@ -77,6 +77,10 @@ extern "C" {
 #define SN_ATK_AIRDASH      4u
 #define SN_ATK_ROLL         5u
 
+/* DV-001: Act-end ring-check Chaos Emerald threshold (non-boss acts only). */
+#define SN_EMERALD_RING_REQ 50u
+#define SN_EMERALD_ALL_MASK 0x7Fu
+
 /* Virtual 240x160 camera & derived 160x120 NGPC LetterBox view (DV-002).
  * SN_VIEW_W / SN_VIEW_H come from sn_camera.h. */
 #define SN_CAM_ANCHOR_RIGHT  SN_VIRT_CENTER_X
@@ -139,9 +143,10 @@ typedef struct SnPlayerState {
     sn_u8  enemy_chain;     /* airborne/rolling badnik chain counter (100/200/500/1000) */
     sn_u32 score;           /* cumulative stage score (0..999999) */
     sn_u32 next_1up_score;  /* 50000, 100000, ... */
-    sn_u8  act_cleared;     /* 1 once Goal Ring crossed */
-    sn_u8  emerald_awarded; /* 1 if cleared with >= 50 rings */
-    sn_u8  emeralds_mask;   /* bitmask of earned Chaos Emeralds (bits 0..6) */
+    sn_u8  act_cleared;       /* 1 once Goal Ring crossed */
+    sn_u8  emerald_awarded;   /* 1 if DV-001 ring-check awarded an emerald on this act */
+    sn_u8  emeralds_mask;     /* bitmask of earned Chaos Emeralds (bits 0..6, awarded in sequence) */
+    sn_u16 act_emeralds_mask; /* per-act emerald already-awarded bitmask (matches SNDV v3 0x16..0x17) */
     sn_u8  timer_sub;       /* 0..59 sub-second frame counter */
     sn_u16 timer_secs;      /* elapsed act seconds (avoids 32-bit div in VBlank) */
     sn_s16 spawn_x;         /* current act initial spawn X */
@@ -176,6 +181,7 @@ void sn_player_add_rings(SnPlayerState *p, sn_u16 amount);
 void sn_player_add_score(SnPlayerState *p, sn_u16 points);
 void sn_player_add_score32(SnPlayerState *p, sn_u32 points);
 sn_u32 sn_calc_time_bonus(sn_u16 timer_secs);
+sn_u8  sn_player_try_award_act_emerald(SnPlayerState *p, sn_u8 act_index, sn_u8 has_boss);
 int  sn_player_is_attacking(const SnPlayerState *p);
 sn_u8 sn_player_apply_damage(SnPlayerState *p, sn_s16 hazard_x);
 

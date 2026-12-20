@@ -16,14 +16,14 @@ Simulation stays tied to the GBA SA1 oracle. Presentation may be lightened to fi
 
 | ID | Feature | Tier | Sim source | Presentation reductions | Status | Verified by |
 |---|---|---|---|---|---|---|
-| DV-001 | Special stages replaced by act-end ring check: >= 50 rings at the goal post, non-boss acts only, max one emerald per act, awarded in sequence. SA1 special-stage entry objects removed from layouts | C | Original design | n/a | Planned | Unit test plus device trace |
+| DV-001 | Special stages replaced by act-end ring check: `rings >= SN_EMERALD_RING_REQ` (`50u` in `src/core/sn_player.h`) at the goal post, non-boss acts only, max one emerald per act (`act_emeralds_mask` in SNDV v3), awarded sequentially in bits 0..6. SA1 `IA__SPECIAL_SPRING` (ID 102) removed from NGPC layouts | C | Original design | 5 special-stage springs removed in Z1-Z4 (logged in manifests and provenance headers) | Implemented | `test_emerald_ring_check.c`, `provenance.py --audit`, trace/device gates |
 | DV-002 | Display: 160x120 LetterBox window derived from virtual 240x160 camera | C | GBA camera (Tier A) | View cropped to 160x120 | Implemented | Trace diff (camera) |
-| DV-003 | Menus: SonicN flow, NGPC-drawn | B/C | SonicN flow | Lightened layout and font | Planned | Flow test |
+| DV-003 | Menus: SonicN flow order (Title -> Main Menu -> Character Select -> Zone/Act, plus Options), NGPC-native SCR2 drawing (`src/ngpc/sn_menu_flow.c`, `src/ngpc/ui_overlay.c`); debug selectors gated behind `#if SN_DEBUG_BUILD` | B/C | SonicN flow | Lightened SCR2 panel layout and 8x8 tile font | Implemented | `test_menu_flow.c` |
 | DV-004 | Tiny Chao Garden via `tcg_ngpc` module | A (TCG GBA) | `tcg_ngpc` | Owned by `tcg_ngpc` | Deferred P5 | `tcg_ngpc` gates |
-| DV-005 | Character Select: Tails/Knuckles/Amy locked | C | n/a | Locked slots | Planned | Flow test |
+| DV-005 | Character Select: Sonic selectable; Tails, Knuckles, and Amy shown locked and rejected on confirm (`sn_menu_char_is_unlocked`) | C | n/a | Locked character slots with reject feedback | Implemented | `test_menu_flow.c` |
 | DV-006 | Audio: T6W28 arrangements of SA1 songs and SFX (`tools/extract_sa1_audio.py`, `tools/sa1_bgm_mix.json`) | A data / C mix | Hashed SA1 Europe m4a (`0x6DD790`) | 3 squares + noise; 2 `"authored": true` mix layers (Tone 1 chord arpeggio, Tone 2 kick thump); 14/18 SFX direct m4a sequence, 4/18 PCM SFX (`SE_RING` 102, `SE_SPIN_ATTACK` 109, `SE_RINGS_LOST` 118, `SE_GOAL` 135) converted via DFT spectral-to-PSG; 0 hand-written SFX | Implemented | `provenance.py --audit` plus `sa1_bgm_mix.json` |
 | DV-007 | Palettes: K2GE 3-color + transparent conversion (`tools/k2ge_palette_from_gba.py`, `assets/palette_overrides.json`) | A data / C overrides | Hashed GBA/SonicN BGR555 palettes | 16 SCR1 + 16 SPR palettes derived algorithmically; 5 logged overrides in `assets/palette_overrides.json` (`shared` SPR slot 3 HUD font, `sbz` backdrop `0x0221`, `cpz` backdrop `0x0302`, `imz` SCR1 slot 13 pine+snow, `title` backdrop `0x0400`) | Implemented | Converter output hashes plus `provenance.py --audit` |
-| DV-008+ | One row per cutscene and set piece, added when built | A sim | GBA trace | Frame and layer counts logged | Future | Trace diff |
+| DV-008+ | Cutscene slots (`sn_scene_play` in `src/ngpc/sn_scenes.c`) between acts/zones and after boss clears, plus Moon Zone unlock gate (all 7 emeralds + final zone clear bit `SN_FINAL_ZONE_CLEAR_BIT` `0x40u`); one row per scene added when built | A sim | GBA trace / hook stubs | Every slot is a marked `PROTOTYPE_STUB` no-op until built; Moon Zone entry is a `PROTOTYPE_STUB` hook | Hooks Implemented (scenes Future) | `test_moon_zone_gate.c` (trace diff when scenes built) |
 | DV-009 | English-only text extracted from the multi-language Europe ROM | C | n/a | 4 languages omitted | Planned | Extractor manifest |
 | DV-010 | K2GE VRAM tile pruning, BG period tiling, title scaling, and shield alpha-fill conversion | A art / C reduction | Hashed SA1 Europe ROM + SonicN OAM | SCR2 parallax pruned to <= 64 tiles/zone (`z1`: 184 to 64, `z2`: 80 to 64, `z3`: 71 to 64, `z4`: 16-col period and 191 to 64); IMZ1 FG dense-window same-palette merge (75 tiles to 253/255 slots); retail shields (`aid` 750/751) scaled 48x48 to 24x24 with GBA 50% alpha interior fill keyed to K2GE transparency; title art scaled 240x160 to 160x152 (305/380 tiles) | Implemented | Extractor assertions plus `provenance.py --audit` |
 
@@ -44,3 +44,24 @@ Simulation stays tied to the GBA SA1 oracle. Presentation may be lightened to fi
 - `cpz` backdrop slot 0 (`0x0302`): GBA CPZ `palette[0]` is hidden behind GBA BG3; deep midnight-indigo matches the casino night sky.
 - `imz` SCR1 slot 13 (`0x0000, 0x0271, 0x0E96, 0x0FFF`): mixed pine-needle plus snow 8x8 cells require both dark evergreen and white in one K2GE slot.
 - `title` backdrop slot 0 (`0x0400`): deep royal blue fill matching the outer title sky border.
+
+## Phase 6 Game Flow and Exemption Details
+
+### DV-001 Ring-Check Emerald and Special-Stage Object Removal
+- **Threshold constant:** `SN_EMERALD_RING_REQ` (`50u`) defined once in `src/core/sn_player.h` and evaluated in `sn_player_try_award_act_emerald`.
+- **Award rules:** Checked strictly at `SN_IA_STAGE_GOAL` on non-boss acts (`has_boss == 0u`). Boss acts never award emeralds. Each act can award at most one emerald (tracked in `act_emeralds_mask`, SNDV v3 offset `0x16..0x17`), awarded sequentially into bits `0..6` of `emeralds_mask` (capped at 7 emeralds, `0x7Fu`), and persisted via `sn_save_v2_write`.
+- **Removed SA1 special-stage entry objects:** Verified against `sa2-main/include/constants/sa1/interactables.h` and `special_spring.c` that `IA__SPECIAL_SPRING` (ID `102`) is the sole special-stage entry interactable in SA1. Filtered in `tools/extract_nghz_assets.py`, `tools/extract_sbz_assets.py`, `tools/extract_cpz_assets.py`, and `tools/extract_imz_assets.py`, with removed positions recorded in generated manifests (`build/gen_assets/*_manifest.json`) and `PROVENANCE` header notes:
+  - `nghz_act1`: IA `102` @ `(10912, 488)`
+  - `sbz_act2`: IA `102` @ `(3696, 296)`
+  - `cpz_act1`: IA `102` @ `(5104, 296)`
+  - `imz_act1`: IA `102` @ `(3040, 584)`
+  - `imz_act2`: IA `102` @ `(6032, 728)`
+- **Time bonus table (Tier A extracted):** `tools/extract_time_bonus.py` decodes the SA1 Europe ROM `CreateStageResults` Thumb ladder (`0x057520..0x0575CF`) into `src/core/sn_time_bonus_table.h`, registered in `tools/provenance.py` (`TRACKED_GENERATED_FILES`) and verified by `tests/harness/test_time_bonus.c`.
+
+### DV-003 and DV-005 Menu Backbone
+- **State machine:** `src/ngpc/sn_menu_flow.c` implements Title -> Main Menu (`START`, `OPTIONS`) -> Character Select (`SONIC` unlocked; `TAILS`, `KNUCKLES`, `AMY` locked and rejected on confirm) -> Zone 1 Act 1, plus Options toggles (`CTRL: B-JMP/A-JMP` saved to SNDV v3, `BGM: ON/OFF`).
+- **Debug gating:** Zone Select, Boss Select, `PERF` HUD, and the SA1 art splash screen are compiled strictly behind `#if SN_DEBUG_BUILD`.
+
+### DV-008+ Cutscene Slots and Moon Zone Gate
+- **Cutscene hooks:** `sn_scene_play(SnSceneId id)` in `src/ngpc/sn_scenes.c` is invoked on new-game start (`SN_SCENE_INTRO`), between acts/zones, and after boss clears via `sn_scene_for_act_clear(act_index)`. Every slot is marked `PROTOTYPE_STUB` no-op until built.
+- **Moon Zone gate:** `sn_moon_zone_is_unlocked` / `sn_moon_zone_try_enter` require all 7 emeralds (`(emeralds_mask & 0x7Fu) == 0x7Fu`) plus the final zone clear bit (`SN_FINAL_ZONE_CLEAR_BIT = 0x40u` in `zones_cleared_hi`), invoking the `PROTOTYPE_STUB` `SN_SCENE_MOON_ZONE_ENTER` hook when met.
