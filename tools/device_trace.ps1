@@ -1,0 +1,285 @@
+param(
+    [string]$Corpus = "tests\corpus",
+    [string]$Script = "",
+    [switch]$NoAsmTerrain,
+    [int]$MaxFrames = 0,
+    [int]$TimeoutSec = 120
+)
+
+$ErrorActionPreference = "Stop"
+
+$RepoRoot = Split-Path -Parent $PSScriptRoot
+Set-Location $RepoRoot
+
+$AresDir = Join-Path $RepoRoot "reference\ngpc\emulators\ares-v131"
+$AresExe = Join-Path $AresDir "ares.exe"
+$SettingsPath = Join-Path $AresDir "settings.bml"
+$BiosPath = (Join-Path $RepoRoot "reference\ngpc\roms\ngpcbios.rom") -replace '\\', '/'
+$TraceRom = Join-Path $RepoRoot "build\sonic_devanced_trace.ngc"
+$TraceSav = Join-Path $RepoRoot "build\sonic_devanced_trace.sav"
+$PcDir = Join-Path $RepoRoot "build\traces\pc"
+$DevDir = Join-Path $RepoRoot "build\traces\dev"
+$SettingsBak = Join-Path $RepoRoot "build\ares_settings_backup.bml"
+
+if (-not (Test-Path $AresExe)) {
+    Write-Error "ares.exe not found at $AresExe"
+    exit 1
+}
+if (-not (Test-Path $BiosPath)) {
+    Write-Error "NGPC BIOS not found at $BiosPath"
+    exit 1
+}
+
+Write-Host "=== Device Trace Gate (NoAsmTerrain=$NoAsmTerrain) ==="
+
+# 1. Generate embedded ROM corpus header
+$GenArgs = @("tools\gen_device_trace_script.py")
+if ($Script -ne "") {
+    $GenArgs += @("--script", $Script)
+} else {
+    $GenArgs += @("--corpus", $Corpus)
+}
+if ($MaxFrames -gt 0) {
+    $GenArgs += @("--max-frames", "$MaxFrames")
+}
+& python @GenArgs
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+# 2. Build SN_TRACE_BUILD 4 MB ROM
+$BuildArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tools\build.ps1", "-Size", "4M", "-Trace")
+if ($NoAsmTerrain) {
+    $BuildArgs += "-NoAsmTerrain"
+}
+& powershell @BuildArgs
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+# 3. Build pc_trace.exe and generate .pctrace baseline
+& powershell -NoProfile -ExecutionPolicy Bypass -File "tests\trace\build_pc_trace.ps1"
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+New-Item -ItemType Directory -Force -Path $PcDir | Out-Null
+Get-ChildItem $PcDir -Filter "*.pctrace" -ErrorAction SilentlyContinue | Remove-Item -Force
+$PcExe = Join-Path $RepoRoot "build\trace_bin\pc_trace.exe"
+$InputFiles = if ($Script -ne "") { @(Get-Item $Script) } else { @(Get-ChildItem $Corpus -Filter "*.inputs" | Sort-Object Name) }
+foreach ($sc in $InputFiles) {
+    $outPc = Join-Path $PcDir ($sc.BaseName + ".pctrace")
+    if ($MaxFrames -gt 0) {
+        & $PcExe $sc.FullName $outPc "$MaxFrames"
+    } else {
+        & $PcExe $sc.FullName $outPc
+    }
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
+
+Add-Type -AssemblyName System.Drawing
+$ProbeSrc = @'
+using System;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public class AresWinProbe {
+    delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hWnd, out RECT lpRect);
+    [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr hWnd, ref POINT lpPoint);
+    [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr hWnd, IntPtr hdcBlt, uint nFlags);
+
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+
+    public class ProbeResult {
+        public bool Found;
+        public string Title = "";
+        public int Width, Height;
+        public int R, G, B;
+        public string Mode = "";
+    }
+
+    public static ProbeResult Sample(uint targetPid) {
+        ProbeResult best = new ProbeResult();
+        EnumWindows((hWnd, lParam) => {
+            uint pid;
+            GetWindowThreadProcessId(hWnd, out pid);
+            if (pid != targetPid || !IsWindowVisible(hWnd)) return true;
+            StringBuilder sb = new StringBuilder(256);
+            GetWindowText(hWnd, sb, sb.Capacity);
+            string title = sb.ToString();
+            if (string.IsNullOrEmpty(title) || title == "Configuration") return true;
+            RECT rc;
+            if (!GetClientRect(hWnd, out rc)) return true;
+            int w = rc.Right - rc.Left;
+            int h = rc.Bottom - rc.Top;
+            if (w <= 50 || h <= 50) return true;
+
+            best.Found = true;
+            best.Title = title;
+            best.Width = w;
+            best.Height = h;
+
+            try {
+                using (Bitmap bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb)) {
+                    using (Graphics g = Graphics.FromImage(bmp)) {
+                        IntPtr hdc = g.GetHdc();
+                        bool ok = PrintWindow(hWnd, hdc, 2); // PW_RENDERFULLCONTENT
+                        g.ReleaseHdc(hdc);
+                        if (ok) {
+                            Color c = bmp.GetPixel(w / 2, h / 2);
+                            if (c.R != 0 || c.G != 0 || c.B != 0) {
+                                best.R = c.R; best.G = c.G; best.B = c.B;
+                                best.Mode = "PrintWindow";
+                                return false;
+                            }
+                        }
+                    }
+                }
+            } catch {}
+
+            try {
+                POINT pt = new POINT { X = w / 2, Y = h / 2 };
+                ClientToScreen(hWnd, ref pt);
+                using (Bitmap px = new Bitmap(1, 1, PixelFormat.Format32bppArgb)) {
+                    using (Graphics g = Graphics.FromImage(px)) {
+                        g.CopyFromScreen(pt.X, pt.Y, 0, 0, new Size(1, 1));
+                    }
+                    Color c = px.GetPixel(0, 0);
+                    best.R = c.R; best.G = c.G; best.B = c.B;
+                    best.Mode = "Screen";
+                }
+            } catch {}
+            return false;
+        }, IntPtr.Zero);
+        return best;
+    }
+}
+'@
+if (-not ("AresWinProbe" -as [type])) {
+    Add-Type -TypeDefinition $ProbeSrc -ReferencedAssemblies System.Drawing
+}
+
+# 4. Run SN_TRACE_BUILD ROM in ares-v131 (backing up settings.bml cleanly)
+Copy-Item -Path $SettingsPath -Destination $SettingsBak -Force
+try {
+    $txt = Get-Content -Path $SettingsPath -Raw
+    $txt = $txt -replace '(?m)^  Fast: .*$', '  Fast: true'
+    $txt = $txt -replace '(?m)^  Mute: .*$', '  Mute: true'
+    $txt = $txt -replace '(?m)^  Blocking: .*$', '  Blocking: false'
+    $txt = $txt -replace '(?m)^  Defocus: .*$', '  Defocus: Allow'
+    $txt = $txt -replace '(?m)^  AutoSaveMemory: .*$', '  AutoSaveMemory: true'
+    # Preserve user Path, controls, and BIOS.World; only fill BIOS.World if blank
+    if ($txt -notmatch '(?ms)^NeoGeoPocketColor\r?\n(?:  [^\r\n]*\r?\n)*?    BIOS\.World:\s*\S+') {
+        $txt = [regex]::Replace(
+            $txt,
+            '(?ms)(^NeoGeoPocketColor\r?\n(?:  [^\r\n]*\r?\n)*?    BIOS\.World)(:[^\r\n]*)?',
+            "`$1: $BiosPath"
+        )
+    }
+    Set-Content -Path $SettingsPath -Value $txt -Encoding Ascii
+
+    if (Test-Path $TraceSav) { Remove-Item -Path $TraceSav -Force }
+    Get-Process -Name "ares" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 500
+
+    Write-Host "[device_trace] Launching ares-v131 (Fast=true, Audio.Blocking=false, timeout=${TimeoutSec}s)..."
+    $proc = Start-Process -FilePath $AresExe -ArgumentList @("--system", "`"Neo Geo Pocket Color`"", "`"$TraceRom`"") -WorkingDirectory $AresDir -PassThru
+
+    $status = "TIMEOUT"
+    $redStreak = 0
+    for ($t = 1; $t -le $TimeoutSec; $t++) {
+        Start-Sleep -Seconds 1
+        if ($proc.HasExited) {
+            $status = "EXITED"
+            break
+        }
+        $pr = [AresWinProbe]::Sample([uint32]$proc.Id)
+        if ($pr.Found) {
+            $r = $pr.R; $g = $pr.G; $b = $pr.B
+            if (($t % 5) -eq 0 -or ($g -gt 140 -and $g -gt ($r + 60) -and $g -gt ($b + 60)) -or ($r -gt 140 -and $r -gt ($g + 60) -and $r -gt ($b + 60))) {
+                Write-Host ("[device_trace] t=${t}s [{0}] {1}x{2} RGB=({3},{4},{5}) title='{6}'" -f $pr.Mode, $pr.Width, $pr.Height, $r, $g, $b, $pr.Title)
+            }
+            if ($g -gt 140 -and $g -gt ($r + 60) -and $g -gt ($b + 60)) {
+                $status = "DONE"
+                break
+            }
+            if ($r -gt 140 -and $r -gt ($g + 60) -and $r -gt ($b + 60)) {
+                $redStreak++
+                if ($redStreak -ge 2) {
+                    $status = "RED_FAIL"
+                    break
+                }
+            } else {
+                $redStreak = 0
+            }
+        } elseif (($t % 5) -eq 0) {
+            Write-Host "[device_trace] t=${t}s waiting for game window..."
+        }
+    }
+
+    if (-not $proc.HasExited) {
+        [void]$proc.CloseMainWindow()
+        if (-not $proc.WaitForExit(8000)) {
+            $proc | Stop-Process -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Milliseconds 500
+        }
+    }
+    Start-Sleep -Milliseconds 500
+
+    if ($status -eq "RED_FAIL") {
+        Write-Host "[FAIL] Trace ROM signaled RED failure status." -ForegroundColor Red
+        exit 1
+    }
+    if ($status -eq "TIMEOUT") {
+        Write-Host "[FAIL] Trace ROM did not reach GREEN completion within ${TimeoutSec}s." -ForegroundColor Red
+    }
+
+    if (-not (Test-Path $TraceSav)) {
+        Write-Host "[FAIL] Save file not written: $TraceSav (status=$status)" -ForegroundColor Red
+        exit 2
+    }
+    $ErrorActionPreference = "Continue"
+    & python "tools\extract_devtrace.py" --sav $TraceSav --out $DevDir
+    $extractRc = $LASTEXITCODE
+    $ErrorActionPreference = "Stop"
+
+    if ($extractRc -ne 0) {
+        Write-Host "[FAIL] Failed to extract completed SNTD/DONE device trace from $TraceSav (status=$status, rc=$extractRc)" -ForegroundColor Red
+        exit $extractRc
+    }
+} finally {
+    if (Test-Path $SettingsBak) {
+        Copy-Item -Path $SettingsBak -Destination $SettingsPath -Force
+        Remove-Item -Path $SettingsBak -Force
+    }
+}
+
+# 5. Diff PC traces vs NGPC device traces (exact frame-for-frame gate)
+$DiffPassed = 0
+$DiffFailed = 0
+foreach ($sc in $InputFiles) {
+    $pcTrace = Join-Path $PcDir ($sc.BaseName + ".pctrace")
+    $devTrace = Join-Path $DevDir ($sc.BaseName + ".devtrace")
+    if (-not (Test-Path $devTrace)) {
+        Write-Host "[FAIL] Missing device trace: $devTrace" -ForegroundColor Red
+        $DiffFailed++
+        continue
+    }
+    $ErrorActionPreference = "Continue"
+    & python "tools\trace_diff.py" $pcTrace $devTrace
+    $rc = $LASTEXITCODE
+    $ErrorActionPreference = "Stop"
+    if ($rc -eq 0) {
+        $DiffPassed++
+    } else {
+        $DiffFailed++
+    }
+}
+
+Write-Host "=== Device Trace Summary (NoAsmTerrain=$NoAsmTerrain): $DiffPassed passed, $DiffFailed failed ==="
+if ($DiffFailed -gt 0) {
+    exit 1
+}
+exit 0

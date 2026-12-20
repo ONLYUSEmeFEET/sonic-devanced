@@ -24,6 +24,7 @@
 #include "ngpc/spr_render.h"
 #include "ngpc/ui_overlay.h"
 #include "ngpc/sn_save_v2.h"
+#include "ngpc/sn_trace_runner.h"
 
 /* --------------------------------------------------------------------------
  * Cartridge header (must remain the first constants in the first object)
@@ -340,6 +341,24 @@ void main(void)
     }
     HW_INT_VECTORS[HW_VEC_VBLANK] = isr_vblank;
     __asm(" ei");
+
+#if SN_TRACE_BUILD
+    HW_SOUNDCPU_CTRL = Z80_STOP;
+    HW_WIN_X = 0u;
+    HW_WIN_Y = 0u;
+    HW_WIN_W = SCREEN_W;
+    HW_WIN_H = SCREEN_H;
+    HW_PAL_BG[0] = 0x0F00u; /* BGR444 blue = trace running */
+    spr_render_hide_all();
+    {
+        sn_u8 ok = sn_trace_run_all(&g_terrain, &g_player, &g_world, &g_boss1, &g_boss2, &g_boss3, &g_boss4);
+        HW_PAL_BG[0] = ok ? 0x00F0u : 0x000Fu; /* BGR444 green = DONE, red = FAIL */
+    }
+    for (;;) {
+        HW_WATCHDOG = WATCHDOG_CLEAR;
+        wait_vblank();
+    }
+#endif
 
     /* Load persistent Flash Save before opening display */
     sn_save_v2_init(&g_save);

@@ -42,12 +42,12 @@ Primary simulation oracle (re-baselined 2026-12-20): GBA Sonic Advance (Europe `
 
 | Core Module | `sonicnhost` A/B | GBA Trace Gate | NGPC Device Gate |
 |---|---|---|---|
-| `src/core/sn_act.c` | NONE | PRESENT (check trace run) | NONE |
-| `src/core/sn_boss_z1.c` | NONE | PRESENT (check trace run) | NONE |
-| `src/core/sn_boss_z2.c` | NONE | PRESENT (check trace run) | NONE |
-| `src/core/sn_boss_z3.c` | NONE | PRESENT (check trace run) | NONE |
-| `src/core/sn_boss_z4.c` | NONE | PRESENT (check trace run) | NONE |
-| `src/core/sn_entities.c` | NONE | PRESENT (check trace run) | NONE |
-| `src/core/sn_math.c` | NONE | PRESENT (check trace run) | NONE |
-| `src/core/sn_player.c` | NONE | PRESENT (check trace run) | NONE |
-| `src/core/sn_terrain.c` | PARTIAL (6/21 exercised via src/reimpl/reimpl_sim.c) | PRESENT (check trace run) | NONE |
+| `src/core/sn_act.c` | NONE | PRESENT (check trace run) | PRESENT (check device run) |
+| `src/core/sn_boss_z1.c` | NONE | PRESENT (check trace run) | PRESENT (check device run) |
+| `src/core/sn_boss_z2.c` | NONE | PRESENT (check trace run) | PRESENT (check device run) |
+| `src/core/sn_boss_z3.c` | NONE | PRESENT (check trace run) | PRESENT (check device run) |
+| `src/core/sn_boss_z4.c` | NONE | PRESENT (check trace run) | PRESENT (check device run) |
+| `src/core/sn_entities.c` | NONE | PRESENT (check trace run) | PRESENT (check device run) |
+| `src/core/sn_math.c` | NONE | PRESENT (check trace run) | PRESENT (check device run) |
+| `src/core/sn_player.c` | NONE | PRESENT (check trace run) | PRESENT (check device run) |
+| `src/core/sn_terrain.c` | PARTIAL (6/21 exercised via src/reimpl/reimpl_sim.c) | PRESENT (check trace run) | PRESENT (check device run) |

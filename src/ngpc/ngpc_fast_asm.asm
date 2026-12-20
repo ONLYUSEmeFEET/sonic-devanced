@@ -570,81 +570,94 @@ pr_ret:
 ; ---------------------------------------------------------------------------
 gt_16_core:
         push    hl                      ; save cy
-        srl     3,wa                    ; tx
-        ld      b,0
+        srl     3,wa                    ; WA = tx (0..4095)
+        ld      bc,0                    ; BC = mx (16-bit)
         cp      wa,0x0100
         j       ult,gtc_tx_lut
+gtc_tx_960:
         cp      wa,0x03C0
         j       ult,gtc_tx_480
         sub     wa,0x03C0
-        add     b,80
+        add     bc,80
+        j       gtc_tx_960
 gtc_tx_480:
         cp      wa,0x01E0
         j       ult,gtc_tx_240a
         sub     wa,0x01E0
-        add     b,40
+        add     bc,40
 gtc_tx_240a:
         cp      wa,0x00F0
         j       ult,gtc_tx_240b
         sub     wa,0x00F0
-        add     b,20
+        add     bc,20
 gtc_tx_240b:
         cp      wa,0x00F0
         j       ult,gtc_tx_lut
         sub     wa,0x00F0
-        add     b,20
+        add     bc,20
 gtc_tx_lut:
         extz    xwa
         ld      xhl,_g_sn_div12_lut256
         add     xhl,xwa
         ld      e,(xhl)
-        add     b,e                     ; B = mx
+        ld      d,0
+        add     bc,de                   ; BC = mx (16-bit)
         ld      xhl,_g_sn_rem12_lut256
         add     xhl,xwa
-        ld      c,(xhl)                 ; C = rx
+        ld      e,(xhl)                 ; E = rx (0..11)
 
         pop     wa                      ; restore cy
-        srl     3,wa                    ; ty
+        push    bc                      ; save mx (16-bit)
         ld      d,0
+        push    de                      ; save rx in E
+
+        srl     3,wa                    ; WA = ty (0..4095)
+        ld      bc,0                    ; BC = my (16-bit)
         cp      wa,0x0100
         j       ult,gtc_ty_lut
+gtc_ty_960:
         cp      wa,0x03C0
         j       ult,gtc_ty_480
         sub     wa,0x03C0
-        add     d,80
+        add     bc,80
+        j       gtc_ty_960
 gtc_ty_480:
         cp      wa,0x01E0
         j       ult,gtc_ty_240a
         sub     wa,0x01E0
-        add     d,40
+        add     bc,40
 gtc_ty_240a:
         cp      wa,0x00F0
         j       ult,gtc_ty_240b
         sub     wa,0x00F0
-        add     d,20
+        add     bc,20
 gtc_ty_240b:
         cp      wa,0x00F0
         j       ult,gtc_ty_lut
         sub     wa,0x00F0
-        add     d,20
+        add     bc,20
 gtc_ty_lut:
         extz    xwa
         ld      xhl,_g_sn_div12_lut256
         add     xhl,xwa
         ld      e,(xhl)
-        add     d,e                     ; D = my
+        ld      d,0
+        add     bc,de                   ; BC = my (16-bit)
         ld      xhl,_g_sn_rem12_lut256
         add     xhl,xwa
-        ld      e,(xhl)                 ; E = ry
+        ld      d,(xhl)                 ; D = ry (0..11)
+        push    de                      ; save ry in D
 
-        ld      a,d
-        extz    wa
-        ld      hl,(xix+0x18)
-        mul     xwa,hl
-        ld      l,b
-        ld      h,0
-        add     wa,hl
-        extz    xwa
+        ld      wa,bc                   ; WA = my (16-bit)
+        ld      hl,(xix+0x18)           ; HL = level_w_meta
+        mul     xwa,hl                  ; XWA = my * level_w_meta
+        pop     de                      ; D = ry
+        pop     hl                      ; L = rx
+        pop     bc                      ; BC = mx (16-bit)
+        extz    xbc
+        add     xwa,xbc                 ; XWA = my * level_w_meta + mx
+        ld      c,l                     ; C = rx (0..11)
+        ld      e,d                     ; E = ry (0..11)
 
         ld      hl,iz
         and     hl,1
@@ -718,19 +731,7 @@ hy_y_ge0:
 hy_y_ok:
         ld      iz,(xsp+16)             ; IZ = flags
         cal     gt_16_core              ; HL = tile (preserves XIX, IZ)
-        cp      hl,0
-        j       ne,hy_nonzero
-        ld      xde,(xsp+18)
-        or      xde,xde
-        j       eq,hy_ret0
-        ld      a,0
-        ld      (xde),a
-hy_ret0:
-        ld      hl,0
-        pop     xiz
-        ret
-
-hy_nonzero:
+        ; No tile==0 early-out: matches SA1 terrain_collision.c and sn_terrain.c
         ld      iz,hl                   ; IZ = tile
         ld      bc,hl
         and     bc,0x03FF               ; BC = tile_id
@@ -866,19 +867,7 @@ hx_y_ok:
         ld      (xsp+14),hl             ; save clamped cy
         ld      iz,(xsp+16)             ; IZ = flags
         cal     gt_16_core              ; HL = tile
-        cp      hl,0
-        j       ne,hx_nonzero
-        ld      xde,(xsp+18)
-        or      xde,xde
-        j       eq,hx_ret0
-        ld      a,0
-        ld      (xde),a
-hx_ret0:
-        ld      hl,0
-        pop     xiz
-        ret
-
-hx_nonzero:
+        ; No tile==0 early-out: matches SA1 terrain_collision.c and sn_terrain.c
         ld      iz,hl                   ; IZ = tile
         ld      bc,hl
         and     bc,0x03FF               ; BC = tile_id

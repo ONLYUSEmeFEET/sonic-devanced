@@ -262,6 +262,7 @@ int main(int argc, char **argv) {
     p.control_swap = 0u;
     p.emeralds_mask = 0u;
     sn_player_init(&p, &tctx, act->spawn_x, act->spawn_y);
+    p.water_level = act->water_level;
     sn_entities_init(&w, act);
 
     if (cfg.has_warp_x) p.qWorldX = SN_Q(cfg.warp_x);

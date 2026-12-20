@@ -4,10 +4,11 @@ $MAXIMUM
 ; ngpc_flash_asm.asm - Hardware-validated Flash erase/write primitives
 ;
 ; Adapted from NgpCraft_base_template (MIT License).
-; Three entry points, called only by sn_save_v2.c (never from an ISR):
+; Four entry points (never called from an ISR):
 ;   _ngpc_flash_erase_asm(u32 abs_block)
 ;   _ngpc_flash_write_bios(const void *src, u32 offset, u32 pages)
 ;   _ngpc_flash_write_chip_bios(const void *src, u32 offset, u32 pages, u8 chip)
+;   _ngpc_flash_program_bytes_asm(u32 abs_addr, const void *src, u16 len)
 ;
 
         module  ngpc_flash_asm
@@ -15,6 +16,7 @@ $MAXIMUM
         public  _ngpc_flash_erase_asm
         public  _ngpc_flash_write_bios
         public  _ngpc_flash_write_chip_bios
+        public  _ngpc_flash_program_bytes_asm
         public  _ngpc_flash_rom_end
 
 FLASH_RAM       equ     0x6E00
@@ -82,6 +84,78 @@ flash_write_common:
         ld      (FLASH_WD),0x4E
         ei      0
         ret
+
+; ---------------------------------------------------------------------------
+; void ngpc_flash_program_bytes_asm(u32 abs_addr, const void *src, u16 len)
+;   After push xix (+4), push xiy (+4):
+;     (xsp+12) = abs_addr (u32)
+;     (xsp+16) = src (const void *)
+;     (xsp+20) = len (u16)
+; ---------------------------------------------------------------------------
+_ngpc_flash_program_bytes_asm:
+
+        di
+        push    xix
+        push    xiy
+
+        ld      bc,(xsp+20)             ; len
+        cp      bc,0
+        j       eq,fpb_done
+
+        ; Copy position-independent byte-program stub to RAM (0x6E00)
+        push    xbc
+        ld      xde,FLASH_RAM
+        ld      xhl,_prog_stub
+        ld      bc,0x60
+        db      0x83,0x11               ; ldir
+        pop     xbc
+
+        ld      xde,(xsp+12)            ; abs_addr
+        ld      xhl,(xsp+16)            ; src
+        ld      xix,CART_BASE
+        cp      xde,CHIP1_BASE
+        j       ult,fpb_chip0
+        ld      xix,CHIP1_BASE
+fpb_chip0:
+        ld      (FLASH_WD),0x4E
+        call    FLASH_RAM
+        ld      (FLASH_WD),0x4E
+
+fpb_done:
+        pop     xiy
+        pop     xix
+        ei      0
+        ret
+
+; Position-independent AMD byte-program loop stub (runs from FLASH_RAM)
+;   Input: XIX = chip base (0x200000 or 0x800000), XDE = dest, XHL = src, BC = len (> 0)
+_prog_stub:
+ps_loop:
+        db      0x08,0x6F,0x4E          ; ld (FLASH_WD),0x4E
+        db      0xF3,0xF1,0x55,0x55,0x00,0xAA  ; ld (xix+0x5555),0xAA
+        db      0xF3,0xF1,0xAA,0x2A,0x00,0x55  ; ld (xix+0x2AAA),0x55
+        db      0xF3,0xF1,0x55,0x55,0x00,0xA0  ; ld (xix+0x5555),0xA0
+        ld      a,(xhl+)
+        ld      (xde),a
+        and     a,0x80
+        ld      iy,0x0FFF
+ps_poll:
+        db      0x08,0x6F,0x4E          ; ld (FLASH_WD),0x4E
+        ld      w,(xde)
+        and     w,0x80
+        cp      w,a
+        jr      eq,ps_ok
+        dec     1,iy
+        cp      iy,0
+        jr      ne,ps_poll
+ps_ok:
+        inc     1,xde
+        dec     1,bc
+        cp      bc,0
+        jr      ne,ps_loop
+        db      0xF3,0xF1,0x55,0x55,0x00,0xF0  ; ld (xix+0x5555),0xF0 (read mode)
+        db      0x0E                           ; ret
+_prog_stub_end:
 
 ; Position-independent AMD sector erase stub with watchdog refresh (101 bytes)
 _erase_stub:

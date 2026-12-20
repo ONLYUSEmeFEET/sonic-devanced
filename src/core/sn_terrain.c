@@ -63,7 +63,18 @@ const sn_u8 g_sn_mul12_lut[12] = {
     0u, 12u, 24u, 36u, 48u, 60u, 72u, 84u, 96u, 108u, 120u, 132u
 };
 
-#if !defined(__GNUC__) && !defined(_MSC_VER) && !defined(SN_HOST_BUILD)
+#if !defined(__GNUC__) && !defined(_MSC_VER) && !defined(SN_HOST_BUILD) && !defined(SN_HOST_TEST)
+#include "../../build/sn_build_config.h"
+#ifndef SN_ASM_TERRAIN
+#define SN_ASM_TERRAIN 1
+#endif
+#else
+#ifndef SN_ASM_TERRAIN
+#define SN_ASM_TERRAIN 0
+#endif
+#endif
+
+#if !defined(__GNUC__) && !defined(_MSC_VER) && !defined(SN_HOST_BUILD) && !defined(SN_HOST_TEST) && SN_ASM_TERRAIN
 extern sn_s16 ngpc_height_y_rot_16(const SnCollisionMap *m, sn_s16 y, sn_s16 x, sn_u16 flags, sn_u8 *out_rot);
 extern sn_s16 ngpc_height_x_rot_16(const SnCollisionMap *m, sn_s16 x, sn_s16 y, sn_u16 flags, sn_u8 *out_rot);
 #endif
@@ -197,7 +208,7 @@ sn_u16 sn_coll_get_tile(SnTerrainCtx *ctx, sn_s32 x, sn_s32 y, sn_u32 layer) {
     return m->metatiles[(mid << 7) + (mid << 4) + (sn_u32)sub];
 }
 
-#if !defined(__GNUC__) && !defined(_MSC_VER) && !defined(SN_HOST_BUILD)
+#if !defined(__GNUC__) && !defined(_MSC_VER) && !defined(SN_HOST_BUILD) && !defined(SN_HOST_TEST) && SN_ASM_TERRAIN
 #define height_x_16(ctx, x, y, fl)              ngpc_height_x_rot_16((ctx)->map, (x), (y), (sn_u16)(fl), (sn_u8 *)0)
 #define height_y_16(ctx, y, x, fl)              ngpc_height_y_rot_16((ctx)->map, (y), (x), (sn_u16)(fl), (sn_u8 *)0)
 #define height_x_rot_16(ctx, x, y, fl, out_rot) ngpc_height_x_rot_16((ctx)->map, (x), (y), (sn_u16)(fl), (out_rot))

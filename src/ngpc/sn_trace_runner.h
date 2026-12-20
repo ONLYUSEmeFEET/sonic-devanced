@@ -1,0 +1,28 @@
+#ifndef SN_TRACE_RUNNER_H
+#define SN_TRACE_RUNNER_H
+
+#include "../../build/sn_build_config.h"
+#include "../core/sn_types.h"
+#include "../core/sn_terrain.h"
+#include "../core/sn_player.h"
+#include "../core/sn_entities.h"
+#include "../core/sn_boss_z1.h"
+#include "../core/sn_boss_z2.h"
+#include "../core/sn_boss_z3.h"
+#include "../core/sn_boss_z4.h"
+
+#if SN_TRACE_BUILD
+sn_u8 sn_trace_run_all(
+    SnTerrainCtx *tctx,
+    SnPlayerState *p,
+    SnEntityWorld *w,
+    SnBossZ1 *b1,
+    SnBossZ2 *b2,
+    SnBossZ3 *b3,
+    SnBossZ4 *b4
+);
+#else
+sn_u8 sn_trace_runner_unused(void);
+#endif
+
+#endif /* SN_TRACE_RUNNER_H */
