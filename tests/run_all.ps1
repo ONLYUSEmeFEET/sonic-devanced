@@ -65,6 +65,8 @@ if ($Category -eq "device") {
         exit 2
     }
     & $DevTrace
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    python (Join-Path $RepoRoot "tools\check_tlcs900_asm.py") --since-minutes 15
     exit $LASTEXITCODE
 }
 
@@ -192,5 +194,13 @@ Write-Host ("Summary: $Passed passed, $Failed failed (out of $($Passed + $Failed
 if ($Failed -gt 0) {
     Write-Host ("Failed: " + ($FailedNames -join ", ")) -ForegroundColor Red
     exit 1
+}
+if ($Filter -eq "test_*.c") {
+    Write-Host ""
+    Write-Host "[INFO] Running all-zones SA1 object parity & systemic anomaly auditors..."
+    python (Join-Path $RepoRoot "tools\verify_all_zones_objects.py")
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    python (Join-Path $RepoRoot "tools\audit_level_anomalies.py")
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 exit 0

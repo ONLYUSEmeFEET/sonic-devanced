@@ -178,6 +178,55 @@ static void test_sbz1_region_boundary_ring_collect(void) {
     CHECK(p.ring_count >= 2u, "SBZ1 y=768 region-seam ring collects immediately at y=750");
 }
 
+static void test_all_zones_late_act_rings_and_sbz2_pipes(void) {
+    /* Verify CPZ Act 2 late-act ring 397 (>352 old cap) is collectible, and SBZ2 vertical pipes enter/exit */
+    {
+        const SnActDesc *act = sn_act_get(SN_ACT_CPZ_2);
+        SnTerrainCtx tctx;
+        SnPlayerState p;
+        sn_u16 last_idx = (sn_u16)(act->ring_count - 1u);
+        sn_s16 rx = (sn_s16)act->ring_x[last_idx];
+        sn_s16 ry = (sn_s16)act->ring_y[last_idx];
+
+        memset(&p, 0, sizeof(p));
+        tctx.map = act->coll_map;
+        sn_div12_caches_clear(&tctx);
+        sn_player_init(&p, &tctx, rx, (sn_s16)(ry - 8));
+        p.qWorldX = SN_Q(rx);
+        p.qWorldY = SN_Q(ry - 8);
+        sn_player_collect_rings(&p, act->ring_x, act->ring_y, act->ring_count);
+        CHECK(p.ring_count >= 1u, "CPZ2 late-act ring (>352) collects cleanly");
+    }
+    {
+        /* SBZ Act 2 first vertical pipe entrance ia[28] at (1704, 416) -> exit ia[32] at (1792, 224) */
+        const SnActDesc *act = sn_act_get(SN_ACT_SBZ_2);
+        SnTerrainCtx tctx;
+        SnPlayerState p;
+        SnEntityWorld w;
+        int entered = 0;
+        int exited = 0;
+        int f;
+
+        memset(&p, 0, sizeof(p));
+        tctx.map = act->coll_map;
+        sn_div12_caches_clear(&tctx);
+        sn_player_init(&p, &tctx, 1680, 360);
+        sn_entities_init(&w, act);
+        for (f = 0; f < 140; ++f) {
+            sn_player_step(&p, &tctx, SN_IN_RIGHT, 0u, act->ring_x, act->ring_y, act->ring_count);
+            sn_entities_begin_frame(&w);
+            sn_entities_step(&w, &p, &tctx, (sn_u8)f);
+            if (w.ride_kind == 4u) entered = 1;
+            if (entered && w.ride_kind == 0u && (sn_s16)(p.qWorldX >> 8) >= 1790) {
+                exited = 1;
+                break;
+            }
+        }
+        CHECK(entered, "SBZ2 vertical pipe ia[28] entered cleanly");
+        CHECK(exited, "SBZ2 vertical pipe ia[28] exited cleanly");
+    }
+}
+
 int main(void) {
     test_view_cam_smoothness();
     test_score_arithmetic();
@@ -186,6 +235,7 @@ int main(void) {
     test_monitor_side_attack_break();
     test_sbz_pipe_networks_enter_and_exit();
     test_sbz1_region_boundary_ring_collect();
+    test_all_zones_late_act_rings_and_sbz2_pipes();
 
     if (g_fails > 0) {
         fprintf(stderr, "test_systemic_anomalies: %d failure(s)\n", g_fails);

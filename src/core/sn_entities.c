@@ -2129,8 +2129,8 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
     sn_s16 max_x = p->cam_x + SN_VIRT_W + 32;
     sn_s16 min_y = p->cam_y - 32;
     sn_s16 max_y = p->cam_y + SN_VIRT_H + 32;
-    /* Narrow scan margin in Z2/Z3 (only NGHZ2 Water Bridge needs +/-224px) */
-    sn_s16 scan_pad = (act->zone_id == SN_ZONE_NGHZ) ? 224 : 128;
+    /* Scan margin must cover widest IAs across all zones (NGHZ2 Water Bridge 224px, SBZ Swing Rope 280px) */
+    sn_s16 scan_pad = 288;
     sn_u16 idx = bsearch_x(act->ia_x, act->ia_count, (sn_s16)(min_x - scan_pad));
     sn_u8  stood_on_any = 0u;
     sn_u8  pi;

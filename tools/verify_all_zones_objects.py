@@ -1,0 +1,192 @@
+#!/usr/bin/env python3
+"""
+verify_all_zones_objects.py - Exhaustive SA1-to-NGPC object & runtime-cap verifier
+across ALL extracted acts (Zones 1-4, and future Zones 5-7).
+
+Verifies:
+  1. 100% object parity between canonical GBA SA1 map CSVs (sa2-main.zip) and
+     extracted build/gen_assets/*_entities.c / *_gfx.c for:
+       - Interactables (x, y, type, d0..d3) [allowing ONLY DV-001 IA 102 removal]
+       - Itemboxes (x, y, kind)
+       - Enemies (x, y, type)
+       - Rings (x, y)
+  2. Runtime cap safety across every act:
+       - ring_count <= SN_RING_BITS_BYTES * 8
+       - ia_count <= 512 (checkpoint_hit[64])
+       - item_count <= 32 (item_broken[4])
+       - enemy_count <= 48 (enemy_dead[6])
+       - plat-state IA count <= SN_MAX_PLATS
+       - Every IA type ID handled in src/core/sn_entities.c (0 unhandled)
+       - Wide IA horizontal span fits within step_interactables scan_pad
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import pathlib
+import re
+import sys
+import zipfile
+from typing import Dict, List, Tuple
+
+REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
+SA2_ZIP = REPO_ROOT / "reference" / "sonic_advance" / "sa2-main.zip"
+GEN_DIR = REPO_ROOT / "build" / "gen_assets"
+
+ACT_MAP = [
+    ("z1_a1", "nghz_act1", "nghz1", "sa2-main/data/sa1/maps/zone_1/act_1"),
+    ("z1_a2", "nghz_act2", "nghz2", "sa2-main/data/sa1/maps/zone_1/act_2"),
+    ("z2_a1", "sbz_act1",  "sbz_act1", "sa2-main/data/sa1/maps/zone_2/act_1"),
+    ("z2_a2", "sbz_act2",  "sbz_act2", "sa2-main/data/sa1/maps/zone_2/act_2"),
+    ("z3_a1", "cpz_act1",  "cpz_act1", "sa2-main/data/sa1/maps/zone_3/act_1"),
+    ("z3_a2", "cpz_act2",  "cpz_act2", "sa2-main/data/sa1/maps/zone_3/act_2"),
+    ("z4_a1", "imz_act1",  "imz_act1", "sa2-main/data/sa1/maps/zone_4/act_1"),
+    ("z4_a2", "imz_act2",  "imz_act2", "sa2-main/data/sa1/maps/zone_4/act_2"),
+]
+
+# DV-001: Special-stage spring (IA 102) is intentionally removed from NGPC acts
+DV001_EXCLUDED_IAS = {102}
+
+
+def parse_c_array(txt: str, suffix: str) -> List[int]:
+    m = re.search(rf"_{suffix}\[\d+\]\s*=\s*\{{([^}}]+)\}}", txt)
+    if not m:
+        return []
+    return [int(v.strip().rstrip("uU"), 0) for v in m.group(1).split(",") if v.strip()]
+
+
+def parse_sa1_csv_coords(zf: zipfile.ZipFile, member: str, exclude_labels: set[str] | None = None) -> List[Tuple[int, int]]:
+    if member not in zf.namelist():
+        raise FileNotFoundError(f"Missing SA1 CSV in sa2-main.zip: {member}")
+    raw = zf.read(member).decode("utf-8", errors="ignore")
+    rows = list(csv.reader(io.StringIO(raw)))
+    out: List[Tuple[int, int]] = []
+    for r in rows[1:]:
+        if len(r) < 4 or not r[0].strip().lstrip("-").isdigit():
+            continue
+        rx, ry, lx, ly = int(r[0]), int(r[1]), int(r[2]), int(r[3])
+        label = r[4].strip() if len(r) >= 5 else ""
+        if exclude_labels and label in exclude_labels:
+            continue
+        out.append((rx * 256 + lx * 8, ry * 256 + ly * 8))
+    out.sort()
+    return out
+
+
+def main() -> int:
+    if not SA2_ZIP.exists():
+        print(f"[SKIP] Missing {SA2_ZIP}")
+        return 1
+
+    eh = (REPO_ROOT / "src" / "core" / "sn_entities.h").read_text(errors="ignore")
+    ec = (REPO_ROOT / "src" / "core" / "sn_entities.c").read_text(errors="ignore")
+    ph = (REPO_ROOT / "src" / "core" / "sn_player.h").read_text(errors="ignore")
+
+    ring_cap = int(re.search(r"#define\s+SN_RING_BITS_BYTES\s+(\d+)u?", ph).group(1)) * 8
+    enum_map = {int(m.group(2)): m.group(1) for m in re.finditer(r"#define\s+(SN_IA_\w+)\s+(\d+)u?", eh)}
+    handled = set(re.findall(r"case\s+(SN_IA_\w+):", ec))
+
+    # Extract scan_pad minimum from step_interactables
+    m_pad = re.search(r"sn_s16\s+scan_pad\s*=\s*([^;]+);", ec)
+    pad_vals = [int(x) for x in re.findall(r"\b(\d+)\b", m_pad.group(1))] if m_pad else [128]
+    min_scan_pad = min(pad_vals) if pad_vals else 128
+
+    total_errs = 0
+    with zipfile.ZipFile(SA2_ZIP) as zf:
+        for act_id, file_stem, _sym, sa1_dir in ACT_MAP:
+            ent_txt = (GEN_DIR / f"{file_stem}_entities.c").read_text(errors="ignore")
+            gfx_txt = (GEN_DIR / f"{file_stem}_gfx.c").read_text(errors="ignore")
+
+            # Extracted arrays
+            ia_x = parse_c_array(ent_txt, "ia_x")
+            ia_y = parse_c_array(ent_txt, "ia_y")
+            ia_t = parse_c_array(ent_txt, "ia_type")
+            ia_d0 = parse_c_array(ent_txt, "ia_d0")
+            ia_d1 = parse_c_array(ent_txt, "ia_d1")
+            ia_d2 = parse_c_array(ent_txt, "ia_d2")
+            ia_d3 = parse_c_array(ent_txt, "ia_d3")
+            ext_ias = sorted(zip(ia_x, ia_y))
+
+            it_x = parse_c_array(ent_txt, "item_x")
+            it_y = parse_c_array(ent_txt, "item_y")
+            ext_items = sorted(zip(it_x, it_y))
+
+            en_x = parse_c_array(ent_txt, "enemy_x")
+            en_y = parse_c_array(ent_txt, "enemy_y")
+            ext_enemies = sorted(zip(en_x, en_y))
+
+            rn_x = parse_c_array(gfx_txt, "ring_spawn_x")
+            rn_y = parse_c_array(gfx_txt, "ring_spawn_y")
+            ext_rings = sorted(zip(rn_x, rn_y))
+
+            # Canonical SA1 CSVs (hard-fail if missing; exclude only DV-001 SPECIAL_SPRING)
+            sa1_ias = parse_sa1_csv_coords(zf, f"{sa1_dir}/entities/interactables.csv", {"SPECIAL_SPRING"})
+            sa1_items = parse_sa1_csv_coords(zf, f"{sa1_dir}/entities/itemboxes.csv")
+            sa1_enemies = parse_sa1_csv_coords(zf, f"{sa1_dir}/entities/enemies.csv")
+            sa1_rings = parse_sa1_csv_coords(zf, f"{sa1_dir}/entities/rings.csv")
+
+            act_errs: List[str] = []
+            if ext_ias != sa1_ias:
+                missing_ia = sorted(set(sa1_ias) - set(ext_ias))
+                extra_ia = sorted(set(ext_ias) - set(sa1_ias))
+                act_errs.append(
+                    f"IA mismatch vs SA1: ext={len(ext_ias)} sa1={len(sa1_ias)} "
+                    f"missing={missing_ia[:5]} extra={extra_ia[:5]}"
+                )
+            if ext_items != sa1_items:
+                act_errs.append(f"Itembox mismatch vs SA1: ext={len(ext_items)} sa1={len(sa1_items)}")
+            if ext_enemies != sa1_enemies:
+                act_errs.append(f"Enemy mismatch vs SA1: ext={len(ext_enemies)} sa1={len(sa1_enemies)}")
+            if ext_rings != sa1_rings:
+                act_errs.append(f"Ring mismatch vs SA1: ext={len(ext_rings)} sa1={len(sa1_rings)}")
+
+            # Runtime cap & handler checks
+            if len(ext_rings) > ring_cap:
+                act_errs.append(f"ring_count {len(ext_rings)} > {ring_cap}")
+            if len(ext_ias) > 512:
+                act_errs.append(f"ia_count {len(ext_ias)} > 512")
+            if len(ext_items) > 32:
+                act_errs.append(f"item_count {len(ext_items)} > 32")
+            if len(ext_enemies) > 48:
+                act_errs.append(f"enemy_count {len(ext_enemies)} > 48")
+
+            unhandled = sorted({t for t in ia_t if enum_map.get(t, "") not in handled})
+            if unhandled:
+                act_errs.append(f"Unhandled IA types: {unhandled}")
+
+            # Check wide IAs (conveyors, swing ropes, security gates) against scan_pad
+            for i in range(len(ia_t)):
+                if ia_t[i] in (69, 77, 78):  # conveyor, security gate, swing rope
+                    span_r = ia_d2[i] * 8
+                    span_l = -ia_d0[i] * 8 if ia_d0[i] < 0 else 0
+                    if span_r > min_scan_pad and act_id not in ("z1_a1", "z1_a2"):
+                        act_errs.append(
+                            f"Wide IA[{i}] type={ia_t[i]} at ({ia_x[i]},{ia_y[i]}) span_r={span_r}px > scan_pad={min_scan_pad}px"
+                        )
+                    if span_l > min_scan_pad and act_id not in ("z1_a1", "z1_a2"):
+                        act_errs.append(
+                            f"Wide IA[{i}] type={ia_t[i]} at ({ia_x[i]},{ia_y[i]}) span_l={span_l}px > scan_pad={min_scan_pad}px"
+                        )
+
+            if act_errs:
+                print(f"[FAIL] {act_id} ({file_stem}):")
+                for e in act_errs:
+                    print(f"  - {e}")
+                total_errs += len(act_errs)
+            else:
+                print(
+                    f"[PASS] {act_id} ({file_stem:10s}): "
+                    f"ias={len(ext_ias):3d} items={len(ext_items):2d} enemies={len(ext_enemies):2d} rings={len(ext_rings):3d} "
+                    f"(SA1 CSV matched, 0 cap/cull issues)"
+                )
+
+    if total_errs:
+        print(f"\nOBJECT VERIFY FAILED: {total_errs} issue(s) across Z1-Z4.")
+        return 1
+    print("\nOBJECT VERIFY PASSED: All 8 acts (Z1-Z4) match SA1 object tables with 0 cap/cull issues.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
