@@ -641,6 +641,7 @@ def main() -> int:
         "gPartner": sym_entry(g_partner_addr, "sa1_ldscript.txt:player.o(.data)+0x90"),
         "gCamera": sym_entry(g_camera_addr, "sa1_ldscript.txt:gCamera"),
         "gRefCollision": sym_entry(ld_anchors["gRefCollision"], "sa1_ldscript.txt:gRefCollision"),
+        "gRingsScatterTask": sym_entry(ld_anchors["gRingsScatterTask"], "sa1_ldscript.txt:gRingsScatterTask"),
         "gLoadedSaveGame": sym_entry(ld_anchors["gLoadedSaveGame"], "sa1_ldscript.txt:gLoadedSaveGame"),
         "gRingCount": sym_entry(
             globals_layout["gRingCount"]["address"],
@@ -718,6 +719,36 @@ def main() -> int:
         ),
     }
 
+    # Locate gSpawnPositions in the EU ROM by matching Z2A1 (104, 126) + Z2A2 (104, 1618)
+    spawn_pat = struct.pack("<hh", 104, 126) + struct.pack("<hh", 104, 1618)
+    spawn_idx = eu_bytes.find(spawn_pat)
+    if spawn_idx < 8:
+        raise RuntimeError("Could not locate gSpawnPositions in SA1 Europe ROM")
+    spawn_base = spawn_idx - 8
+    spawn_va = 0x08000000 + spawn_base
+    spawn_positions = [
+        list(struct.unpack_from("<hh", eu_bytes, spawn_base + i * 4))
+        for i in range(14)
+    ]
+    symbols["gSpawnPositions"] = sym_entry(
+        spawn_va,
+        "rom_pattern:z2_spawns",
+        {"count": len(spawn_positions), "entry_size": 4, "entries": spawn_positions},
+    )
+
+    scatter_ring_fields = {
+        "x": {"offset": 0x00, "type": "s32"},
+        "y": {"offset": 0x04, "type": "s32"},
+        "velX": {"offset": 0x08, "type": "s16"},
+        "velY": {"offset": 0x0A, "type": "s16"},
+        "unkC": {"offset": 0x0C, "type": "u16"},
+        "unkE": {"offset": 0x0E, "type": "s16"},
+    }
+    rings_scatter_fields = {
+        "sprRing": {"offset": 0x00, "type": "Sprite"},
+        "rings": {"offset": 0x30, "type": "ScatterRing[48]"},
+    }
+
     doc = {
         "schema_version": 1,
         "provenance": provenance,
@@ -738,6 +769,16 @@ def main() -> int:
                 "size_sa1_gba": 0x14,
                 "source": "sa2-main/include/task.h",
                 "fields": task_fields,
+            },
+            "ScatterRing": {
+                "size_sa1": 0x10,
+                "source": "sa2-main/include/game/shared/stage/rings_scatter.h",
+                "fields": scatter_ring_fields,
+            },
+            "RingsScatter": {
+                "size_sa1": 0x338,
+                "source": "sa2-main/include/game/shared/stage/rings_scatter.h",
+                "fields": rings_scatter_fields,
             },
         },
         "globals_constants": globals_consts,

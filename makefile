@@ -9,6 +9,7 @@ OBJS = \
     $(OBJ_DIR)/src/audio/sn_sfx.rel \
     $(OBJ_DIR)/src/core/sn_math.rel \
     $(OBJ_DIR)/src/core/sn_terrain.rel \
+    $(OBJ_DIR)/src/core/sn_camera.rel \
     $(OBJ_DIR)/src/core/sn_act.rel \
     $(OBJ_DIR)/src/core/sn_player.rel \
     $(OBJ_DIR)/src/core/sn_entities.rel \

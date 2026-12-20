@@ -17,6 +17,9 @@ void sn_reimpl_register_ppu(SnAbState *ab, ArmCpu *cpu, SymbianHost *sh);
 /* Batch 2: Core Math, Physics & Stage Helpers (reimpl_sim.c) */
 void sn_reimpl_register_sim(SnAbState *ab, ArmCpu *cpu, SymbianHost *sh);
 
+/* Batch 3: Camera, Slope Gravity & Brake Helpers (reimpl_player.c) */
+void sn_reimpl_register_player(SnAbState *ab, ArmCpu *cpu, SymbianHost *sh);
+
 #ifdef __cplusplus
 }
 #endif

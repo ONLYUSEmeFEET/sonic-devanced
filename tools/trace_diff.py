@@ -119,7 +119,8 @@ def compare_pair(path_a: pathlib.Path, path_b: pathlib.Path, label: str = "") ->
     return True
 
 
-def compare_corpora(dir_a: pathlib.Path, dir_b: pathlib.Path) -> int:
+def compare_corpora(dir_a: pathlib.Path, dir_b: pathlib.Path, exclude: set[str] | None = None) -> int:
+    excl = exclude or set()
     if not dir_a.is_dir():
         print(f"[FAIL] Corpus A directory missing: {dir_a}")
         return 1
@@ -141,6 +142,9 @@ def compare_corpora(dir_a: pathlib.Path, dir_b: pathlib.Path) -> int:
     passed = 0
     failed = 0
     for stem in all_stems:
+        if stem in excl:
+            print(f"[{stem}] [SKIP] Excluded via --exclude")
+            continue
         if stem not in files_a:
             print(f"[{stem}] [FAIL] Missing in corpus A ({dir_a})")
             failed += 1
@@ -164,12 +168,14 @@ def main() -> int:
     ap.add_argument("trace_b", nargs="?", help="Second trace file")
     ap.add_argument("--corpus-a", default=None, help="First trace directory")
     ap.add_argument("--corpus-b", default=None, help="Second trace directory")
+    ap.add_argument("--exclude", default="", help="Comma-separated trace basenames to skip")
     args = ap.parse_args()
 
     if args.corpus_a or args.corpus_b:
         if not (args.corpus_a and args.corpus_b):
             ap.error("Both --corpus-a and --corpus-b must be provided.")
-        return compare_corpora(pathlib.Path(args.corpus_a), pathlib.Path(args.corpus_b))
+        excl = {s.strip() for s in args.exclude.split(",") if s.strip()}
+        return compare_corpora(pathlib.Path(args.corpus_a), pathlib.Path(args.corpus_b), exclude=excl)
 
     if not (args.trace_a and args.trace_b):
         ap.error("Specify either two trace files or --corpus-a DIR --corpus-b DIR.")

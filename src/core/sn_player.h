@@ -3,6 +3,7 @@
 
 #include "sn_types.h"
 #include "sn_terrain.h"
+#include "sn_camera.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -76,15 +77,11 @@ extern "C" {
 #define SN_ATK_AIRDASH      4u
 #define SN_ATK_ROLL         5u
 
-/* Lookahead camera targets on 160x120 LetterBox NGPC gameplay viewport:
- *   Facing right -> Sonic at X = 52 (108 px forward visibility)
- *   Facing left  -> Sonic at X = 108 (108 px leftward visibility)
- *   Vertical anchor = 70 (VIEW_H/2 + 10 = 60 + 10, 50 px below Sonic) */
-#define SN_VIEW_W            160
-#define SN_VIEW_H            120
-#define SN_CAM_ANCHOR_RIGHT  52
-#define SN_CAM_ANCHOR_LEFT   108
-#define SN_CAM_ANCHOR_Y      70
+/* Virtual 240x160 camera & derived 160x120 NGPC LetterBox view (DV-002).
+ * SN_VIEW_W / SN_VIEW_H come from sn_camera.h. */
+#define SN_CAM_ANCHOR_RIGHT  SN_VIRT_CENTER_X
+#define SN_CAM_ANCHOR_LEFT   SN_VIRT_CENTER_X
+#define SN_CAM_ANCHOR_Y      (SN_VIRT_CENTER_Y + 4)
 
 typedef struct SnPlayerState {
     sn_s32 qWorldX;         /* Q24.8 world X */
@@ -95,6 +92,8 @@ typedef struct SnPlayerState {
     sn_u8  rotation;        /* 0..255 terrain slope angle */
     sn_u8  ground_mode;     /* 0=floor, 1=left wall, 2=ceiling, 3=right wall */
     sn_u8  layer;           /* 1 = map_back (spawn layer), 0 = map_front */
+    sn_s8  off_x;           /* SA1 spriteOffsetX (default 6) */
+    sn_s8  off_y;           /* SA1 spriteOffsetY (14 standing, 9 curled/spindash) */
     sn_u8  in_air;          /* 1 if airborne */
     sn_u8  jumping;         /* 1 ONLY on manual jump takeoff (guards variable jump-cut) */
     sn_u8  spring_state;    /* 0=none, 1=spring up, 2=spring twirl 4f, 3=spring/ramp flip 4f */
@@ -103,6 +102,7 @@ typedef struct SnPlayerState {
     sn_u8  balancing;       /* 0=none, 1=forward edge balance, 2=backward edge balance */
     sn_u8  halfpipe_mode;   /* 1 while inside Act 1 halfpipe */
     sn_u8  ia_override;     /* 1 while an interactable owns player movement */
+    sn_u8  cutscene_lock;   /* 1 while boss intro/cutscene ignores input (SA1 0x200000) */
     sn_u8  hanging;         /* 1 while hanging from Hook Rail / Swinging Hook / Crane */
     sn_u8  hidden;          /* 1 while behind FG pipe via IA 70 TOGGLE_VISIBILITY */
     sn_u8  last_pad_held;   /* pad_held snapshot for interactable controls */
@@ -150,12 +150,13 @@ typedef struct SnPlayerState {
     sn_s16 respawn_y;       /* active checkpoint or spawn Y */
     sn_u8  respawn_layer;   /* active checkpoint or spawn layer */
 
-    /* Extended lookahead camera state (+ optional boss arena lock) */
+    /* Virtual 240x160 camera (Tier A oracle) + synced cam_x/cam_y aliases */
+    SnCamera cam;
     sn_s16 cam_x;
     sn_s16 cam_y;
-    sn_s16 cam_anchor_x;    /* smoothly pans between 52 (right) and 108 (left) */
-    sn_u8  cam_delay;       /* retail 10-frame spindash release lag (0x100BA168) */
-    sn_u8  cam_air_dead_y;  /* retail 0..24 px dynamic airborne vertical deadzone (0x100A8FA8) */
+    sn_s16 cam_anchor_x;
+    sn_u8  cam_delay;
+    sn_u8  cam_air_dead_y;
     sn_u8  cam_lock_active; /* 1 while locked inside boss arena */
     sn_s16 cam_lock_x;
     sn_s16 cam_lock_y;
@@ -178,6 +179,15 @@ sn_u32 sn_calc_time_bonus(sn_u16 timer_secs);
 int  sn_player_is_attacking(const SnPlayerState *p);
 sn_u8 sn_player_apply_damage(SnPlayerState *p, sn_s16 hazard_x);
 
+sn_s16 sn_player_slope_gravity_stand_k(sn_s16 qSpeedGround, sn_u8 rotation, sn_s16 k);
+sn_s16 sn_player_slope_gravity_roll(sn_s16 qSpeedGround, sn_u8 rotation);
+void   sn_player_brake_left(sn_s16 *qSpeedGround, sn_u32 *moveState);
+void   sn_player_brake_right(sn_s16 *qSpeedGround, sn_u32 *moveState);
+
+void sn_player_update_camera(SnPlayerState *p, const SnCollisionMap *m);
+void sn_player_collect_rings(SnPlayerState *p, const sn_u16 *ring_x, const sn_u16 *ring_y, sn_u16 ring_total);
+void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 pad_pressed,
+                              const sn_u16 *ring_x, const sn_u16 *ring_y, sn_u16 ring_total);
 void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 pad_pressed,
                     const sn_u16 *ring_x, const sn_u16 *ring_y, sn_u16 ring_total);
 

@@ -4,7 +4,7 @@
 
 /*
  * Zone 3 Boss: Egg Ball (Casino Paradise Zone Act 2, arena x=7504..7664, floor y=2260).
- * Faithful to canonical retail SONICN.APP @ 0x1398F8 and sa1/stage/enemies/boss_3_egg_ball.c:
+ * Based on sa2-main sa1/stage/enemies/boss_3_egg_ball.c:
  *   - 8 royal-blue & gold-star casino pipes slide in from floor (2 solid platforms),
  *     ceiling (2), left wall (2), and right wall (2)
  *   - Intro: Egg Ball rises out of right floor pipe, laughs, ascends into right ceiling pipe
@@ -60,7 +60,7 @@ static void b3_setup_path(const SnActDesc *act, sn_u8 path_id, sn_s16 scale,
 }
 
 static sn_u8 b3_out_of_arena(const SnActDesc *act, sn_s16 x, sn_s16 y) {
-    if (x < (sn_s16)(act->boss_cam_x - 22) || x > (sn_s16)(act->boss_cam_x + SN_VIEW_W + 22)) {
+    if (x < (sn_s16)(act->boss_cam_x - 22) || x > (sn_s16)(act->boss_cam_x + SN_VIRT_W + 22)) {
         return 1u;
     }
     if (y < (sn_s16)(act->boss_cam_y - 24) || y > (sn_s16)(act->boss_floor_y + 24)) {

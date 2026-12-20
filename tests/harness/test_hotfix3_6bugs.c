@@ -41,8 +41,8 @@ int main(void) {
         for (int f = 0; f < 120; f++) {
             sn_player_step(&p, &tctx, SN_IN_RIGHT, 0, NULL, NULL, 0);
         }
-        printf("  [Info] NGHZ1 mild 0xF0 hill climb from standstill: 350 -> %d\n", (int)(p.qWorldX>>8));
-        CHECK((p.qWorldX>>8) > 450, "Bug1b: Sonic smoothly climbs mild NGHZ1 uphill slope from standstill");
+        printf("  [Info] NGHZ1 mild 0xF0 hill climb from standstill: 350 -> %d (GBA oracle=375)\n", (int)(p.qWorldX>>8));
+        CHECK((p.qWorldX>>8) == 375, "Bug1b: NGHZ1 mild uphill slope matches live GBA oracle (375)");
 
         /* Steep curve / downhill->wall (NGHZ1): must NOT erroneously run up vertical wall */
         sn_player_init(&p, &tctx, 2720, 350);
@@ -101,7 +101,7 @@ int main(void) {
         /* Kill Sonic (0 rings + damage) and let death timer finish respawn */
         p.ring_count = 0;
         sn_player_apply_damage(&p, (sn_s16)(p.qWorldX >> 8));
-        for (int f = 0; f < 100; f++) {
+        for (int f = 0; f < 140; f++) {
             sn_player_step(&p, &tctx, 0, 0, nghz1->ring_x, nghz1->ring_y, nghz1->ring_count);
         }
         int bits_left = 0;

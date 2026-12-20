@@ -44,7 +44,7 @@ int main(void) {
     init_act(SN_ACT_NGHZ_1, &act, &tctx, &p, &w);
     sn_player_step(&p, &tctx, SN_IN_DOWN, SN_IN_B, 0, 0, 0); /* start spindash, charge=0 */
     sn_player_step(&p, &tctx, 0u, 0u, 0, 0, 0); /* release with 0 extra revs -> 0x0600 */
-    check(p.qSpeedGround == 0x0600 && p.cam_delay == 9u && p.rolling == 1u,
+    check(p.qSpeedGround == 0x0600 && p.cam_delay == 10u && p.rolling == 1u,
           "Spindash 0-rev normal releases at 0x0600 with 10f cam_delay");
 
     init_act(SN_ACT_NGHZ_1, &act, &tctx, &p, &w);

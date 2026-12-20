@@ -1,7 +1,7 @@
 # act=0
-# frames=180
+# frames=136
+# warp_x=1528
+# warp_y=420
 # rings=0
-# hurt_frame=30
-# Scenario: player hurt with 0 rings -> death state
-0-29:RIGHT
-30-179:RIGHT
+# Scenario: player lands on NGHZ1 spike_up (1528, 456) with 0 rings -> native death state (stops at f=136 CreateGameStage reload)
+0-135:RIGHT

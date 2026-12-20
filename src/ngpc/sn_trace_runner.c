@@ -30,19 +30,19 @@ extern void ngpc_flash_program_bytes_asm(u32 abs_addr, const void *src, u16 len)
 #define SNTR_BTN_UP      (1u << 6)
 #define SNTR_BTN_DOWN    (1u << 7)
 
-/* Canonical move_state bit positions (matches tests/trace/pc_trace.c) */
-#define MS_FACING_LEFT   (1u << 0)
-#define MS_IN_AIR        (1u << 1)
-#define MS_ROLLING       (1u << 2)
-#define MS_ON_OBJ        (1u << 3)
-#define MS_PUSHING       (1u << 4)
-#define MS_DEAD          (1u << 5)
-#define MS_SPINDASH      (1u << 6)
-#define MS_CROUCHING     (1u << 7)
-#define MS_HURT_AIR      (1u << 8)
-#define MS_GRINDING      (1u << 9)
-#define MS_HANGING       (1u << 10)
-#define MS_JUMPING       (1u << 11)
+/* Canonical SA1 MOVESTATE bit positions (matches tests/trace/pc_trace.c) */
+#define MS_FACING_LEFT   0x00000001UL
+#define MS_IN_AIR        0x00000002UL
+#define MS_SPIN_ATTACK   0x00000004UL
+#define MS_ON_OBJ        0x00000008UL
+#define MS_PUSHING       0x00000020UL
+#define MS_IN_WATER      0x00000040UL
+#define MS_DEAD          0x00000080UL
+#define MS_SPINDASH      0x00000400UL
+#define MS_IA_OVERRIDE   0x00400000UL
+#define MS_GOAL_REACHED  0x08000000UL
+#define MS_SOME_ATTACK   0x20000000UL
+#define MS_IN_SCRIPTED   0x40000000UL
 
 static sn_u8 s_rec[SNTR_RECORD_SIZE];
 static sn_u8 s_dir[TRACE_DIR_ENTRY_SZ];
@@ -115,18 +115,18 @@ static sn_u8 sntr_to_sn_in(sn_u16 m) {
 
 static sn_u32 pack_move_state(const SnPlayerState *p) {
     sn_u32 ms = 0UL;
-    if (p->facing_left)    ms |= MS_FACING_LEFT;
-    if (p->in_air)         ms |= MS_IN_AIR;
-    if (p->rolling)        ms |= MS_ROLLING;
-    if (p->on_platform)    ms |= MS_ON_OBJ;
-    if (p->pushing)        ms |= MS_PUSHING;
-    if (p->dead_timer > 0) ms |= MS_DEAD;
-    if (p->spindashing)    ms |= MS_SPINDASH;
-    if (p->crouching)      ms |= MS_CROUCHING;
-    if (p->hurt_air)       ms |= MS_HURT_AIR;
-    if (p->grinding)       ms |= MS_GRINDING;
-    if (p->hanging)        ms |= MS_HANGING;
-    if (p->jumping)        ms |= MS_JUMPING;
+    if (p->facing_left)     ms |= MS_FACING_LEFT;
+    if (p->in_air)          ms |= MS_IN_AIR;
+    if (p->rolling)         ms |= MS_SPIN_ATTACK;
+    if (p->on_platform)     ms |= MS_ON_OBJ;
+    if (p->pushing)         ms |= MS_PUSHING;
+    if (p->underwater)      ms |= MS_IN_WATER;
+    if (p->dead_timer > 0)  ms |= MS_DEAD;
+    if (p->spindashing)     ms |= MS_SPINDASH;
+    if (p->ia_override)     ms |= MS_IA_OVERRIDE;
+    if (p->act_cleared)     ms |= MS_GOAL_REACHED;
+    if (p->attack_kind != SN_ATK_NONE && p->attack_kind != SN_ATK_INSTASHIELD) ms |= MS_SOME_ATTACK;
+    if (p->hanging)         ms |= MS_IN_SCRIPTED;
     return ms;
 }
 
@@ -177,8 +177,12 @@ sn_u8 sn_trace_run_all(
         if (tc->has_warp_x) p->qWorldX = SN_Q(tc->warp_x);
         if (tc->has_warp_y) p->qWorldY = SN_Q(tc->warp_y);
         if (tc->has_warp_x || tc->has_warp_y) {
-            p->cam_x = (sn_s16)((p->qWorldX >> 8) - SN_CAM_ANCHOR_RIGHT);
-            p->cam_y = (sn_s16)((p->qWorldY >> 8) - SN_CAM_ANCHOR_Y);
+            p->qSpeedAirX = 0;
+            p->qSpeedAirY = 0;
+            p->qSpeedGround = 0;
+            sn_camera_init(&p->cam, tctx->map, (sn_s16)(p->qWorldX >> 8), (sn_s16)(p->qWorldY >> 8), 14);
+            p->cam_x = p->cam.x;
+            p->cam_y = p->cam.y;
         }
         if (tc->init_rings > 0u) p->ring_count = tc->init_rings;
 
@@ -226,27 +230,40 @@ sn_u8 sn_trace_run_all(
             if (tc->hurt_frame >= 0 && (sn_s16)frame == tc->hurt_frame) {
                 sn_entities_hurt_player(w, p, (sn_s16)((p->qWorldX >> 8) + 8));
             }
-            sn_player_step(p, tctx, pad_held, pad_pressed, act->ring_x, act->ring_y, act->ring_count);
+            /* SA1 task priority: camera (0xF00) -> rings/entities/boss (0x2000/0x2001) -> player (0x3000) */
+            sn_player_update_camera(p, tctx->map);
+            sn_player_collect_rings(p, act->ring_x, act->ring_y, act->ring_count);
             sn_entities_step(w, p, tctx, (sn_u8)(frame & 0xFFu));
 
             if (act->has_boss) {
                 if (act->zone_id == SN_ZONE_NGHZ) {
                     sn_boss_z1_step(b1, p, w, act);
-                    boss_hp = b1->hp; boss_state = b1->state; boss_x = b1->x; boss_y = b1->y;
+                    if (b1->state != SN_BOSS_IDLE && b1->state != SN_BOSS_DONE &&
+                        b1->state != SN_BOSS_CHASE_SHOCK && b1->state != SN_BOSS_CHASE_FLEE) {
+                        boss_hp = b1->hp; boss_state = b1->state; boss_x = b1->x; boss_y = b1->y;
+                    }
                 } else if (act->zone_id == SN_ZONE_SBZ) {
                     sn_boss_z2_step(b2, p, w, act);
-                    boss_hp = b2->hp; boss_state = b2->state;
-                    boss_x = (sn_s16)(b2->qx >> 8); boss_y = (sn_s16)(b2->qy >> 8);
+                    if (b2->state != SN_B2_IDLE && b2->state != SN_B2_DONE) {
+                        boss_hp = b2->hp; boss_state = b2->state;
+                        boss_x = (sn_s16)(b2->qx >> 8); boss_y = (sn_s16)(b2->qy >> 8);
+                    }
                 } else if (act->zone_id == SN_ZONE_CPZ) {
                     sn_boss_z3_step(b3, p, w, act);
-                    boss_hp = b3->hp; boss_state = b3->state;
-                    boss_x = (sn_s16)(b3->qx >> 8); boss_y = (sn_s16)(b3->qy >> 8);
+                    if (b3->state != SN_B3_IDLE && b3->state != SN_B3_DONE) {
+                        boss_hp = b3->hp; boss_state = b3->state;
+                        boss_x = (sn_s16)(b3->qx >> 8); boss_y = (sn_s16)(b3->qy >> 8);
+                    }
                 } else if (act->zone_id == SN_ZONE_IMZ) {
                     sn_boss_z4_step(b4, p, w, act);
-                    boss_hp = b4->hp; boss_state = b4->state;
-                    boss_x = (sn_s16)(b4->qx >> 8); boss_y = (sn_s16)(b4->qy >> 8);
+                    if (b4->state != SN_B4_IDLE && b4->state != SN_B4_DONE) {
+                        boss_hp = b4->hp; boss_state = b4->state;
+                        boss_x = (sn_s16)(b4->qx >> 8); boss_y = (sn_s16)(b4->qy >> 8);
+                    }
                 }
             }
+
+            sn_player_step_after_cam(p, tctx, pad_held, pad_pressed, (const sn_u16 *)0, (const sn_u16 *)0, 0u);
 
             zero_buf(s_rec, SNTR_RECORD_SIZE);
             timer_val = (sn_u32)p->timer_secs * 60UL + (sn_u32)p->timer_sub;
@@ -270,18 +287,6 @@ sn_u8 sn_trace_run_all(
             wr_i16_le(s_rec + 42u, boss_x);
             wr_i16_le(s_rec + 44u, boss_y);
 
-            for (ei = 0u; ei < SN_MAX_ACTIVE_ENEMIES; ++ei) {
-                if (w->enemies[ei].active) {
-                    if (active_objs < SNTR_MAX_OBJ_SLOTS) {
-                        wr_u16_le(s_rec + slot_off + 0u, (sn_u16)(0x0100u | w->enemies[ei].type));
-                        wr_i16_le(s_rec + slot_off + 2u, w->enemies[ei].x);
-                        wr_i16_le(s_rec + slot_off + 4u, w->enemies[ei].y);
-                        wr_u16_le(s_rec + slot_off + 6u, (sn_u16)w->enemies[ei].state);
-                        slot_off = (sn_u16)(slot_off + 8u);
-                    }
-                    active_objs++;
-                }
-            }
             for (ei = 0u; ei < SN_MAX_SCATTER_RINGS; ++ei) {
                 if (w->scatter[ei].active) {
                     if (active_objs < SNTR_MAX_OBJ_SLOTS) {

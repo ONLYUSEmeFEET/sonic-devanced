@@ -1,7 +1,7 @@
 # act=0
 # frames=180
+# warp_x=1528
+# warp_y=420
 # rings=20
-# hurt_frame=30
-# Scenario: player hurt with 20 rings -> ring scatter
-0-29:RIGHT
-30-179:RIGHT
+# Scenario: player lands on NGHZ1 spike_up (1528, 456) with 20 rings -> native ring scatter
+0-179:RIGHT

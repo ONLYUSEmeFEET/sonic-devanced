@@ -42,10 +42,12 @@ static void test_underwater_jump_and_spring(void) {
     p.qSpeedAirX = 0;
     p.qSpeedAirY = 0;
 
-    /* 1. Manual underwater jump must use retail -0x02A0 and 0x000C gravity */
+    /* 1. Manual underwater jump uses retail -0x02A0 on takeoff frame, then 0x000C gravity */
     sn_player_step(&p, &tctx, SN_IN_B, SN_IN_B, NULL, NULL, 0u);
     CHECK(p.underwater == 1u, "Sonic enters underwater state below water_level");
     CHECK(p.in_air == 1u, "Manual underwater jump enters air");
+    CHECK(p.qSpeedAirY == -0x02A0, "Retail SA1 underwater jump (-0x02A0) on takeoff frame");
+    sn_player_step(&p, &tctx, SN_IN_B, 0u, NULL, NULL, 0u);
     CHECK(p.qSpeedAirY == (-0x02A0 + 0x000C), "Retail SA1 underwater jump (-0x02A0) + gravity (0x000C)");
 
     /* 2. Underwater spring launch must NOT be clamped to -0x0380 and must clear water surface */

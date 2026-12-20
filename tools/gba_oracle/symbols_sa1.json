@@ -94,6 +94,12 @@
       "rom_literal_refs": 28,
       "source": "sa1_ldscript.txt:gRefCollision"
     },
+    "gRingsScatterTask": {
+      "address": "0x03005A18",
+      "address_int": 50354712,
+      "rom_literal_refs": 10,
+      "source": "sa1_ldscript.txt:gRingsScatterTask"
+    },
     "gLoadedSaveGame": {
       "address": "0x03005160",
       "address_int": 50352480,
@@ -215,6 +221,72 @@
       "address_int": 50340768,
       "rom_literal_refs": 4,
       "source": "rom_tasks_init_pool:0x08001574"
+    },
+    "gSpawnPositions": {
+      "address": "0x084ADEF0",
+      "address_int": 139124464,
+      "rom_literal_refs": 0,
+      "source": "rom_pattern:z2_spawns",
+      "count": 14,
+      "entry_size": 4,
+      "entries": [
+        [
+          104,
+          444
+        ],
+        [
+          104,
+          684
+        ],
+        [
+          104,
+          126
+        ],
+        [
+          104,
+          1618
+        ],
+        [
+          104,
+          180
+        ],
+        [
+          104,
+          656
+        ],
+        [
+          104,
+          180
+        ],
+        [
+          104,
+          852
+        ],
+        [
+          104,
+          851
+        ],
+        [
+          104,
+          947
+        ],
+        [
+          104,
+          6972
+        ],
+        [
+          104,
+          1716
+        ],
+        [
+          104,
+          756
+        ],
+        [
+          56,
+          224
+        ]
+      ]
     }
   },
   "structs": {
@@ -683,6 +755,50 @@
           "offset": 18,
           "offset_hex": "0x12",
           "type": "u16"
+        }
+      }
+    },
+    "ScatterRing": {
+      "size_sa1": 16,
+      "source": "sa2-main/include/game/shared/stage/rings_scatter.h",
+      "fields": {
+        "x": {
+          "offset": 0,
+          "type": "s32"
+        },
+        "y": {
+          "offset": 4,
+          "type": "s32"
+        },
+        "velX": {
+          "offset": 8,
+          "type": "s16"
+        },
+        "velY": {
+          "offset": 10,
+          "type": "s16"
+        },
+        "unkC": {
+          "offset": 12,
+          "type": "u16"
+        },
+        "unkE": {
+          "offset": 14,
+          "type": "s16"
+        }
+      }
+    },
+    "RingsScatter": {
+      "size_sa1": 824,
+      "source": "sa2-main/include/game/shared/stage/rings_scatter.h",
+      "fields": {
+        "sprRing": {
+          "offset": 0,
+          "type": "Sprite"
+        },
+        "rings": {
+          "offset": 48,
+          "type": "ScatterRing[48]"
         }
       }
     }

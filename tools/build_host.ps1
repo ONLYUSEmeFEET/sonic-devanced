@@ -25,9 +25,13 @@ $Sources = @(
     (Join-Path $RepoRoot "src\host\ab_verify.c"),
     (Join-Path $RepoRoot "src\core\sn_math.c"),
     (Join-Path $RepoRoot "src\core\sn_terrain.c"),
+    (Join-Path $RepoRoot "src\core\sn_camera.c"),
+    (Join-Path $RepoRoot "src\core\sn_player.c"),
+    (Join-Path $RepoRoot "tests\harness\host_sfx_stub.c"),
     (Join-Path $RepoRoot "src\reimpl\reimpl_registry.c"),
     (Join-Path $RepoRoot "src\reimpl\reimpl_ppu.c"),
     (Join-Path $RepoRoot "src\reimpl\reimpl_sim.c"),
+    (Join-Path $RepoRoot "src\reimpl\reimpl_player.c"),
     (Join-Path $RepoRoot "src\host\host_main.c")
 )
 
@@ -37,6 +41,8 @@ $Flags = @(
     "-Wall",
     "-Wextra",
     "-DSDL_MAIN_HANDLED",
+    "-I" + (Join-Path $RepoRoot "src\core"),
+    "-I" + (Join-Path $RepoRoot "src\audio"),
     "-IC:\msys64\ucrt64\include",
     "-LC:\msys64\ucrt64\lib"
 )

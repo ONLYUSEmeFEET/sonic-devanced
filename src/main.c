@@ -232,7 +232,11 @@ static void start_act_at(sn_u8 act_index, sn_s16 spawn_x, sn_s16 spawn_y, sn_u16
     k2ge_stream_load_parallax(g_cur_act->zone_id);
     spr_render_invalidate_obj_cache();
     k2ge_stream_set_act(g_cur_act);
-    k2ge_stream_reset_view(g_player.cam_x, g_player.cam_y);
+    {
+        sn_s16 vx, vy;
+        sn_camera_get_view(&g_player.cam, (sn_s16)(g_player.qWorldX >> 8), (sn_s16)(g_player.qWorldY >> 8), g_player.facing_left, &vx, &vy);
+        k2ge_stream_reset_view(vx, vy);
+    }
     spr_render_frame(&g_player, &g_world, g_cur_act, 0u);
     sn_sfx_update();
     wait_vblank();
@@ -833,30 +837,34 @@ void main(void)
         /* Commit shadow OAM (LDIRW), tilemap scroll, water backdrop tint, and Z80 audio writes strictly in VBlank */
         wait_vblank();
         g_vblank_ticks = 0u;
-        if (g_cur_act->water_level > 0) {
-            HW_PAL_BG[0] = (g_player.underwater || (g_player.cam_y + 60 > g_cur_act->water_level))
-                ? 0x0940u
-                : g_cur_act->bg_color;
-        }
+        {
+            sn_s16 vx, vy;
+            sn_camera_get_view(&g_player.cam, (sn_s16)(g_player.qWorldX >> 8), (sn_s16)(g_player.qWorldY >> 8), g_player.facing_left, &vx, &vy);
+            if (g_cur_act->water_level > 0) {
+                HW_PAL_BG[0] = (g_player.underwater || (vy + 60 > g_cur_act->water_level))
+                    ? 0x0940u
+                    : g_cur_act->bg_color;
+            }
 #if SN_DEBUG_BUILD
-        if (g_perf_hud) {
-            sn_u16 tr0 = ras_now();
-            sn_u16 tr1;
-            sn_u16 tr2;
-            spr_render_commit();
-            tr1 = ras_now();
-            k2ge_stream_update(g_player.cam_x, g_player.cam_y);
-            tr2 = ras_now();
-            if (tr1 >= tr0 && (sn_u16)(tr1 - tr0) > g_perf_ds) g_perf_ds = (sn_u16)(tr1 - tr0);
-            if (tr2 >= tr1 && (sn_u16)(tr2 - tr1) > g_perf_dk) g_perf_dk = (sn_u16)(tr2 - tr1);
-        } else {
-            spr_render_commit();
-            k2ge_stream_update(g_player.cam_x, g_player.cam_y);
-        }
+            if (g_perf_hud) {
+                sn_u16 tr0 = ras_now();
+                sn_u16 tr1;
+                sn_u16 tr2;
+                spr_render_commit();
+                tr1 = ras_now();
+                k2ge_stream_update(vx, vy);
+                tr2 = ras_now();
+                if (tr1 >= tr0 && (sn_u16)(tr1 - tr0) > g_perf_ds) g_perf_ds = (sn_u16)(tr1 - tr0);
+                if (tr2 >= tr1 && (sn_u16)(tr2 - tr1) > g_perf_dk) g_perf_dk = (sn_u16)(tr2 - tr1);
+            } else {
+                spr_render_commit();
+                k2ge_stream_update(vx, vy);
+            }
 #else
-        spr_render_commit();
-        k2ge_stream_update(g_player.cam_x, g_player.cam_y);
+            spr_render_commit();
+            k2ge_stream_update(vx, vy);
 #endif
+        }
         sn_sfx_update();
     }
 }

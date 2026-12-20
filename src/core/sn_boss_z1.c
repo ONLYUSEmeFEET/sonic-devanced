@@ -65,53 +65,85 @@ void sn_boss_z1_step(SnBossZ1 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
     px = (sn_s16)(p->qWorldX >> 8);
     py = (sn_s16)(p->qWorldY >> 8);
     min_bx = (sn_s16)(act->boss_cam_x + 48);
-    max_bx = (sn_s16)(act->boss_cam_x + SN_VIEW_W - 44);
+    max_bx = (sn_s16)(act->boss_cam_x + SN_VIRT_W - 44);
 
     /* Phase 1: Retail Eggman flying/fleeing chase intro along the Act 2 suspension bridge */
     if (b->state == SN_BOSS_IDLE) {
         sn_s16 bob = (sn_s16)((b->anim_tick & 16u) ? -2 : 2);
+        sn_s16 s2y = (sn_s16)(act->boss_floor_y - 96);
         /* Draw Eggman hovering in his Egg Mobile as soon as he scrolls into view */
-        if (b->x >= p->cam_x - 32 && b->x <= p->cam_x + SN_VIEW_W + 32) {
+        if (b->x >= p->cam.x - 32 && b->x <= p->cam.x + SN_VIRT_W + 32) {
             sn_entities_add_draw(w, b->x, (sn_s16)(b->y + bob), OBJ_SPR_EGGMOBILE, 0u);
             sn_entities_add_draw(w, b->x, (sn_s16)(b->y + bob - 18), OBJ_SPR_BOSS_EGGMAN, 0u);
-        }
-        if (px >= (sn_s16)(act->boss_trigger_x - 96)) {
-            b->state = SN_BOSS_CHASE_SHOCK;
-            b->timer = 32u;
-            b->facing_left = 1u;
-            sn_bgm_play(SN_BGM_BOSS_INTRO);
+            if (!b->slam_impacted) {
+                /* ref: sa2-main sa1 boss_1_egg_hammer_tank.c CreateEntity_EggHammerTank_Intro */
+                sn_s16 min_x = (sn_s16)(b->x - SN_VIRT_W);
+                if (min_x < 0) min_x = 0;
+                p->cam.min_x = min_x;
+                p->cam.max_x = (sn_s16)(b->x + 64);
+                sn_camera_pan_to(&p->cam, (sn_s16)(s2y - 48), (sn_s16)(s2y + SN_VIRT_H - 48));
+                b->slam_impacted = 1u;
+            }
+            if (p->cam.x < (sn_s16)(p->cam.max_x - SN_VIRT_W)) {
+                p->cam.min_x = p->cam.x;
+            } else {
+                p->cam.min_x = (sn_s16)(p->cam.max_x - SN_VIRT_W);
+            }
+            {
+                sn_s16 rel_x = (sn_s16)(b->x - p->cam.x);
+                if (rel_x < (sn_s16)(SN_VIRT_W - 63)) {
+                    p->qSpeedGround = 0;
+                    p->qSpeedAirX = 0;
+                    p->last_pad_held = 0u;
+                    p->cutscene_lock = 1u;
+                    b->state = SN_BOSS_CHASE_SHOCK;
+                    b->timer = 106u;
+                    b->facing_left = 1u;
+                    b->slam_impacted = 0u;
+                    sn_bgm_play(SN_BGM_BOSS_INTRO);
+                    return;
+                }
+            }
         }
         return;
-    }
-
-    if (b->state == SN_BOSS_CHASE_SHOCK) {
+    } else if (b->state == SN_BOSS_CHASE_SHOCK) {
         sn_s16 bob = (sn_s16)((b->anim_tick & 8u) ? -1 : 1);
         sn_entities_add_draw(w, b->x, (sn_s16)(b->y + bob), OBJ_SPR_EGGMOBILE, 0u);
         sn_entities_add_draw(w, b->x, (sn_s16)(b->y + bob - 18), OBJ_SPR_EGGMAN_SHOCK, 0u);
+        p->qSpeedGround = 0;
+        p->qSpeedAirX = 0;
         if (b->timer > 0u) {
             b->timer--;
         } else {
             b->state = SN_BOSS_CHASE_FLEE;
             b->facing_left = 0u;
+            sn_camera_pan_to(&p->cam, (sn_s16)(act->boss_floor_y - 144), (sn_s16)(act->boss_floor_y + 16));
         }
         return;
-    }
-
-    if (b->state == SN_BOSS_CHASE_FLEE) {
+    } else if (b->state == SN_BOSS_CHASE_FLEE) {
         sn_s16 bob = (sn_s16)((b->anim_tick & 8u) ? -2 : 2);
         sn_s16 target_x = (sn_s16)(act->boss_spawn_x + 64);
         if (b->x < target_x) {
-            /* Stay slightly ahead of Sonic as he chases Eggman down the suspension bridge */
-            sn_s16 min_lead = (sn_s16)(px + 48);
-            b->x = (sn_s16)(b->x + 4);
-            if (b->x < min_lead) {
-                b->x = min_lead;
-            }
+            /* SA1 Task_8025E6C: Eggman moves right at +2 px/f until past DISPLAY_WIDTH+64 */
+            b->x = (sn_s16)(b->x + 2);
             if (b->x > target_x) {
                 b->x = target_x;
             }
         }
-        if (b->x >= p->cam_x - 32 && b->x <= p->cam_x + SN_VIEW_W + 32) {
+        {
+            sn_s16 rel_x = (sn_s16)(b->x - p->cam.x);
+            if (rel_x < (sn_s16)(SN_VIRT_W + 65)) {
+                p->qSpeedGround = 0;
+                p->qSpeedAirX = 0;
+                p->cutscene_lock = 1u;
+            } else {
+                p->cutscene_lock = 0u;
+                if (p->cam.max_x < p->cam.x + SN_VIRT_W + 512) {
+                    p->cam.max_x = (sn_s16)act->coll_map->px_width;
+                }
+            }
+        }
+        if (b->x >= p->cam.x - 32 && b->x <= p->cam.x + SN_VIRT_W + 32) {
             sn_entities_add_draw(w, b->x, (sn_s16)(b->y + bob), OBJ_SPR_EGGMOBILE, 1u);
             sn_entities_add_draw(w, b->x, (sn_s16)(b->y + bob - 18), OBJ_SPR_BOSS_EGGMAN, 1u);
         }
@@ -272,7 +304,7 @@ void sn_boss_z1_step(SnBossZ1 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
                 b->facing_left = 0u;
                 b->x = (sn_s16)(b->x + 3);
             }
-            if (b->x <= p->cam_x + SN_VIEW_W + 40) {
+            if (b->x <= p->cam_x + SN_VIRT_W + 40) {
                 hflip = b->facing_left ? 0u : 1u;
                 sn_entities_add_draw(w, b->x, b->y, OBJ_SPR_EGGMOBILE, hflip);
                 sn_entities_add_draw(w, b->x, (sn_s16)(b->y - 18), OBJ_SPR_EGGMAN_SHOCK, hflip);

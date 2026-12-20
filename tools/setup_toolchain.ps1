@@ -1,6 +1,7 @@
 param(
     [switch]$Update,
     [switch]$InstallMgba,
+    [switch]$InstallMgbaLibretro,
     [string]$MgbaVersion = "0.10.5"
 )
 
@@ -72,5 +73,43 @@ if ($InstallMgba) {
         Remove-Item -Recurse -Force $TmpDir
         Set-Content -Path (Join-Path $MgbaRoot "version.txt") -Value "$MgbaVersion`nsha256=$ArchiveHash" -Encoding ASCII
         Write-Host "Installed portable mGBA $MgbaVersion at $MgbaRoot"
+    }
+}
+
+if ($InstallMgba -or $InstallMgbaLibretro) {
+    $MgbaRoot = Join-Path $RepoRoot "tools\emulator\mgba"
+    $LibretroDll = Join-Path $MgbaRoot "mgba_libretro.dll"
+    if (Test-Path $LibretroDll) {
+        Write-Host "mGBA libretro core already installed at $LibretroDll."
+    } else {
+        New-Item -ItemType Directory -Force -Path $MgbaRoot | Out-Null
+        $TmpDir = Join-Path $RepoRoot "build\tmp_mgba_libretro"
+        New-Item -ItemType Directory -Force -Path $TmpDir | Out-Null
+        $ZipPath = Join-Path $TmpDir "mgba_libretro.dll.zip"
+        $LibretroUrl = "https://buildbot.libretro.com/nightly/windows/x86_64/latest/mgba_libretro.dll.zip"
+        Write-Host "Downloading mGBA libretro core from $LibretroUrl..."
+        curl.exe -fsSL -o $ZipPath $LibretroUrl
+        if ($LASTEXITCODE -ne 0) {
+            throw "Failed to download mGBA libretro core from $LibretroUrl (exit $LASTEXITCODE)"
+        }
+        $ZipHash = (Get-FileHash -Algorithm SHA256 $ZipPath).Hash.ToLower()
+        Expand-Archive -Path $ZipPath -DestinationPath $TmpDir -Force
+        $ExtractedDll = Join-Path $TmpDir "mgba_libretro.dll"
+        if (-not (Test-Path $ExtractedDll)) {
+            throw "mgba_libretro.dll missing inside downloaded archive."
+        }
+        Copy-Item -Path $ExtractedDll -Destination $LibretroDll -Force
+        $DllHash = (Get-FileHash -Algorithm SHA256 $LibretroDll).Hash.ToLower()
+        Remove-Item -Recurse -Force $TmpDir
+        $VersionFile = Join-Path $MgbaRoot "version.txt"
+        $Entry = "libretro_zip_sha256=$ZipHash`nlibretro_dll_sha256=$DllHash"
+        if (Test-Path $VersionFile) {
+            $Existing = Get-Content -Path $VersionFile -Raw
+            $Existing = $Existing -replace '(?m)^libretro_(?:zip|dll)_sha256=.*\r?\n?', ''
+            Set-Content -Path $VersionFile -Value ($Existing.TrimEnd() + "`n" + $Entry) -Encoding ASCII
+        } else {
+            Set-Content -Path $VersionFile -Value $Entry -Encoding ASCII
+        }
+        Write-Host "Installed mGBA libretro core at $LibretroDll (SHA-256: $DllHash)"
     }
 }

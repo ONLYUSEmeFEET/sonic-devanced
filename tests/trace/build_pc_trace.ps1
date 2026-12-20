@@ -22,6 +22,7 @@ $Sources = @(
     "tests/harness/host_sfx_stub.c",
     "src/core/sn_math.c",
     "src/core/sn_terrain.c",
+    "src/core/sn_camera.c",
     "src/core/sn_act.c",
     "src/core/sn_player.c",
     "src/core/sn_entities.c",

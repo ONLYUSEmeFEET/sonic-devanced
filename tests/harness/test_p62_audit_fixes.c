@@ -73,14 +73,16 @@ int main(void) {
         }
     }
 
-    /* 3. Sonic Hanging Animation (SN_FRAME_HANG0/1) on Hook Rail */
+    /* 3. Sonic Hanging Animation (SN_FRAME_HANG0/1) on Swinging Hook */
     {
         const SnActDesc *act = sn_act_get(SN_ACT_SBZ_1);
-        int f, saw_hang_frame = 0;
+        int f, ia_idx = -1, saw_hang_frame = 0;
+        for (f = 0; f < (int)act->ia_count; ++f) {
+            if (act->ia_type[f] == SN_IA_SWINGING_HOOK) { ia_idx = f; break; }
+        }
         tctx.map = act->coll_map;
         sn_div12_caches_clear(&tctx);
-        sn_player_init(&p, &tctx, 288, 128);
-        p.qSpeedGround = 0x0300;
+        sn_player_init(&p, &tctx, (sn_s16)act->ia_x[ia_idx], (sn_s16)(act->ia_y[ia_idx] + 48));
         sn_entities_init(&w, act);
         for (f = 0; f < 10; ++f) {
             sn_player_step(&p, &tctx, 0u, 0u, act->ring_x, act->ring_y, act->ring_count);
@@ -90,8 +92,8 @@ int main(void) {
                 saw_hang_frame = 1;
             }
         }
-        snprintf(buf, sizeof(buf), "hanging=%u frame=%u", (unsigned)p.hanging, (unsigned)p.anim_frame);
-        check(saw_hang_frame, "Sonic_HangFrame_CHARSTATE38", buf);
+        snprintf(buf, sizeof(buf), "ia_idx=%d hanging=%u frame=%u", ia_idx, (unsigned)p.hanging, (unsigned)p.anim_frame);
+        check(ia_idx >= 0 && saw_hang_frame, "Sonic_HangFrame_CHARSTATE38", buf);
     }
 
     /* 4. Magnetic Shield draws OBJ_SPR_MAG_SHIELD (91u), Normal Shield draws OBJ_SPR_SHIELD (17u) */
@@ -173,8 +175,9 @@ int main(void) {
         sn_boss_z1_init(&b1, act);
         g_saw_boss_intro_bgm = 0;
         g_saw_boss1_bgm = 0;
-        for (f = 0; f < 360; ++f) {
-            if (p.qWorldX < SN_Q(10860)) p.qWorldX += SN_Q(4);
+        for (f = 0; f < 600; ++f) {
+            if (!p.cutscene_lock && p.qWorldX < SN_Q(10860)) p.qWorldX += SN_Q(4);
+            sn_player_update_camera(&p, act->coll_map);
             sn_entities_begin_frame(&w);
             sn_boss_z1_step(&b1, &p, &w, act);
             if ((sn_s8)b1.arm_angle < -16) saw_back = 1;
@@ -255,7 +258,7 @@ int main(void) {
         sn_div12_caches_clear(&tctx);
         sn_player_init(&p, &tctx, act->spawn_x, act->spawn_y);
         sn_player_step(&p, &tctx, SN_IN_B, SN_IN_B, act->ring_x, act->ring_y, act->ring_count);
-        jump_vy = p.qSpeedAirY; /* -0x04E0 + 0x002A = -1206 */
+        jump_vy = p.qSpeedAirY; /* SA1 does not apply gravity on takeoff frame: -0x04E0 */
         for (f = 0; f < 8; ++f) {
             sn_player_step(&p, &tctx, SN_IN_B, 0u, act->ring_x, act->ring_y, act->ring_count);
         }
@@ -264,10 +267,10 @@ int main(void) {
         sn_player_init(&p, &tctx, act->spawn_x, act->spawn_y);
         sn_player_step(&p, &tctx, SN_IN_DOWN | SN_IN_B, SN_IN_B, act->ring_x, act->ring_y, act->ring_count);
         sn_player_step(&p, &tctx, 0u, 0u, act->ring_x, act->ring_y, act->ring_count);
-        sd_delay = p.cam_delay; /* decremented once in update_camera -> 9 */
-        snprintf(buf, sizeof(buf), "jump_vy=%d(exp -1206) air_dead=%u(exp 24) sd_delay=%u(exp 9)",
+        sd_delay = p.cam_delay; /* camera runs before player in SA1 task order -> 10 */
+        snprintf(buf, sizeof(buf), "jump_vy=%d(exp -1248) air_dead=%u(exp 24) sd_delay=%u(exp 10)",
                  (int)jump_vy, (unsigned)air_dead, (unsigned)sd_delay);
-        check(jump_vy == (-0x04E0 + 0x002A) && air_dead == 24u && sd_delay == 9u,
+        check(jump_vy == -0x04E0 && air_dead == 24u && sd_delay == 10u,
               "SonicN_RetailJump_And_CameraMechanics", buf);
     }
 

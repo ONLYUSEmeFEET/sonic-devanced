@@ -144,7 +144,7 @@ extern "C" {
 /* Fixed-RAM pool limits (compact for 11 KiB NGPC user RAM) */
 #define SN_MAX_ACTIVE_ENEMIES       8u
 #define SN_MAX_PROJS                4u
-#define SN_MAX_SCATTER_RINGS        16u
+#define SN_MAX_SCATTER_RINGS        32u
 #define SN_MAX_PARTICLES            6u
 #define SN_MAX_DRAW_OBJS            20u
 #define SN_MAX_PLATS                8u
@@ -190,7 +190,7 @@ typedef struct SnProj {
 
 typedef struct SnScatterRing {
     sn_u8  active;
-    sn_u8  timer;
+    sn_u16 timer;
     sn_s32 qx;
     sn_s32 qy;
     sn_s16 vx;
@@ -230,7 +230,8 @@ typedef struct SnEntityWorld {
     sn_u8         anim_ia_timer;      /* remaining boing/recoil animation frames */
     sn_u8         goal_spin_timer;    /* remaining signpost spin frames after act clear */
     /* Compact Zone 2 & Zone 3 active ride/tube/steam/bowl/launcher state */
-    sn_u8         steam_tick;         /* 0..159 ref: sa2-main (unverified) 160-frame steam cycle */
+    sn_u8         steam_tick;         /* 0..159 ref: sa2-main sa1 160-frame steam cycle */
+    sn_u16        steam_ride_idx;     /* IA idx holding SA1 SteamExhaust2 unk74 carry bit, or 0xFFFF */
     sn_u8         ride_kind;          /* 0=none, 1..9=Z1/Z2 rides, 10=marble_track, 11=bowl, 12=launcher107 */
     sn_u16        ride_ia_idx;
     sn_u8         ride_substate;

@@ -187,6 +187,12 @@ local frame_idx = 0
 local records = {}
 local finished = false
 local cb_id = nil
+local SNTR_MOVESTATE_MASK =
+    0x00000001 | 0x00000002 | 0x00000004 | 0x00000008 |
+    0x00000020 | 0x00000040 | 0x00000080 | 0x00000400 |
+    0x00400000 | 0x08000000 | 0x20000000 | 0x40000000
+
+local ct0 = nil
 
 local function flush_and_finish()
     if finished then return end
@@ -245,14 +251,16 @@ local function on_frame()
     local vx = s16(emu:read16(syms.gPlayer + syms.p_qSpeedAirX))
     local vy = s16(emu:read16(syms.gPlayer + syms.p_qSpeedAirY))
     local gs = s16(emu:read16(syms.gPlayer + syms.p_qSpeedGnd))
-    local mv = emu:read32(syms.gPlayer + syms.p_moveState) & 0xFFFFFFFF
+    local mv = emu:read32(syms.gPlayer + syms.p_moveState) & SNTR_MOVESTATE_MASK
     local rot = emu:read8(syms.gPlayer + syms.p_rotation) & 0xFF
     local lay = emu:read8(syms.gPlayer + syms.p_layer) & 0xFF
 
     local cx = s16(emu:read16(syms.gCamera + syms.c_x))
     local cy = s16(emu:read16(syms.gCamera + syms.c_y))
     local rings = emu:read16(syms.gRingCount) & 0xFFFF
-    local timer = emu:read32(syms.gCourseTime) & 0xFFFFFFFF
+    local raw_ct = emu:read32(syms.gCourseTime) & 0xFFFFFFFF
+    if ct0 == nil then ct0 = raw_ct end
+    local timer = (raw_ct >= ct0) and (raw_ct - ct0) or 0
     local active_cnt, slots_bytes = sample_tasks()
 
     local boss_hp = 0

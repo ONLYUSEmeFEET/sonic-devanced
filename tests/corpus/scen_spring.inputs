@@ -1,6 +1,6 @@
 # act=0
 # frames=180
-# warp_x=2400
-# warp_y=304
+# warp_x=2360
+# warp_y=280
 # Scenario: NGHZ Act 1 diagonal spring trigger (IA 14 at x=2400, y=312)
 0-179:RIGHT

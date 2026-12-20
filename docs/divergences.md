@@ -17,7 +17,7 @@ Simulation stays tied to the GBA SA1 oracle. Presentation may be lightened to fi
 | ID | Feature | Tier | Sim source | Presentation reductions | Status | Verified by |
 |---|---|---|---|---|---|---|
 | DV-001 | Special stages replaced by act-end ring check: >= 50 rings at the goal post, non-boss acts only, max one emerald per act, awarded in sequence. SA1 special-stage entry objects removed from layouts | C | Original design | n/a | Planned | Unit test plus device trace |
-| DV-002 | Display: 160x120 LetterBox window derived from virtual 240x160 camera | C | GBA camera (Tier A) | View cropped to 160x120 | Planned | Trace diff (camera) |
+| DV-002 | Display: 160x120 LetterBox window derived from virtual 240x160 camera | C | GBA camera (Tier A) | View cropped to 160x120 | Implemented | Trace diff (camera) |
 | DV-003 | Menus: SonicN flow, NGPC-drawn | B/C | SonicN flow | Lightened layout and font | Planned | Flow test |
 | DV-004 | Tiny Chao Garden via `tcg_ngpc` module | A (TCG GBA) | `tcg_ngpc` | Owned by `tcg_ngpc` | Deferred P5 | `tcg_ngpc` gates |
 | DV-005 | Character Select: Tails/Knuckles/Amy locked | C | n/a | Locked slots | Planned | Flow test |

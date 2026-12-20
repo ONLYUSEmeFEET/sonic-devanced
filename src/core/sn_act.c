@@ -36,7 +36,7 @@ const SnActDesc g_sn_acts[SN_ACT_COUNT] = {
         NGHZ1_BG_BACKDROP_COLOR,
         g_nghz1_scr1_pals,
         g_nghz1_spr_pals,
-        112, 430,
+        104, 444,
         0, 0, 0, 0, 0, 0,
         &g_nghz1_coll_map,
         g_nghz1_rom_fg_tiles,
@@ -70,7 +70,7 @@ const SnActDesc g_sn_acts[SN_ACT_COUNT] = {
         g_nghz1_enemy_d3,
         NGHZ1_ENEMY_COUNT
     },
-    /* Neo Green Hill Zone Act 2 (Egg Hammer Tank II arena, floor=744 -> cam_y=640 on 120px LetterBox) */
+    /* Neo Green Hill Zone Act 2 (Egg Hammer Tank II arena, floor=744 -> virtual 240x160 cam_y=600) */
     {
         SN_ACT_NGHZ_2,
         SN_ZONE_NGHZ,
@@ -80,8 +80,8 @@ const SnActDesc g_sn_acts[SN_ACT_COUNT] = {
         NGHZ1_BG_BACKDROP_COLOR,
         g_nghz1_scr1_pals,
         g_nghz1_spr_pals,
-        112, 680,
-        10544, 10816, 640, 10944, 744, 0,
+        104, 684,
+        10544, 10776, 600, 10944, 744, 0,
         &g_nghz2_coll_map,
         g_nghz2_rom_fg_tiles,
         NGHZ2_ROM_FG_TILE_COUNT,
@@ -169,7 +169,7 @@ const SnActDesc g_sn_acts[SN_ACT_COUNT] = {
         g_sbz_scr1_pals,
         g_sbz_spr_pals,
         104, 1618,
-        8752, 8848, 1336, 8948, 1440, 0,
+        8752, 8808, 1296, 8948, 1440, 0,
         &g_sbz_act2_coll_map,
         g_sbz_act2_rom_fg_tiles,
         SBZ2_ROM_FG_TILE_COUNT,
@@ -257,7 +257,7 @@ const SnActDesc g_sn_acts[SN_ACT_COUNT] = {
         g_cpz_scr1_pals,
         g_cpz_spr_pals,
         104, 656,
-        7408, 7504, 2156, 7584, 2260, 0,
+        7408, 7464, 2116, 7584, 2260, 0,
         &g_cpz_act2_coll_map,
         g_cpz_act2_rom_fg_tiles,
         CPZ2_ROM_FG_TILE_COUNT,

@@ -414,8 +414,8 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
     sn_u8  used_cnt;
     sn_u8 *oam = g_shadow_oam;
     sn_u8 *pal_p = g_shadow_pal;
-    sn_s16 cam_x = p->cam_x;
-    sn_s16 cam_y = p->cam_y;
+    sn_s16 cam_x;
+    sn_s16 cam_y;
     sn_s16 sonic_wx = (sn_s16)(p->qWorldX >> 8);
     sn_s16 sonic_wy = (sn_s16)(p->qWorldY >> 8);
     sn_u8  sonic_frame = p->anim_frame;
@@ -441,6 +441,7 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
     sn_s16 min_ry;
     sn_s16 max_ry;
 
+    sn_camera_get_view(&p->cam, sonic_wx, sonic_wy, p->facing_left, &cam_x, &cam_y);
     s_oam_rot++;
     s_pending_sonic_frame = sonic_frame;
     ring_tlo = (sn_u8)((NGHZ1_RING_VRAM_BASE & 0xFFu) + (((anim_tick >> 3) & 3u) << 2));

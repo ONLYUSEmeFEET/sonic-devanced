@@ -64,7 +64,7 @@ void sn_boss_z2_step(SnBossZ2 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
     px = (sn_s16)(p->qWorldX >> 8);
     py = (sn_s16)(p->qWorldY >> 8);
     min_bx = (sn_s16)(act->boss_cam_x + 24);
-    max_bx = (sn_s16)(act->boss_cam_x + SN_VIEW_W - 24);
+    max_bx = (sn_s16)(act->boss_cam_x + SN_VIRT_W - 24);
 
     /* Wait until Sonic approaches the SBZ Act 2 boss room */
     if (b->state == SN_B2_IDLE) {
@@ -283,7 +283,7 @@ void sn_boss_z2_step(SnBossZ2 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
             }
             b->qx = SN_Q(bx);
             b->qy = SN_Q(by);
-            if (bx <= p->cam_x + SN_VIEW_W + 40) {
+            if (bx <= p->cam_x + SN_VIRT_W + 40) {
                 hflip = b->facing_left ? 0u : 1u;
                 sn_entities_add_draw(w, bx, by, OBJ_SPR_EGGMOBILE, hflip);
                 sn_entities_add_draw(w, bx, (sn_s16)(by - 18), OBJ_SPR_BOSS2_EGG_HURT, hflip);
