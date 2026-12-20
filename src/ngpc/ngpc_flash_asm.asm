@@ -4,20 +4,23 @@ $MAXIMUM
 ; ngpc_flash_asm.asm - Hardware-validated Flash erase/write primitives
 ;
 ; Adapted from NgpCraft_base_template (MIT License).
-; Two entry points, called only by ngpc_save.c (never from an ISR):
+; Three entry points, called only by sn_save_v2.c (never from an ISR):
 ;   _ngpc_flash_erase_asm(u32 abs_block)
 ;   _ngpc_flash_write_bios(const void *src, u32 offset, u32 pages)
+;   _ngpc_flash_write_chip_bios(const void *src, u32 offset, u32 pages, u8 chip)
 ;
 
         module  ngpc_flash_asm
 
         public  _ngpc_flash_erase_asm
         public  _ngpc_flash_write_bios
+        public  _ngpc_flash_write_chip_bios
         public  _ngpc_flash_rom_end
 
 FLASH_RAM       equ     0x6E00
 FLASH_WD        equ     0x6F
 CART_BASE       equ     0x200000
+CHIP1_BASE      equ     0x800000
 
 FLASH   section code large
 
@@ -34,10 +37,14 @@ _ngpc_flash_erase_asm:
         db      0x83,0x11
         pop     xbc
 
+        ld      xde,(xsp+12)            ; return addr (4) + xix (4) + xiy (4) = +12
         ld      xix,CART_BASE
+        cp      xde,CHIP1_BASE
+        j       ult,erase_chip0
+        ld      xix,CHIP1_BASE
+erase_chip0:
         ld      xiy,0x0
         ld      a,0x0
-        ld      xde,(xsp+12)            ; return addr (4) + xix (4) + xiy (4) = +12
 
         ld      (FLASH_WD),0x4E
         call    FLASH_RAM
@@ -54,10 +61,21 @@ _ngpc_flash_write_bios:
         ld      xhl,(xsp+4)
         ld      xde,(xsp+8)
         ld      xbc,(xsp+12)
+        ld      a,0
+        j       flash_write_common
+
+_ngpc_flash_write_chip_bios:
+
+        di
+        ld      xhl,(xsp+4)
+        ld      xde,(xsp+8)
+        ld      xbc,(xsp+12)
+        ld      a,(xsp+16)
+flash_write_common:
         ld      xhl3,xhl
         ld      xde3,xde
         ld      xbc3,xbc
-        ld      ra3,0
+        ld      ra3,a
         ld      rw3,0x0006
         ld      (FLASH_WD),0x4E
         swi     1

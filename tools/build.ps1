@@ -1,5 +1,5 @@
 param(
-    [string]$Size = "2M",
+    [string]$Size = "4M",
     [switch]$Debug,
     [switch]$DebugInfo,
     [switch]$Clean
@@ -71,6 +71,9 @@ $BudgetScript = Join-Path $PSScriptRoot "check_budget.py"
 $MapFile = Join-Path $BuildDir "ngpcraft\sonic_devanced.map"
 if ((Test-Path $BudgetScript) -and (Test-Path $MapFile)) {
     $BudgetArgs = @($BudgetScript, "--map", $MapFile, "--rom", $OutRom, "--mode", "devanced")
+    if ($Size -ne "") {
+        $BudgetArgs += @("--size", $Size)
+    }
     $NgdbgFile = [System.IO.Path]::ChangeExtension($OutRom, ".ngdbg")
     if (Test-Path $NgdbgFile) {
         $BudgetArgs += @("--ngdbg", $NgdbgFile)

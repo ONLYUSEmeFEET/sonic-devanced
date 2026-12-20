@@ -275,6 +275,9 @@ static void save_progress_on_clear(void)
 {
     g_save.valid = 1u;
     g_save.emeralds_mask |= g_player.emeralds_mask;
+    if (g_player.emerald_awarded && g_act_idx < 16u) {
+        g_save.act_emeralds_mask |= (sn_u16)(1u << g_act_idx);
+    }
     g_save.control_swap = g_player.control_swap;
     if (g_act_idx == SN_ACT_NGHZ_1) {
         if (g_save.unlocked_act < SN_ACT_NGHZ_2) g_save.unlocked_act = SN_ACT_NGHZ_2;

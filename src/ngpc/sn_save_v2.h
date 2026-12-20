@@ -4,12 +4,13 @@
 #include "../core/sn_types.h"
 
 /*
- * Unified 256-byte 2-bank journal Flash Save ("SNDV" v2 + embedded "CHAO").
+ * Unified 256-byte 2-bank journal Flash Save ("SNDV" v3 + embedded "CHAO").
  *
  * Shared binary layout contract with tcg_ngpc/include/tcg_api.h and chao-bridge/ngpc_tcg.py:
  *   0x00..0x03 : "SNDV"
- *   0x04       : version (2; reads and migrates v1 automatically)
- *   0x05..0x17 : Sonic Devanced main-game progression (19 bytes)
+ *   0x04       : version (3; v1 and v2 records are rejected)
+ *   0x05..0x15 : Sonic Devanced main-game progression (17 bytes)
+ *   0x16..0x17 : act_emeralds_mask (u16 LE, per-act emerald awarded bitmask)
  *   0x18..0x1B : ring_bank (u32 LE, 0..99999)
  *   0x1C..0x1F : "CHAO"
  *   0x20       : chao_flags (bit 0=CHAO_PRESENT, bit 1=EXPORT_PENDING, bit 2=EGG_PRESENT)
@@ -24,6 +25,7 @@
 #define SN_SAVE_RECORD_SIZE  256u
 #define SN_SAVE_VERSION_V1   1u
 #define SN_SAVE_VERSION_V2   2u
+#define SN_SAVE_VERSION_V3   3u
 #define SN_SAVE_TAG          0x4Au
 #define SN_SAVE_COMMIT       0x00u
 #define SN_SAVE_CHAO_BYTES   128u
@@ -46,8 +48,9 @@ typedef struct SnSaveData {
     sn_u16 best_time_sbz2;
     sn_u16 best_time_cpz1;
     sn_u16 best_time_cpz2;
+    sn_u16 act_emeralds_mask; /* per-act emerald awarded bitmask (0x16..0x17 LE) */
 
-    /* Shared Tiny Chao Garden payload (preserved atomically in v2 records) */
+    /* Shared Tiny Chao Garden payload (preserved atomically in v3 records) */
     sn_u32 ring_bank;
     sn_u8  chao_flags;
     sn_u8  chao_raw[SN_SAVE_CHAO_BYTES];

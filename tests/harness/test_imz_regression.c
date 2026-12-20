@@ -131,7 +131,8 @@ static void test_chao_export128_and_ring_bank_contract(void) {
     s_in.garden_raw[9]  = 1u;    /* total_pets */
 
     sn_save_v2_pack(&s_in, 7UL, rec);
-    CHECK(sn_save_v2_validate_record(rec) == 1u, "Packed SNDV v2 + CHAO record passes CRC16");
+    CHECK(rec[4] == SN_SAVE_VERSION_V3, "Packed record uses SNDV v3 version");
+    CHECK(sn_save_v2_validate_record(rec) == 1u, "Packed SNDV v3 + CHAO record passes CRC16");
 
     sn_save_v2_unpack(rec, &s_out);
     CHECK(s_out.ring_bank == 12345UL, "ring_bank round-trips intact");
