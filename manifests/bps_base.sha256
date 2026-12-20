@@ -1,0 +1,5 @@
+# Canonical BPS Base ROM: Sonic The Hedgehog - Pocket Adventure (World) NGPC SHA-256 Manifest
+# Size: 2097152 bytes | SHA-1: 3fe15d4374c4ca073aa0393fcfcad0055bd345ab
+# Base directory: reference/ngpc/roms
+# Format: <sha256>  <relative_path>
+86d592daafd3392b26246212da7e50fca400e9fb0c511eced30242881b9e781a  Sonic The Hedgehog - Pocket Adventure (World).ngc

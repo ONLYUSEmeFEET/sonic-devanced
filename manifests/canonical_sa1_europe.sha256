@@ -1,0 +1,5 @@
+# Canonical Sonic Advance (Europe) (En,Ja,Fr,De,Es) GBA Oracle ROM SHA-256 Manifest
+# Header: SONIC ADVANC / ASOP | Size: 8388608 bytes | SHA-1: eb00f101af23d728075ac2117e27ecd8a4b4c3e9 (matches sa2-main/sa1.sha1)
+# Base directory: reference/sonic_advance/roms
+# Format: <sha256>  <relative_path>
+a57c8c1a3e19a65baadc4a2fb4aa669e5ef462153ae9536634adbe6e03154b08  Sonic Advance (Europe) (En,Ja,Fr,De,Es).gba
