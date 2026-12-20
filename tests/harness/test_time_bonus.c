@@ -16,7 +16,7 @@ static void check_u32(const char *name, sn_u32 got, sn_u32 want) {
 int main(void) {
     SnPlayerState p;
 
-    /* Exact SA1 stage_results.c:259-279 tiers */
+    /* ref: sa2-main stage_results.c:259-279 tiers (unverified; extract by script in Phase 6) */
     check_u32("0:00 -> 80000", sn_calc_time_bonus(0u),   80000UL);
     check_u32("0:29 -> 80000", sn_calc_time_bonus(29u),  80000UL);
     check_u32("0:30 -> 50000", sn_calc_time_bonus(30u),  50000UL);

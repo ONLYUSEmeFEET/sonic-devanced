@@ -92,7 +92,7 @@ int main(void) {
             printf("[FAIL] %s steady-state progress stalled: x120=%d x600=%d\n", names[i], x120_a, x600_a);
             fail++;
         } else {
-            printf("[PASS] %s bit-exact 600f sim_hash=0x%08X (x120=%d, x600=%d)\n",
+            printf("[PASS] %s deterministic 600f sim_hash=0x%08X (x120=%d, x600=%d)\n",
                    names[i], ha, x120_a, x600_a);
         }
     }

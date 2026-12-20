@@ -23,7 +23,7 @@ typedef signed long    sn_s32;
 typedef unsigned long  sn_u32;
 #endif
 
-/* Q24.8 / Q8.8 fixed-point helpers (exact SonicN / Sonic Advance 1 units).
+/* Q24.8 / Q8.8 fixed-point helpers (SonicN / Sonic Advance 1 units).
  * Arithmetic right shift on negative sn_s32 matches ARM ASR on both GCC x64 and TLCS-900/H. */
 #define SN_Q_SHIFT     8
 #define SN_Q(n)        ((sn_s32)(n) * 256)

@@ -20,7 +20,7 @@ Inputs (verified against manifests/canonical_sonicn_v1.0.14.sha256):
   - reference/sonicn/retail_v1.0.14/system/apps/sonicn/action_char4.bin
 
 Outputs (generated locally under build/, never committed to public Git):
-  - build/gen_assets/nghz_act1_coll.h / .c   (bit-exact SnCollisionMap)
+  - build/gen_assets/nghz_act1_coll.h / .c   (SnCollisionMap)
   - build/gen_assets/nghz_act1_gfx.h  / .c   (K2GE 2bpp ROM tile bank, palettes, maps, sprites)
   - build/gen_assets/nghz_act1_manifest.json (budget & provenance audit)
   - build/ngpc_preview/*.png                 (offline K2GE 160x152 LetterBox previews)
@@ -148,7 +148,7 @@ BG_SKY_BACKDROP_K2GE = 0x0FC0  # Clean tropical blue sky (0, 204, 255) from etcd
 # Separating palm trunks, lush leaves, pink beach umbrellas, and uniform beach sand prevents
 # palette bleeding and 8x8 color seams across terrain transitions.
 SCR1_MATERIAL_PALS: List[Tuple[int, int, int, int]] = [
-    (0, 0x09CC, 0x0BEE, 0x0FFF),  #  0: Bright beach sand (exact retail subpal 2)
+    (0, 0x09CC, 0x0BEE, 0x0FFF),  #  0: Bright beach sand (ref: sonicn.app subpal 2)
     (0, 0x07AB, 0x0BEE, 0x0FFF),  #  1: Shaded beach sand / soft contour edge (seamless with pal 0)
     (0, 0x0324, 0x06AD, 0x0ADF),  #  2: Palm tree trunk & warm wood (subpal 4)
     (0, 0x0151, 0x0194, 0x03FB),  #  3: Lush palm fronds & green bushes (subpal 4)
@@ -180,7 +180,7 @@ def verify_and_load(retail_root: pathlib.Path, rel_path: str, manifest: Dict[str
 
 
 def sn_etc_decomp(buf: bytes, off: int) -> bytes:
-    """Exact SonicN retail LZ/RLE decompressor (sonicn.app VA 0x1000A190..0x1000A350)."""
+    """SonicN retail LZ/RLE decompressor (sonicn.app VA 0x1000A190..0x1000A350)."""
     clen = struct.unpack_from("<I", buf, off)[0]
     p = off + 4
     end = p + clen
@@ -1345,26 +1345,26 @@ def main() -> int:
     ]
 
     # Authentic native-proportion Object & Badnik sprite frames (PAL_SPR 2..15).
-    # dw=0, dh=0 keeps exact 1:1 retail pixel art (zero distortion!). Larger objects use strict
+    # dw=0, dh=0 keeps unscaled retail pixel art (zero distortion!). Larger objects use strict
     # aspect-preserving scales to stay crisp within K2GE's 64-sprite OAM & 112-tile object cache.
     obj_sprite_specs = [
-        ("spring_up",    455, 0, 0,  4, "bottom",  0,  0),  #  0: 1:1 26x17
-        ("spring_right", 455, 2, 0,  4, "bottom",  0,  0),  #  1: 1:1 19x26 (bottom-anchored on floor)
-        ("spring_diag",  455, 4, 0,  4, "bottom",  0,  0),  #  2: 1:1 21x24
-        ("booster",      471, 0, 0,  4, "bottom",  0,  0),  #  3: 1:1 32x14 (red drums + black/white)
+        ("spring_up",    455, 0, 0,  4, "bottom",  0,  0),  # 0: unscaled 26x17
+        ("spring_right", 455, 2, 0,  4, "bottom",  0,  0),  # 1: unscaled 19x26 (bottom-anchored on floor)
+        ("spring_diag",  455, 4, 0,  4, "bottom",  0,  0),  # 2: unscaled 21x24
+        ("booster",      471, 0, 0,  4, "bottom",  0,  0),  # 3: unscaled 32x14 (red drums + black/white)
         ("spikes_up",    454, 2, 0, 12, "bottom", 24, 24),  #  4: TRUE retail vertical UP spikes (steel)
         ("spikes_left",  454, 3, 0, 12, "center", 24, 24),  #  5: retail horizontal spikes mirrored left
         ("checkpoint",   452, 0, 0, 14, "bottom", 15, 38),  #  6: tall royal-blue + gold star lamppost
         ("itembox",      705, 0, 0,  4, "bottom", 24, 24),  #  7: composited below with 706 v10 (10-Ring)
         ("goal",         453, 0, 0, 12, "bottom", 32, 32),  #  8: crisp steel Eggman signpost
-        ("kiki",         401, 0, 0,  6, "bottom",  0,  0),  #  9: 1:1 23x33 orange/white/black monkey
+        ("kiki",         401, 0, 0,  6, "bottom",  0,  0),  # 9: unscaled 23x33 orange/white/black monkey
         ("buzzer",       403, 0, 0,  7, "center", 25, 32),  # 10: aspect-true wasp (black/gold/white)
         ("gamigami",     404, 0, 0,  6, "bottom", 32, 24),  # 11: aspect-true crab (black/orange/white)
         ("rhinotank",    405, 0, 0, 15, "bottom", 32, 28),  # 12: aspect-true teal/black rhino tank
-        ("kerokero",     406, 0, 0,  9, "bottom",  0,  0),  # 13: 1:1 25x26 magenta/black/white frog
-        ("proj_bomb",    408, 0, 0,  8, "center",  0,  0),  # 14: 1:1 8x11
-        ("proj_sting",   409, 0, 0,  7, "center",  0,  0),  # 15: 1:1 6x6
-        ("explosion",    402, 0, 0,  8, "center",  0,  0),  # 16: 1:1 25x22
+        ("kerokero",     406, 0, 0,  9, "bottom",  0,  0),  # 13: unscaled 25x26 magenta/black/white frog
+        ("proj_bomb",    408, 0, 0,  8, "center",  0,  0),  # 14: unscaled 8x11
+        ("proj_sting",   409, 0, 0,  7, "center",  0,  0),  # 15: unscaled 6x6
+        ("explosion",    402, 0, 0,  8, "center",  0,  0),  # 16: unscaled 25x22
     ]
     obj_frames = []
     obj_cell_dx: List[int] = []
@@ -1454,7 +1454,7 @@ def main() -> int:
         ("bounce_block",     462, 0, 0,  2, "center", 28, 17),  # 27: warm wood/tan/gold bounce block
         ("crumble",          462, 1, 0, 13, "center", 24, 18),  # 28: NGHZ crumbling block
         ("trampoline",       461, 0, 0, 14, "bottom", 40, 15),  # 29: blue frame + gold canvas trampoline
-        ("kiki_1",           401, 0, 1,  6, "bottom",  0,  0),  # 30: 1:1 Kiki throw frame
+        ("kiki_1",           401, 0, 1,  6, "bottom",  0,  0),  # 30: unscaled Kiki throw frame
         ("spring_up_ext",    455, 1, 1,  4, "bottom", 26, 32),  # 31: TRUE full extended up spring
         ("spring_right_ext", 455, 3, 1,  4, "bottom",  0,  0),  # 32: TRUE full extended right spring (v3 f1!)
         ("spring_diag_ext",  455, 5, 1,  4, "bottom",  0,  0),  # 33: TRUE full extended diag spring (v5 f1!)
@@ -1462,12 +1462,12 @@ def main() -> int:
         ("checkpoint_on1",   452, 2, 1,  4, "bottom", 15, 38),  # 35: Activated Checkpoint bright flash
         ("goal_spin1",       453, 1, 1, 12, "bottom", 16, 32),  # 36: Goal Signpost spinning narrow
         ("goal_spin2",       453, 1, 2, 12, "bottom", 32, 32),  # 37: Goal Signpost spinning backplate
-        ("booster_1",        471, 0, 1,  4, "bottom",  0,  0),  # 38: 1:1 Booster animated roller 1
-        ("booster_2",        471, 0, 2,  4, "bottom",  0,  0),  # 39: 1:1 Booster animated roller 2
+        ("booster_1",        471, 0, 1,  4, "bottom",  0,  0),  # 38: unscaled Booster animated roller 1
+        ("booster_2",        471, 0, 2,  4, "bottom",  0,  0),  # 39: unscaled Booster animated roller 2
         ("trampoline_1",     461, 1, 1, 14, "bottom", 40, 24),  # 40: Stretched/flexed blue+gold trampoline
-        ("explosion_1",      402, 0, 1,  8, "center",  0,  0),  # 41: 1:1 Badnik explosion frame 1
-        ("explosion_2",      402, 0, 2,  8, "center",  0,  0),  # 42: 1:1 Badnik explosion frame 2
-        ("explosion_3",      402, 0, 3,  8, "center",  0,  0),  # 43: 1:1 Badnik explosion frame 3
+        ("explosion_1",      402, 0, 1,  8, "center",  0,  0),  # 41: unscaled Badnik explosion frame 1
+        ("explosion_2",      402, 0, 2,  8, "center",  0,  0),  # 42: unscaled Badnik explosion frame 2
+        ("explosion_3",      402, 0, 3,  8, "center",  0,  0),  # 43: unscaled Badnik explosion frame 3
         ("goal_sonic",       453, 2, 0, 12, "bottom", 30, 37),  # 44: Sonic peace-sign victory goalpost (aspect-true)
     ]
     for oname, aid, var, fi, pal_slot, anchor, dw, dh in extra_obj_specs:
@@ -1572,24 +1572,24 @@ def main() -> int:
         return [r + r[::-1] for r in crop]
 
     z2_specs = [
-        ("sbz_senbon_0",       411, 0, 0,  6, "bottom",  0,  0, False),  # 61: 1:1 18x14
-        ("sbz_senbon_1",       411, 0, 1,  6, "bottom",  0,  0, False),  # 62: 1:1 18x14
-        ("sbz_senbon_spike",   411, 1, 0,  6, "bottom",  0,  0, False),  # 63: 1:1 27x26
+        ("sbz_senbon_0",       411, 0, 0,  6, "bottom",  0,  0, False),  # 61: unscaled 18x14
+        ("sbz_senbon_1",       411, 0, 1,  6, "bottom",  0,  0, False),  # 62: unscaled 18x14
+        ("sbz_senbon_spike",   411, 1, 0,  6, "bottom",  0,  0, False),  # 63: unscaled 27x26
         ("sbz_tentou_0",       412, 0, 0,  7, "center",  0,  0, True),   # 64: mirrored 22x16
         ("sbz_tentou_1",       412, 1, 0,  7, "center",  0,  0, True),   # 65: mirrored 32x19
         ("sbz_fireball_0",     413, 0, 0,  8, "center",  0,  0, True),   # 66: mirrored 16x25
         ("sbz_fireball_1",     413, 0, 1,  8, "center",  0,  0, True),   # 67: mirrored 14x26
-        ("sbz_fireball_spark", 414, 0, 0,  8, "center",  0,  0, False),  # 68: 1:1 8x8
-        ("sbz_mole_hatch",     434, 0, 0,  9, "bottom",  0,  0, False),  # 69: 1:1 24x5
-        ("sbz_mole_up",        434, 1, 1,  9, "bottom",  0,  0, False),  # 70: 1:1 24x19
+        ("sbz_fireball_spark", 414, 0, 0,  8, "center",  0,  0, False),  # 68: unscaled 8x8
+        ("sbz_mole_hatch",     434, 0, 0,  9, "bottom",  0,  0, False),  # 69: unscaled 24x5
+        ("sbz_mole_up",        434, 1, 1,  9, "bottom",  0,  0, False),  # 70: unscaled 24x19
         ("sbz_platform",       506, 0, 0,  4, "center", 32, 14, False),  # 71: SBZ red-steel platform
         ("sbz_crumble",        502, 0, 0, 13, "center", 32, 16, False),  # 72: SBZ crumble block
         ("sbz_bounce_blk",     499, 0, 0, 15, "center", 28, 17, False),  # 73: SBZ bounce block
         ("sbz_trampoline",     505, 0, 0, 14, "bottom", 40, 15, False),  # 74: SBZ trampoline
-        ("sbz_hook_rail",      504, 0, 0, 15, "center",  0,  0, False),  # 75: 1:1 14x24 hook rail
-        ("sbz_swing_hook",     504, 1, 0, 15, "center",  0,  0, False),  # 76: 1:1 14x24 swing hook
+        ("sbz_hook_rail",      504, 0, 0, 15, "center",  0,  0, False),  # 75: unscaled 14x24 hook rail
+        ("sbz_swing_hook",     504, 1, 0, 15, "center",  0,  0, False),  # 76: unscaled 14x24 swing hook
         ("sbz_sec_gate",       534, 0, 0, 12, "bottom", 16, 40, False),  # 77: security gate
-        ("sbz_steam_lid",      501, 2, 0, 12, "bottom",  0,  0, False),  # 78: 1:1 22x7 steam lid
+        ("sbz_steam_lid",      501, 2, 0, 12, "bottom",  0,  0, False),  # 78: unscaled 22x7 steam lid
         ("sbz_steam_jet",      567, 0, 0, 15, "bottom", 22, 34, False),  # 79: steam exhaust jet
         ("sbz_crane_claw",     498, 0, 0, 12, "center", 26, 29, False),  # 80: crane claw
         ("sbz_spec_spring",    572, 0, 0, 14, "bottom", 24, 28, False),  # 81: special spring
@@ -1670,10 +1670,10 @@ def main() -> int:
     z3_specs = [
         ("cpz_hanabii_0",      415, 0, 0,  6, "bottom", 24, 24, False),  #  92: Hanabii idle
         ("cpz_hanabii_1",      415, 1, 0,  6, "bottom", 24, 30, False),  #  93: Hanabii firing
-        ("cpz_hanabii_proj",   419, 0, 0,  8, "center",  0,  0, False),  #  94: 1:1 16x16 firework shot
+        ("cpz_hanabii_proj",   419, 0, 0,  8, "center",  0,  0, False),  # 94: unscaled 16x16 firework shot
         ("cpz_slot_0",         417, 0, 0,  7, "bottom", 32, 22, True),   #  95: Slot bat idle (mirrored full wings)
         ("cpz_slot_1",         417, 1, 0,  7, "bottom", 32, 16, True),   #  96: Slot bat bomb drop (mirrored full wings)
-        ("cpz_slot_proj",      420, 0, 0,  2, "center",  0,  0, False),  #  97: 1:1 16x16 slot coin shot
+        ("cpz_slot_proj",      420, 0, 0,  2, "center",  0,  0, False),  # 97: unscaled 16x16 slot coin shot
         ("cpz_pierrot_0",      418, 0, 0,  9, "bottom", 28, 28, False),  #  98: Pierrot rolling 0
         ("cpz_pierrot_1",      418, 0, 2,  9, "bottom", 24, 32, False),  #  99: Pierrot rolling 1
         ("cpz_bumper_hex",     484, 0, 0, 10, "center", 32, 26, False),  # 100: Big hexagon bumper

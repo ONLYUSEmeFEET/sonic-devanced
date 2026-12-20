@@ -23,7 +23,6 @@ void sn_bgm_pause(sn_u8 paused) { (void)paused; }
 #include "../hw/ngpc_regs.h"
 #include "../../build/gen_assets/z80_stereo_drv.h"
 #include "../../build/gen_assets/zone1_audio_bank.h"
-#include "../../build/gen_assets/tcg_audio_bank.h"
 #include "../../build/gen_assets/imz_audio_bank.h"
 
 /*
@@ -192,7 +191,7 @@ void sn_bgm_play(sn_u8 bgm_id) {
     if (!s_audio_ready) {
         return;
     }
-    if (bgm_id == SN_BGM_NONE || bgm_id > (sn_u8)(SN_BGM_COUNT + SN_TCG_BGM_COUNT + SN_IMZ_BGM_COUNT)) {
+    if (bgm_id == SN_BGM_NONE || bgm_id > (sn_u8)(SN_BGM_COUNT + SN_IMZ_BGM_COUNT)) {
         sn_bgm_stop();
         return;
     }
@@ -216,12 +215,9 @@ void sn_bgm_play(sn_u8 bgm_id) {
     if (bgm_id <= SN_BGM_COUNT) {
         s_cur_blob = g_z1_bgm_blob;
         song = &g_z1_bgm_songs[(sn_u8)(bgm_id - 1u)];
-    } else if (bgm_id <= (sn_u8)(SN_BGM_COUNT + SN_TCG_BGM_COUNT)) {
-        s_cur_blob = g_tcg_bgm_blob;
-        song = &g_tcg_bgm_songs[(sn_u8)(bgm_id - SN_BGM_COUNT - 1u)];
     } else {
         s_cur_blob = g_imz_bgm_blob;
-        song = &g_imz_bgm_songs[(sn_u8)(bgm_id - SN_BGM_COUNT - SN_TCG_BGM_COUNT - 1u)];
+        song = &g_imz_bgm_songs[(sn_u8)(bgm_id - SN_BGM_COUNT - 1u)];
     }
     for (ch = 0u; ch < 4u; ++ch) {
         s_ch_base[ch] = song->ch[ch].off;

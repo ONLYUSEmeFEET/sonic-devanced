@@ -135,7 +135,7 @@ static void test_chao_export128_and_ring_bank_contract(void) {
 
     sn_save_v2_unpack(rec, &s_out);
     CHECK(s_out.ring_bank == 12345UL, "ring_bank round-trips intact");
-    CHECK(memcmp(s_out.chao_raw, s_in.chao_raw, SN_SAVE_CHAO_BYTES) == 0, "ChaoExport128 128B block round-trips byte-exact");
+    CHECK(memcmp(s_out.chao_raw, s_in.chao_raw, SN_SAVE_CHAO_BYTES) == 0, "ChaoExport128 128B block round-trips identically");
     CHECK(s_out.chao_raw[0] == (sn_u8)'C' && s_out.chao_raw[0x07] == 0x02u && s_out.chao_raw[0x0B] == 105u, "Canonical ChaoExport128 offsets preserved");
     CHECK(s_out.garden_raw[8] == 2u && s_out.garden_raw[9] == 1u, "TcgGardenLocal counters preserved");
 }

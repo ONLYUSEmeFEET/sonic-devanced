@@ -10,7 +10,7 @@
 extern "C" {
 #endif
 
-/* Zone 3 Boss: Egg Ball (Casino Paradise Zone Act 2, exact retail SONICN.APP 0x1398F8 8-pipe boss) */
+/* Zone 3 Boss: Egg Ball (Casino Paradise Zone Act 2, ref: sa2-main boss_3_egg_ball.c (unverified) 8-pipe boss) */
 #define SN_B3_IDLE          0u
 #define SN_B3_INTRO_PIPES   1u
 #define SN_B3_INTRO_RISE    2u

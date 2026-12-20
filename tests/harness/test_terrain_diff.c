@@ -79,6 +79,6 @@ int main(void) {
             }
         }
     }
-    printf("TERRAIN BIT-EXACT DIFF: %d diffs / %d checks across all 6 acts!\n", diffs, checks);
+    printf("TERRAIN DIFF: %d diffs / %d checks across all 6 acts!\n", diffs, checks);
     return diffs ? 1 : 0;
 }

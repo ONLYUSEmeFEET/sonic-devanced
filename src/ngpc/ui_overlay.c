@@ -220,6 +220,7 @@ static void clear_scr2_keep_font(void) {
     HW_SCR2_OFS_Y = 0u;
 }
 
+#if SN_DEBUG_BUILD
 void ui_overlay_draw_splash(sn_u8 blink_on) {
     load_ext_font();
     clear_scr2_keep_font();
@@ -229,6 +230,7 @@ void ui_overlay_draw_splash(sn_u8 blink_on) {
         draw_text_pal(4u, 16u, "PRESS START", 1u);
     }
 }
+#endif
 
 void ui_overlay_draw_title(sn_u8 cursor, sn_u8 zone_id, sn_u8 control_swap, sn_u8 emeralds_mask) {
     sn_u8 ec = count_emeralds(emeralds_mask);
@@ -236,7 +238,8 @@ void ui_overlay_draw_title(sn_u8 cursor, sn_u8 zone_id, sn_u8 control_swap, sn_u
     clear_scr2_keep_font();
     HW_SCR_PRIO = 0x80u;
 
-    /* Top title banner over active Zone backdrop */
+#if SN_DEBUG_BUILD
+    /* Top title banner over active Zone backdrop (debug build shows zone select) */
     draw_box(1u, 1u, 18u, 4u, 1u);
     draw_text_pal(3u, 2u, "SONIC DEVANCED", 1u);
     if (zone_id == 0u) {
@@ -249,7 +252,6 @@ void ui_overlay_draw_title(sn_u8 cursor, sn_u8 zone_id, sn_u8 control_swap, sn_u
         draw_text_pal(2u, 3u, "Z4 ICE MOUNTN", 0u);
     }
 
-    /* Permanent Zone & Stage Select + Tiny Chao Garden menu */
     draw_box(1u, 9u, 18u, 9u, 0u);
     if (zone_id == 0u) {
         draw_text_pal(2u, 10u, (cursor == 0u) ? "> ZONE: Z1 NGHZ" : "  ZONE: Z1 NGHZ", 2u);
@@ -262,79 +264,51 @@ void ui_overlay_draw_title(sn_u8 cursor, sn_u8 zone_id, sn_u8 control_swap, sn_u
     }
     draw_text(2u, 11u, (cursor == 1u) ? "> PLAY ACT 1" : "  PLAY ACT 1");
     draw_text(2u, 12u, (cursor == 2u) ? "> PLAY ACT 2" : "  PLAY ACT 2");
-    draw_text_pal(2u, 13u, (cursor == 3u) ? "> CHAO GARDEN" : "  CHAO GARDEN", 1u);
-#ifdef SN_DEBUG
     if (zone_id == 0u) {
-        draw_text(2u, 14u, (cursor == 4u) ? "> BOSS: HAMMER" : "  BOSS: HAMMER");
+        draw_text(2u, 13u, (cursor == 3u) ? "> BOSS: HAMMER" : "  BOSS: HAMMER");
     } else if (zone_id == 1u) {
-        draw_text(2u, 14u, (cursor == 4u) ? "> BOSS: PRESS" : "  BOSS: PRESS");
+        draw_text(2u, 13u, (cursor == 3u) ? "> BOSS: PRESS" : "  BOSS: PRESS");
     } else if (zone_id == 2u) {
-        draw_text(2u, 14u, (cursor == 4u) ? "> BOSS: BALL" : "  BOSS: BALL");
+        draw_text(2u, 13u, (cursor == 3u) ? "> BOSS: BALL" : "  BOSS: BALL");
     } else {
-        draw_text(2u, 14u, (cursor == 4u) ? "> BOSS: SPIDER" : "  BOSS: SPIDER");
+        draw_text(2u, 13u, (cursor == 3u) ? "> BOSS: SPIDER" : "  BOSS: SPIDER");
     }
-    if (control_swap) {
-        draw_text(2u, 15u, (cursor == 5u) ? "> CTRL A-JMP" : "  CTRL A-JMP");
-    } else {
-        draw_text(2u, 15u, (cursor == 5u) ? "> CTRL B-JMP" : "  CTRL B-JMP");
-    }
-#else
     if (control_swap) {
         draw_text(2u, 14u, (cursor == 4u) ? "> CTRL A-JMP" : "  CTRL A-JMP");
     } else {
         draw_text(2u, 14u, (cursor == 4u) ? "> CTRL B-JMP" : "  CTRL B-JMP");
     }
-#endif
-
     draw_text_pal(4u, 17u, "EMERALDS:", 2u);
     draw_u16(14u, 17u, (sn_u16)ec, 2u);
     draw_text_pal(15u, 17u, "-7", 2u);
-}
+#else
+    (void)zone_id;
+    draw_box(1u, 1u, 18u, 3u, 1u);
+    draw_text_pal(3u, 2u, "SONIC DEVANCED", 1u);
 
-void ui_overlay_draw_tcg(sn_u8 cursor, sn_u32 ring_bank, sn_u8 chao_flags, sn_u8 happy, sn_u8 belly, sn_u8 stat_lvl, sn_u8 msg_id) {
-    sn_u32 rb = (ring_bank > 99999UL) ? 99999UL : ring_bank;
-    load_ext_font();
-    clear_scr2_keep_font();
-    HW_SCR_PRIO = 0x80u;
-
-    draw_box(1u, 1u, 18u, 4u, 1u);
-    draw_text_pal(2u, 2u, "TINY CHAO GARDEN", 1u);
-    draw_text_pal(3u, 3u, "RINGS:", 2u);
-    draw_u32(10u, 3u, rb, 2u);
-
-    draw_box(1u, 6u, 18u, 5u, 0u);
-    if ((chao_flags & 1u) == 0u) {
-        draw_text_pal(3u, 7u, "CHAO EGG READY", 1u);
-        draw_text(3u, 9u, "HATCH TO BEGIN");
+    draw_box(1u, 10u, 18u, 7u, 0u);
+    draw_text(2u, 11u, (cursor == 0u) ? "> PLAY GAME" : "  PLAY GAME");
+    if (control_swap) {
+        draw_text(2u, 13u, (cursor == 1u) ? "> CTRL A-JMP" : "  CTRL A-JMP");
     } else {
-        draw_text_pal(2u, 7u, "HAPPY:", 2u);
-        draw_u16(9u, 7u, (sn_u16)happy, 0u);
-        draw_text_pal(2u, 8u, "BELLY:", 2u);
-        draw_u16(9u, 8u, (sn_u16)belly, 0u);
-        draw_text_pal(2u, 9u, "LEVEL:", 2u);
-        draw_u16(9u, 9u, (sn_u16)stat_lvl, 0u);
+        draw_text(2u, 13u, (cursor == 1u) ? "> CTRL B-JMP" : "  CTRL B-JMP");
     }
-
-    draw_box(1u, 12u, 18u, 6u, 0u);
-    if ((chao_flags & 1u) == 0u) {
-        draw_text(2u, 13u, (cursor == 0u) ? "> HATCH EGG" : "  HATCH EGG");
-    } else {
-        draw_text(2u, 13u, (cursor == 0u) ? "> PET CHAO" : "  PET CHAO");
-    }
-    draw_text(2u, 14u, (cursor == 1u) ? "> FEED FRUIT 10R" : "  FEED FRUIT 10R");
-    draw_text(2u, 15u, (cursor == 2u) ? "> SAVE AND EXIT" : "  SAVE AND EXIT");
-
-    if (msg_id == 1u)      draw_text_pal(3u, 16u, "CHAO IS HAPPY", 1u);
-    else if (msg_id == 2u) draw_text_pal(3u, 16u, "NEED 10 RINGS", 1u);
-    else if (msg_id == 3u) draw_text_pal(3u, 16u, "YUM STAT UP", 1u);
-    else if (msg_id == 4u) draw_text_pal(3u, 16u, "CHAO HATCHED", 1u);
+    draw_text_pal(4u, 15u, "EMERALDS:", 2u);
+    draw_u16(14u, 15u, (sn_u16)ec, 2u);
+    draw_text_pal(15u, 15u, "-7", 2u);
+#endif
 }
 
 void ui_overlay_draw_pause(sn_u8 cursor, sn_u8 control_swap, sn_u8 perf_hud, sn_u8 act_index) {
     load_ext_font();
     clear_scr2_keep_font();
     HW_SCR_PRIO = 0x80u;
+#if SN_DEBUG_BUILD
     draw_box(2u, 3u, 16u, 13u, 0u);
+#else
+    (void)perf_hud;
+    draw_box(2u, 3u, 16u, 11u, 0u);
+#endif
     if (act_index == 0u)      draw_text_pal(3u, 4u, "PAUSED - Z1-1", 1u);
     else if (act_index == 1u) draw_text_pal(3u, 4u, "PAUSED - Z1-2", 1u);
     else if (act_index == 2u) draw_text_pal(3u, 4u, "PAUSED - Z2-1", 1u);
@@ -350,12 +324,16 @@ void ui_overlay_draw_pause(sn_u8 cursor, sn_u8 control_swap, sn_u8 perf_hud, sn_
     } else {
         draw_text(4u, 10u, (cursor == 2u) ? "> CTRL B-JMP" : "  CTRL B-JMP");
     }
+#if SN_DEBUG_BUILD
     if (perf_hud) {
         draw_text(4u, 12u, (cursor == 3u) ? "> PERF ON" : "  PERF ON");
     } else {
         draw_text(4u, 12u, (cursor == 3u) ? "> PERF OFF" : "  PERF OFF");
     }
     draw_text(4u, 14u, (cursor == 4u) ? "> TITLE" : "  TITLE");
+#else
+    draw_text(4u, 12u, (cursor == 3u) ? "> TITLE" : "  TITLE");
+#endif
 }
 
 void ui_overlay_draw_act_clear(sn_u8 act_index, sn_u16 ring_count, sn_u16 timer_secs, sn_u8 emerald_awarded, sn_u32 score) {

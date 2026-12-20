@@ -142,7 +142,7 @@ static bool probe_va_to_kind(uint32_t fn_va, SnProbeKind *out_kind) {
 /*
  * @va 0x1005FD58
  * @name sn_div12_cache_x
- * @status ORACLE_AB_CORE_TRANSITIVE replays=1 via=0x1005FFA4 (abi_wrapper_calls=0)
+ * @status UNEXERCISED_IN_REPLAY
  */
 static bool reimpl_div12_cache_x(ArmCpu *cpu, uint32_t va, void *user) {
     (void)va; (void)user;
@@ -168,7 +168,7 @@ static bool reimpl_div12_cache_x(ArmCpu *cpu, uint32_t va, void *user) {
 /*
  * @va 0x1005FDBC
  * @name sn_div12_cache_y
- * @status ORACLE_AB_CORE_TRANSITIVE replays=1 via=0x1005FFA4 (abi_wrapper_calls=0)
+ * @status UNEXERCISED_IN_REPLAY
  */
 static bool reimpl_div12_cache_y(ArmCpu *cpu, uint32_t va, void *user) {
     (void)va; (void)user;
@@ -209,7 +209,7 @@ static bool reimpl_div12_caches_clear(ArmCpu *cpu, uint32_t va, void *user) {
 /*
  * @va 0x10060984
  * @name sn_coll_get_tile
- * @status ORACLE_AB_CORE_TRANSITIVE replays=1 via=0x1005FFA4 (abi_wrapper_calls=0)
+ * @status UNEXERCISED_IN_REPLAY
  */
 static bool reimpl_coll_get_tile(ArmCpu *cpu, uint32_t va, void *user) {
     (void)va; (void)user;
@@ -260,7 +260,7 @@ static bool reimpl_coll_height_y(ArmCpu *cpu, uint32_t va, void *user) {
 /*
  * @va 0x100605CC
  * @name sn_coll_height_x_rot
- * @status ORACLE_AB_CORE_TRANSITIVE replays=1 via=0x1005FFA4 (abi_wrapper_calls=0)
+ * @status UNEXERCISED_IN_REPLAY
  */
 static bool reimpl_coll_height_x_rot(ArmCpu *cpu, uint32_t va, void *user) {
     (void)va; (void)user;
@@ -279,7 +279,7 @@ static bool reimpl_coll_height_x_rot(ArmCpu *cpu, uint32_t va, void *user) {
 /*
  * @va 0x100607AC
  * @name sn_coll_height_y_rot
- * @status ORACLE_AB_CORE_TRANSITIVE replays=1 via=0x1005FFA4 (abi_wrapper_calls=0)
+ * @status UNEXERCISED_IN_REPLAY
  */
 static bool reimpl_coll_height_y_rot(ArmCpu *cpu, uint32_t va, void *user) {
     (void)va; (void)user;
@@ -454,7 +454,7 @@ DEF_PLAYER_SENSOR_HOOK(0x100B7558, player_probe_ceil,      sn_player_probe_ceil,
 /*
  * @va 0x100B75CC
  * @name sn_player_probe_floor
- * @status ORACLE_AB_CORE_TRANSITIVE replays=1 via=0x100B7438 (abi_wrapper_calls=0)
+ * @status UNEXERCISED_IN_REPLAY
  */
 DEF_PLAYER_SENSOR_HOOK(0x100B75CC, player_probe_floor,     sn_player_probe_floor,     1)
 
@@ -475,14 +475,14 @@ DEF_PLAYER_SENSOR_HOOK(0x100B778C, player_sensor_right,    wrap_sensor_right,   
 /*
  * @va 0x100B78D8
  * @name sn_player_sensor_ceil
- * @status ORACLE_AB_CORE_TRANSITIVE replays=1 via=0x100B7400 (abi_wrapper_calls=0)
+ * @status UNEXERCISED_IN_REPLAY
  */
 DEF_PLAYER_SENSOR_HOOK(0x100B78D8, player_sensor_ceil,     wrap_sensor_ceil,          0)
 
 /*
  * @va 0x100B7A24
  * @name sn_player_sensor_floor
- * @status ORACLE_AB_CORE_TRANSITIVE replays=1 via=0x100B7438 (abi_wrapper_calls=0)
+ * @status UNEXERCISED_IN_REPLAY
  */
 DEF_PLAYER_SENSOR_HOOK(0x100B7A24, player_sensor_floor,    wrap_sensor_floor,         0)
 

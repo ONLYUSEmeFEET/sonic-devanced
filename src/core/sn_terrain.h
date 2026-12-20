@@ -8,7 +8,7 @@ extern "C" {
 #endif
 
 /*
- * Exact SonicN (Retail v1.0.14) / Sonic Advance 1 terrain collision structures.
+ * SonicN (Retail v1.0.14) / Sonic Advance 1 terrain collision structures (ref, partially A/B-exercised).
  * Layout verified against sonicn.app VAs 0x1005FD58..0x10060A34.
  */
 typedef struct SnDiv12Cache {
@@ -52,13 +52,13 @@ sn_u8  sn_fast_div12_q(sn_u16 v);
 /* Metatile lookup: returns 16-bit tile entry (bits 0..9 id, bit 10 H-flip, bit 11 V-flip) */
 sn_u16 sn_coll_get_tile(SnTerrainCtx *ctx, sn_s32 x, sn_s32 y, sn_u32 layer);
 
-/* Single-tile height/width lookups (exact parity with 0x100602C8..0x10060980) */
+/* Single-tile height/width lookups (ref: sonicn.app 0x100602C8..0x10060980) */
 sn_s32 sn_coll_height_x(SnTerrainCtx *ctx, sn_s32 x, sn_s32 y, sn_u32 flags);
 sn_s32 sn_coll_height_y(SnTerrainCtx *ctx, sn_s32 y, sn_s32 x, sn_u32 flags);
 sn_s32 sn_coll_height_x_rot(SnTerrainCtx *ctx, sn_s32 x, sn_s32 y, sn_u32 flags, sn_u8 *out_rot);
 sn_s32 sn_coll_height_y_rot(SnTerrainCtx *ctx, sn_s32 y, sn_s32 x, sn_u32 flags, sn_u8 *out_rot);
 
-/* 1-tile and 3-tile axis raycasts (exact parity with 0x1005FE74..0x100602C4) */
+/* 1-tile and 3-tile axis raycasts (ref: sonicn.app 0x1005FE74..0x100602C4) */
 sn_s32 sn_coll_probe_1tile(SnTerrainCtx *ctx, sn_s32 primary, sn_s32 secondary,
                            sn_u32 flags, sn_s32 dir, SnProbeKind kind);
 sn_s32 sn_coll_probe_1tile_rot(SnTerrainCtx *ctx, sn_s32 primary, sn_s32 secondary,
@@ -66,7 +66,7 @@ sn_s32 sn_coll_probe_1tile_rot(SnTerrainCtx *ctx, sn_s32 primary, sn_s32 seconda
 sn_s32 sn_coll_raycast_3tile_rot(SnTerrainCtx *ctx, sn_s32 primary, sn_s32 secondary,
                                  sn_u32 flags, sn_s32 dir, sn_u8 *out_rot, SnProbeKind kind);
 
-/* Player dual-sensor terrain probes (exact parity with 0x100B7400..0x100B7B3C) */
+/* Player dual-sensor terrain probes (ref: sonicn.app 0x100B7400..0x100B7B3C) */
 typedef struct SnPlayerProbeBox {
     sn_s32 qWorldX;
     sn_s32 qWorldY;

@@ -230,7 +230,7 @@ typedef struct SnEntityWorld {
     sn_u8         anim_ia_timer;      /* remaining boing/recoil animation frames */
     sn_u8         goal_spin_timer;    /* remaining signpost spin frames after act clear */
     /* Compact Zone 2 & Zone 3 active ride/tube/steam/bowl/launcher state */
-    sn_u8         steam_tick;         /* 0..159 exact retail 160-frame steam cycle */
+    sn_u8         steam_tick;         /* 0..159 ref: sa2-main (unverified) 160-frame steam cycle */
     sn_u8         ride_kind;          /* 0=none, 1..9=Z1/Z2 rides, 10=marble_track, 11=bowl, 12=launcher107 */
     sn_u16        ride_ia_idx;
     sn_u8         ride_substate;

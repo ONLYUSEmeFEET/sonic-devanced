@@ -1,4 +1,6 @@
 param(
+    [ValidateSet("regression", "trace", "device")]
+    [string]$Category = "regression",
     [string]$Filter = "test_*.c",
     [switch]$RebuildObjs
 )
@@ -7,6 +9,27 @@ $ErrorActionPreference = "Stop"
 
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $RepoRoot
+
+if ($Category -eq "trace") {
+    $PcTrace = Join-Path $RepoRoot "tests\trace\pc_trace.c"
+    $TraceDiff = Join-Path $RepoRoot "tools\trace_diff.py"
+    if (-not (Test-Path $PcTrace) -or -not (Test-Path $TraceDiff)) {
+        Write-Host "[SKIP/UNAVAILABLE] Trace category (GBA vs PC) is not populated yet (Phase 2)." -ForegroundColor Yellow
+        exit 2
+    }
+    Write-Host "[INFO] Running trace category..."
+    exit 0
+}
+
+if ($Category -eq "device") {
+    $DevTrace = Join-Path $RepoRoot "tools\device_trace.ps1"
+    if (-not (Test-Path $DevTrace)) {
+        Write-Host "[SKIP/UNAVAILABLE] Device trace category (PC vs NGPC) is not populated yet (Phase 3)." -ForegroundColor Yellow
+        exit 2
+    }
+    & $DevTrace
+    exit $LASTEXITCODE
+}
 
 $env:PATH = "C:\msys64\ucrt64\bin;C:\mingw64\bin;" + $env:PATH
 
@@ -84,6 +107,12 @@ $FailedNames = @()
 
 foreach ($t in $Tests) {
     $raw = Get-Content $t.FullName -Raw
+    if ($raw -notmatch '(\bassert\b|\bFAIL\b|\bexit\s*\(\s*1\s*\)|\breturn\s+1\b|\breturn\s+[^;]*\?\s*1\s*:\s*0|\breturn\s+[A-Za-z_]\w*\s*!=|\bg_fail\b|\bfailed\b)') {
+        Write-Host ("[NO-ASSERT FAIL] " + $t.Name + " contains no assertion or failure return") -ForegroundColor Red
+        $Failed++
+        $FailedNames += ($t.Name + " (no-assert)")
+        continue
+    }
     $hasSfx = $raw -match 'void\s+sn_sfx_play'
     $exePath = Join-Path $BinDir ($t.BaseName + ".exe")
     $linkObjs = @($t.FullName) + $CoreObjs

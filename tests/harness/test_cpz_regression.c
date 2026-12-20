@@ -118,7 +118,7 @@ int main(void) {
     sn_entities_begin_frame(&w);
     sn_entities_step(&w, &p, &tctx, 0u);
     check((p.qWorldX >> 8) == 3208 && (p.qWorldY >> 8) == 1088,
-          "CPZ2 Teleport Orb (IA 72) decodes exact retail destination (3208, 1088)");
+          "CPZ2 Teleport Orb (IA 72) decodes ref destination (3208, 1088)");
 
     /* 7. CPZ Act 2 Blue Vertical Flipper (IA 73 @ 2304, 1768) launches at -Q(10.0) */
     init_act(SN_ACT_CPZ_2, &act, &tctx, &p, &w);

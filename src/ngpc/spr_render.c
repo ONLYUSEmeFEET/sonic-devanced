@@ -43,12 +43,14 @@ static sn_u16 s_hud_sec_val;
 static sn_u8  s_hud_m;
 static sn_u8  s_hud_s10;
 static sn_u8  s_hud_s1;
+#if SN_DEBUG_BUILD
 static sn_u8  s_perf_on;
 static sn_u8  s_perf_d2;
 static sn_u8  s_perf_d1;
 static sn_u8  s_perf_d0;
 static sn_u8  s_perf_vb;
 static sn_u8  s_ps_p1, s_ps_p0, s_ps_e1, s_ps_e0, s_ps_s1, s_ps_s0, s_ps_k1, s_ps_k0;
+#endif
 
 /* All sprite tile indices (Sonic 320.., Obj 352.., Ring 464.., HUD 480..) live in tiles 256..511 (tile bit 8 == 1) */
 #define PUT_SPR_HI(oam, pal_p, cnt, sx, sy, t_lo, pal, fl1) do { \
@@ -335,6 +337,7 @@ void spr_render_invalidate_obj_cache(void) {
     reset_obj_vram_cache();
 }
 
+#if SN_DEBUG_BUILD
 void spr_render_set_perf(sn_u8 enabled, sn_u16 scanlines, sn_u8 vblanks) {
     sn_u8 h = 0u;
     sn_u8 t = 0u;
@@ -366,6 +369,7 @@ void spr_render_set_perf_split(sn_u16 dp, sn_u16 de, sn_u16 ds, sn_u16 dk) {
     split2((sn_u16)(ds >> 2), &s_ps_s1, &s_ps_s0);
     split2((sn_u16)(dk >> 2), &s_ps_k1, &s_ps_k0);
 }
+#endif
 
 void spr_render_title_sonic(sn_s16 sx, sn_s16 sy, sn_u8 frame_idx, sn_u8 anim_tick) {
     sn_u8  idx = 0u;
@@ -492,6 +496,7 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
         }
     }
 
+#if SN_DEBUG_BUILD
     if (s_perf_on) {
         PUT_SPR_HI(oam, pal_p, idx, 58u,  4u,  (sn_u8)(hud_base + s_perf_d2), 3u, hud_fl1);
         PUT_SPR_HI(oam, pal_p, idx, 66u,  4u,  (sn_u8)(hud_base + s_perf_d1), 3u, hud_fl1);
@@ -507,6 +512,7 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
         PUT_SPR_HI(oam, pal_p, idx, 94u,  14u, (sn_u8)(hud_base + s_ps_k1),   3u, hud_fl1);
         PUT_SPR_HI(oam, pal_p, idx, 102u, 14u, (sn_u8)(hud_base + s_ps_k0),   3u, hud_fl1);
     }
+#endif
 
     /* 2. Dual-layer 6-color Sonic sprites (hoisted pointers, never flickers) */
     if (p->invuln_timer == 0u || (p->invuln_timer & 4u) == 0u) {

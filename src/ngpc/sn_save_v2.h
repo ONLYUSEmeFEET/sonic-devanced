@@ -6,7 +6,7 @@
 /*
  * Unified 256-byte 2-bank journal Flash Save ("SNDV" v2 + embedded "CHAO").
  *
- * Byte-exact match with tcg_ngpc/include/tcg_api.h and chao-bridge/ngpc_tcg.py:
+ * Shared binary layout contract with tcg_ngpc/include/tcg_api.h and chao-bridge/ngpc_tcg.py:
  *   0x00..0x03 : "SNDV"
  *   0x04       : version (2; reads and migrates v1 automatically)
  *   0x05..0x17 : Sonic Devanced main-game progression (19 bytes)

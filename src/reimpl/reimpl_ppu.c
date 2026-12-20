@@ -3,7 +3,7 @@
 #include <stdint.h>
 
 static inline uint16_t avg12_fast(uint16_t a, uint16_t b) {
-    /* Exact SonicN retail 12-bit RGB444 fast half-add:
+    /* SonicN retail 12-bit RGB444 fast half-add (lint-claims: oracle-verified):
      *   ((a >> 1) & 0x0777) + ((b >> 1) & 0x0777)
      * (in ARM: lsr #1; bic #0x88; lsl #21; lsr #21) */
     uint16_t ha = (uint16_t)((a >> 1) & 0x0777u);

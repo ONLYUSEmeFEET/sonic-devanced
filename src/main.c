@@ -1,14 +1,15 @@
 /*
- * Sonic Devanced - Neo Geo Pocket Color Native Port (Phase 5: Zone 1 Vertical Slice)
+ * Sonic Devanced - Neo Geo Pocket Color Native Port
  *
- * Complete playable Neo Green Hill Zone (Act 1 + Act 2 + Egg Hammer Tank II) at 160x152:
- *   - Bit-exact SonicN / Sonic Advance 1 collision (src/core/sn_terrain.c)
+ * Playable Zones 1 to 4 prototype in 160x120 LetterBox framing:
+ *   - Terrain collision (src/core/sn_terrain.c; device asm unverified)
  *   - Multi-act data-driven engine (src/core/sn_act.c)
  *   - Z80 T6W28 PSG sound effects driver (src/audio/sn_sfx.c)
- *   - Egg Hammer Tank II boss fight in Act 2 arena (src/core/sn_boss_z1.c)
- *   - SCR2 Title Screen, Pause Menu, Act Clear tally, and 2-bank Flash Save
+ *   - Boss fights in Act 2 arenas (src/core/sn_boss_z1..z4.c)
+ *   - SCR2 menus, Pause Menu, Act Clear tally, and 2-bank Flash Save
  */
 
+#include "../build/sn_build_config.h"
 #include "hw/ngpc_regs.h"
 #include "audio/sn_sfx.h"
 #include "core/sn_terrain.h"
@@ -45,8 +46,12 @@ const long  cart_reserved[4]  = { 0, 0, 0, 0 };
 #define STATE_PAUSED     2u
 #define STATE_ACT_CLEAR  3u
 #define STATE_GAME_OVER  4u
+#if SN_DEBUG_BUILD
 #define STATE_SPLASH     5u
-#define STATE_TCG        6u
+#define SN_TITLE_DEFAULT_CURSOR 1u
+#else
+#define SN_TITLE_DEFAULT_CURSOR 0u
+#endif
 
 /* --------------------------------------------------------------------------
  * Global state (kept compact inside 11 KiB NGPC user RAM, zero .data)
@@ -65,12 +70,11 @@ static const SnActDesc *g_cur_act;
 static sn_u8           g_state;
 static sn_u8           g_act_idx;
 static sn_u8           g_title_zone;
-static sn_u8           g_tcg_cursor;
-static sn_u8           g_tcg_msg;
 static sn_u8           g_clear_started;
 static sn_u8           g_clear_delay;
 static sn_u8           g_invinc_bgm_active;
 static sn_u16          g_respawn_rings;
+#if SN_DEBUG_BUILD
 static sn_u8           g_perf_hud;
 static sn_u8           g_perf_win;
 static sn_u16          g_perf_peak_ras;
@@ -84,6 +88,7 @@ static sn_u16 ras_now(void)
     sn_u16 s = (r >= 152u) ? (sn_u16)(r - 152u) : (sn_u16)(r + 47u);
     return (sn_u16)(s + (sn_u16)vb * 199u);
 }
+#endif
 
 /* --------------------------------------------------------------------------
  * BIOS calls
@@ -135,6 +140,7 @@ static sn_u8 zone_act1(sn_u8 zone_id)
     return SN_ACT_NGHZ_1;
 }
 
+#if SN_DEBUG_BUILD
 static void enter_splash(void)
 {
     g_state = STATE_SPLASH;
@@ -149,40 +155,7 @@ static void enter_splash(void)
     ui_overlay_draw_splash(1u);
     sn_sfx_update();
 }
-
-/* Canonical TcgChaoExport128 & TcgGardenLocal offsets (tcg_ngpc/include/tcg_api.h) */
-#define TCG_OFF_NAME        0x00u /* 7 bytes ASCII */
-#define TCG_OFF_CHAO_TYPE   0x07u /* 0x02 = Child Chao */
-#define TCG_OFF_ORIGIN      0x09u /* 0x00 = TCG_ORIGIN_NGPC */
-#define TCG_OFF_HAPPINESS   0x0Bu /* 0..200 (100 = neutral) */
-#define TCG_OFF_BELLY       0x0Cu /* 0..100 */
-#define TCG_OFF_SWIM_LVL    0x0Du /* 0..99 (UI displays +1) */
-#define TCG_GARDEN_FEEDS    0x08u
-#define TCG_GARDEN_PETS     0x09u
-
-/* PROTOTYPE_STUB: text-only TCG menu preserving canonical TcgChaoExport128 offsets
- * until the full 512 KB tcg_ngpc slice is linked via tcg_enter(). */
-static void enter_tcg(void)
-{
-    g_state = STATE_TCG;
-    g_tcg_cursor = 0u;
-    g_tcg_msg = 0u;
-    sn_bgm_play(SN_BGM_TCG_GARDEN);
-    wait_vblank();
-    HW_WIN_Y = 0u;
-    HW_WIN_W = SCREEN_W;
-    HW_WIN_H = SCREEN_H;
-    HW_SPR_OFS_Y = 0u;
-    HW_PAL_BG[0] = 0x05A2u; /* Lush Tiny Chao Garden meadow green */
-    k2ge_stream_clear_scr1();
-    spr_render_hide_all();
-    ui_overlay_draw_tcg(
-        g_tcg_cursor, g_save.ring_bank, g_save.chao_flags,
-        g_save.chao_raw[TCG_OFF_HAPPINESS], g_save.chao_raw[TCG_OFF_BELLY],
-        (sn_u8)(g_save.chao_raw[TCG_OFF_SWIM_LVL] + 1u), g_tcg_msg
-    );
-    sn_sfx_update();
-}
+#endif
 
 static void enter_title(sn_u8 cursor)
 {
@@ -225,9 +198,11 @@ static void start_act_at(sn_u8 act_index, sn_s16 spawn_x, sn_s16 spawn_y, sn_u16
     g_clear_delay = 0u;
     g_invinc_bgm_active = 0u;
     g_respawn_rings = start_rings;
+#if SN_DEBUG_BUILD
     g_perf_win = 0u;
     g_perf_peak_ras = 0u;
     g_perf_peak_vb = 1u;
+#endif
     g_vblank_ticks = 0u;
 
     g_terrain.map = g_cur_act->coll_map;
@@ -270,7 +245,7 @@ static void start_act(sn_u8 act_index)
     start_act_at(act_index, act->spawn_x, act->spawn_y, 0u);
 }
 
-#ifdef SN_DEBUG
+#if SN_DEBUG_BUILD
 static void start_boss_z1(void)
 {
     /* Approach suspension bridge right in front of Eggman's hovering Egg Mobile chase intro */
@@ -296,27 +271,8 @@ static void start_boss_z4(void)
 }
 #endif
 
-static void bank_collected_rings(void)
-{
-    sn_u16 earned;
-    if (g_player.ring_count <= g_respawn_rings) {
-        return;
-    }
-    earned = (sn_u16)(g_player.ring_count - g_respawn_rings);
-    if (earned > 0u) {
-        sn_u32 total = g_save.ring_bank + (sn_u32)earned;
-        if (total > 99999UL) {
-            total = 99999UL;
-        }
-        g_save.ring_bank = total;
-        g_save.valid = 1u;
-        g_respawn_rings = g_player.ring_count; /* guard against double-banking */
-    }
-}
-
 static void save_progress_on_clear(void)
 {
-    bank_collected_rings();
     g_save.valid = 1u;
     g_save.emeralds_mask |= g_player.emeralds_mask;
     g_save.control_swap = g_player.control_swap;
@@ -360,14 +316,16 @@ void main(void)
     u8 pad;
     u8 pressed;
     u8 anim_tick = 0u;
-    u8 menu_cursor = 1u;
+    u8 menu_cursor = SN_TITLE_DEFAULT_CURSOR;
     u8 clear_lock = 0u;
 
     /* Clear BIOS ten-minute idle auto-off bit while keeping shutdown active */
     HW_USR_ANSWER &= (u8)0x9F;
     g_vblank_flag = 0u;
     g_vblank_ticks = 0u;
+#if SN_DEBUG_BUILD
     g_perf_hud = 0u; /* off by default; toggleable in Pause menu (PERF ON/OFF) */
+#endif
     g_act_idx = 0u;
     g_title_zone = SN_ZONE_NGHZ;
     g_cur_act = sn_act_get(SN_ACT_NGHZ_1);
@@ -395,7 +353,11 @@ void main(void)
     k2ge_stream_init();
     spr_render_init();
     ui_overlay_init();
+#if SN_DEBUG_BUILD
     enter_splash();
+#else
+    enter_title(SN_TITLE_DEFAULT_CURSOR);
+#endif
     wait_vblank();
     HW_WIN_W = SCREEN_W;
     HW_WIN_H = SCREEN_H;
@@ -405,7 +367,8 @@ void main(void)
         pressed = (u8)(pad & (u8)(~prev_pad));
         prev_pad = pad;
 
-        /* ---- SPLASH TITLE SCREEN (SA1 Repurposed Art, BEFORE Menu) ---- */
+#if SN_DEBUG_BUILD
+        /* ---- SPLASH TITLE SCREEN (SA1 Repurposed Art, debug builds only) ---- */
         if (g_state == STATE_SPLASH) {
             if (pressed & (PAD_B | PAD_A | PAD_OPTION)) {
                 sn_sfx_play(SN_SFX_MENU_SELECT);
@@ -414,8 +377,8 @@ void main(void)
                 HW_WIN_H = 0u;
                 spr_render_init();
                 k2ge_stream_clear_scr1();
-                menu_cursor = 1u;
-                enter_title(1u);
+                menu_cursor = SN_TITLE_DEFAULT_CURSOR;
+                enter_title(SN_TITLE_DEFAULT_CURSOR);
                 wait_vblank();
                 HW_WIN_W = SCREEN_W;
                 HW_WIN_H = SCREEN_H;
@@ -429,112 +392,17 @@ void main(void)
             sn_sfx_update();
             continue;
         }
+#endif
 
-        /* ---- TINY CHAO GARDEN MODE ---- */
-        if (g_state == STATE_TCG) {
-            u8 redraw = 0u;
-            if (pressed & PAD_UP) {
-                g_tcg_cursor = (g_tcg_cursor == 0u) ? 2u : (sn_u8)(g_tcg_cursor - 1u);
-                sn_sfx_play(SN_SFX_MENU_MOVE);
-                redraw = 1u;
-            } else if (pressed & PAD_DOWN) {
-                g_tcg_cursor = (g_tcg_cursor >= 2u) ? 0u : (sn_u8)(g_tcg_cursor + 1u);
-                sn_sfx_play(SN_SFX_MENU_MOVE);
-                redraw = 1u;
-            }
-            if (pressed & (PAD_A | PAD_OPTION)) {
-                sn_sfx_play(SN_SFX_MENU_SELECT);
-                g_save.valid = 1u;
-                sn_save_v2_write(&g_save);
-                menu_cursor = 3u;
-                enter_title(3u);
-                continue;
-            }
-            if (pressed & PAD_B) {
-                if (g_tcg_cursor == 0u) {
-                    if ((g_save.chao_flags & 1u) == 0u) {
-                        sn_u8 ci;
-                        for (ci = 0u; ci < SN_SAVE_CHAO_BYTES; ++ci) {
-                            g_save.chao_raw[ci] = 0u;
-                        }
-                        g_save.chao_flags |= 1u;
-                        g_save.chao_raw[TCG_OFF_NAME + 0u] = (sn_u8)'C';
-                        g_save.chao_raw[TCG_OFF_NAME + 1u] = (sn_u8)'H';
-                        g_save.chao_raw[TCG_OFF_NAME + 2u] = (sn_u8)'A';
-                        g_save.chao_raw[TCG_OFF_NAME + 3u] = (sn_u8)'O';
-                        g_save.chao_raw[TCG_OFF_CHAO_TYPE] = 0x02u; /* Child Chao */
-                        g_save.chao_raw[TCG_OFF_ORIGIN]    = 0x00u; /* TCG_ORIGIN_NGPC */
-                        g_save.chao_raw[TCG_OFF_HAPPINESS] = 100u;  /* neutral 100 (range 0..200) */
-                        g_save.chao_raw[TCG_OFF_BELLY]     = 50u;   /* range 0..100 */
-                        g_save.chao_raw[TCG_OFF_SWIM_LVL]  = 0u;    /* internal 0..99, UI +1 */
-                        g_tcg_msg = 4u;
-                        sn_sfx_play(SN_SFX_EMERALD);
-                    } else {
-                        if (g_save.chao_raw[TCG_OFF_HAPPINESS] <= 195u) {
-                            g_save.chao_raw[TCG_OFF_HAPPINESS] = (sn_u8)(g_save.chao_raw[TCG_OFF_HAPPINESS] + 5u);
-                        }
-                        if (g_save.garden_raw[TCG_GARDEN_PETS] < 255u) {
-                            g_save.garden_raw[TCG_GARDEN_PETS]++;
-                        }
-                        g_tcg_msg = 1u;
-                        sn_sfx_play(SN_SFX_RING);
-                    }
-                    g_save.valid = 1u;
-                    sn_save_v2_write(&g_save);
-                    redraw = 1u;
-                } else if (g_tcg_cursor == 1u) {
-                    if ((g_save.chao_flags & 1u) != 0u && g_save.ring_bank >= 10u) {
-                        g_save.ring_bank -= 10u;
-                        if (g_save.chao_raw[TCG_OFF_BELLY] <= 90u) {
-                            g_save.chao_raw[TCG_OFF_BELLY] = (sn_u8)(g_save.chao_raw[TCG_OFF_BELLY] + 10u);
-                        } else {
-                            g_save.chao_raw[TCG_OFF_BELLY] = 100u;
-                        }
-                        if (g_save.chao_raw[TCG_OFF_SWIM_LVL] < 99u) {
-                            g_save.chao_raw[TCG_OFF_SWIM_LVL]++;
-                        }
-                        if (g_save.garden_raw[TCG_GARDEN_FEEDS] < 255u) {
-                            g_save.garden_raw[TCG_GARDEN_FEEDS]++;
-                        }
-                        g_tcg_msg = 3u;
-                        sn_sfx_play(SN_SFX_RING);
-                        g_save.valid = 1u;
-                        sn_save_v2_write(&g_save);
-                    } else {
-                        g_tcg_msg = 2u;
-                        sn_sfx_play(SN_SFX_MENU_MOVE);
-                    }
-                    redraw = 1u;
-                } else {
-                    sn_sfx_play(SN_SFX_MENU_SELECT);
-                    g_save.valid = 1u;
-                    sn_save_v2_write(&g_save);
-                    menu_cursor = 3u;
-                    enter_title(3u);
-                    continue;
-                }
-            }
-            wait_vblank();
-            if (redraw) {
-                ui_overlay_draw_tcg(
-                    g_tcg_cursor, g_save.ring_bank, g_save.chao_flags,
-                    g_save.chao_raw[TCG_OFF_HAPPINESS], g_save.chao_raw[TCG_OFF_BELLY],
-                    (sn_u8)(g_save.chao_raw[TCG_OFF_SWIM_LVL] + 1u), g_tcg_msg
-                );
-            }
-            sn_sfx_update();
-            continue;
-        }
-
-        /* ---- STAGE SELECT & MODE MENU ---- */
+        /* ---- TITLE / MENU (debug builds include zone and boss select) ---- */
         if (g_state == STATE_TITLE) {
             u8 redraw = 0u;
             sn_u8 title_frame;
 
-#ifdef SN_DEBUG
-#define TITLE_MENU_MAX 5u
-#else
+#if SN_DEBUG_BUILD
 #define TITLE_MENU_MAX 4u
+#else
+#define TITLE_MENU_MAX 1u
 #endif
             if (pressed & PAD_UP) {
                 menu_cursor = (menu_cursor == 0u) ? TITLE_MENU_MAX : (u8)(menu_cursor - 1u);
@@ -544,6 +412,7 @@ void main(void)
                 menu_cursor = (menu_cursor >= TITLE_MENU_MAX) ? 0u : (u8)(menu_cursor + 1u);
                 sn_sfx_play(SN_SFX_MENU_MOVE);
                 redraw = 1u;
+#if SN_DEBUG_BUILD
             } else if (pressed & PAD_LEFT) {
                 g_title_zone = (g_title_zone == 0u) ? (SN_ZONE_COUNT - 1u) : (sn_u8)(g_title_zone - 1u);
                 sn_sfx_play(SN_SFX_MENU_MOVE);
@@ -552,10 +421,12 @@ void main(void)
                 g_title_zone = (sn_u8)((g_title_zone + 1u) % SN_ZONE_COUNT);
                 sn_sfx_play(SN_SFX_MENU_MOVE);
                 redraw = 1u;
+#endif
             }
 
             if (pressed & (PAD_B | PAD_A | PAD_OPTION)) {
                 sn_sfx_play(SN_SFX_MENU_SELECT);
+#if SN_DEBUG_BUILD
                 if (menu_cursor == 0u) {
                     g_title_zone = (sn_u8)((g_title_zone + 1u) % SN_ZONE_COUNT);
                     redraw = 1u;
@@ -566,10 +437,6 @@ void main(void)
                     start_act((sn_u8)(zone_act1(g_title_zone) + 1u));
                     continue;
                 } else if (menu_cursor == 3u) {
-                    enter_tcg();
-                    continue;
-#ifdef SN_DEBUG
-                } else if (menu_cursor == 4u) {
                     if (g_title_zone == SN_ZONE_NGHZ) {
                         start_boss_z1();
                     } else if (g_title_zone == SN_ZONE_SBZ) {
@@ -580,7 +447,6 @@ void main(void)
                         start_boss_z4();
                     }
                     continue;
-#endif
                 } else {
                     g_player.control_swap = (u8)!g_player.control_swap;
                     g_save.control_swap = g_player.control_swap;
@@ -588,6 +454,18 @@ void main(void)
                     sn_save_v2_write(&g_save);
                     redraw = 1u;
                 }
+#else
+                if (menu_cursor == 0u) {
+                    start_act(SN_ACT_NGHZ_1);
+                    continue;
+                } else {
+                    g_player.control_swap = (u8)!g_player.control_swap;
+                    g_save.control_swap = g_player.control_swap;
+                    g_save.valid = 1u;
+                    sn_save_v2_write(&g_save);
+                    redraw = 1u;
+                }
+#endif
             }
 
             anim_tick++;
@@ -651,8 +529,8 @@ void main(void)
                     g_player.next_1up_score = keep_next1up;
                     g_player.lives = keep_lives;
                 } else {
-                    menu_cursor = 1u;
-                    enter_title(1u);
+                    menu_cursor = SN_TITLE_DEFAULT_CURSOR;
+                    enter_title(SN_TITLE_DEFAULT_CURSOR);
                 }
             }
             continue;
@@ -671,8 +549,8 @@ void main(void)
                     start_act(g_act_idx);
                 } else if (pressed & PAD_A) {
                     sn_sfx_play(SN_SFX_MENU_SELECT);
-                    menu_cursor = 1u;
-                    enter_title(1u);
+                    menu_cursor = SN_TITLE_DEFAULT_CURSOR;
+                    enter_title(SN_TITLE_DEFAULT_CURSOR);
                 }
             }
             continue;
@@ -681,12 +559,17 @@ void main(void)
         /* ---- PAUSE MENU ON OPTION ---- */
         if (g_state == STATE_PAUSED) {
             u8 redraw = 0u;
+#if SN_DEBUG_BUILD
+#define PAUSE_MENU_MAX 4u
+#else
+#define PAUSE_MENU_MAX 3u
+#endif
             if (pressed & PAD_UP) {
-                menu_cursor = (menu_cursor == 0u) ? 4u : (u8)(menu_cursor - 1u);
+                menu_cursor = (menu_cursor == 0u) ? PAUSE_MENU_MAX : (u8)(menu_cursor - 1u);
                 sn_sfx_play(SN_SFX_MENU_MOVE);
                 redraw = 1u;
             } else if (pressed & PAD_DOWN) {
-                menu_cursor = (menu_cursor >= 4u) ? 0u : (u8)(menu_cursor + 1u);
+                menu_cursor = (menu_cursor >= PAUSE_MENU_MAX) ? 0u : (u8)(menu_cursor + 1u);
                 sn_sfx_play(SN_SFX_MENU_MOVE);
                 redraw = 1u;
             }
@@ -733,22 +616,27 @@ void main(void)
                     g_save.valid = 1u;
                     sn_save_v2_write(&g_save);
                     redraw = 1u;
+#if SN_DEBUG_BUILD
                 } else if (menu_cursor == 3u) {
                     g_perf_hud = (u8)!g_perf_hud;
                     spr_render_set_perf(g_perf_hud, g_perf_peak_ras, g_perf_peak_vb);
                     redraw = 1u;
+#endif
                 } else {
-                    bank_collected_rings();
                     sn_save_v2_write(&g_save);
-                    menu_cursor = 1u;
-                    enter_title(1u);
+                    menu_cursor = SN_TITLE_DEFAULT_CURSOR;
+                    enter_title(SN_TITLE_DEFAULT_CURSOR);
                     continue;
                 }
             }
 
             wait_vblank();
             if (redraw) {
+#if SN_DEBUG_BUILD
                 ui_overlay_draw_pause(menu_cursor, g_player.control_swap, g_perf_hud, g_act_idx);
+#else
+                ui_overlay_draw_pause(menu_cursor, g_player.control_swap, 0u, g_act_idx);
+#endif
             }
             sn_sfx_update();
             continue;
@@ -766,7 +654,11 @@ void main(void)
             HW_WIN_H = VIEW_WIN_H;
             HW_SPR_OFS_Y = VIEW_WIN_Y;
             spr_render_hide_gameplay();
+#if SN_DEBUG_BUILD
             ui_overlay_draw_pause(menu_cursor, g_player.control_swap, g_perf_hud, g_act_idx);
+#else
+            ui_overlay_draw_pause(menu_cursor, g_player.control_swap, 0u, g_act_idx);
+#endif
             sn_sfx_update();
             continue;
         }
@@ -774,14 +666,18 @@ void main(void)
         /* ---- ACTIVE GAMEPLAY STEP ---- */
         {
             sn_u8 was_dead = g_player.dead_timer;
+#if SN_DEBUG_BUILD
             sn_u16 t0 = g_perf_hud ? ras_now() : 0u;
             sn_u16 t1 = 0u;
             sn_u16 t2 = 0u;
+#endif
             sn_player_step(
                 &g_player, &g_terrain, pad, pressed,
                 g_cur_act->ring_x, g_cur_act->ring_y, g_cur_act->ring_count
             );
+#if SN_DEBUG_BUILD
             if (g_perf_hud) t1 = ras_now();
+#endif
             /* Always reset stage rings/entities & active boss HP/intro cleanly whenever Sonic respawns from death */
             if (was_dead > 0u && g_player.dead_timer == 0u && !g_player.game_over) {
                 g_player.ring_count = g_respawn_rings;
@@ -798,6 +694,7 @@ void main(void)
             step_active_boss();
             sn_entities_mark_prio_end(&g_world);
             sn_entities_step(&g_world, &g_player, &g_terrain, anim_tick);
+#if SN_DEBUG_BUILD
             if (g_perf_hud) {
                 t2 = ras_now();
                 if (t1 >= t0 && (sn_u16)(t1 - t0) > g_perf_dp) g_perf_dp = (sn_u16)(t1 - t0);
@@ -812,6 +709,10 @@ void main(void)
                     if (ts1 >= ts0 && (sn_u16)(ts1 - ts0) > g_perf_ds) g_perf_ds = (sn_u16)(ts1 - ts0);
                 }
             }
+#else
+            /* Build shadow OAM during active display so VBlank only does LDIRW copy */
+            spr_render_prepare(&g_player, &g_world, g_cur_act, anim_tick);
+#endif
         }
         anim_tick++;
 
@@ -880,6 +781,7 @@ void main(void)
             }
         }
 
+#if SN_DEBUG_BUILD
         /* Measure HW_RAS_V scanlines elapsed since last VBlank start (scanline 152) */
         if (g_perf_hud) {
             sn_u8  ras = HW_RAS_V;
@@ -904,6 +806,7 @@ void main(void)
                 g_perf_dp = 0u; g_perf_de = 0u; g_perf_ds = 0u; g_perf_dk = 0u;
             }
         }
+#endif
 
         /* Commit shadow OAM (LDIRW), tilemap scroll, water backdrop tint, and Z80 audio writes strictly in VBlank */
         wait_vblank();
@@ -913,6 +816,7 @@ void main(void)
                 ? 0x0940u
                 : g_cur_act->bg_color;
         }
+#if SN_DEBUG_BUILD
         if (g_perf_hud) {
             sn_u16 tr0 = ras_now();
             sn_u16 tr1;
@@ -927,6 +831,10 @@ void main(void)
             spr_render_commit();
             k2ge_stream_update(g_player.cam_x, g_player.cam_y);
         }
+#else
+        spr_render_commit();
+        k2ge_stream_update(g_player.cam_x, g_player.cam_y);
+#endif
         sn_sfx_update();
     }
 }

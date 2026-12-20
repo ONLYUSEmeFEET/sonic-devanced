@@ -1,4 +1,5 @@
 # Sonic Devanced - Neo Geo Pocket Color ROM build manifest for NgpCraft
+# SN_DEBUG_BUILD is set by tools/build.ps1 -Debug via build/sn_build_config.h
 NAME = sonic_devanced
 OUTPUT_DIR = build
 OBJ_DIR = build/obj
@@ -44,7 +45,6 @@ OBJS = \
     $(OBJ_DIR)/build/gen_assets/imz_act2_entities.rel \
     $(OBJ_DIR)/build/gen_assets/z80_stereo_drv.rel \
     $(OBJ_DIR)/build/gen_assets/zone1_audio_bank.rel \
-    $(OBJ_DIR)/build/gen_assets/tcg_audio_bank.rel \
     $(OBJ_DIR)/build/gen_assets/imz_audio_bank.rel \
     $(OBJ_DIR)/build/gen_assets/zone_parallax_bg.rel \
     $(OBJ_DIR)/build/gen_assets/title_screen_gfx.rel \

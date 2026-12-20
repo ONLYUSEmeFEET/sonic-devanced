@@ -3,7 +3,7 @@
 /*
  * Portable fixed-point SonicN / Sonic Advance 1 terrain collision engine.
  * Every branch matches retail sonicn.app (v1.0.14) VAs 0x1005FD58..0x10060A34.
- * Compiles cleanly for both x64 C11 (A/B verified) and NGPC TLCS-900/H C89.
+ * Compiles cleanly for both x64 C11 (host C path partially A/B-exercised; device asm unverified) and NGPC TLCS-900/H C89.
  *
  * Hot-path helpers use 16-bit internal coordinates, O(1) ROM div12/rem12 LUTs,
  * and flattened macros to minimize TLCS-900/H call and stack-spill overhead.

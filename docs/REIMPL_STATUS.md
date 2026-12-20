@@ -1,10 +1,15 @@
-# SonicN Retail v1.0.14 Reimplementation Status
+# Oracle Verification Status
 
-Generated strictly by `tools/gen_status.py` from live `sonicnhost.exe --ab-verify` execution output against `build/p1_nghz_letterbox.snrec` (never from hand-typed comments).
+Generated strictly by `tools/gen_status.py` from live `sonicnhost.exe --ab-verify` execution output against `build/p1_nghz_letterbox.snrec` and directory scans (never from hand-typed comments).
 
-- **Registered lifted functions:** 24
-- **Directly A/B-verified (0 mismatches):** 8 (3,210 per-call A/B checks, 0 mismatches)
+Primary simulation oracle (re-baselined 2026-12-20): GBA Sonic Advance (Europe `ASOP`). `sonicnhost.exe` is retained as a per-call A/B cross-check.
+
+- **Registered `sonicnhost` functions:** 24
+- **Directly A/B-exercised (0 mismatches):** 8 (3,210 per-call A/B checks, 0 mismatches)
 - **Registered, not hit in current replay corpus:** 16
+- **`src/core/` modules with NO oracle gate:** 8/9
+
+## `sonicnhost.exe` Per-Call A/B Cross-Check
 
 | Retail VA | Function | Module | Live A/B Result |
 |---|---|---|---|
@@ -33,6 +38,16 @@ Generated strictly by `tools/gen_status.py` from live `sonicnhost.exe --ab-verif
 | `0x100B78D8` | `sn_player_sensor_ceil` | `src/reimpl/reimpl_sim.c` | `UNEXERCISED_IN_REPLAY calls=0` |
 | `0x100B7A24` | `sn_player_sensor_floor` | `src/reimpl/reimpl_sim.c` | `UNEXERCISED_IN_REPLAY calls=0` |
 
-## NGPC Gameplay Core Coverage Note
+## `src/core/` Oracle Gate Coverage
 
-`src/core/sn_terrain.c` and `src/core/sn_math.c` are directly A/B-verified in `sonicnhost.exe` above. `src/core/sn_player.c`, `src/core/sn_entities.c`, and `src/core/sn_boss_z1..z3.c` are verified by the portable PC regression and determinism suite (`tests/run_all.ps1`) and remain candidates for direct VA detour lifting in future phases.
+| Core Module | `sonicnhost` A/B | GBA Trace Gate | NGPC Device Gate |
+|---|---|---|---|
+| `src/core/sn_act.c` | NONE | NONE | NONE |
+| `src/core/sn_boss_z1.c` | NONE | NONE | NONE |
+| `src/core/sn_boss_z2.c` | NONE | NONE | NONE |
+| `src/core/sn_boss_z3.c` | NONE | NONE | NONE |
+| `src/core/sn_boss_z4.c` | NONE | NONE | NONE |
+| `src/core/sn_entities.c` | NONE | NONE | NONE |
+| `src/core/sn_math.c` | NONE | NONE | NONE |
+| `src/core/sn_player.c` | NONE | NONE | NONE |
+| `src/core/sn_terrain.c` | PARTIAL (6/21 exercised via src/reimpl/reimpl_sim.c) | NONE | NONE |

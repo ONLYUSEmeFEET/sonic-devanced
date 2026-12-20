@@ -3,7 +3,10 @@
 #include "../core/sn_terrain.h"
 #include "../../build/gen_assets/nghz_act1_gfx.h"
 #include "../../build/gen_assets/zone_parallax_bg.h"
+#include "k2ge_stream.h"
+#if SN_DEBUG_BUILD
 #include "../../build/gen_assets/title_screen_gfx.h"
+#endif
 
 extern void ngpc_copy_words(volatile void *dst, const void *src, sn_u16 word_count);
 
@@ -263,6 +266,7 @@ void k2ge_stream_load_parallax(sn_u8 zone_id) {
     }
 }
 
+#if SN_DEBUG_BUILD
 void k2ge_stream_load_title_splash(void) {
     sn_u16 i;
     sn_u16 ty;
@@ -284,6 +288,7 @@ void k2ge_stream_load_title_splash(void) {
     HW_SCR1_OFS_X = 0u;
     HW_SCR1_OFS_Y = 0u;
 }
+#endif
 
 void k2ge_stream_clear_scr1(void) {
     sn_u16 i;

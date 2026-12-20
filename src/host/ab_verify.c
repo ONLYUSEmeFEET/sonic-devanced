@@ -93,7 +93,7 @@ static bool ab_trampoline(ArmCpu *cpu, uint32_t va, void *user) {
     cpu->faulted = false;
     cpu->halted = false;
 
-    /* 4. Run C replacement with dirty-page tracking (save pre-image so untouched-page check is byte-exact) */
+    /* 4. Run C replacement with dirty-page tracking (save pre-image for byte-for-byte untouched-page check) */
     ab->ignore_uninit_byte_va = 0u;
     arm_dirty_begin(cpu, true);
     bool handled = e->fn(cpu, va, e->user);

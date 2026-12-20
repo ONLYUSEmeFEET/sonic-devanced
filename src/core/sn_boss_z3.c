@@ -15,7 +15,7 @@
  */
 
 static sn_s16 b3_speed_scale(sn_u8 hp) {
-    /* Exact retail SONICN.APP 0x1398F8: hits=0..3 -> 10, 4..5 -> 12, 6 -> 14, 7 -> 16 */
+    /* ref: sa2-main boss_3_egg_ball.c (unverified): hits=0..3 -> 10, 4..5 -> 12, 6 -> 14, 7 -> 16 */
     sn_u8 hits = (hp < SN_BOSS_Z3_MAX_HP) ? (sn_u8)(SN_BOSS_Z3_MAX_HP - hp) : 0u;
     if (hits >= 7u) return 16;
     if (hits >= 6u) return 14;
@@ -26,7 +26,7 @@ static sn_s16 b3_speed_scale(sn_u8 hp) {
 static void b3_setup_path(const SnActDesc *act, sn_u8 path_id, sn_s16 scale,
                           sn_s32 *out_qx, sn_s32 *out_qy, sn_s16 *out_qvx, sn_s16 *out_qvy,
                           sn_u8 *out_face_left) {
-    /* Exact retail 8-path cross-chamber geometry scaled to 160x152 NGPC arena:
+    /* ref: sa2-main boss_3_egg_ball.c (unverified) 8-path cross-chamber geometry scaled to NGPC arena:
      *   0: Left-High -> Right-High   1: Left-Low -> Right-Low
      *   2: Right-High -> Left-High   3: Right-Low -> Left-Low
      *   4: Top-Left -> Bottom-Left   5: Top-Right -> Bottom-Right
@@ -122,7 +122,7 @@ static void b3_step_pipes(const SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w,
 
         sn_entities_add_draw(w, pipe_x, pipe_y, spr, hflip);
 
-        /* Exact retail boss_3_egg_ball.c line 935: !(6 & i) -> floor pipes 0 & 1 are solid platforms! */
+        /* ref: sa2-main boss_3_egg_ball.c line 935 (unverified): !(6 & i) -> floor pipes 0 & 1 are solid platforms! */
         if (i <= 1u && b->pipe_ext >= 12u && !p->ia_override && (!p->in_air || p->qSpeedAirY >= 0)) {
             sn_s16 dx = (sn_s16)(px - pipe_x);
             sn_s16 dy = (sn_s16)(py - pipe_y);

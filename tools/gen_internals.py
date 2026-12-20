@@ -70,7 +70,7 @@ def main():
     lines.append("| Virtual Address | Subsystem | Ground-Truth Notes |")
     lines.append("|---|---|---|")
     lines.append("| `0x10000018`-`0x10000440` | Symbian `CFbsBitmap` / `CFbsBitGc` setup | Creates 12-bit RGB444 (`EColor4K`, mode `0xA`) framebuffers |")
-    lines.append("| `0x10003248` | Display mode scaler (`switch(mode)`) | Mode 0 (`0x1000326C`) LetterBox 3/4 scale `180x120` (clipped `176x120` at `Y=44`, 44 px bars); Mode 1 (`0x10003B54`) 1:1 crop `176x160` at `Y=24`; Mode 2 (`0x10003CC4`) 3/4 X + 1:1 Y `176x160` at `Y=24`; Mode 3 (`0x10003F44`) 1:1 top-left menu blit |")
+    lines.append("| `0x10003248` | Display mode scaler (`switch(mode)`) | Mode 0 (`0x1000326C`) LetterBox 3/4 scale `180x120` (clipped `176x120` at `Y=44`, 44 px bars); Mode 1 (`0x10003B54`) unscaled crop `176x160` at `Y=24`; Mode 2 (`0x10003CC4`) 3/4 X + unscaled Y `176x160` at `Y=24`; Mode 3 (`0x10003F44`) unscaled top-left menu blit |")
     lines.append("| `0x10004498` | Display buffer clear | Clears `176x208` N-Gage framebuffer (stride `0x200` bytes) |")
     lines.append("| `0x10004544` | Virtual GBA PPU frame composer | Reads virtual `DISPCNT`, `BG0CNT`-`BG3CNT`, `BG0HOFS/VOFS`-`BG3HOFS/VOFS`, `BLDCNT`, `BLDALPHA`, `BLDY` |")
     lines.append("| `0x100047C8` | Priority compositor (`prio 3..0`) | Renders regular BGs (`0x10004C08`), affine BGs (`0x10004EB0`), and OBJs (`0x10004F60`), then invokes `0x100078A8` |")

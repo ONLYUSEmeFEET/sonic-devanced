@@ -6,7 +6,7 @@
  * Zone 2 Boss: Egg Press (Secret Base Zone Act 2, arena x=8848..9008, floor y=1440).
  * Faithful to retail sa1/stage/enemies/boss_2_egg_press.c and sonicn.app speed table:
  *   - Drops into arena, Eggman laughs, coils spring and hops toward Sonic
- *   - Hop speed ramps across 8 HP using exact retail tiers (1.0x -> 1.2x -> 1.4x -> 1.6x)
+ *   - Hop speed ramps across 8 HP using ref tiers (unverified) (1.0x -> 1.2x -> 1.4x -> 1.6x)
  *   - At <= 4 HP (and every 4th hop thereafter), leaps off-screen and tracks Sonic for a
  *     High-Jump Slam whose shockwave damages Sonic if he is standing on the ground
  *   - On defeat: spring detaches, Egg Mobile pod bounces & explodes, Eggman escapes,

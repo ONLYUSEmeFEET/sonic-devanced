@@ -7,33 +7,33 @@
  * loop adhesion, physical NGPC controls (B=Jump, A=Attack), combat actions,
  * and extended lookahead camera (native 160x152).
  *
- * Uses A/B-verified src/core/sn_terrain.c dual-sensor probes and retail
+ * Uses src/core/sn_terrain.c dual-sensor probes (host C partially A/B-exercised; device asm unverified) and
  * SonicN v1.0.14 physics constants (0x100B71CC: offX=6, offY=14, maxSpeed=0x480,
  * decel=0x60, gravity=0x2A).
  */
 
-#define PHYS_TOP_SPEED      0x0480  /* exact 0x100BB070: 4.5 px/frame standard run cap */
-#define PHYS_SHOES_SPEED    0x0900  /* exact 0x100BB070: 2x speed shoes cap (9.0 px/f) */
-#define PHYS_MAX_SPEED      0x0C00  /* exact retail 12.0 px/f cap (boosters, springs, shoes spindash) */
-#define PHYS_ACCEL          0x0008  /* exact 0x100BB070: ground acceleration (8/256) */
-#define PHYS_SHOES_ACCEL    0x0010  /* exact 0x100BB070: 2x speed shoes acceleration */
-#define PHYS_AIR_ACCEL      0x0010  /* exact 0x100BA87C: 2x ground accel in air (16/256) */
-#define PHYS_DECEL          0x0060  /* exact 0x100BB070: braking deceleration (96/256) */
-#define PHYS_FRICTION       0x0008  /* exact 0x100BB75C: coasting friction (8/256) */
-#define PHYS_ROLL_FRICTION  0x0004  /* exact 0x100B9AD4: rolling friction (accel >> 1) */
-#define PHYS_GRAVITY        0x002A  /* exact 0x100B9D10: downward air gravity (42/256) */
-#define PHYS_UW_GRAVITY     0x000C  /* exact sa2-main characters.h: PLAYER_GRAVITY_UNDER_WATER (12/256) */
-#define PHYS_HURT_GRAVITY   0x002A  /* exact retail Player_Hurt uses PLAYER_GRAVITY (0x2A) */
-#define PHYS_JUMP_SPEED    -0x04E0  /* exact 0x100BA3A8: jump impulse (-4.875 px/f) */
-#define PHYS_UW_JUMP_SPEED -0x02A0  /* exact sa2-main characters.h: PLAYER_JUMP_HEIGHT_UNDER_WATER (-2.625 px/f) */
-#define PHYS_JUMP_CUT      -0x0300  /* exact 0x100BA9E4: jump cut threshold (-3.0 px/f) */
-#define PHYS_UW_JUMP_CUT   -0x0180  /* exact sa2-main player.c:3993 underwater jump cut (-1.5 px/f) */
-#define PHYS_UW_TOP_SPEED   0x0240  /* exact sa2-main player.c:4344 underwater maxSpeed (2.25 px/f) */
-#define PHYS_UW_ACCEL       0x0004  /* exact sa2-main player.c:4345 underwater acceleration (4/256) */
+#define PHYS_TOP_SPEED      0x0480  /* ref: sonicn.app 0x100BB070 (unverified): 4.5 px/frame standard run cap */
+#define PHYS_SHOES_SPEED    0x0900  /* ref: sonicn.app 0x100BB070 (unverified): 2x speed shoes cap (9.0 px/f) */
+#define PHYS_MAX_SPEED      0x0C00  /* ref (unverified) 12.0 px/f cap (boosters, springs, shoes spindash) */
+#define PHYS_ACCEL          0x0008  /* ref: sonicn.app 0x100BB070 (unverified): ground acceleration (8/256) */
+#define PHYS_SHOES_ACCEL    0x0010  /* ref: sonicn.app 0x100BB070 (unverified): 2x speed shoes acceleration */
+#define PHYS_AIR_ACCEL      0x0010  /* ref: sonicn.app 0x100BA87C (unverified): 2x ground accel in air (16/256) */
+#define PHYS_DECEL          0x0060  /* ref: sonicn.app 0x100BB070 (unverified): braking deceleration (96/256) */
+#define PHYS_FRICTION       0x0008  /* ref: sonicn.app 0x100BB75C (unverified): coasting friction (8/256) */
+#define PHYS_ROLL_FRICTION  0x0004  /* ref: sonicn.app 0x100B9AD4 (unverified): rolling friction (accel >> 1) */
+#define PHYS_GRAVITY        0x002A  /* ref: sonicn.app 0x100B9D10 (unverified): downward air gravity (42/256) */
+#define PHYS_UW_GRAVITY     0x000C  /* ref: sa2-main (unverified) characters.h: PLAYER_GRAVITY_UNDER_WATER (12/256) */
+#define PHYS_HURT_GRAVITY   0x002A  /* ref (unverified) Player_Hurt uses PLAYER_GRAVITY (0x2A) */
+#define PHYS_JUMP_SPEED    -0x04E0  /* ref: sonicn.app 0x100BA3A8 (unverified): jump impulse (-4.875 px/f) */
+#define PHYS_UW_JUMP_SPEED -0x02A0  /* ref: sa2-main (unverified) characters.h: PLAYER_JUMP_HEIGHT_UNDER_WATER (-2.625 px/f) */
+#define PHYS_JUMP_CUT      -0x0300  /* ref: sonicn.app 0x100BA9E4 (unverified): jump cut threshold (-3.0 px/f) */
+#define PHYS_UW_JUMP_CUT   -0x0180  /* ref: sa2-main (unverified) player.c:3993 underwater jump cut (-1.5 px/f) */
+#define PHYS_UW_TOP_SPEED   0x0240  /* ref: sa2-main (unverified) player.c:4344 underwater maxSpeed (2.25 px/f) */
+#define PHYS_UW_ACCEL       0x0004  /* ref: sa2-main (unverified) player.c:4345 underwater acceleration (4/256) */
 #define PHYS_MAX_FALL       0x0800  /* terminal fall velocity */
 #define PHYS_LOOP_MIN_SPD   0x0240  /* min speed to stay adhered to wall/ceiling */
-#define PHYS_OFF_X          6       /* exact 0x100B7240 */
-#define PHYS_OFF_Y          14      /* exact 0x100B7248 */
+#define PHYS_OFF_X          6       /* ref: sonicn.app 0x100B7240 (unverified) */
+#define PHYS_OFF_Y          14      /* ref: sonicn.app 0x100B7248 (unverified) */
 
 static void fill_probe_box(const SnPlayerState *p, SnPlayerProbeBox *box) {
     box->qWorldX    = p->qWorldX;
@@ -581,7 +581,7 @@ static void update_animation(SnPlayerState *p) {
     }
 }
 
-/* Exact retail SonicN 0x1013EBC8 (normal) and 0x1013EBDA (Speed Shoes) spindash release tables */
+/* ref: sonicn.app (unverified) 0x1013EBC8 (normal) and 0x1013EBDA (Speed Shoes) spindash release tables */
 static sn_s16 spindash_release_speed(sn_s16 charge, sn_u8 has_shoes) {
     static const sn_s16 k_sd_norm[9] = {
         0x0600, 0x0660, 0x06C0, 0x0720, 0x0780, 0x07E0, 0x0840, 0x08A0, 0x0900
@@ -595,7 +595,7 @@ static sn_s16 spindash_release_speed(sn_s16 charge, sn_u8 has_shoes) {
     return has_shoes ? k_sd_shoes[idx] : k_sd_norm[idx];
 }
 
-/* Exact retail SonicN 0x100B94EC (normal) and 0x100B95A0 (rolling asymmetric downhill/uphill) slope gravity */
+/* ref: sonicn.app (unverified) 0x100B94EC (normal) and 0x100B95A0 (rolling asymmetric downhill/uphill) slope gravity */
 static void apply_slope_gravity(SnPlayerState *p, sn_u8 pad_held) {
     sn_u8 r;
     sn_s16 sin_r;
@@ -632,7 +632,7 @@ static void apply_slope_gravity(SnPlayerState *p, sn_u8 pad_held) {
     p->qSpeedGround = clamp_s16((sn_s32)p->qSpeedGround + (sn_s32)slope_acc, -PHYS_MAX_SPEED, PHYS_MAX_SPEED);
 }
 
-/* Exact retail SonicN player_sonic.c 3-stage ground A combo:
+/* ref: sonicn.app (unverified) player_sonic.c 3-stage ground A combo:
  *   Stage 1 (A): Forward Roll +/-Q(2.0), decel 8/256
  *   Stage 2 (A): Somersault +/-Q(3.0), decel 8/256
  *   Stage 3 (A queued in Stage 2): Slide +/-Q(4.0), decel 32/256 until 0
@@ -726,7 +726,7 @@ static sn_u8 step_ground_combo(SnPlayerState *p, sn_u8 pad_pressed, sn_u8 atk_ma
     return 1u;
 }
 
-/* Exact retail SonicN wall push-out:
+/* ref: sonicn.app (unverified) wall push-out:
  *   - Airborne (sub_80223BC): probes BOTH left & right unconditionally at offX+1 (px +/- 9,
  *     3 px wider than floor sensors) with dist > -20 so Sonic never wedges or sticks on walls.
  *   - Grounded (sub_802302C): probes center height (offY=0) on flat ground only, rejecting
@@ -745,7 +745,7 @@ static void resolve_wall_collision(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 p
     box.offY = p->in_air ? 2 : 0;
 
     if (p->in_air) {
-        box.offX = PHYS_OFF_X + 1; /* sn_player_sensor adds +/-2 -> exact retail px +/- 9 */
+        box.offX = PHYS_OFF_X + 1; /* sn_player_sensor adds +/-2 -> ref (unverified) px +/- 9 */
         dist = sn_player_probe_left(tctx, &box, 0, rot, (sn_s32 *)0);
         if (dist < 0 && dist > -20) {
             p->qWorldX -= SN_Q(dist);
@@ -948,7 +948,7 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
         p->balancing = 0u;
 
         if (p->spindashing) {
-            /* Exact retail 0x100BA168 spindash charge decay (charge -= charge >> 5) + +0x200 rev up to 0x800 */
+            /* ref: sonicn.app/sa2-main (unverified) 0x100BA168 spindash charge decay (charge -= charge >> 5) + +0x200 rev up to 0x800 */
             if (p->spindash_charge > 0) {
                 sn_s16 decay = (sn_s16)(p->spindash_charge >> 5);
                 p->spindash_charge = (sn_s16)(p->spindash_charge - decay);
@@ -962,7 +962,7 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
                 sn_s16 rel = spindash_release_speed(p->spindash_charge, (sn_u8)(p->speed_timer > 0u));
                 p->spindashing = 0u;
                 p->rolling = 1u;
-                p->cam_delay = 10u; /* exact retail 0x100BA168 spindash camera lag */
+                p->cam_delay = 10u; /* ref (unverified) 0x100BA168 spindash camera lag */
                 p->qSpeedGround = p->facing_left ? (sn_s16)(-rel) : rel;
                 sn_sfx_play(SN_SFX_SPINDASH_REL);
             }
@@ -1052,7 +1052,7 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
                         else p->qSpeedGround = 0;
                     }
 
-                    /* Exact retail order (player.c:6658-6666): slope gravity runs after ground input */
+                    /* ref: sonicn.app/sa2-main (unverified) order (player.c:6658-6666): slope gravity runs after ground input */
                     apply_slope_gravity(p, pad_held);
 
                     /* Detach if too slow on walls or ceiling (modes 1, 2, 3): slide cleanly away from wall */
@@ -1196,7 +1196,7 @@ void sn_player_step(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 
         return;
     }
 
-    /* ---- WALL COLLISION (exact retail sub_80223BC both-sides offX+3 push-out) ---- */
+    /* ---- WALL COLLISION (ref (unverified) sub_80223BC both-sides offX+3 push-out) ---- */
     resolve_wall_collision(p, tctx, pad_held);
 
     /* ---- CEILING & 4-QUADRANT LOOP FLOOR COLLISION ---- */

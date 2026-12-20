@@ -210,7 +210,7 @@ class KcmaBank:
                     break
             if dt > 0:
                 total_ticks += dt
-                # Exact sonicn.app law: ticks/sec = BPM * (240 / 60) = BPM * 4.0
+                # ref: sonicn.app timing: ticks/sec = BPM * (240 / 60) = BPM * 4.0
                 cur_sec += dt / (bpm * 4.0)
             if p >= limit:
                 break
