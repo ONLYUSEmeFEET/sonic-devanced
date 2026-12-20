@@ -1,0 +1,11 @@
+# act=0
+# frames=360
+# Scenario: high-speed spindash entry toward first loop segment
+0-6:DOWN
+7-8:DOWN+A
+9-14:DOWN
+15-16:DOWN+A
+17-22:DOWN
+23-24:DOWN+A
+25-30:DOWN
+31-359:RIGHT

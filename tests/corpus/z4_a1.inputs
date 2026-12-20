@@ -1,0 +1,6 @@
+# act=6
+# frames=300
+# Zone 4 Act 1 (Ice Mountain Zone Act 1) baseline run + jump
+0-160:RIGHT
+161-175:RIGHT+A
+176-299:RIGHT

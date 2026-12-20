@@ -1,0 +1,7 @@
+# act=0
+# frames=180
+# rings=0
+# hurt_frame=30
+# Scenario: player hurt with 0 rings -> death state
+0-29:RIGHT
+30-179:RIGHT

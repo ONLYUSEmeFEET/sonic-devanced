@@ -1,0 +1,6 @@
+# act=3
+# frames=300
+# Zone 2 Act 2 (Secret Base Zone Act 2) baseline run + jump
+0-160:RIGHT
+161-175:RIGHT+A
+176-299:RIGHT

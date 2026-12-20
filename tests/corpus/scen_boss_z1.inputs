@@ -1,0 +1,10 @@
+# act=1
+# frames=300
+# warp_x=10840
+# warp_y=700
+# Scenario: NGHZ Act 2 Egg Hammer Tank II boss arena (trigger=10544, cam=10816, floor=744)
+0-60:RIGHT
+61-75:RIGHT+A
+76-150:LEFT
+151-165:LEFT+A
+166-299:RIGHT

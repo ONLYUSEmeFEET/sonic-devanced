@@ -288,8 +288,12 @@ int main(int argc, char **argv) {
     }
 
     sh->appview_va = arm_r32(cpu, sh->appui_va + 0x60u);
-    printf("[boot] App=0x%08X AppUi=0x%08X AppView=0x%08X CPeriodicFn=0x%08X active=%d\n",
-           sh->app_va, sh->appui_va, sh->appview_va, sh->periodic_fn_va, sh->periodic_active ? 1 : 0);
+    printf("[boot] App=0x%08X AppUi=0x%08X AppView=0x%08X CPeriodicFn=0x%08X active=%d delay_us=%u interval_us=%u\n",
+           sh->app_va, sh->appui_va, sh->appview_va, sh->periodic_fn_va, sh->periodic_active ? 1 : 0,
+           sh->periodic_delay_us, sh->periodic_interval_us);
+    if (oracle.recording && sh->periodic_has_timing) {
+        sn_oracle_set_periodic(&oracle, sh->periodic_delay_us, sh->periodic_interval_us);
+    }
 
     if (!sh->periodic_fn_va || !sh->appview_va) {
         fprintf(stderr, "[boot] ERROR: CPeriodic callback or AppView not initialized!\n");
@@ -409,6 +413,10 @@ int main(int argc, char **argv) {
         printf("[oracle] Replay check (%u/%u frames): sim_mismatches=%u fb_mismatches=%u -> %s\n",
                frame, oracle.frame_count, oracle.replay_mismatches_sim, oracle.replay_mismatches_fb,
                pass ? "PASS" : "FAIL");
+        if (oracle.has_periodic) {
+            printf("[oracle] Replay header periodic_delay_us=%u periodic_interval_us=%u\n",
+                   oracle.periodic_delay_us, oracle.periodic_interval_us);
+        }
         if (!pass) rc = 4;
     }
 

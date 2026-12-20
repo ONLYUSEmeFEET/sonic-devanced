@@ -1,0 +1,7 @@
+# act=0
+# frames=180
+# rings=20
+# hurt_frame=30
+# Scenario: player hurt with 20 rings -> ring scatter
+0-29:RIGHT
+30-179:RIGHT

@@ -1,0 +1,1055 @@
+{
+  "schema_version": 1,
+  "provenance": {
+    "sa2_main_zip": {
+      "path": "reference/sonic_advance/sa2-main.zip",
+      "sha256": "30338d8835681058c812e42399f62f1f61d311c262cf5666d9f68ff1799aca23"
+    },
+    "sa1_europe_rom": {
+      "path": "reference/sonic_advance/roms/Sonic Advance (Europe) (En,Ja,Fr,De,Es).gba",
+      "sha1": "eb00f101af23d728075ac2117e27ecd8a4b4c3e9",
+      "sha256": "a57c8c1a3e19a65baadc4a2fb4aa669e5ef462153ae9536634adbe6e03154b08",
+      "size_bytes": 8388608,
+      "rom_title": "SONIC ADVANC",
+      "game_code": "ASOP",
+      "maker_code": "6W"
+    },
+    "config_mk_sa1": {
+      "MAKER_CODE": "6W",
+      "TITLE": "SONIC ADVANC",
+      "GAME_CODE": "ASO",
+      "GAME": "GAME_SA1",
+      "GAME_REGION": "EUROPE",
+      "PS2_GAME_CODE": "SLUS_054.02",
+      "ENABLE_DECOMP_CREDITS": "0",
+      "GAME_CODE_FULL": "ASOP"
+    },
+    "sa1_usa_rom": {
+      "path": "reference/sonic_advance/roms/Sonic Advance (USA) (En,Ja).gba",
+      "sha1": "d842afa7dd1e84de08addb94a51506f1bcafd551",
+      "sha256": "afc29e3325baf68a1822e88b25fcb59c8bdc29b8cdc48fa21c56defbd60ca020",
+      "size_bytes": 8388608,
+      "game_code": "ASOE"
+    }
+  },
+  "ldscript_anchors": {
+    "SOFT_RESET_DIRECT_BUF": "0x03007FFA",
+    "__core_data_start": "0x03000470",
+    "__globals_data_end": "0x03005154",
+    "__globals_data_start": "0x03004FE0",
+    "__terrain_collision_bss": "0x03000400",
+    "gCamera": "0x030059D0",
+    "gDustEffectBrakingTask": "0x03005A10",
+    "gLoadedSaveGame": "0x03005160",
+    "gPlayer": "0x03005A20",
+    "gRefCollision": "0x03005A0C",
+    "gRingsScatterTask": "0x03005A18",
+    "gStageBackgroundsRam": "0x030058D0",
+    "gUnknown_02033000": "0x02033000",
+    "gUnknown_02033004": "0x02033004",
+    "gUnknown_02033008": "0x02033008",
+    "gUnknown_0203300C": "0x0203300C",
+    "gUnknown_0203B000": "0x0203B000",
+    "gUnknown_0203F000": "0x0203F000",
+    "gUnknown_030055A0": "0x030055A0",
+    "gUnknown_030055E0": "0x030055E0",
+    "gUnknown_030055F0": "0x030055F0",
+    "gUnknown_03005630": "0x03005630",
+    "gUnknown_03005670": "0x03005670",
+    "gUnknown_03005690": "0x03005690",
+    "gUnknown_030056F0": "0x030056F0",
+    "gUnknown_03005740": "0x03005740",
+    "gUnknown_03005780": "0x03005780",
+    "gUnknown_030057A0": "0x030057A0",
+    "gUnknown_030057E0": "0x030057E0",
+    "gUnknown_03005800": "0x03005800",
+    "gUnknown_03005840": "0x03005840",
+    "gUnknown_03005890": "0x03005890",
+    "gUnknown_03007FF0": "0x03007FF0",
+    "gUnknown_03007FF8": "0x03007FF8",
+    "iwram_end": "0x03006414"
+  },
+  "symbols": {
+    "gPlayer": {
+      "address": "0x03005A20",
+      "address_int": 50354720,
+      "rom_literal_refs": 784,
+      "source": "sa1_ldscript.txt:player.o(.data)"
+    },
+    "gPartner": {
+      "address": "0x03005AB0",
+      "address_int": 50354864,
+      "rom_literal_refs": 457,
+      "source": "sa1_ldscript.txt:player.o(.data)+0x90"
+    },
+    "gCamera": {
+      "address": "0x030059D0",
+      "address_int": 50354640,
+      "rom_literal_refs": 623,
+      "source": "sa1_ldscript.txt:gCamera"
+    },
+    "gRefCollision": {
+      "address": "0x03005A0C",
+      "address_int": 50354700,
+      "rom_literal_refs": 28,
+      "source": "sa1_ldscript.txt:gRefCollision"
+    },
+    "gLoadedSaveGame": {
+      "address": "0x03005160",
+      "address_int": 50352480,
+      "rom_literal_refs": 128,
+      "source": "sa1_ldscript.txt:gLoadedSaveGame"
+    },
+    "gRingCount": {
+      "address": "0x03004FEC",
+      "address_int": 50352108,
+      "rom_literal_refs": 37,
+      "source": "globals.c:GAME_SA1",
+      "type": "u16",
+      "size": 2
+    },
+    "gCourseTime": {
+      "address": "0x03005034",
+      "address_int": 50352180,
+      "rom_literal_refs": 29,
+      "source": "globals.c:GAME_SA1",
+      "type": "u32",
+      "size": 4
+    },
+    "gStageTime": {
+      "address": "0x03005120",
+      "address_int": 50352416,
+      "rom_literal_refs": 89,
+      "source": "globals.c:GAME_SA1",
+      "type": "u32",
+      "size": 4
+    },
+    "gCurrentLevel": {
+      "address": "0x0300514C",
+      "address_int": 50352460,
+      "rom_literal_refs": 149,
+      "source": "globals.c:GAME_SA1",
+      "type": "s8",
+      "size": 1
+    },
+    "gStageFlags": {
+      "address": "0x03005004",
+      "address_int": 50352132,
+      "rom_literal_refs": 179,
+      "source": "globals.c:GAME_SA1",
+      "type": "u16",
+      "size": 2
+    },
+    "gGameMode": {
+      "address": "0x0300505C",
+      "address_int": 50352220,
+      "rom_literal_refs": 283,
+      "source": "globals.c:GAME_SA1",
+      "type": "u8",
+      "size": 1
+    },
+    "gLevelScore": {
+      "address": "0x03005030",
+      "address_int": 50352176,
+      "rom_literal_refs": 19,
+      "source": "globals.c:GAME_SA1",
+      "type": "s32",
+      "size": 4
+    },
+    "gNumLives": {
+      "address": "0x03005024",
+      "address_int": 50352164,
+      "rom_literal_refs": 35,
+      "source": "globals.c:GAME_SA1",
+      "type": "u8",
+      "size": 1
+    },
+    "gBossIndex": {
+      "address": "0x03005148",
+      "address_int": 50352456,
+      "rom_literal_refs": 9,
+      "source": "globals.c:GAME_SA1",
+      "type": "u8",
+      "size": 1
+    },
+    "gTasks": {
+      "address": "0x030006B0",
+      "address_int": 50333360,
+      "rom_literal_refs": 2,
+      "source": "rom_tasks_init_pool:0x08001550",
+      "max_count": 128,
+      "entry_size": 20
+    },
+    "gTaskPtrs": {
+      "address": "0x03001220",
+      "address_int": 50336288,
+      "rom_literal_refs": 7,
+      "source": "rom_tasks_init_pool:0x08001558"
+    },
+    "gCurTask": {
+      "address": "0x03001F90",
+      "address_int": 50339728,
+      "rom_literal_refs": 1324,
+      "source": "rom_tasks_init_pool:0x08001540"
+    },
+    "gNextTask": {
+      "address": "0x03001B7C",
+      "address_int": 50338684,
+      "rom_literal_refs": 4,
+      "source": "rom_tasks_init_pool:0x08001544"
+    },
+    "gNumTasks": {
+      "address": "0x03001B3C",
+      "address_int": 50338620,
+      "rom_literal_refs": 4,
+      "source": "rom_tasks_init_pool:0x08001548"
+    },
+    "gEmptyTask": {
+      "address": "0x030011C0",
+      "address_int": 50336192,
+      "rom_literal_refs": 2,
+      "source": "rom_tasks_init_pool:0x0800156C"
+    },
+    "gIwramHeap": {
+      "address": "0x030023A0",
+      "address_int": 50340768,
+      "rom_literal_refs": 4,
+      "source": "rom_tasks_init_pool:0x08001574"
+    }
+  },
+  "structs": {
+    "Player": {
+      "size_sa1": 144,
+      "source": "sa2-main/include/game/shared/stage/player.h",
+      "fields": {
+        "qWorldX": {
+          "offset": 0,
+          "offset_hex": "0x00",
+          "type": "s32"
+        },
+        "qWorldY": {
+          "offset": 4,
+          "offset_hex": "0x04",
+          "type": "s32"
+        },
+        "qSpeedAirX": {
+          "offset": 8,
+          "offset_hex": "0x08",
+          "type": "s16"
+        },
+        "qSpeedAirY": {
+          "offset": 10,
+          "offset_hex": "0x0A",
+          "type": "s16"
+        },
+        "qSpeedGround": {
+          "offset": 12,
+          "offset_hex": "0x0C",
+          "type": "s16"
+        },
+        "spriteOffsetX": {
+          "offset": 14,
+          "offset_hex": "0x0E",
+          "type": "s8"
+        },
+        "spriteOffsetY": {
+          "offset": 15,
+          "offset_hex": "0x0F",
+          "type": "s8"
+        },
+        "moveState": {
+          "offset": 16,
+          "offset_hex": "0x10",
+          "type": "u32"
+        },
+        "rotation": {
+          "offset": 20,
+          "offset_hex": "0x14",
+          "type": "u8"
+        },
+        "unk25": {
+          "offset": 21,
+          "offset_hex": "0x15",
+          "type": "u8"
+        },
+        "qSpindashAccel": {
+          "offset": 22,
+          "offset_hex": "0x16",
+          "type": "s16"
+        },
+        "unk28": {
+          "offset": 24,
+          "offset_hex": "0x18",
+          "type": "u8"
+        },
+        "unk29": {
+          "offset": 25,
+          "offset_hex": "0x19",
+          "type": "u8"
+        },
+        "unk2A": {
+          "offset": 26,
+          "offset_hex": "0x1A",
+          "type": "s16"
+        },
+        "timerInvulnerability": {
+          "offset": 28,
+          "offset_hex": "0x1C",
+          "type": "s16"
+        },
+        "timerInvincibility": {
+          "offset": 30,
+          "offset_hex": "0x1E",
+          "type": "s16"
+        },
+        "timerSpeedup": {
+          "offset": 32,
+          "offset_hex": "0x20",
+          "type": "s16"
+        },
+        "timerConfusion": {
+          "offset": 34,
+          "offset_hex": "0x22",
+          "type": "u16"
+        },
+        "itemEffect20Timer": {
+          "offset": 36,
+          "offset_hex": "0x24",
+          "type": "u16"
+        },
+        "itemEffect": {
+          "offset": 38,
+          "offset_hex": "0x26",
+          "type": "u8"
+        },
+        "layer": {
+          "offset": 39,
+          "offset_hex": "0x27",
+          "type": "u8"
+        },
+        "stoodObj": {
+          "offset": 40,
+          "offset_hex": "0x28",
+          "type": "Sprite *"
+        },
+        "maxSpeed": {
+          "offset": 44,
+          "offset_hex": "0x2C",
+          "type": "s32"
+        },
+        "acceleration": {
+          "offset": 48,
+          "offset_hex": "0x30",
+          "type": "s32"
+        },
+        "deceleration": {
+          "offset": 52,
+          "offset_hex": "0x34",
+          "type": "s32"
+        },
+        "heldInput": {
+          "offset": 56,
+          "offset_hex": "0x38",
+          "type": "u16"
+        },
+        "frameInput": {
+          "offset": 58,
+          "offset_hex": "0x3A",
+          "type": "u16"
+        },
+        "playerID": {
+          "offset": 60,
+          "offset_hex": "0x3C",
+          "type": "s8"
+        },
+        "unk61": {
+          "offset": 61,
+          "offset_hex": "0x3D",
+          "type": "s8"
+        },
+        "unk62": {
+          "offset": 62,
+          "offset_hex": "0x3E",
+          "type": "s8"
+        },
+        "unk63": {
+          "offset": 63,
+          "offset_hex": "0x3F",
+          "type": "s8"
+        },
+        "charState": {
+          "offset": 64,
+          "offset_hex": "0x40",
+          "type": "s8"
+        },
+        "prevCharState": {
+          "offset": 65,
+          "offset_hex": "0x41",
+          "type": "s8"
+        },
+        "anim": {
+          "offset": 66,
+          "offset_hex": "0x42",
+          "type": "AnimId"
+        },
+        "variant": {
+          "offset": 68,
+          "offset_hex": "0x44",
+          "type": "u16"
+        },
+        "unk72": {
+          "offset": 70,
+          "offset_hex": "0x46",
+          "type": "s16"
+        },
+        "checkPointX": {
+          "offset": 72,
+          "offset_hex": "0x48",
+          "type": "s16"
+        },
+        "checkPointY": {
+          "offset": 74,
+          "offset_hex": "0x4A",
+          "type": "s16"
+        },
+        "checkpointTime": {
+          "offset": 76,
+          "offset_hex": "0x4C",
+          "type": "u32"
+        },
+        "unk7C": {
+          "offset": 80,
+          "offset_hex": "0x50",
+          "type": "u16"
+        },
+        "unk7E": {
+          "offset": 82,
+          "offset_hex": "0x52",
+          "type": "u16"
+        },
+        "unk80": {
+          "offset": 84,
+          "offset_hex": "0x54",
+          "type": "s16"
+        },
+        "unk82": {
+          "offset": 86,
+          "offset_hex": "0x56",
+          "type": "s16"
+        },
+        "defeatScoreIndex": {
+          "offset": 88,
+          "offset_hex": "0x58",
+          "type": "s8"
+        },
+        "character": {
+          "offset": 89,
+          "offset_hex": "0x59",
+          "type": "s8"
+        },
+        "secondsUntilDrown": {
+          "offset": 90,
+          "offset_hex": "0x5A",
+          "type": "s8"
+        },
+        "framesUntilDrownCountDecrement": {
+          "offset": 91,
+          "offset_hex": "0x5B",
+          "type": "s8"
+        },
+        "framesUntilWaterSurfaceEffect": {
+          "offset": 92,
+          "offset_hex": "0x5C",
+          "type": "s8"
+        },
+        "spriteTask": {
+          "offset": 96,
+          "offset_hex": "0x60",
+          "type": "Task *"
+        },
+        "spriteInfoBody": {
+          "offset": 100,
+          "offset_hex": "0x64",
+          "type": "PlayerSpriteInfo *"
+        },
+        "spriteInfoLimbs": {
+          "offset": 104,
+          "offset_hex": "0x68",
+          "type": "PlayerSpriteInfo *"
+        },
+        "unk98": {
+          "offset": 108,
+          "offset_hex": "0x6C",
+          "type": "u8"
+        },
+        "unk99": {
+          "offset": 109,
+          "offset_hex": "0x6D",
+          "type": "s8"
+        },
+        "filler88": {
+          "offset": 136,
+          "offset_hex": "0x88",
+          "type": "u8"
+        }
+      }
+    },
+    "Camera": {
+      "size_sa1": 60,
+      "source": "sa2-main/include/game/shared/stage/camera.h",
+      "fields": {
+        "x": {
+          "offset": 0,
+          "offset_hex": "0x00",
+          "type": "CamCoord"
+        },
+        "y": {
+          "offset": 2,
+          "offset_hex": "0x02",
+          "type": "CamCoord"
+        },
+        "unk8": {
+          "offset": 4,
+          "offset_hex": "0x04",
+          "type": "CamCoord"
+        },
+        "unkC": {
+          "offset": 6,
+          "offset_hex": "0x06",
+          "type": "CamCoord"
+        },
+        "unk10": {
+          "offset": 8,
+          "offset_hex": "0x08",
+          "type": "CamCoord"
+        },
+        "unk14": {
+          "offset": 10,
+          "offset_hex": "0x0A",
+          "type": "CamCoord"
+        },
+        "shiftX": {
+          "offset": 12,
+          "offset_hex": "0x0C",
+          "type": "CamCoord"
+        },
+        "shiftY": {
+          "offset": 14,
+          "offset_hex": "0x0E",
+          "type": "CamCoord"
+        },
+        "unk20": {
+          "offset": 16,
+          "offset_hex": "0x10",
+          "type": "CamCoord"
+        },
+        "unk24": {
+          "offset": 18,
+          "offset_hex": "0x12",
+          "type": "CamCoord"
+        },
+        "minY": {
+          "offset": 20,
+          "offset_hex": "0x14",
+          "type": "CamCoord"
+        },
+        "maxY": {
+          "offset": 22,
+          "offset_hex": "0x16",
+          "type": "CamCoord"
+        },
+        "minX": {
+          "offset": 24,
+          "offset_hex": "0x18",
+          "type": "CamCoord"
+        },
+        "maxX": {
+          "offset": 26,
+          "offset_hex": "0x1A",
+          "type": "CamCoord"
+        },
+        "unk40": {
+          "offset": 28,
+          "offset_hex": "0x1C",
+          "type": "s16"
+        },
+        "unk44": {
+          "offset": 30,
+          "offset_hex": "0x1E",
+          "type": "CamCoord"
+        },
+        "unk48": {
+          "offset": 32,
+          "offset_hex": "0x20",
+          "type": "CamCoord"
+        },
+        "unk4C": {
+          "offset": 34,
+          "offset_hex": "0x22",
+          "type": "CamCoord"
+        },
+        "unk24_0x24": {
+          "offset": 36,
+          "offset_hex": "0x24",
+          "type": "u16"
+        },
+        "unk50": {
+          "offset": 38,
+          "offset_hex": "0x26",
+          "type": "u16"
+        },
+        "unk52": {
+          "offset": 40,
+          "offset_hex": "0x28",
+          "type": "u16"
+        },
+        "unk54": {
+          "offset": 42,
+          "offset_hex": "0x2A",
+          "type": "u16"
+        },
+        "fnBgUpdate": {
+          "offset": 44,
+          "offset_hex": "0x2C",
+          "type": "BgUpdate"
+        },
+        "movementTask": {
+          "offset": 48,
+          "offset_hex": "0x30",
+          "type": "Task *"
+        },
+        "shakeOffsetX": {
+          "offset": 52,
+          "offset_hex": "0x34",
+          "type": "s16"
+        },
+        "shakeOffsetY": {
+          "offset": 54,
+          "offset_hex": "0x36",
+          "type": "s16"
+        },
+        "unk64": {
+          "offset": 56,
+          "offset_hex": "0x38",
+          "type": "s16"
+        },
+        "spectatorTarget": {
+          "offset": 58,
+          "offset_hex": "0x3A",
+          "type": "u8"
+        }
+      }
+    },
+    "Task": {
+      "size_sa1_gba": 20,
+      "source": "sa2-main/include/task.h",
+      "fields": {
+        "parent": {
+          "offset": 0,
+          "offset_hex": "0x00",
+          "type": "TaskPtr"
+        },
+        "prev": {
+          "offset": 2,
+          "offset_hex": "0x02",
+          "type": "TaskPtr"
+        },
+        "next": {
+          "offset": 4,
+          "offset_hex": "0x04",
+          "type": "TaskPtr"
+        },
+        "data": {
+          "offset": 6,
+          "offset_hex": "0x06",
+          "type": "IwramData"
+        },
+        "main": {
+          "offset": 8,
+          "offset_hex": "0x08",
+          "type": "TaskMain"
+        },
+        "dtor": {
+          "offset": 12,
+          "offset_hex": "0x0C",
+          "type": "TaskDestructor"
+        },
+        "priority": {
+          "offset": 16,
+          "offset_hex": "0x10",
+          "type": "u16"
+        },
+        "flags": {
+          "offset": 18,
+          "offset_hex": "0x12",
+          "type": "u16"
+        }
+      }
+    }
+  },
+  "globals_constants": {
+    "GAME_MODE_SINGLE_PLAYER": 0,
+    "GAME_MODE_TIME_ATTACK": 1,
+    "GAME_MODE_MULTI_PLAYER": 3,
+    "GAME_MODE_RACE": 2,
+    "GAME_MODE_CHAO_HUNT": 4,
+    "GAME_MODE_TEAM_PLAY": 5,
+    "GAME_MODE_MULTI_PLAYER_COLLECT_RINGS": 6,
+    "STAGE_FLAG__CLEAR": 0,
+    "STAGE_FLAG__ACT_START": 1,
+    "STAGE_FLAG__2": 2,
+    "STAGE_FLAG__TIMER_REVERSED": 4,
+    "STAGE_FLAG__10": 16,
+    "STAGE_FLAG__DISABLE_PAUSE_MENU": 32,
+    "STAGE_FLAG__DEMO_RUNNING": 64,
+    "STAGE_FLAG__GRAVITY_INVERTED": 128,
+    "STAGE_FLAG__100": 256,
+    "STAGE_FLAG__TURN_OFF_TIMER": 512,
+    "STAGE_FLAG__TURN_OFF_HUD": 1024
+  },
+  "globals_full_layout": {
+    "gSpikesUnknownTimer": {
+      "address": "0x03004FE0",
+      "size": 1,
+      "align": 1,
+      "type": "u8",
+      "rom_refs": 13
+    },
+    "gCheckpointTime": {
+      "address": "0x03004FE4",
+      "size": 4,
+      "align": 4,
+      "type": "u32",
+      "rom_refs": 7
+    },
+    "gMultiplayerCharRings": {
+      "address": "0x03004FE8",
+      "size": 4,
+      "align": 1,
+      "type": "u8[4]",
+      "rom_refs": 10
+    },
+    "gRingCount": {
+      "address": "0x03004FEC",
+      "size": 2,
+      "align": 4,
+      "type": "u16",
+      "rom_refs": 37
+    },
+    "gChaoTasks": {
+      "address": "0x03004FF0",
+      "size": 12,
+      "align": 4,
+      "type": "Task *[3]",
+      "rom_refs": 5
+    },
+    "gActiveCollectRingEffectCount": {
+      "address": "0x03004FFC",
+      "size": 1,
+      "align": 4,
+      "type": "u8",
+      "rom_refs": 4
+    },
+    "gRoomEventQueueSendPos": {
+      "address": "0x03005000",
+      "size": 1,
+      "align": 4,
+      "type": "u8",
+      "rom_refs": 4
+    },
+    "gStageFlags": {
+      "address": "0x03005004",
+      "size": 2,
+      "align": 4,
+      "type": "u16",
+      "rom_refs": 179
+    },
+    "gUnknown_03005008": {
+      "address": "0x03005008",
+      "size": 4,
+      "align": 4,
+      "type": "u8[4]",
+      "rom_refs": 11
+    },
+    "gMPRingCollectWins": {
+      "address": "0x0300500C",
+      "size": 4,
+      "align": 4,
+      "type": "u8[4]",
+      "rom_refs": 5
+    },
+    "gMultiplayerPseudoRandom": {
+      "address": "0x03005010",
+      "size": 4,
+      "align": 4,
+      "type": "u32",
+      "rom_refs": 7
+    },
+    "gRoomEventQueueWritePos": {
+      "address": "0x03005014",
+      "size": 1,
+      "align": 4,
+      "type": "u8",
+      "rom_refs": 5
+    },
+    "gUnknown_0300543C": {
+      "address": "0x03005018",
+      "size": 1,
+      "align": 4,
+      "type": "s8",
+      "rom_refs": 6
+    },
+    "gTrappedAnimalVariant": {
+      "address": "0x0300501C",
+      "size": 1,
+      "align": 4,
+      "type": "s8",
+      "rom_refs": 2
+    },
+    "gFinalBossActive": {
+      "address": "0x03005020",
+      "size": 1,
+      "align": 4,
+      "type": "u8",
+      "rom_refs": 5
+    },
+    "gNumLives": {
+      "address": "0x03005024",
+      "size": 1,
+      "align": 4,
+      "type": "u8",
+      "rom_refs": 35
+    },
+    "gUnknown_03005028": {
+      "address": "0x03005028",
+      "size": 2,
+      "align": 4,
+      "type": "u16",
+      "rom_refs": 4
+    },
+    "gPrevStageFlags": {
+      "address": "0x0300502C",
+      "size": 2,
+      "align": 4,
+      "type": "u16",
+      "rom_refs": 7
+    },
+    "gLevelScore": {
+      "address": "0x03005030",
+      "size": 4,
+      "align": 4,
+      "type": "s32",
+      "rom_refs": 19
+    },
+    "gCourseTime": {
+      "address": "0x03005034",
+      "size": 4,
+      "align": 4,
+      "type": "u32",
+      "rom_refs": 29
+    },
+    "gMPStageStartFrameCount": {
+      "address": "0x03005038",
+      "size": 4,
+      "align": 4,
+      "type": "u32",
+      "rom_refs": 2
+    },
+    "gMusicManagerState": {
+      "address": "0x03005040",
+      "size": 8,
+      "align": 8,
+      "type": "MusicManagerState",
+      "rom_refs": 45
+    },
+    "gMultiplayerRanks": {
+      "address": "0x03005048",
+      "size": 4,
+      "align": 4,
+      "type": "s8[4]",
+      "rom_refs": 50
+    },
+    "gOamMatrixIndex": {
+      "address": "0x0300504C",
+      "size": 1,
+      "align": 4,
+      "type": "u8",
+      "rom_refs": 42
+    },
+    "gTailsEnabled": {
+      "address": "0x03005050",
+      "size": 1,
+      "align": 4,
+      "type": "s8",
+      "rom_refs": 4
+    },
+    "gDemoPlayCounter": {
+      "address": "0x03005054",
+      "size": 1,
+      "align": 4,
+      "type": "u8",
+      "rom_refs": 2
+    },
+    "gSpecialStageReturnX": {
+      "address": "0x03005058",
+      "size": 2,
+      "align": 4,
+      "type": "u16",
+      "rom_refs": 2
+    },
+    "gGameMode": {
+      "address": "0x0300505C",
+      "size": 1,
+      "align": 4,
+      "type": "u8",
+      "rom_refs": 283
+    },
+    "gMultiplayerMissingHeartbeats": {
+      "address": "0x03005060",
+      "size": 4,
+      "align": 4,
+      "type": "u8[4]",
+      "rom_refs": 44
+    },
+    "gSpecialStageReturnY": {
+      "address": "0x03005064",
+      "size": 2,
+      "align": 4,
+      "type": "u16",
+      "rom_refs": 2
+    },
+    "gEntitiesManagerTask": {
+      "address": "0x03005068",
+      "size": 4,
+      "align": 4,
+      "type": "Task *",
+      "rom_refs": 8
+    },
+    "gDestroySpotlights": {
+      "address": "0x0300506C",
+      "size": 1,
+      "align": 4,
+      "type": "u8",
+      "rom_refs": 5
+    },
+    "gUnknown_03005070": {
+      "address": "0x03005070",
+      "size": 2,
+      "align": 4,
+      "type": "u16",
+      "rom_refs": 4
+    },
+    "gRandomItemBox": {
+      "address": "0x03005074",
+      "size": 1,
+      "align": 4,
+      "type": "u8",
+      "rom_refs": 6
+    },
+    "gSpecialStageCollectedRings": {
+      "address": "0x03005078",
+      "size": 2,
+      "align": 4,
+      "type": "u16",
+      "rom_refs": 17
+    },
+    "gUnknown_0300507C": {
+      "address": "0x0300507C",
+      "size": 2,
+      "align": 4,
+      "type": "u16",
+      "rom_refs": 3
+    },
+    "gDifficultyLevel": {
+      "address": "0x03005080",
+      "size": 1,
+      "align": 4,
+      "type": "u8",
+      "rom_refs": 2
+    },
+    "gSelectedCharacter": {
+      "address": "0x03005084",
+      "size": 1,
+      "align": 4,
+      "type": "s8",
+      "rom_refs": 56
+    },
+    "gNumSingleplayerCharacters": {
+      "address": "0x03005088",
+      "size": 1,
+      "align": 4,
+      "type": "s8",
+      "rom_refs": 195
+    },
+    "gUsedSaveSectorID": {
+      "address": "0x0300508C",
+      "size": 1,
+      "align": 4,
+      "type": "s8",
+      "rom_refs": 6
+    },
+    "gMultiplayerCharacters": {
+      "address": "0x03005090",
+      "size": 4,
+      "align": 4,
+      "type": "s8[4]",
+      "rom_refs": 24
+    },
+    "gRoomEventQueue": {
+      "address": "0x030050A0",
+      "size": 128,
+      "align": 16,
+      "type": "RoomEvent[16]",
+      "rom_refs": 4
+    },
+    "gStageTime": {
+      "address": "0x03005120",
+      "size": 4,
+      "align": 4,
+      "type": "u32",
+      "rom_refs": 89
+    },
+    "gMultiplayerCurrentLevel": {
+      "address": "0x03005124",
+      "size": 1,
+      "align": 4,
+      "type": "s8",
+      "rom_refs": 11
+    },
+    "gMultiplayerPlayerTasks": {
+      "address": "0x03005130",
+      "size": 16,
+      "align": 16,
+      "type": "Task *[4]",
+      "rom_refs": 54
+    },
+    "gUnknown_03005140": {
+      "address": "0x03005140",
+      "size": 1,
+      "align": 4,
+      "type": "u8",
+      "rom_refs": 2
+    },
+    "gBossIndex": {
+      "address": "0x03005148",
+      "size": 1,
+      "align": 8,
+      "type": "u8",
+      "rom_refs": 9
+    },
+    "gCurrentLevel": {
+      "address": "0x0300514C",
+      "size": 1,
+      "align": 4,
+      "type": "s8",
+      "rom_refs": 149
+    },
+    "gMultiplayerConnections": {
+      "address": "0x03005150",
+      "size": 1,
+      "align": 4,
+      "type": "u8",
+      "rom_refs": 74
+    }
+  }
+}
