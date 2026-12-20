@@ -2022,7 +2022,7 @@ static sn_u8 step_sbz_interactable(SnEntityWorld *w, SnPlayerState *p, SnTerrain
                 sn_entities_add_draw(w, ix, iy, pspr, 0u);
             }
             if (w->ride_kind == 0u && w->ride_cooldown == 0u && !p->hurt_air && p->dead_timer == 0u &&
-                dx >= -20 && dx <= 20 && dy >= -38 && dy <= 18) {
+                dx >= -20 && dx <= 20 && dy >= -52 && dy <= 24) {
                 w->ride_kind = 4u;
                 w->ride_substate = 0u;
                 w->ride_ia_idx = idx;
@@ -3173,8 +3173,9 @@ static void step_itemboxes(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_tick) 
             }
             dx = px - ix;
             dy = py - (iy - 14);
-            if (dx >= -18 && dx <= 18 && dy >= -22 && dy <= 18 &&
-                (sn_player_is_attacking(p) || (p->in_air && p->qSpeedAirY > 0))) {
+            if (!p->hurt_air && p->dead_timer == 0u &&
+                ((!p->in_air && sn_player_is_attacking(p) && dx >= -24 && dx <= 24 && dy >= -24 && dy <= 18) ||
+                 ((sn_player_is_attacking(p) || (p->in_air && p->qSpeedAirY > 0)) && dx >= -18 && dx <= 18 && dy >= -22 && dy <= 18))) {
                 sn_u8 kind = act->item_type[idx];
                 w->item_broken[idx >> 3] |= mask;
                 sn_entities_spawn_particle(w, ix, iy - 12, OBJ_SPR_EXPLOSION, 16u);

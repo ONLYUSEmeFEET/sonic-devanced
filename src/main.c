@@ -754,9 +754,9 @@ void main(void)
                     save_progress_on_clear();
                     moon_open = sn_moon_zone_is_unlocked(g_save.emeralds_mask, g_save.zones_cleared_hi);
                     wait_vblank();
-                    HW_WIN_Y = 0u;
-                    HW_WIN_H = SCREEN_H;
-                    HW_SPR_OFS_Y = 0u;
+                    HW_WIN_Y = VIEW_WIN_Y;
+                    HW_WIN_H = VIEW_WIN_H;
+                    HW_SPR_OFS_Y = VIEW_WIN_Y;
                     spr_render_hide_gameplay();
                     ui_overlay_draw_act_clear(
                         g_act_idx, g_player.ring_count, g_player.timer_secs,

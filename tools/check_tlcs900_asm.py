@@ -50,7 +50,7 @@ def scan_asm_text(txt: str, filename: str) -> List[Tuple[str, str, str]]:
             body = body[code_idx:]
         lines = [
             ln.strip()
-            for ln in body.splitlines()[:16]
+            for ln in body.splitlines()
             if ln.strip()
             and not ln.strip().startswith(";")
             and not ln.strip().startswith("f_")
@@ -58,17 +58,21 @@ def scan_asm_text(txt: str, filename: str) -> List[Tuple[str, str, str]]:
             and not ln.strip().startswith("dw ")
             and not ln.strip().startswith("dd ")
         ]
+        # Track registers written anywhere BEFORE first use across the function
+        # (conservatively: once a register is written or a call returns into XHL, mark it written;
+        # this catches NgpCraft's bug where a function NEVER loads XWA/XBC/XDE yet reads it in an
+        # arithmetic/memory op like `add XHL, XWA` in a later basic block!)
         written = set()
         for ln in lines:
-            # Stop at control-flow transfer or label
-            if (
-                ln.startswith("cal ")
-                or ln.startswith("j ")
-                or ln.startswith("jr ")
-                or ln == "ret"
-                or ln.endswith(":")
-            ):
+            if ln.startswith("public "):
                 break
+            if ln.endswith(":"):
+                continue
+            if ln.startswith("cal "):
+                # Calls may clobber/define return reg XHL, not XWA/XBC/XDE
+                continue
+            if ln.startswith("j ") or ln.startswith("jr ") or ln == "ret":
+                continue
             # Check memory indirect via XWA/XBC/XDE before write
             for mm in MEM_USE_RE.finditer(ln):
                 grp = REG_GROUP[mm.group(1)]
@@ -77,7 +81,6 @@ def scan_asm_text(txt: str, filename: str) -> List[Tuple[str, str, str]]:
                     written.add(grp)
                     break
             else:
-                # Check direct source operand
                 ms = SRC_RE.match(ln)
                 if ms:
                     dst_op = ms.group(1).strip()
@@ -85,7 +88,7 @@ def scan_asm_text(txt: str, filename: str) -> List[Tuple[str, str, str]]:
                     grp = REG_GROUP[src_reg]
                     if grp not in written and not dst_op.startswith("XSP"):
                         findings.append((fname, filename, ln))
-                        break
+                        written.add(grp)
             # Record destination write
             md = DST_RE.match(ln)
             if md:

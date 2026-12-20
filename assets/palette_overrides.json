@@ -31,6 +31,13 @@
       "reason": "Mixed-hue IMZ pine-needle plus snow tiles combine dark evergreen and white in one 8x8 cell; dedicated K2GE slot prevents greyscale fallback."
     },
     {
+      "zone": "shared",
+      "layer": "spr",
+      "slot": 11,
+      "colors": ["0x0000", "0x0112", "0x012D", "0x08CF"],
+      "reason": "Boss 1-4 Eggman cockpit sprites mix dark outline, crimson coat, peach skin, and white goggles in one 4bpp GBA cell; K2GE 3-color reduction needs explicit red coat + peach skin to avoid muddy brown."
+    },
+    {
       "zone": "title",
       "layer": "backdrop",
       "slot": 0,

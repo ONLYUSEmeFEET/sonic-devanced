@@ -104,11 +104,71 @@ static void test_all_acts_ring_capacity(void) {
     }
 }
 
+static void test_monitor_side_attack_break(void) {
+    const SnActDesc *act = sn_act_get(SN_ACT_NGHZ_1);
+    SnTerrainCtx tctx;
+    SnPlayerState p;
+    SnEntityWorld w;
+    sn_s16 mx = (sn_s16)act->item_x[0];
+    sn_s16 my = (sn_s16)act->item_y[0];
+
+    memset(&p, 0, sizeof(p));
+    tctx.map = act->coll_map;
+    sn_div12_caches_clear(&tctx);
+    sn_player_init(&p, &tctx, (sn_s16)(mx + 20), (sn_s16)(my - 14));
+    sn_entities_init(&w, act);
+
+    /* Attacking (rolling/somersault) from the side at dx=+20 must break monitor 0 */
+    p.rolling = 1u;
+    sn_entities_begin_frame(&w);
+    sn_entities_step(&w, &p, &tctx, 0u);
+    CHECK((w.item_broken[0] & 1u) != 0u, "monitor breaks from side attack at dx=+20");
+}
+
+static void test_sbz_pipe_networks_enter_and_exit(void) {
+    /* Verify both SBZ Act 1 vertical pipe entrances (ia[46] & ia[79]) enter and exit cleanly */
+    static const sn_s16 k_pipes[2][3] = {
+        { 5230, 456, 5540 }, /* ia[46] -> ia[51] exit near x=5544 */
+        { 6770, 890, 6810 }  /* ia[79] -> ia[78] exit near x=6792 */
+    };
+    int k;
+    const SnActDesc *act = sn_act_get(SN_ACT_SBZ_1);
+    for (k = 0; k < 2; ++k) {
+        SnTerrainCtx tctx;
+        SnPlayerState p;
+        SnEntityWorld w;
+        int entered = 0;
+        int exited = 0;
+        int f;
+
+        memset(&p, 0, sizeof(p));
+        tctx.map = act->coll_map;
+    sn_div12_caches_clear(&tctx);
+        sn_player_init(&p, &tctx, k_pipes[k][0], k_pipes[k][1]);
+        sn_entities_init(&w, act);
+
+        for (f = 0; f < 140; ++f) {
+            sn_player_step(&p, &tctx, SN_IN_RIGHT, 0u, act->ring_x, act->ring_y, act->ring_count);
+            sn_entities_begin_frame(&w);
+            sn_entities_step(&w, &p, &tctx, (sn_u8)f);
+            if (w.ride_kind == 4u) entered = 1;
+            if (entered && w.ride_kind == 0u && (sn_s16)(p.qWorldX >> 8) >= k_pipes[k][2]) {
+                exited = 1;
+                break;
+            }
+        }
+        CHECK(entered, "SBZ1 vertical pipe entered cleanly");
+        CHECK(exited, "SBZ1 vertical pipe exited cleanly without getting stuck");
+    }
+}
+
 int main(void) {
     test_view_cam_smoothness();
     test_score_arithmetic();
     test_grind_rail_layer_restore();
     test_all_acts_ring_capacity();
+    test_monitor_side_attack_break();
+    test_sbz_pipe_networks_enter_and_exit();
 
     if (g_fails > 0) {
         fprintf(stderr, "test_systemic_anomalies: %d failure(s)\n", g_fails);

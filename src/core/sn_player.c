@@ -191,13 +191,17 @@ void sn_player_clear_grinding(SnPlayerState *p) {
     }
 }
 
+static volatile sn_u32 s_score_add_tmp;
+
 void sn_player_add_score32(SnPlayerState *p, sn_u32 points) {
-    volatile sn_u32 pts = points;
+    sn_u32 cur;
     sn_u32 total;
-    if (!p || pts == 0UL) {
+    if (!p || points == 0UL) {
         return;
     }
-    total = p->score + pts;
+    s_score_add_tmp = points;
+    cur = p->score;
+    total = cur + s_score_add_tmp;
     if (total > 999999UL) {
         total = 999999UL;
     }
