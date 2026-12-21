@@ -25,7 +25,8 @@
 #define UI_DIG_FONT_BASE  442u /* 12 tiles: '0'..'9', ':', '/' with solid navy bg */
 #define UI_EXT_FONT_BASE  454u /* 10 tiles: F H I K Q V W X Y Z with solid navy bg */
 
-static sn_u8 s_ext_font_loaded;
+static sn_u8  s_ext_font_loaded;
+static sn_u16 s_ext_font_gen;
 
 static const sn_u8 s_dig_glyphs[12][8] = {
     { 0x3C, 0x66, 0x6E, 0x76, 0x66, 0x66, 0x3C, 0x00 }, /* 0 */
@@ -61,11 +62,11 @@ static void load_ext_font(void) {
     sn_u8 c;
     volatile u16 *dst;
 
-    if (s_ext_font_loaded) {
+    if (s_ext_font_loaded && s_ext_font_gen == spr_render_vram_gen()) {
         return;
     }
 
-    /* Invalidate object VRAM cache because 442..463 overlaps the 416..463 pool */
+    /* Invalidate object VRAM cache because 442..463 overlaps the 352..463 pool */
     spr_render_invalidate_obj_cache();
 
     for (g = 0u; g < 12u; ++g) {
@@ -93,6 +94,7 @@ static void load_ext_font(void) {
             dst[r] = word;
         }
     }
+    s_ext_font_gen = spr_render_vram_gen();
     s_ext_font_loaded = 1u;
 }
 
@@ -201,6 +203,7 @@ static sn_u8 count_emeralds(sn_u8 mask) {
 
 void ui_overlay_init(void) {
     s_ext_font_loaded = 0u;
+    s_ext_font_gen = 0u;
 }
 
 void ui_overlay_clear(void) {

@@ -1131,8 +1131,12 @@ static void step_active_ride(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_tick
         p->ia_override = 1u;
         p->in_air = 0u;
         p->hanging = 0u;
+        p->anim_frame = SN_FRAME_HANG0;
     } else if (w->ride_kind == 18u) {
-        /* SA1 crane_claw_and_lift.c Task_Lift2/Task_Lift3 (IA 88): 65-frame 128px climb then jump release */
+        /* SA1 crane_claw_and_lift.c Task_Lift2/Task_Lift3 (IA 88): 65-frame 128px climb then jump release.
+         * Keep p->in_air and p->rolling untouched (SA1 never clears MOVESTATE_IN_AIR on lift grab)
+         * so jumping up to grab the lift launches upward at -0x0400 on jump release.
+         * Visual charState is CHARSTATE_38 (hanging) without setting MOVESTATE_IN_SCRIPTED. */
         sn_s16 hy;
         sn_s16 min_x = (sn_s16)(p->cam_x - 32);
         sn_s16 max_x = (sn_s16)(p->cam_x + SN_VIRT_W + 32);
@@ -1147,9 +1151,8 @@ static void step_active_ride(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_tick
             p->qSpeedAirX = 0;
             p->qSpeedAirY = 0;
             p->qSpeedGround = 0;
-            p->in_air = 0u;
             p->hanging = 0u;
-            p->rolling = 0u;
+            p->anim_frame = ((anim_tick >> 3) & 1u) ? SN_FRAME_HANG1 : SN_FRAME_HANG0;
             sn_player_clear_grinding(p);
             next_t = (sn_u8)(w->ride_timer + 1u);
             if (next_t > 64u) {
@@ -1169,6 +1172,7 @@ static void step_active_ride(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_tick
         } else {
             hy = (sn_s16)(w->ride_oy - 128);
             p->hanging = 0u;
+            p->anim_frame = ((anim_tick >> 3) & 1u) ? SN_FRAME_HANG1 : SN_FRAME_HANG0;
             if (w->ride_ox >= min_x && w->ride_ox <= max_x) {
                 if (hy >= min_y && hy <= max_y) {
                     sn_entities_add_draw(w, w->ride_ox, hy, OBJ_SPR_AIZ_LIFT_HANDLE, 0u);
@@ -1187,9 +1191,11 @@ static void step_active_ride(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_tick
                 w->ride_kind = 0u;
                 w->ride_ia_idx = 0xFFFFu;
                 p->ia_override = 0u;
+                p->jumping = 0u;
                 p->qSpeedAirX = 0;
                 p->qSpeedGround = 0;
                 p->qSpeedAirY = -0x0400;
+                p->anim_frame = SN_FRAME_SPIN0;
                 sn_sfx_play(SN_SFX_JUMP);
             }
         }
@@ -1800,15 +1806,20 @@ static sn_u8 step_cpz_interactable(SnEntityWorld *w, SnPlayerState *p, sn_u16 id
             sn_s16 cy = (sn_s16)(iy + oy);
             if (act->zone_id == SN_ZONE_AIZ) {
                 sn_u8 is_h = (((u2 > u3) ? act->ia_d1[idx] : act->ia_d0[idx]) != 0) ? 1u : 0u;
-                if (cx >= min_x && cx <= max_x && cy >= min_y && cy <= max_y) {
-                    sn_entities_add_draw(w, cx, cy, is_h ? OBJ_SPR_AIZ_PLAT_LONG_H : OBJ_SPR_AIZ_PLAT_LONG_V, 0u);
+                /* Visual-only draw Y alignment: scaled LONG_H (-8) / LONG_V (-20) aligned to physics feet surface (-13 / -36) */
+                sn_s16 draw_y = is_h ? (sn_s16)(cy - 5) : (sn_s16)(cy - 16);
+                if (cx >= min_x && cx <= max_x && draw_y >= min_y && draw_y <= max_y) {
+                    sn_entities_add_draw(w, cx, draw_y, is_h ? OBJ_SPR_AIZ_PLAT_LONG_H : OBJ_SPR_AIZ_PLAT_LONG_V, 0u);
                 }
                 return stand_on_cpz_plat(p, px, py, cx, cy, (sn_s16)(ix + pox), (sn_s16)(iy + poy),
                                          is_h ? 40 : 16, is_h ? 28 : 51);
             }
-            if (cx >= min_x && cx <= max_x && cy >= min_y && cy <= max_y) {
+            {
                 sn_u8 sq_spr = (act->zone_id == SN_ZONE_IMZ) ? OBJ_SPR_IMZ_PLAT_SQ : OBJ_SPR_CPZ_PLAT_SQ;
-                sn_entities_add_draw(w, cx, cy, sq_spr, 0u);
+                sn_s16 draw_y = (act->zone_id == SN_ZONE_IMZ) ? (sn_s16)(cy + 3) : (sn_s16)(cy + 7);
+                if (cx >= min_x && cx <= max_x && draw_y >= min_y && draw_y <= max_y) {
+                    sn_entities_add_draw(w, cx, draw_y, sq_spr, 0u);
+                }
             }
             return stand_on_cpz_plat(p, px, py, cx, cy, (sn_s16)(ix + pox), (sn_s16)(iy + poy), 22, 24);
         }
@@ -2448,7 +2459,9 @@ static sn_u8 step_imz_interactable(SnEntityWorld *w, SnPlayerState *p, SnTerrain
             sn_s16 sdy = (sn_s16)(py - sy);
             sn_u8  on_me = 0u;
             if (ix >= min_x && ix <= max_x && sy >= min_y && sy <= max_y) {
-                sn_entities_add_draw(w, ix, sy,
+                /* Visual-only draw Y alignment: scaled AIZ_PLAT_ARROW (-12) / IMZ_PLAT_HORZ (-8) aligned to feet surface (sy - 1) */
+                sn_s16 draw_y = (act->zone_id == SN_ZONE_AIZ) ? (sn_s16)(sy + 11) : (sn_s16)(sy + 7);
+                sn_entities_add_draw(w, ix, draw_y,
                     (act->zone_id == SN_ZONE_AIZ) ? OBJ_SPR_AIZ_PLAT_ARROW : OBJ_SPR_IMZ_PLAT_HORZ, 0u);
             }
             if (!p->ia_override && (!p->in_air || p->qSpeedAirY >= 0) &&
@@ -2492,7 +2505,9 @@ static sn_u8 step_imz_interactable(SnEntityWorld *w, SnPlayerState *p, SnTerrain
             sn_s16 sdy = (sn_s16)(py - sy);
             sn_u8  on_me = 0u;
             if (ix >= min_x && ix <= max_x && sy >= min_y && sy <= max_y) {
-                sn_entities_add_draw(w, ix, sy,
+                /* Visual-only draw Y alignment: scaled AIZ_PLAT_ARROW (-12) / IMZ_PLAT_HORZ (-8) aligned to feet surface (sy - 1) */
+                sn_s16 draw_y = (act->zone_id == SN_ZONE_AIZ) ? (sn_s16)(sy + 11) : (sn_s16)(sy + 7);
+                sn_entities_add_draw(w, ix, draw_y,
                     (act->zone_id == SN_ZONE_AIZ) ? OBJ_SPR_AIZ_PLAT_ARROW : OBJ_SPR_IMZ_PLAT_HORZ, 0u);
             }
             if (!p->ia_override && (!p->in_air || p->qSpeedAirY >= 0) &&
@@ -3639,6 +3654,7 @@ static sn_u8 step_aiz_interactable(SnEntityWorld *w, SnPlayerState *p, SnTerrain
                 p->qSpeedAirY = 0;
                 p->qSpeedGround = 0;
                 p->hanging = 0u;
+                p->anim_frame = ((anim_tick >> 3) & 1u) ? SN_FRAME_HANG1 : SN_FRAME_HANG0;
                 sn_sfx_play(SN_SFX_BOOSTER);
             }
             return 0u;
@@ -4583,12 +4599,13 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                 cur_y = (sn_s16)(iy + oy);
                 if (cur_x >= min_x && cur_x <= max_x && cur_y >= min_y && cur_y <= max_y) {
                     sn_u8 pspr;
-                    if (act->zone_id == SN_ZONE_AIZ) pspr = OBJ_SPR_AIZ_PLAT_HORZ;
-                    else if (act->zone_id == SN_ZONE_IMZ) pspr = OBJ_SPR_IMZ_PLAT_HORZ;
-                    else if (act->zone_id == SN_ZONE_CPZ) pspr = OBJ_SPR_CPZ_PLAT_HORZ;
-                    else if (act->zone_id == SN_ZONE_SBZ) pspr = OBJ_SPR_SBZ_PLATFORM;
+                    sn_s16 draw_y = cur_y;
+                    if (act->zone_id == SN_ZONE_AIZ) { pspr = OBJ_SPR_AIZ_PLAT_HORZ; draw_y = (sn_s16)(cur_y + 7); }
+                    else if (act->zone_id == SN_ZONE_IMZ) { pspr = OBJ_SPR_IMZ_PLAT_HORZ; draw_y = (sn_s16)(cur_y + 7); }
+                    else if (act->zone_id == SN_ZONE_CPZ) { pspr = OBJ_SPR_CPZ_PLAT_HORZ; draw_y = (sn_s16)(cur_y + 7); }
+                    else if (act->zone_id == SN_ZONE_SBZ) { pspr = OBJ_SPR_SBZ_PLATFORM; draw_y = (sn_s16)(cur_y + 6); }
                     else pspr = OBJ_SPR_PLATFORM;
-                    sn_entities_add_draw(w, cur_x, cur_y, pspr, 0u);
+                    sn_entities_add_draw(w, cur_x, draw_y, pspr, 0u);
                 }
                 pdx = (sn_s16)(px - cur_x);
                 pdy = (sn_s16)(py - cur_y);
@@ -4651,19 +4668,24 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                 }
                 if (vis && cur_y >= min_y && cur_y <= max_y && ix >= min_x && ix <= max_x) {
                     sn_s16 draw_x = (pl && pl->state == 1u && (pl->timer & 2u)) ? (sn_s16)(ix + 1) : ix;
+                    sn_s16 draw_y = cur_y;
                     sn_u8 spr;
                     if (act->zone_id == SN_ZONE_AIZ) {
                         spr = OBJ_SPR_AIZ_PLAT_HORZ;
+                        draw_y = (sn_s16)(cur_y + 7);
                     } else if (act->zone_id == SN_ZONE_IMZ) {
                         spr = OBJ_SPR_IMZ_PLAT_HORZ;
+                        draw_y = (sn_s16)(cur_y + 7);
                     } else if (act->zone_id == SN_ZONE_CPZ) {
                         spr = OBJ_SPR_CPZ_PLAT_HORZ;
+                        draw_y = (sn_s16)(cur_y + 7);
                     } else if (act->zone_id == SN_ZONE_SBZ) {
                         spr = (itype == SN_IA_PLATFORM_CRUMBLING) ? OBJ_SPR_SBZ_CRUMBLE : OBJ_SPR_SBZ_PLATFORM;
+                        draw_y = (itype == SN_IA_PLATFORM_CRUMBLING) ? (sn_s16)(cur_y + 7) : (sn_s16)(cur_y + 6);
                     } else {
                         spr = (itype == SN_IA_PLATFORM_CRUMBLING) ? OBJ_SPR_CRUMBLE : OBJ_SPR_PLATFORM;
                     }
-                    sn_entities_add_draw(w, draw_x, cur_y, spr, 0u);
+                    sn_entities_add_draw(w, draw_x, draw_y, spr, 0u);
                 }
                 pdy = (sn_s16)(py - cur_y);
                 {
@@ -6380,9 +6402,13 @@ void sn_entities_step_post_player(SnEntityWorld *w, SnPlayerState *p) {
         if (pad_held & SN_IN_RIGHT) {
             p->facing_left = 0u;
             qx = qx + 512L;
+            p->anim_frame = ((qx >> 11) & 1L) ? SN_FRAME_HANG1 : SN_FRAME_HANG0;
         } else if (pad_held & SN_IN_LEFT) {
             p->facing_left = 1u;
             qx = qx - 512L;
+            p->anim_frame = ((qx >> 11) & 1L) ? SN_FRAME_HANG1 : SN_FRAME_HANG0;
+        } else {
+            p->anim_frame = SN_FRAME_HANG0;
         }
         p->qWorldX = qx;
         p->qWorldY = SN_Q(w->ride_oy + 16);
@@ -6400,6 +6426,7 @@ void sn_entities_step_post_player(SnEntityWorld *w, SnPlayerState *p) {
             p->in_air = 1u;
             p->jumping = 0u;
             p->hanging = 0u;
+            p->anim_frame = SN_FRAME_SPIN0;
             p->qSpeedAirY = 0;
             p->qWorldY = SN_Q(w->ride_oy + 22);
             if (pad_held & SN_IN_RIGHT) {
@@ -6447,6 +6474,7 @@ void sn_entities_step_post_player(SnEntityWorld *w, SnPlayerState *p) {
                         p->facing_left = 1u;
                     }
                     p->qWorldY = SN_Q(iy + 18);
+                    p->anim_frame = SN_FRAME_HANG0;
                     w->ride_kind = 17u;
                     w->ride_ia_idx = idx;
                     w->ride_ox = bl;

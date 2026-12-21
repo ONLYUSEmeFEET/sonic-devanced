@@ -1,0 +1,10 @@
+# act=9
+# frames=180
+# warp_x=3696
+# warp_y=1370
+# Scenario: AIZ Act 2 Claw Lift (IA 88 LIFT at 3712, 1336) airborne jump grab, 128px climb, upward jump-off (-0x0400) onto upper ledge
+0-12:RIGHT+A
+13-119:NONE
+120-140:RIGHT+A
+141-175:RIGHT
+176-179:NONE

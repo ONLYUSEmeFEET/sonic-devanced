@@ -592,11 +592,211 @@ static void test_boss5_mecha_knuckles(void) {
           "Boss 5 capsule break clears AIZ2 with 0 emeralds awarded (DV-001)");
 }
 
+static sn_s16 sprite_min_dy(sn_u8 spr_id) {
+    sn_u16 start = g_nghz1_obj_frame_start[spr_id];
+    sn_u8 count = g_nghz1_obj_frame_count[spr_id];
+    sn_s16 min_dy = 127;
+    sn_u8 i;
+    for (i = 0u; i < count; ++i) {
+        sn_s16 dy = (sn_s16)g_nghz1_obj_cell_dy[start + i];
+        if (dy < min_dy) min_dy = dy;
+    }
+    return min_dy;
+}
+
+static void test_aiz_playtest_bugfixes(void) {
+    const SnActDesc *act;
+    SnTerrainCtx tctx;
+    SnPlayerState p;
+    SnEntityWorld w;
+    int f;
+
+    /* Bug 3: Moving platform visual draw top aligns flush with Sonic's standing feet (<= 1 px, zero hover) */
+    {
+        /* AIZ1 IA 55 H (3832, 1992), IA 55 V (4880, 1664), IA 21 (1384, 664), IA 85 (1408, 1600) */
+        static const sn_s16 k_cases[4][4] = {
+            /* { x, start_y, spr_id, ia_type } */
+            { 3832, 1962, OBJ_SPR_AIZ_PLAT_LONG_H, 55 },
+            { 4880, 1612, OBJ_SPR_AIZ_PLAT_LONG_V, 55 },
+            { 1384,  646, OBJ_SPR_AIZ_PLAT_HORZ,   21 },
+            { 1408, 1580, OBJ_SPR_AIZ_PLAT_ARROW,  85 }
+        };
+        int c;
+        for (c = 0; c < 4; ++c) {
+            sn_s16 tx = k_cases[c][0];
+            sn_s16 ty = k_cases[c][1];
+            sn_u8 exp_spr = (sn_u8)k_cases[c][2];
+            int checked = 0;
+            sn_s16 max_gap = 99;
+            setup_act(SN_ACT_AIZ_1, &act, &tctx, &p, &w, tx, ty);
+            p.in_air = 1u;
+            p.qSpeedAirX = 0;
+            p.qSpeedAirY = 0x0100;
+            for (f = 0; f < 30; ++f) {
+                sn_u8 di;
+                sn_s16 best_dist = 9999;
+                sn_s16 best_draw_y = 0;
+                sn_player_update_camera(&p, tctx.map);
+                sn_entities_begin_frame(&w);
+                sn_entities_step(&w, &p, &tctx, (sn_u8)f);
+                if (p.on_platform == 1u && p.in_air == 0u) {
+                    sn_s16 px = (sn_s16)(p.qWorldX >> 8);
+                    sn_s16 feet_y = (sn_s16)((p.qWorldY >> 8) + 15);
+                    for (di = 0u; di < w.draw_count; ++di) {
+                        if (w.draw_objs[di].spr_id == exp_spr) {
+                            sn_s16 dx = (sn_s16)(w.draw_objs[di].x - px);
+                            if (dx < 0) dx = (sn_s16)(-dx);
+                            if (dx < best_dist) {
+                                best_dist = dx;
+                                best_draw_y = w.draw_objs[di].y;
+                            }
+                        }
+                    }
+                    if (best_dist < 64) {
+                        sn_s16 vis_top = (sn_s16)(best_draw_y + sprite_min_dy(exp_spr));
+                        sn_s16 gap = (sn_s16)(vis_top - feet_y);
+                        if (gap < 0) gap = (sn_s16)(-gap);
+                        max_gap = gap;
+                        checked = 1;
+                        break;
+                    }
+                }
+                sn_player_step_after_cam(&p, &tctx, 0u, 0u, NULL, NULL, 0u);
+            }
+            CHECK(checked && max_gap <= 1,
+                  "Bug 3: AIZ moving platform visual top aligns flush with Sonic standing feet (<= 1 px gap)");
+        }
+    }
+
+    /* Bug 4: Hang Bar (IA 83 at AIZ2 2344, 1200) uses HANG0/HANG1 pose (never RUN) and Y=bar_y+16 */
+    {
+        int grabbed = 0;
+        int idle_hang_ok = 0;
+        int saw_hang0 = 0;
+        int saw_hang1 = 0;
+        int saw_run_on_bar = 0;
+        int y_aligned = 1;
+        int released_spin = 0;
+        setup_act(SN_ACT_AIZ_2, &act, &tctx, &p, &w, 2320, 1185);
+        for (f = 0; f < 140; ++f) {
+            sn_u8 held = 0u;
+            sn_u8 pressed = 0u;
+            if (!grabbed) {
+                held = SN_IN_RIGHT;
+            } else if (f < 45) {
+                held = 0u; /* idle hang */
+            } else if (f < 95) {
+                held = SN_IN_RIGHT; /* hand-over-hand shimmy */
+            } else {
+                held = SN_IN_RIGHT | SN_IN_B;
+                pressed = (f == 95) ? SN_IN_B : 0u;
+            }
+            step_full_frame(&w, &p, &tctx, act, held, pressed, (sn_u8)f);
+            if (w.ride_kind == 17u) {
+                sn_s16 py = (sn_s16)(p.qWorldY >> 8);
+                if (!grabbed) {
+                    grabbed = 1;
+                } else {
+                    if (py != 1216) y_aligned = 0;
+                    if (held == 0u && p.anim_frame == SN_FRAME_HANG0 && p.hanging == 0u) {
+                        idle_hang_ok = 1;
+                    }
+                    if (held == SN_IN_RIGHT) {
+                        if (p.anim_frame == SN_FRAME_HANG0) saw_hang0 = 1;
+                        if (p.anim_frame == SN_FRAME_HANG1) saw_hang1 = 1;
+                    }
+                }
+                if (p.anim_frame >= SN_FRAME_RUN0 && p.anim_frame <= (SN_FRAME_RUN0 + 3u)) {
+                    saw_run_on_bar = 1;
+                }
+            } else if (grabbed && p.ia_override == 0u) {
+                if (p.anim_frame == SN_FRAME_SPIN0) {
+                    released_spin = 1;
+                }
+                break;
+            }
+        }
+        CHECK(grabbed && y_aligned, "Bug 4: IA 83 Hang Bar grabs cleanly at Y = bar_y + 16");
+        CHECK(idle_hang_ok, "Bug 4: IA 83 idle hang uses SN_FRAME_HANG0 with hanging=0 (oracle parity)");
+        CHECK(saw_hang0 && saw_hang1 && !saw_run_on_bar,
+              "Bug 4: IA 83 shimmy alternates SN_FRAME_HANG0/HANG1 and never plays RUN frames");
+        CHECK(released_spin, "Bug 4: IA 83 Jump release dismounts into SN_FRAME_SPIN0");
+    }
+
+    /* Bug 5: AIZ2 Claw Lift (IA 88 at 3712, 1336) airborne grab -> climb -> upward jump-off (-0x0400) -> upper ledge */
+    {
+        int grabbed_air = 0;
+        int hang_pose_ok = 1;
+        int jumped_up = 0;
+        int regrabbed = 0;
+        int reached_ledge = 0;
+        sn_s16 hold_y = 9999;
+        sn_s16 peak_y = 9999;
+        setup_act(SN_ACT_AIZ_2, &act, &tctx, &p, &w, act->spawn_x, act->spawn_y);
+        /* Mirror main.c live gameplay loop order: sn_player_step -> sn_entities_step -> post_player */
+        p.qWorldX = SN_Q(3696);
+        p.qWorldY = SN_Q(1370);
+        p.in_air = 0u;
+        sn_camera_init(&p.cam, tctx.map, 3696, 1370, 14);
+        p.cam_x = p.cam.x;
+        p.cam_y = p.cam.y;
+        for (f = 0; f < 180; ++f) {
+            sn_u8 held = 0u;
+            sn_u8 pressed = 0u;
+            sn_s16 px, py;
+            if (f <= 12) {
+                held = SN_IN_RIGHT | SN_IN_B;
+                pressed = (f == 0) ? SN_IN_B : 0u;
+            } else if (f >= 120 && f <= 140) {
+                held = SN_IN_RIGHT | SN_IN_B;
+                pressed = (f == 120) ? SN_IN_B : 0u;
+            } else if (f > 140 && f <= 175) {
+                held = SN_IN_RIGHT;
+            }
+            sn_player_step(&p, &tctx, held, pressed, act->ring_x, act->ring_y, act->ring_count);
+            sn_entities_begin_frame(&w);
+            sn_entities_step(&w, &p, &tctx, (sn_u8)f);
+            sn_entities_step_post_player(&w, &p);
+            px = (sn_s16)(p.qWorldX >> 8);
+            py = (sn_s16)(p.qWorldY >> 8);
+            if (w.ride_kind == 18u) {
+                if (jumped_up) {
+                    regrabbed = 1;
+                } else {
+                    if (p.in_air == 1u) grabbed_air = 1;
+                    if (p.anim_frame != SN_FRAME_HANG0 && p.anim_frame != SN_FRAME_HANG1) {
+                        hang_pose_ok = 0;
+                    }
+                    hold_y = py;
+                }
+            } else if (grabbed_air && !jumped_up && f >= 120) {
+                if (p.ia_override == 0u && p.jumping == 0u &&
+                    p.qSpeedAirY == -0x0400 && p.anim_frame == SN_FRAME_SPIN0) {
+                    jumped_up = 1;
+                }
+            }
+            if (jumped_up) {
+                if (py < peak_y) peak_y = py;
+                if (p.in_air == 0u && px >= 3770 && py <= 1250) {
+                    reached_ledge = 1;
+                }
+            }
+        }
+        CHECK(grabbed_air && hang_pose_ok,
+              "Bug 5: AIZ2 Claw Lift (IA 88) preserves in_air=1 on airborne grab and displays HANG0/1 pose");
+        CHECK(jumped_up && peak_y <= (sn_s16)(hold_y - 40),
+              "Bug 5: Claw Lift Jump press launches Sonic upwards (-0x0400, rising >= 40 px above hold height)");
+        CHECK(!regrabbed, "Bug 5: Claw Lift cooldown prevents immediate re-grab after jumping off");
+        CHECK(reached_ledge, "Bug 5: Sonic lands cleanly on the upper AIZ2 ledge after jumping off Claw Lift");
+    }
+}
+
 int main(void) {
     test_aiz_metadata_and_dv001();
     test_aiz_mid_late_gimmicks();
     test_aiz_badniks();
     test_boss5_mecha_knuckles();
+    test_aiz_playtest_bugfixes();
     if (g_fail > 0) {
         fprintf(stderr, "test_aiz_regression: %d failure(s)\n", g_fail);
         return 1;

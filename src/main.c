@@ -444,6 +444,7 @@ void main(void)
                 HW_WIN_W = 0u;
                 HW_WIN_H = 0u;
                 spr_render_init();
+                ui_overlay_init();
                 k2ge_stream_clear_scr1();
                 enter_menu(SN_MENU_TITLE);
                 wait_vblank();

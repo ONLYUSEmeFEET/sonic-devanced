@@ -33,6 +33,7 @@ static sn_u8  s_cached_obj_cnt;
 static sn_u8  s_seen_stamp[NGHZ1_OBJ_SPR_COUNT];
 static sn_u8  s_seen_gen;
 static sn_u8  s_obj_vram_used;
+static sn_u16 s_vram_pool_gen;
 static sn_u8  s_oam_rot;
 static sn_u8  s_prev_spr_count;
 static sn_u8  s_vis_prio[SN_MAX_DRAW_OBJS];
@@ -159,6 +160,7 @@ static void upload_life_icon(void) {
         s_life_icon_tiles,
         40u
     );
+    s_vram_pool_gen++;
 }
 
 static void upload_hud_font(void) {
@@ -268,6 +270,7 @@ static sn_u16 alloc_obj_sprite_queued(sn_u8 spr_id) {
     s_cached_obj_ids[s_cached_obj_cnt++] = spr_id;
     s_obj_vram_used = (sn_u8)(s_obj_vram_used + count);
     s_pending_obj_ids[s_pending_obj_cnt++] = spr_id;
+    s_vram_pool_gen++;
     return base;
 }
 
@@ -419,6 +422,10 @@ void spr_render_hide_gameplay(void) {
 void spr_render_invalidate_obj_cache(void) {
     reset_obj_vram_cache();
     upload_life_icon();
+}
+
+sn_u16 spr_render_vram_gen(void) {
+    return s_vram_pool_gen;
 }
 
 #if SN_DEBUG_BUILD
@@ -882,6 +889,7 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
             }
             for (step = 0u; step < vis_count && idx <= (SPR_MAX - 4u); ++step) {
                 sn_u16 ridx = (sn_u16)(first + cur_off);
+                sn_u32 rbyte;
                 sn_s16 ry;
                 cur_off++;
                 if (cur_off >= vis_count) {
@@ -891,7 +899,10 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
                 if (ry < min_ry || ry > max_ry) {
                     continue;
                 }
-                if (rbits[ridx >> 3] & k_bit_mask[ridx & 7u]) {
+                /* Explicit u32 byte index prevents NgpCraft 0.1.0-alpha from omitting extz XWA after srl 3,WA */
+                rbyte = (sn_u32)(ridx >> 3);
+                if (rbyte < (sn_u32)SN_RING_BITS_BYTES &&
+                    (rbits[rbyte] & k_bit_mask[ridx & 7u])) {
                     continue;
                 }
                 /* SA1 ring origin (rx, ry) is bottom-center ([rx-8..rx+8, ry-16..ry]). */
