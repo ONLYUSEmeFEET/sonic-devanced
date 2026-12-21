@@ -67,8 +67,10 @@ static void b4_step_icicles(SnBossZ4 *b, SnPlayerState *p, SnEntityWorld *w, con
     sn_s16 px = (sn_s16)(p->qWorldX >> 8);
     sn_s16 py = (sn_s16)(p->qWorldY >> 8);
     sn_s16 oy = act->boss_cam_y;
+    sn_s16 fy = act->boss_floor_y;
     sn_s16 water_y = (p->water_level > 0) ? p->water_level : act->water_level;
     sn_u8  i;
+    sn_u8  stood_on_icicle = 0u;
 
     for (i = 0u; i < SN_B4_MAX_ICICLES; ++i) {
         sn_s16 ix;
@@ -105,7 +107,7 @@ static void b4_step_icicles(SnBossZ4 *b, SnPlayerState *p, SnEntityWorld *w, con
         iy = (sn_s16)(b->ic_qy[i] >> 8);
         sn_entities_add_draw(w, ix, iy, OBJ_SPR_BOSS4_ICICLE, 0u);
 
-        if (in_water && !p->ia_override && (!p->in_air || p->qSpeedAirY >= 0)) {
+        if (in_water && iy <= fy && !p->ia_override && (!p->in_air || p->qSpeedAirY >= 0)) {
             sn_s16 dx = (sn_s16)(px - ix);
             sn_s16 dy = (sn_s16)(py - iy);
             if (dx >= -14 && dx <= 14 && dy >= -26 && dy <= -4) {
@@ -119,9 +121,10 @@ static void b4_step_icicles(SnBossZ4 *b, SnPlayerState *p, SnEntityWorld *w, con
                     p->rolling = 0u;
                     p->hurt_air = 0u;
                 }
-                p->on_platform = 1u;
+                p->on_platform = 2u;
                 p->rotation = 0u;
                 p->ground_mode = 0u;
+                stood_on_icicle = 1u;
             }
         } else if (!in_water && b->hp > 0u && p->invuln_timer == 0u && p->invinc_timer == 0u && p->dead_timer == 0u) {
             sn_s16 dx = (sn_s16)(px - ix);
@@ -130,6 +133,11 @@ static void b4_step_icicles(SnBossZ4 *b, SnPlayerState *p, SnEntityWorld *w, con
                 sn_entities_hurt_player(w, p, ix);
             }
         }
+    }
+
+    if (p->on_platform == 2u && !stood_on_icicle && !p->ia_override) {
+        p->on_platform = 0u;
+        p->in_air = 1u;
     }
 }
 
@@ -302,10 +310,18 @@ void sn_boss_z4_step(SnBossZ4 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
                 b->substate = 4u;
             }
         } else {
+            /* Descend smoothly to NGPC battle patrol Y (oy+78=1694) so Egg Spider is visible on 120px screen */
+            if (b->qy < SN_Q((sn_s32)oy + 78)) {
+                b->qy += 0x0100;
+                if (b->qy > SN_Q((sn_s32)oy + 78)) {
+                    b->qy = SN_Q((sn_s32)oy + 78);
+                }
+            }
             if (b->timer > 0u) {
                 b->timer--;
             }
             if (b->timer == 0u) {
+                b->qy = SN_Q((sn_s32)oy + 78);
                 p->cam.shift_y = 0;
                 p->cutscene_lock = 0u;
                 b->state = SN_B4_WAIT;
@@ -316,6 +332,9 @@ void sn_boss_z4_step(SnBossZ4 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
         b4_step_icicles(b, p, w, act);
         return;
     } else if (b->state == SN_B4_WAIT) {
+        if (b->qy < SN_Q((sn_s32)oy + 78)) {
+            b->qy = SN_Q((sn_s32)oy + 78);
+        }
         if (b->icicle_cd > 0u) {
             b->icicle_cd--;
         }
@@ -343,6 +362,9 @@ void sn_boss_z4_step(SnBossZ4 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
         }
         return;
     } else if (b->state == SN_B4_WALK) {
+        if (b->qy < SN_Q((sn_s32)oy + 78)) {
+            b->qy = SN_Q((sn_s32)oy + 78);
+        }
         if (b->icicle_cd > 0u) {
             b->icicle_cd--;
         }
@@ -362,6 +384,9 @@ void sn_boss_z4_step(SnBossZ4 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
         }
         return;
     } else if (b->state == SN_B4_PRE_SHAKE) {
+        if (b->qy < SN_Q((sn_s32)oy + 78)) {
+            b->qy = SN_Q((sn_s32)oy + 78);
+        }
         if (b->icicle_cd > 0u) {
             b->icicle_cd--;
         }
@@ -387,6 +412,9 @@ void sn_boss_z4_step(SnBossZ4 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
         }
         return;
     } else if (b->state == SN_B4_SHAKE) {
+        if (b->qy < SN_Q((sn_s32)oy + 78)) {
+            b->qy = SN_Q((sn_s32)oy + 78);
+        }
         if (b->icicle_cd > 0u) {
             b->icicle_cd--;
         }

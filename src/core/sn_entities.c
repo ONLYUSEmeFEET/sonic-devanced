@@ -326,10 +326,13 @@ static void step_active_ride(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_tick
             p->on_platform = 1u;
             sn_player_clear_grinding(p);
             p->rolling = 0u;
+            /* SA1 hook_rail.c Task_HookRail_Type1_2: moveState is IA_OVERRIDE|STOOD_ON_OBJ (0x400008, no IN_SCRIPTED),
+             * while visual charState is CHARSTATE_38 (hanging). Override anim_frame after sn_player_step. */
+            p->anim_frame = ((anim_tick >> 3) & 1u) ? SN_FRAME_HANG1 : SN_FRAME_HANG0;
             sn_entities_add_draw(w, (sn_s16)((p->qWorldX >> 8) + 5), (sn_s16)((p->qWorldY >> 8) - 36), OBJ_SPR_SBZ_HOOK_RAIL, 0u);
         }
     } else if (w->ride_kind == 6u) {
-        /* Retail hook_rail.c Type 0 (d0==0): 2-stage switchback zipline (-244 px left -> reverse right) */
+        /* SA1 hook_rail.c Task_HookRail_Type0_2 (d0==0): momentum carries left past -244 before reversing right */
         if (w->ride_substate == 0u) {
             w->ride_qacc = (sn_s16)(w->ride_qacc - 0x0009);
             if (w->ride_qacc < -0x0600) w->ride_qacc = -0x0600;
@@ -337,19 +340,16 @@ static void step_active_ride(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_tick
             p->qWorldX = SN_Q(w->ride_ox - 6) + w->ride_qvel;
             p->qWorldY = SN_Q(w->ride_oy + 38) - (w->ride_qvel >> 1);
             p->facing_left = 1u;
-            if ((w->ride_qvel >> 8) <= -244) {
+            if ((sn_s16)((w->ride_qvel >> 8) - 6) < -244) {
                 w->ride_substate = 1u;
-                w->ride_qacc = 0x0100;
-                p->facing_left = 0u;
             }
         } else {
             w->ride_qacc = (sn_s16)(w->ride_qacc + 0x0014);
-            if (w->ride_qacc > 0x0900) w->ride_qacc = 0x0900;
             w->ride_qvel += (sn_s32)w->ride_qacc;
             p->qWorldX = SN_Q(w->ride_ox - 6) + w->ride_qvel;
             p->qWorldY = SN_Q(w->ride_oy + 276) + (w->ride_qvel >> 1);
-            p->facing_left = 0u;
-            if ((w->ride_qvel >> 8) >= 2) {
+            p->facing_left = (w->ride_qacc < 0) ? 1u : 0u;
+            if ((w->ride_qvel >> 8) > 2) {
                 w->ride_kind = 0u;
                 w->ride_cooldown = 20u;
                 p->ia_override = 0u;
@@ -909,6 +909,63 @@ static void step_active_ride(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_tick
             w->ride_cooldown = 20u;
             sn_sfx_play(SN_SFX_SPRING);
         }
+    } else if (w->ride_kind == 14u) {
+        /* SA1 flippers.c Task_Flipper_Horizontal: ignore normal input while rolling down flipper; Jump/Attack launches */
+        sn_u8  flip = w->ride_substate;
+        sn_u8  atk_mask = p->control_swap ? SN_IN_B : SN_IN_A;
+        sn_s16 rel_x = flip ? (sn_s16)(w->ride_ox - rpx) : (sn_s16)(rpx - w->ride_ox);
+        if (pad_pressed & (jump_mask | atk_mask)) {
+            sn_s16 lvx = (sn_s16)(rel_x * 32);
+            sn_s16 lvy = (sn_s16)(-0x07C0 - (rel_x * 16));
+            if (flip) lvx = (sn_s16)(-lvx);
+            if (pad_held & SN_IN_LEFT) {
+                p->facing_left = 1u;
+            } else if (pad_held & SN_IN_RIGHT) {
+                p->facing_left = 0u;
+            }
+            w->anim_ia_idx = w->ride_ia_idx;
+            w->anim_ia_timer = 8u;
+            w->ride_kind = 0u;
+            w->ride_cooldown = 8u;
+            p->ia_override = 0u;
+            p->on_platform = 0u;
+            p->hanging = 0u;
+            p->in_air = 1u;
+            p->jumping = 0u;
+            p->rolling = 1u;
+            p->qSpeedAirX = lvx;
+            p->qSpeedGround = lvx;
+            p->qSpeedAirY = lvy;
+            set_shift_offsets(p, 6, 9);
+            sn_sfx_play(SN_SFX_SPRING);
+        } else {
+            p->qWorldX += flip ? -0x0050 : 0x0050;
+            rpx = (sn_s16)(p->qWorldX >> 8);
+            rel_x = flip ? (sn_s16)(w->ride_ox - rpx) : (sn_s16)(rpx - w->ride_ox);
+            if (rel_x < -14 || rel_x > 46) {
+                w->ride_kind = 0u;
+                w->ride_cooldown = 8u;
+                p->ia_override = 0u;
+                p->on_platform = 0u;
+                p->hanging = 0u;
+                p->in_air = 1u;
+                p->jumping = 0u;
+                p->rolling = 1u;
+                p->qSpeedAirX = flip ? -0x0100 : 0x0100;
+                p->qSpeedGround = p->qSpeedAirX;
+                p->qSpeedAirY = 0;
+            } else {
+                sn_s16 surf_y = (sn_s16)(w->ride_oy + (rel_x >> 1) - 17);
+                p->qWorldY = SN_Q(surf_y) + 1;
+                p->qSpeedAirX = flip ? -0x0050 : 0x0050;
+                p->qSpeedGround = p->qSpeedAirX;
+                p->qSpeedAirY = 0;
+                p->in_air = 0u;
+                p->on_platform = 1u;
+                p->rolling = 1u;
+                set_shift_offsets(p, 6, 9);
+            }
+        }
     } else {
         w->ride_kind = 0u;
         p->ia_override = 0u;
@@ -1354,45 +1411,56 @@ static sn_u8 step_cpz_interactable(SnEntityWorld *w, SnPlayerState *p, sn_u16 id
         }
 
         case SN_IA_FLIPPER: {
-            /* SA1 flippers.c:61-65, 122-250 (IA 54): d0==0 sets X_FLIP; sloped ramp requires Jump/Attack to launch */
-            sn_u8 flip = (act->ia_d0[idx] == 0) ? 1u : 0u;
-            sn_u8 up = (sn_u8)(w->anim_ia_timer > 0u && w->anim_ia_idx == idx);
-            sn_u8 jmask = p->control_swap ? SN_IN_A : SN_IN_B;
-            sn_u8 amask = p->control_swap ? SN_IN_B : SN_IN_A;
+            /* SA1 flippers.c:61-65, 122-256 (IA 54): hitbox (-8,-8,40,18), d0==0 sets X_FLIP; ride_kind=14 holds input */
+            sn_u8  flip = (act->ia_d0[idx] == 0) ? 1u : 0u;
+            sn_u8  up = (sn_u8)(w->anim_ia_timer > 0u && w->anim_ia_idx == idx);
+            sn_u8  jmask = p->control_swap ? SN_IN_A : SN_IN_B;
+            sn_u8  amask = p->control_swap ? SN_IN_B : SN_IN_A;
+            sn_s16 rel_x = flip ? (sn_s16)(ix - px) : (sn_s16)(px - ix);
             if (on_screen) {
                 sn_entities_add_draw(w, ix, iy, up ? OBJ_SPR_CPZ_FLIPPER_UP : OBJ_SPR_CPZ_FLIPPER, flip);
             }
-            if (!p->ia_override && dx >= -22 && dx <= 22 && dy >= -22 && dy <= 16 &&
+            if (!p->ia_override && w->ride_kind == 0u && w->ride_cooldown == 0u &&
+                !p->hurt_air && p->dead_timer == 0u &&
+                rel_x >= -14 && rel_x <= 46 && dy >= -22 && dy < 19 &&
                 (!p->in_air || p->qSpeedAirY >= 0)) {
-                sn_s16 rel_x = flip ? (sn_s16)(ix - px) : (sn_s16)(px - ix);
                 sn_s16 surf_y = (sn_s16)(iy + (rel_x >> 1) - 17);
-                if (p->last_pad_pressed & (jmask | amask)) {
-                    sn_s16 lvx = (sn_s16)(rel_x * 32);
-                    sn_s16 lvy = (sn_s16)(-0x07C0 - (rel_x * 16));
-                    if (flip) lvx = (sn_s16)(-lvx);
-                    w->anim_ia_idx = idx;
-                    w->anim_ia_timer = 8u;
-                    p->qSpeedAirX = lvx;
-                    p->qSpeedGround = lvx;
-                    p->qSpeedAirY = lvy;
-                    p->in_air = 1u;
-                    p->jumping = 0u;
-                    p->on_platform = 0u;
-                    p->rolling = 1u;
-                    set_shift_offsets(p, 6, 9);
-                    sn_sfx_play(SN_SFX_SPRING);
-                    return 0u;
-                }
                 if (py >= (sn_s16)(surf_y - 4)) {
-                    p->qWorldY = SN_Q(surf_y + 1);
-                    p->qSpeedAirY = 0;
-                    p->qSpeedAirX = flip ? -0x0050 : 0x0050;
-                    p->qSpeedGround = p->qSpeedAirX;
-                    p->in_air = 0u;
-                    p->on_platform = 1u;
-                    p->rolling = 1u;
-                    set_shift_offsets(p, 6, 9);
-                    return 1u;
+                    if (p->last_pad_pressed & (jmask | amask)) {
+                        sn_s16 lvx = (sn_s16)(rel_x * 32);
+                        sn_s16 lvy = (sn_s16)(-0x07C0 - (rel_x * 16));
+                        if (flip) lvx = (sn_s16)(-lvx);
+                        w->anim_ia_idx = idx;
+                        w->anim_ia_timer = 8u;
+                        w->ride_cooldown = 8u;
+                        p->qSpeedAirX = lvx;
+                        p->qSpeedGround = lvx;
+                        p->qSpeedAirY = lvy;
+                        p->in_air = 1u;
+                        p->jumping = 0u;
+                        p->on_platform = 0u;
+                        p->rolling = 1u;
+                        set_shift_offsets(p, 6, 9);
+                        sn_sfx_play(SN_SFX_SPRING);
+                    } else {
+                        w->ride_kind = 14u;
+                        w->ride_ia_idx = idx;
+                        w->ride_ox = ix;
+                        w->ride_oy = iy;
+                        w->ride_substate = flip;
+                        p->ia_override = 1u;
+                        p->qWorldY = SN_Q(surf_y) + 1;
+                        p->qSpeedAirY = 0;
+                        p->qSpeedAirX = flip ? -0x0050 : 0x0050;
+                        p->qSpeedGround = p->qSpeedAirX;
+                        p->in_air = 0u;
+                        p->on_platform = 1u;
+                        p->rolling = 1u;
+                        p->rotation = 0u;
+                        p->ground_mode = 0u;
+                        set_shift_offsets(p, 6, 9);
+                    }
+                    return 0u;
                 }
             }
             return 0u;
@@ -1971,6 +2039,7 @@ static sn_u8 step_imz_interactable(SnEntityWorld *w, SnPlayerState *p, SnTerrain
                     p->rolling = 0u;
                     p->spring_state = 0u;
                     p->hurt_air = 0u;
+                    set_shift_offsets(p, 6, 14);
                 }
                 p->on_platform = 1u;
                 p->rotation = 0u;
@@ -2023,6 +2092,7 @@ static sn_u8 step_imz_interactable(SnEntityWorld *w, SnPlayerState *p, SnTerrain
                     p->rolling = 0u;
                     p->spring_state = 0u;
                     p->hurt_air = 0u;
+                    set_shift_offsets(p, 6, 14);
                 }
                 p->on_platform = 1u;
                 p->rotation = 0u;
@@ -2046,11 +2116,15 @@ static sn_u8 step_imz_interactable(SnEntityWorld *w, SnPlayerState *p, SnTerrain
             }
             if (!p->ia_override) {
                 if (w->steam_ride_idx == idx) {
-                    p->qWorldY += lid_acc;
-                    py = (sn_s16)(p->qWorldY >> 8);
-                    pdy = (sn_s16)(py - lid_y);
-                    if (p->in_air || dx < -20 || dx > 20 || pdy < -28 || pdy > 6) {
+                    if (p->in_air) {
                         w->steam_ride_idx = 0xFFFFu;
+                    } else {
+                        p->qWorldY += lid_acc;
+                        py = (sn_s16)(p->qWorldY >> 8);
+                        pdy = (sn_s16)(py - lid_y);
+                        if (dx < -20 || dx > 20 || pdy < -28 || pdy > 6) {
+                            w->steam_ride_idx = 0xFFFFu;
+                        }
                     }
                 }
                 if ((!p->in_air || p->qSpeedAirY >= 0) &&
@@ -2065,6 +2139,7 @@ static sn_u8 step_imz_interactable(SnEntityWorld *w, SnPlayerState *p, SnTerrain
                         p->rolling = 0u;
                         p->spring_state = 0u;
                         p->hurt_air = 0u;
+                        set_shift_offsets(p, 6, 14);
                     }
                     w->steam_ride_idx = idx;
                     p->on_platform = 1u;
@@ -2249,7 +2324,6 @@ static sn_u8 step_sbz_interactable(SnEntityWorld *w, SnPlayerState *p, SnTerrain
                     py + oy >= iy + 12 && py - oy <= iy + 42) {
                     sn_s16 spd = p->in_air ? p->qSpeedAirX : p->qSpeedGround;
                     sn_s16 abs_s = (spd < 0) ? (sn_s16)(-spd) : spd;
-                    if (abs_s < 0x0100) abs_s = 0x0100;
                     w->ride_ia_idx = idx;
                     w->ride_ox = ix;
                     w->ride_oy = iy;
@@ -2257,21 +2331,26 @@ static sn_u8 step_sbz_interactable(SnEntityWorld *w, SnPlayerState *p, SnTerrain
                     w->ride_qvel = 0;
                     p->ia_override = 1u;
                     p->in_air = 0u;
-                    p->hanging = 0u;
-                    p->on_platform = 1u;
                     sn_player_clear_grinding(p);
                     p->rolling = 0u;
                     p->rotation = 0u;
                     p->ground_mode = 0u;
+                    set_shift_offsets(p, 6, 14);
+                    p->anim_frame = ((anim_tick >> 3) & 1u) ? SN_FRAME_HANG1 : SN_FRAME_HANG0;
                     if (act->ia_d0[idx] == 0) {
                         w->ride_kind = 6u;
                         w->ride_qacc = (sn_s16)(-abs_s);
+                        p->hanging = 1u;
+                        p->on_platform = 0u;
                         p->facing_left = 1u;
-                        p->qWorldX = SN_Q(ix - 6);
-                        p->qWorldY = SN_Q(iy + 38);
+                        p->qWorldX = SN_Q(ix);
+                        p->qWorldY = SN_Q(iy + 36);
                     } else {
+                        if (abs_s < 0x0100) abs_s = 0x0100;
                         w->ride_kind = 1u;
                         w->ride_qacc = abs_s;
+                        p->hanging = 0u;
+                        p->on_platform = 1u;
                         p->facing_left = 0u;
                         p->qWorldX = SN_Q(ix - 6);
                         p->qWorldY = SN_Q(iy + 36);
@@ -3873,8 +3952,8 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
     }
     }
 
-    /* Release floating-platform support once Sonic steps off the edge */
-    if (p->on_platform && !stood_on_any && !p->ia_override) {
+    /* Release entity floating-platform support once Sonic steps off the edge (2u is owned by boss platforms) */
+    if (p->on_platform == 1u && !stood_on_any && !p->ia_override) {
         p->on_platform = 0u;
         p->in_air = 1u;
     }

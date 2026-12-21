@@ -237,7 +237,7 @@ typedef struct SnEntityWorld {
     sn_u8         moving_spring_active; /* SA1 moving_spring.c:254 active IA 81 clears MOVESTATE_20 */
     sn_u8         steam_tick;         /* 0..159 ref: sa2-main sa1 160-frame steam cycle */
     sn_u16        steam_ride_idx;     /* IA idx holding SA1 SteamExhaust2 unk74 carry bit, or 0xFFFF */
-    sn_u8         ride_kind;          /* 0=none, 1..9=Z1/Z2 rides, 10=marble_track, 11=bowl, 12=launcher107, 13=red_flag */
+    sn_u8         ride_kind;          /* 0=none, 1..9=Z1/Z2 rides, 10=marble_track, 11=bowl, 12=launcher107, 13=red_flag, 14=flipper */
     sn_u16        ride_ia_idx;
     sn_u8         ride_substate;
     sn_u8         ride_node_order;

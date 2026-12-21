@@ -326,7 +326,7 @@ static void test_view_cam_look_and_boss_box(void) {
         sn_camera_set_look_dir(0);
     }
 
-    /* Boss 3 (CPZ2) 240x160 boss box: Sonic at left (7476) and right (7664) stays on-screen */
+    /* Boss 3 (CPZ2) pipe chamber: Sonic clamped strictly inside pipe spawners [cx+12 .. cx+148] */
     {
         const SnActDesc *act = sn_act_get(SN_ACT_CPZ_2);
         SnTerrainCtx tctx;
@@ -337,7 +337,7 @@ static void test_view_cam_look_and_boss_box(void) {
         memset(&p, 0, sizeof(p));
         tctx.map = act->coll_map;
         sn_div12_caches_clear(&tctx);
-        sn_player_init(&p, &tctx, 7560, 1180);
+        sn_player_init(&p, &tctx, 7540, 1180);
         sn_entities_init(&w, act);
         sn_boss_z3_init(&b3, act);
         p.cam.min_x = 7464;
@@ -346,17 +346,36 @@ static void test_view_cam_look_and_boss_box(void) {
         p.cam.y = 1040;
         p.cam.min_y = 1040;
         p.cam.max_y = 1200;
+        p.cam_lock_active = 1u;
+        p.cam_lock_x = 7464;
         b3.state = SN_B3_WAIT_VOLLEY;
 
         sn_view_cam_reset(&vc);
+        /* Push Sonic far past the right pipe spawner (cx + 148 = 7612) */
         p.qWorldX = SN_Q(7664);
-        for (f = 0; f < 50; ++f) {
+        p.qSpeedGround = 0x0400;
+        p.qSpeedAirX = 0x0400;
+        for (f = 0; f < 10; ++f) {
             sn_entities_begin_frame(&w);
             sn_boss_z3_step(&b3, &p, &w, act);
-            sn_view_cam_update(&vc, &p.cam, 7664, 1180, 0u, 0u);
+            sn_view_cam_update(&vc, &p.cam, (sn_s16)(p.qWorldX >> 8), 1180, 0u, 0u);
         }
-        CHECK(7664 >= vc.vx + 8 && 7664 <= vc.vx + SN_VIEW_W - 8,
-              "Boss 3 SnViewCam keeps Sonic on-screen at right chamber edge x=7664");
+        CHECK((sn_s16)(p.qWorldX >> 8) <= 7464 + SN_VIEW_W - 12,
+              "Boss 3 player X clamp never passes right pipe spawner (cx+148)");
+        CHECK((sn_s16)(p.qWorldX >> 8) >= vc.vx + 8 && (sn_s16)(p.qWorldX >> 8) <= vc.vx + SN_VIEW_W - 8,
+              "Boss 3 SnViewCam keeps Sonic on-screen at right pipe clamp");
+
+        /* Push Sonic far past the left pipe spawner (cx + 12 = 7476) */
+        p.qWorldX = SN_Q(7440);
+        p.qSpeedGround = -0x0400;
+        p.qSpeedAirX = -0x0400;
+        for (f = 0; f < 10; ++f) {
+            sn_entities_begin_frame(&w);
+            sn_boss_z3_step(&b3, &p, &w, act);
+            sn_view_cam_update(&vc, &p.cam, (sn_s16)(p.qWorldX >> 8), 1180, 1u, 0u);
+        }
+        CHECK((sn_s16)(p.qWorldX >> 8) >= 7464 + 12,
+              "Boss 3 player X clamp never passes left pipe spawner (cx+12)");
         CHECK(vc.vx + SN_VIEW_W <= (sn_s16)act->coll_map->px_width,
               "Boss 3 SnViewCam never exceeds map right edge");
     }
@@ -424,6 +443,64 @@ static void test_boss4_draw_and_breathing(void) {
     CHECK(face_idx >= 0 && body_idx >= 0, "Boss 4 emits both Eggman face and spider body sprites");
     CHECK(face_idx < body_idx, "Boss 4 emits Eggman face before spider body (K2GE OAM priority)");
     CHECK(icicle_idx < 0 || body_idx < icicle_idx, "Boss 4 emits spider before icicle sprites");
+
+    /* Battle visibility: with Sonic standing on floor y=1792, Egg Spider stays clearly on-screen */
+    b4.state = SN_B4_WALK;
+    p.cutscene_lock = 0u;
+    p.qWorldX = SN_Q(8600);
+    p.qWorldY = SN_Q(1778);
+    p.in_air = 0u;
+    for (f = 0; f < 30; ++f) {
+        sn_entities_begin_frame(&w);
+        sn_boss_z4_step(&b4, &p, &w, act);
+        sn_player_update_camera(&p, act->coll_map);
+        sn_view_cam_update(&vc, &p.cam, (sn_s16)(p.qWorldX >> 8), (sn_s16)(p.qWorldY >> 8), 0u, 0u);
+    }
+    {
+        sn_s16 ey = (sn_s16)(b4.qy >> 8);
+        CHECK(ey >= vc.vy && ey <= vc.vy + SN_VIEW_H - 16,
+              "Boss 4 Egg Spider stays visible inside 160x120 SnViewCam during battle");
+    }
+
+    /* Sinking icicle standing & jump: sn_player_step -> sn_boss_z4_step -> sn_entities_step */
+    {
+        int stayed_grounded = 1;
+        int jumped_cleanly = 0;
+        b4.state = SN_B4_WALK;
+        b4.ic_active[0] = 1u;
+        b4.ic_x[0] = 8600;
+        b4.ic_qy[0] = SN_Q(1700);
+        b4.ic_qvy[0] = 0x0040;
+        p.cutscene_lock = 0u;
+        p.water_level = 1664;
+        p.underwater = 1u;
+        p.qWorldX = SN_Q(8600);
+        p.qWorldY = SN_Q(1700 - 10 - p.off_y);
+        p.qSpeedGround = 0;
+        p.qSpeedAirX = 0;
+        p.qSpeedAirY = 0;
+        p.in_air = 0u;
+        p.on_platform = 2u;
+
+        for (f = 0; f < 10; ++f) {
+            sn_player_step(&p, &tctx, 0u, 0u, NULL, NULL, 0u);
+            sn_entities_begin_frame(&w);
+            sn_boss_z4_step(&b4, &p, &w, act);
+            sn_entities_step(&w, &p, &tctx, (sn_u8)f);
+            if (p.in_air != 0u) stayed_grounded = 0;
+        }
+        CHECK(stayed_grounded, "Boss 4 sinking icicle keeps Sonic grounded (in_air == 0) across full frame order");
+
+        /* Jump off the sinking icicle cleanly */
+        sn_player_step(&p, &tctx, SN_IN_B, SN_IN_B, NULL, NULL, 0u);
+        sn_entities_begin_frame(&w);
+        sn_boss_z4_step(&b4, &p, &w, act);
+        sn_entities_step(&w, &p, &tctx, 10u);
+        if (p.in_air == 1u && p.qSpeedAirY < -0x0200) {
+            jumped_cleanly = 1;
+        }
+        CHECK(jumped_cleanly, "Sonic can jump cleanly off a sinking Boss 4 icicle");
+    }
 
     /* Breathing test: jumping off underwater icicle at y=1688 breaks water_level=1664 and resets air_timer */
     p.cutscene_lock = 0u;
@@ -618,6 +695,200 @@ static void test_steep_slope_facing_anim(void) {
           "Steep slope rot=0xD8 does not emit backwards 90-deg WALL_RUN frame");
 }
 
+static void test_imz2_rising_ice_platform_ground_and_jump(void) {
+    /* IMZ2 ia[127] SN_IA_UNDERWATER_LAVA_PLAT (ID 98) at (6216, 1824) */
+    const SnActDesc *act = sn_act_get(SN_ACT_IMZ_2);
+    SnTerrainCtx tctx;
+    SnPlayerState p;
+    SnEntityWorld w;
+    int f;
+    int grounded_frames = 0;
+    int jumped_cleanly = 0;
+
+    memset(&p, 0, sizeof(p));
+    tctx.map = act->coll_map;
+    sn_div12_caches_clear(&tctx);
+    sn_player_init(&p, &tctx, 6216, 1796);
+    sn_entities_init(&w, act);
+    p.water_level = act->water_level;
+    p.qWorldX = SN_Q(6216);
+    p.qWorldY = SN_Q(1800);
+    p.in_air = 1u;
+    p.qSpeedAirX = 0;
+    p.qSpeedAirY = 0x0100;
+    p.cam_x = 6100;
+    p.cam_y = 1740;
+
+    /* Land on center of rising ice platform and verify Sonic stays grounded */
+    for (f = 0; f < 25; ++f) {
+        sn_player_step(&p, &tctx, 0u, 0u, NULL, NULL, 0u);
+        sn_entities_begin_frame(&w);
+        sn_entities_step(&w, &p, &tctx, (sn_u8)f);
+        if (p.on_platform == 1u && p.in_air == 0u) {
+            grounded_frames++;
+        }
+    }
+    CHECK(grounded_frames >= 10 && p.in_air == 0u && p.on_platform == 1u,
+          "Z4 rising ice platform keeps Sonic grounded (in_air == 0) at center");
+
+    /* Jump cleanly from center of rising ice platform */
+    sn_player_step(&p, &tctx, SN_IN_B, SN_IN_B, NULL, NULL, 0u);
+    sn_entities_begin_frame(&w);
+    sn_entities_step(&w, &p, &tctx, 25u);
+    if (p.in_air == 1u && p.qSpeedAirY <= -0x0280) {
+        jumped_cleanly = 1;
+    }
+    CHECK(jumped_cleanly, "Sonic jumps cleanly from center of Z4 rising ice platform");
+}
+
+static void test_cpz_pinball_flipper_launch(void) {
+    /* CPZ1 ia[16] SN_IA_FLIPPER (ID 54) at (1144, 568), d0=0 (flip=1, extends left) */
+    const SnActDesc *act = sn_act_get(SN_ACT_CPZ_1);
+    SnTerrainCtx tctx;
+    SnPlayerState p;
+    SnEntityWorld w;
+    int f;
+    int rode_flipper = 0;
+    int strong_launch = 0;
+
+    memset(&p, 0, sizeof(p));
+    tctx.map = act->coll_map;
+    sn_div12_caches_clear(&tctx);
+    sn_player_init(&p, &tctx, 1124, 550);
+    sn_entities_init(&w, act);
+    p.qWorldX = SN_Q(1124);
+    p.qWorldY = SN_Q(550);
+    p.in_air = 1u;
+    p.qSpeedAirX = 0;
+    p.qSpeedAirY = 0x0180;
+    p.cam_x = 1040;
+    p.cam_y = 490;
+
+    for (f = 0; f < 16; ++f) {
+        sn_player_step(&p, &tctx, 0u, 0u, NULL, NULL, 0u);
+        sn_entities_begin_frame(&w);
+        sn_entities_step(&w, &p, &tctx, (sn_u8)f);
+        if (w.ride_kind == 14u) {
+            rode_flipper = 1;
+            break;
+        }
+    }
+    CHECK(rode_flipper, "CPZ1 pinball flipper (IA 54) catches Sonic in ride_kind 14");
+
+    /* Press Jump on the flipper: must launch with SA1 flipper velocity (stronger than -0x0640 normal jump) */
+    sn_player_step(&p, &tctx, SN_IN_B, SN_IN_B, NULL, NULL, 0u);
+    sn_entities_begin_frame(&w);
+    sn_entities_step(&w, &p, &tctx, 20u);
+    if (p.in_air == 1u && p.qSpeedAirY <= -0x07C0 && p.jumping == 0u) {
+        strong_launch = 1;
+    }
+    CHECK(strong_launch, "CPZ1 pinball flipper launches Sonic with strong SA1 velocity (<= -0x07C0, no jump-cut)");
+}
+
+static void test_sbz1_hooks_hang_pose_and_momentum(void) {
+    const SnActDesc *act = sn_act_get(SN_ACT_SBZ_1);
+    SnTerrainCtx tctx;
+    SnPlayerState p;
+    SnEntityWorld w;
+    int f;
+
+    tctx.map = act->coll_map;
+    sn_div12_caches_clear(&tctx);
+
+    /* 1. First hook: SBZ1 idx=0 pos=(288, 96) d0=1 -> hanging pose (SN_FRAME_HANG0/1), not running */
+    {
+        int grabbed = 0;
+        int all_hang_pose = 1;
+        sn_player_init(&p, &tctx, 288, 128);
+        p.qSpeedGround = 0x0300;
+        sn_entities_init(&w, act);
+        for (f = 0; f < 40; ++f) {
+            sn_player_step(&p, &tctx, 0u, 0u, NULL, NULL, 0u);
+            sn_entities_begin_frame(&w);
+            sn_entities_step(&w, &p, &tctx, (sn_u8)f);
+            if (w.ride_kind == 1u) {
+                grabbed = 1;
+                if (p.anim_frame != SN_FRAME_HANG0 && p.anim_frame != SN_FRAME_HANG1) {
+                    all_hang_pose = 0;
+                }
+            }
+        }
+        CHECK(grabbed && all_hang_pose,
+              "SBZ1 first hook puts Sonic in hanging pose (SN_FRAME_HANG0/1, not running)");
+    }
+
+    /* 2. Second hook: SBZ1 idx=1 pos=(768, 480) d0=0 -> faster entry travels further left */
+    {
+        sn_s16 min_x_slow = 9999;
+        sn_s16 min_x_fast = 9999;
+
+        sn_player_init(&p, &tctx, 768, 512);
+        p.qSpeedGround = 0x0100;
+        sn_entities_init(&w, act);
+        for (f = 0; f < 260; ++f) {
+            sn_player_step(&p, &tctx, 0u, 0u, NULL, NULL, 0u);
+            sn_entities_begin_frame(&w);
+            sn_entities_step(&w, &p, &tctx, (sn_u8)f);
+            if (w.ride_kind == 6u) {
+                sn_s16 cx = (sn_s16)(p.qWorldX >> 8);
+                if (cx < min_x_slow) min_x_slow = cx;
+            }
+        }
+
+        sn_player_init(&p, &tctx, 768, 512);
+        p.qSpeedGround = 0x0500;
+        sn_entities_init(&w, act);
+        for (f = 0; f < 300; ++f) {
+            sn_player_step(&p, &tctx, 0u, 0u, NULL, NULL, 0u);
+            sn_entities_begin_frame(&w);
+            sn_entities_step(&w, &p, &tctx, (sn_u8)f);
+            if (w.ride_kind == 6u) {
+                sn_s16 cx = (sn_s16)(p.qWorldX >> 8);
+                if (cx < min_x_fast) min_x_fast = cx;
+            }
+        }
+        CHECK(min_x_fast < min_x_slow - 20,
+              "SBZ1 second hook travels further left with higher entry speed");
+    }
+}
+
+static void test_sonic_idle_wait_timer(void) {
+    const SnActDesc *act = sn_act_get(SN_ACT_NGHZ_1);
+    SnTerrainCtx tctx;
+    SnPlayerState p;
+    int f;
+
+    memset(&p, 0, sizeof(p));
+    tctx.map = act->coll_map;
+    sn_div12_caches_clear(&tctx);
+    sn_player_init(&p, &tctx, act->spawn_x, act->spawn_y);
+
+    /* Must stay in normal SN_FRAME_IDLE past the old 140f/176f thresholds up to 350f */
+    for (f = 0; f < 350; ++f) {
+        sn_player_step(&p, &tctx, 0u, 0u, NULL, NULL, 0u);
+    }
+    CHECK(p.anim_frame == SN_FRAME_IDLE,
+          "Sonic stays in normal idle stance at 350 frames (SA1 wait is 360f)");
+
+    /* Enter SN_FRAME_IDLE_EXCL at 360 frames (6.0s) */
+    for (f = 0; f < 15; ++f) {
+        sn_player_step(&p, &tctx, 0u, 0u, NULL, NULL, 0u);
+    }
+    CHECK(p.anim_frame == SN_FRAME_IDLE_EXCL,
+          "Sonic enters impatient '!' waiting stance at 360+ frames");
+
+    /* Enter foot-tap animation at 396+ frames */
+    for (f = 0; f < 40; ++f) {
+        sn_player_step(&p, &tctx, 0u, 0u, NULL, NULL, 0u);
+    }
+    CHECK(p.anim_frame == SN_FRAME_IDLE_TAP0 || p.anim_frame == SN_FRAME_IDLE_TAP1,
+          "Sonic enters impatient foot-tap stance at 396+ frames");
+
+    /* Input resets idle_timer back to 0 */
+    sn_player_step(&p, &tctx, SN_IN_DOWN, SN_IN_DOWN, NULL, NULL, 0u);
+    CHECK(p.idle_timer == 0u, "Button input resets idle_timer to 0");
+}
+
 int main(void) {
     test_view_cam_smoothness();
     test_score_arithmetic();
@@ -633,6 +904,10 @@ int main(void) {
     test_cpz_rod_and_tri_bumper();
     test_imz_bubbles_and_diag_spring();
     test_steep_slope_facing_anim();
+    test_imz2_rising_ice_platform_ground_and_jump();
+    test_cpz_pinball_flipper_launch();
+    test_sbz1_hooks_hang_pose_and_momentum();
+    test_sonic_idle_wait_timer();
 
     if (g_fails > 0) {
         fprintf(stderr, "test_systemic_anomalies: %d failure(s)\n", g_fails);

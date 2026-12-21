@@ -76,8 +76,13 @@ static void b3_step_pipes(const SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w,
     sn_s16 cx = act->boss_cam_x;
     sn_s16 fy = act->boss_floor_y;
     sn_u8  i;
+    sn_u8  stood_on_pipe = 0u;
 
     if (b->pipe_ext == 0u) {
+        if (p->on_platform == 2u && !p->ia_override) {
+            p->on_platform = 0u;
+            p->in_air = 1u;
+        }
         return;
     }
 
@@ -140,11 +145,17 @@ static void b3_step_pipes(const SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w,
                     p->rolling = 0u;
                     p->hurt_air = 0u;
                 }
-                p->on_platform = 1u;
+                p->on_platform = 2u;
                 p->rotation = 0u;
                 p->ground_mode = 0u;
+                stood_on_pipe = 1u;
             }
         }
+    }
+
+    if (p->on_platform == 2u && !stood_on_pipe && !p->ia_override) {
+        p->on_platform = 0u;
+        p->in_air = 1u;
     }
 }
 
@@ -236,7 +247,8 @@ static void b3_step_decoy_volley(SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w
     py = (sn_s16)(p->qWorldY >> 8);
     dx = (sn_s16)(px - bx);
     dy = (sn_s16)(py - by);
-    if (dx >= -13 && dx <= 13 && dy >= -13 && dy <= 13 && p->invinc_timer == 0u) {
+    if (dx >= -13 && dx <= 13 && dy >= -13 && dy <= 13 &&
+        b->invuln < 32u && p->invuln_timer == 0u && p->invinc_timer == 0u) {
         sn_entities_hurt_player(w, p, bx);
         b->egg_face = 1u;
         b->face_timer = 40u;
@@ -308,15 +320,26 @@ void sn_boss_z3_step(SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
         return;
     }
 
-    /* Lock canonical GBA 240x160 boss box; let SnViewCam pan smoothly inside map width so Sonic never runs off-screen */
+    /* Lock canonical boss box and clamp Sonic strictly inside left/right pipe spawners (cx+4 / cx+156) */
     if (!p->cam_lock_active && px >= (sn_s16)(act->boss_cam_x + 12)) {
         p->cam_lock_active = 1u;
         p->cam_lock_x = act->boss_cam_x;
         p->cam_lock_y = act->boss_cam_y;
     }
     if (p->cam_lock_active) {
-        sn_s16 max_x = act->coll_map ? (sn_s16)act->coll_map->px_width : (sn_s16)(act->boss_cam_x + SN_VIRT_W);
-        sn_camera_set_boss_view(SN_BV_CLAMP_MAX_X, max_x, 0);
+        sn_s32 min_px = SN_Q((sn_s32)act->boss_cam_x + 12);
+        sn_s32 max_px = SN_Q((sn_s32)act->boss_cam_x + SN_VIEW_W - 12);
+        if (p->qWorldX < min_px) {
+            p->qWorldX = min_px;
+            if (p->qSpeedAirX < 0) p->qSpeedAirX = 0;
+            if (p->qSpeedGround < 0) p->qSpeedGround = 0;
+        } else if (p->qWorldX > max_px) {
+            p->qWorldX = max_px;
+            if (p->qSpeedAirX > 0) p->qSpeedAirX = 0;
+            if (p->qSpeedGround > 0) p->qSpeedGround = 0;
+        }
+        px = (sn_s16)(p->qWorldX >> 8);
+        sn_camera_set_boss_view(SN_BV_LOCK_X, 0, 0);
     }
 
     if (b->invuln > 0u) b->invuln--;
@@ -511,5 +534,8 @@ void sn_boss_z3_step(SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
 
     if (b->state <= SN_B3_EXPLODE && b->pipe_ext > 0u) {
         b3_step_pipes(b, p, w, act);
+    } else if (p->on_platform == 2u && !p->ia_override) {
+        p->on_platform = 0u;
+        p->in_air = 1u;
     }
 }

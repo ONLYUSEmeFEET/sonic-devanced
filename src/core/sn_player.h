@@ -101,7 +101,7 @@ typedef struct SnPlayerState {
     sn_u8  in_air;          /* 1 if airborne */
     sn_u8  jumping;         /* 1 ONLY on manual jump takeoff (guards variable jump-cut) */
     sn_u8  spring_state;    /* 0=none, 1=spring up, 2=spring twirl 4f, 3=spring/ramp flip 4f */
-    sn_u8  on_platform;     /* 1 while standing on a dynamic floating platform */
+    sn_u8  on_platform;     /* 0=none, 1=entity platform (sn_entities), 2=boss platform (sn_boss_z3/z4) */
     sn_u8  pushing;         /* 1 while pressing against a solid wall */
     sn_u8  balancing;       /* 0=none, 1=forward edge balance, 2=backward edge balance */
     sn_u8  halfpipe_mode;   /* 1 while inside Act 1 halfpipe */
@@ -111,7 +111,7 @@ typedef struct SnPlayerState {
     sn_u8  hidden;          /* 1 while behind FG pipe via IA 70 TOGGLE_VISIBILITY */
     sn_u8  last_pad_held;   /* pad_held snapshot for interactable controls */
     sn_u8  last_pad_pressed;/* pad_pressed snapshot for interactable controls */
-    sn_u8  idle_timer;      /* stationary frames for idle impatience anim */
+    sn_u16 idle_timer;      /* stationary frames for idle impatience anim (SA1 TIME(0, 6) = 360f) */
     sn_u8  rolling;         /* 1 if curled/jumping/rolling */
     sn_u8  spindashing;     /* 1 if charging spindash */
     sn_u8  facing_left;     /* 0 = facing right, 1 = facing left */

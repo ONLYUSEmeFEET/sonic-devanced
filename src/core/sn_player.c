@@ -538,6 +538,14 @@ static void update_animation(SnPlayerState *p) {
     sn_s16 spd = p->in_air ? p->qSpeedAirX : p->qSpeedGround;
     sn_u16 abs_spd = (sn_u16)((spd < 0) ? -spd : spd);
 
+    /* SA1 player.c:5875: reset idle wait timer on any movement, input, or non-idle state */
+    if (p->in_air || p->rolling || p->spindashing || p->hanging || p->grinding ||
+        p->crouching || p->looking_up || p->skidding || p->pushing || p->balancing != 0u ||
+        p->hurt_air || p->attack_kind != SN_ATK_NONE || abs_spd >= 0x0028u ||
+        (p->last_pad_held & (SN_IN_UP | SN_IN_DOWN | SN_IN_LEFT | SN_IN_RIGHT | SN_IN_A | SN_IN_B)) != 0u) {
+        p->idle_timer = 0u;
+    }
+
     if (p->dead_timer > 0u) {
         p->anim_frame = SN_FRAME_DEATH;
         return;
@@ -550,6 +558,11 @@ static void update_animation(SnPlayerState *p) {
     if (p->act_cleared) {
         p->anim_accum = (sn_u16)(p->anim_accum + 0x0024u);
         p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_FRAME_VICTORY1 : SN_FRAME_VICTORY0;
+        return;
+    }
+    if (p->hanging) {
+        p->anim_accum = (sn_u16)(p->anim_accum + 0x0024u);
+        p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_FRAME_HANG1 : SN_FRAME_HANG0;
         return;
     }
 
@@ -571,12 +584,6 @@ static void update_animation(SnPlayerState *p) {
     if (p->spindashing) {
         p->anim_accum = (sn_u16)(p->anim_accum + 0x0080u);
         p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_FRAME_SPINDASH1 : SN_FRAME_SPINDASH;
-        return;
-    }
-
-    if (p->hanging) {
-        p->anim_accum = (sn_u16)(p->anim_accum + 0x0024u);
-        p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_FRAME_HANG1 : SN_FRAME_HANG0;
         return;
     }
 
@@ -649,13 +656,14 @@ static void update_animation(SnPlayerState *p) {
     }
 
     if (abs_spd < 0x0028u) {
-        if (p->idle_timer < 240u) {
+        /* SA1 player.c:5876-5887: wait TIME(0, 6) = 360 frames (6.0s) before impatient idle */
+        if (p->idle_timer < 420u) {
             p->idle_timer++;
         }
-        if (p->idle_timer >= 176u) {
+        if (p->idle_timer >= 396u) {
             p->anim_accum = (sn_u16)(p->anim_accum + 0x001Cu);
             p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_FRAME_IDLE_TAP1 : SN_FRAME_IDLE_TAP0;
-        } else if (p->idle_timer >= 140u) {
+        } else if (p->idle_timer >= 360u) {
             p->anim_frame = SN_FRAME_IDLE_EXCL;
         } else {
             p->anim_accum = 0u;
@@ -1494,7 +1502,11 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
             }
         }
         /* Bidirectional 4-quadrant surface adhesion for 360-degree loops (SA1 sub_8022D6C) */
-        if (p->ground_mode == 0u) {
+        if (p->on_platform) {
+            /* SA1 sub_8022D6C (player.c:2745): skip terrain floor probe while MOVESTATE_STOOD_ON_OBJ */
+            p->rotation = 0u;
+            p->ground_mode = 0u;
+        } else if (p->ground_mode == 0u) {
             sn_s32 abs_vx = (p->qSpeedAirX < 0) ? -(sn_s32)p->qSpeedAirX : (sn_s32)p->qSpeedAirX;
             sn_s32 max_snap = (abs_vx >> 8) + 3;
             if (max_snap > 11) max_snap = 11;
@@ -1507,11 +1519,6 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
                     p->rotation = rot[0];
                     p->ground_mode = rot_to_mode(rot[0]);
                 }
-                p->on_platform = 0u;
-            } else if (p->on_platform) {
-                /* Dynamic floating platform support is validated in sn_entities_step */
-                p->rotation = 0u;
-                p->ground_mode = 0u;
             } else {
                 p->in_air = 1u;
                 sn_player_clear_grinding(p);

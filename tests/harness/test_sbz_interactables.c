@@ -134,7 +134,7 @@ static void test_hook_rails(void) {
     sn_entities_init(&w, act);
     grabbed = 0;
     released = 0;
-    for (f = 0; f < 220; ++f) {
+    for (f = 0; f < 260; ++f) {
         step_both(&p, &w, &tctx, 0u, 0u, (sn_u8)f);
         if (w.ride_kind == 6u) {
             sn_s16 cx = (sn_s16)(p.qWorldX >> 8);
