@@ -21,12 +21,20 @@
  *   454..463: F H I K Q V W X Y Z (UI_EXT_FONT_BASE)
  */
 
+extern void ngpc_copy_words(volatile void *dst, const void *src, sn_u16 word_count);
+
 #define UI_TILE_FILL      (NGHZ1_HUD_VRAM_BASE + 31u)
 #define UI_DIG_FONT_BASE  442u /* 12 tiles: '0'..'9', ':', '/' with solid navy bg */
 #define UI_EXT_FONT_BASE  454u /* 10 tiles: F H I K Q V W X Y Z with solid navy bg */
 
 static sn_u8  s_ext_font_loaded;
 static sn_u16 s_ext_font_gen;
+static sn_u8  s_drawn_menu_key;
+
+static const sn_u16 s_zero_row[32] = {
+    0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u,
+    0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u
+};
 
 static const sn_u8 s_dig_glyphs[12][8] = {
     { 0x3C, 0x66, 0x6E, 0x76, 0x66, 0x66, 0x3C, 0x00 }, /* 0 */
@@ -136,19 +144,24 @@ static sn_u16 char_to_tile(char c) {
 }
 
 static void draw_box(sn_u8 x0, sn_u8 y0, sn_u8 w, sn_u8 h, sn_u8 pal) {
-    sn_u8 x;
+    sn_u16 entry = SCR_ENTRY(UI_TILE_FILL, pal, 0u, 0u);
     sn_u8 y;
-    for (y = y0; y < (sn_u8)(y0 + h); ++y) {
-        for (x = x0; x < (sn_u8)(x0 + w); ++x) {
-            HW_SCR2_MAP[((sn_u16)y << 5) | (sn_u16)x] = SCR_ENTRY(UI_TILE_FILL, pal, 0u, 0u);
+    sn_u8 y_end = (sn_u8)(y0 + h);
+    for (y = y0; y < y_end; ++y) {
+        volatile u16 *dst = HW_SCR2_MAP + (((sn_u16)y << 5) | (sn_u16)x0);
+        sn_u8 cnt = w;
+        while (cnt > 0u) {
+            *dst++ = entry;
+            cnt--;
         }
     }
 }
 
 static void draw_text_pal(sn_u8 x, sn_u8 y, const char *s, sn_u8 pal) {
+    volatile u16 *dst = HW_SCR2_MAP + (((sn_u16)y << 5) | (sn_u16)x);
     while (*s && x < 20u) {
         sn_u16 tid = char_to_tile(*s);
-        HW_SCR2_MAP[((sn_u16)y << 5) | (sn_u16)x] = SCR_ENTRY(tid, pal, 0u, 0u);
+        *dst++ = SCR_ENTRY(tid, pal, 0u, 0u);
         x++;
         s++;
     }
@@ -204,23 +217,25 @@ static sn_u8 count_emeralds(sn_u8 mask) {
 void ui_overlay_init(void) {
     s_ext_font_loaded = 0u;
     s_ext_font_gen = 0u;
+    s_drawn_menu_key = 0xFFu;
 }
 
 void ui_overlay_clear(void) {
-    sn_u16 i;
-    for (i = 0u; i < 640u; ++i) {
-        HW_SCR2_MAP[i] = 0u;
+    sn_u8 y;
+    for (y = 0u; y < 20u; ++y) {
+        ngpc_copy_words(HW_SCR2_MAP + ((sn_u16)y << 5), s_zero_row, 32u);
     }
     HW_SCR2_OFS_X = 0u;
     HW_SCR2_OFS_Y = 0u;
     HW_SCR_PRIO = 0x00u;
     s_ext_font_loaded = 0u;
+    s_drawn_menu_key = 0xFFu;
 }
 
 static void clear_scr2_keep_font(void) {
-    sn_u16 i;
-    for (i = 0u; i < 640u; ++i) {
-        HW_SCR2_MAP[i] = 0u;
+    sn_u8 y;
+    for (y = 0u; y < 20u; ++y) {
+        ngpc_copy_words(HW_SCR2_MAP + ((sn_u16)y << 5), s_zero_row, 20u);
     }
     HW_SCR2_OFS_X = 0u;
     HW_SCR2_OFS_Y = 0u;
@@ -229,7 +244,17 @@ static void clear_scr2_keep_font(void) {
 #if SN_DEBUG_BUILD
 void ui_overlay_draw_splash(sn_u8 blink_on) {
     load_ext_font();
-    clear_scr2_keep_font();
+    if (s_drawn_menu_key != 0xFEu) {
+        clear_scr2_keep_font();
+        s_drawn_menu_key = 0xFEu;
+    } else {
+        sn_u8 y;
+        for (y = 15u; y < 18u; ++y) {
+            ngpc_copy_words(HW_SCR2_MAP + (((sn_u16)y << 5) | 3u), s_zero_row, 14u);
+        }
+        HW_SCR2_OFS_X = 0u;
+        HW_SCR2_OFS_Y = 0u;
+    }
     HW_SCR_PRIO = 0x80u; /* SCR2 prompt in front of SCR1 SA1 title art */
     if (blink_on) {
         draw_box(3u, 15u, 14u, 3u, 0u);
@@ -240,25 +265,37 @@ void ui_overlay_draw_splash(sn_u8 blink_on) {
 
 void ui_overlay_draw_menu(const SnMenuFlow *menu, sn_u8 emeralds_mask, sn_u8 blink_on) {
     sn_u8 ec = count_emeralds(emeralds_mask);
+    sn_u8 menu_key = (sn_u8)((menu->screen << 1) | ((menu->continue_act > 0u) ? 1u : 0u));
+    sn_u8 full_redraw = (sn_u8)(s_drawn_menu_key != menu_key);
 
     load_ext_font();
-    clear_scr2_keep_font();
+    if (full_redraw) {
+        clear_scr2_keep_font();
+    } else {
+        HW_SCR2_OFS_X = 0u;
+        HW_SCR2_OFS_Y = 0u;
+    }
     HW_SCR_PRIO = 0x80u;
 
     if (menu->screen == (sn_u8)SN_MENU_TITLE) {
-        draw_box(1u, 1u, 18u, 3u, 1u);
-        draw_text_pal(3u, 2u, "SONIC DEVANCED", 1u);
-
-        draw_box(1u, 11u, 18u, 6u, 0u);
+        if (full_redraw) {
+            draw_box(1u, 1u, 18u, 3u, 1u);
+            draw_text_pal(3u, 2u, "SONIC DEVANCED", 1u);
+            draw_box(1u, 11u, 18u, 6u, 0u);
+            draw_text_pal(4u, 15u, "EMERALDS:", 2u);
+            draw_text_pal(15u, 15u, "/7", 2u);
+        }
         if (blink_on) {
             draw_text_pal(4u, 12u, "PRESS START", 1u);
+        } else {
+            draw_box(4u, 12u, 11u, 1u, 0u);
         }
-        draw_text_pal(4u, 15u, "EMERALDS:", 2u);
         draw_u16(14u, 15u, (sn_u16)ec, 2u);
-        draw_text_pal(15u, 15u, "/7", 2u);
     } else if (menu->screen == (sn_u8)SN_MENU_MAIN) {
-        draw_box(1u, 1u, 18u, 3u, 1u);
-        draw_text_pal(5u, 2u, "MAIN MENU", 1u);
+        if (full_redraw) {
+            draw_box(1u, 1u, 18u, 3u, 1u);
+            draw_text_pal(5u, 2u, "MAIN MENU", 1u);
+        }
 
         if (menu->continue_act > 0u) {
             const char *clab;
@@ -309,8 +346,10 @@ void ui_overlay_draw_menu(const SnMenuFlow *menu, sn_u8 emeralds_mask, sn_u8 bli
         }
     } else if (menu->screen == (sn_u8)SN_MENU_CHAR_SELECT) {
         /* DV-005: Sonic selectable; Tails, Knuckles, and Amy shown locked */
-        draw_box(1u, 1u, 18u, 3u, 1u);
-        draw_text_pal(2u, 2u, "PLAYER SELECT", 1u);
+        if (full_redraw) {
+            draw_box(1u, 1u, 18u, 3u, 1u);
+            draw_text_pal(2u, 2u, "PLAYER SELECT", 1u);
+        }
 
         draw_box(1u, 9u, 18u, 9u, 0u);
         draw_text_pal(2u, 10u, (menu->char_cursor == (sn_u8)SN_CHAR_SONIC) ? "> SONIC" : "  SONIC", 1u);
@@ -323,8 +362,10 @@ void ui_overlay_draw_menu(const SnMenuFlow *menu, sn_u8 emeralds_mask, sn_u8 bli
             draw_text_pal(2u, 15u, "B:PLAY  A:BACK", 2u);
         }
     } else if (menu->screen == (sn_u8)SN_MENU_OPTIONS) {
-        draw_box(1u, 1u, 18u, 3u, 1u);
-        draw_text_pal(6u, 2u, "OPTIONS", 1u);
+        if (full_redraw) {
+            draw_box(1u, 1u, 18u, 3u, 1u);
+            draw_text_pal(6u, 2u, "OPTIONS", 1u);
+        }
 
         draw_box(1u, 10u, 18u, 7u, 0u);
         if (menu->control_swap) {
@@ -341,8 +382,12 @@ void ui_overlay_draw_menu(const SnMenuFlow *menu, sn_u8 emeralds_mask, sn_u8 bli
 #if SN_DEBUG_BUILD
     } else if (menu->screen == (sn_u8)SN_MENU_DEBUG_SELECT) {
         sn_u8 zone_id = menu->debug_zone;
-        draw_box(1u, 1u, 18u, 4u, 1u);
-        draw_text_pal(3u, 2u, "DEBUG SELECT", 1u);
+        if (full_redraw) {
+            draw_box(1u, 1u, 18u, 4u, 1u);
+            draw_text_pal(3u, 2u, "DEBUG SELECT", 1u);
+        } else {
+            draw_box(1u, 3u, 18u, 1u, 1u);
+        }
         if (zone_id == 0u) {
             draw_text_pal(3u, 3u, "Z1 GREEN HILL", 0u);
         } else if (zone_id == 1u) {
@@ -383,12 +428,19 @@ void ui_overlay_draw_menu(const SnMenuFlow *menu, sn_u8 emeralds_mask, sn_u8 bli
         draw_text(2u, 15u, (menu->debug_cursor == SN_DBG_ITEM_BACK) ? "> BACK" : "  BACK");
 #endif
     }
+    s_drawn_menu_key = menu_key;
 }
 
 void ui_overlay_draw_pause(sn_u8 cursor, sn_u8 control_swap, sn_u8 bgm_enabled,
                            sn_u8 perf_hud, sn_u8 act_index, sn_u32 score) {
     load_ext_font();
-    clear_scr2_keep_font();
+    if (s_drawn_menu_key != 0xFDu) {
+        clear_scr2_keep_font();
+        s_drawn_menu_key = 0xFDu;
+    } else {
+        HW_SCR2_OFS_X = 0u;
+        HW_SCR2_OFS_Y = 0u;
+    }
     HW_SCR_PRIO = 0x80u;
 #if SN_DEBUG_BUILD
     draw_box(2u, 3u, 16u, 13u, 0u);
@@ -461,6 +513,7 @@ void ui_overlay_draw_act_clear(sn_u8 act_index, sn_u16 ring_count, sn_u16 timer_
 
     load_ext_font();
     clear_scr2_keep_font();
+    s_drawn_menu_key = 0xFCu;
     HW_SCR_PRIO = 0x80u;
 
     draw_box(1u, 2u, 18u, 15u, 0u);
@@ -527,6 +580,7 @@ void ui_overlay_draw_act_clear(sn_u8 act_index, sn_u16 ring_count, sn_u16 timer_
 void ui_overlay_draw_game_over(sn_u8 is_time_over, sn_u32 score) {
     load_ext_font();
     clear_scr2_keep_font();
+    s_drawn_menu_key = 0xFBu;
     HW_SCR_PRIO = 0x80u;
 
     draw_box(2u, 4u, 16u, 11u, 0u);

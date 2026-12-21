@@ -106,11 +106,15 @@ typedef struct {
 
 static RingEmitRec g_ring_emits[64];
 static int g_ring_emit_count = 0;
+static int g_scr2_copy_calls = 0;
 
 void ngpc_copy_words(volatile void *dst, const void *src, sn_u16 word_count) {
     volatile u16 *d = (volatile u16 *)dst;
     const u16 *s = (const u16 *)src;
     sn_u16 i;
+    if (d >= g_mock_scr2_map && d < (g_mock_scr2_map + 1024)) {
+        g_scr2_copy_calls++;
+    }
     for (i = 0u; i < word_count; ++i) {
         d[i] = s[i];
     }
@@ -321,9 +325,127 @@ static void test_bug2_ring_collection_disappearance(void) {
     }
 }
 
+static int verify_scr2_text_at(sn_u8 x, sn_u8 y, const char *s, sn_u8 pal) {
+    sn_u8 col = x;
+    while (*s && col < 20u) {
+        sn_u16 exp = SCR_ENTRY(char_to_tile(*s), pal, 0u, 0u);
+        sn_u16 got = g_mock_scr2_map[((sn_u16)y << 5) | (sn_u16)col];
+        if (got != exp) return 0;
+        col++;
+        s++;
+    }
+    return 1;
+}
+
+static void test_bug3_menu_banner_no_flicker(void) {
+    SnMenuFlow menu;
+    sn_u16 banner_snap[3 * 20];
+    sn_u16 init_vram_gen;
+    sn_u8 r, c;
+    sn_u16 tick;
+
+    memset((void *)g_mock_tile_data, 0, sizeof(g_mock_tile_data));
+    memset((void *)g_mock_scr2_map, 0, sizeof(g_mock_scr2_map));
+    sn_menu_flow_init(&menu, 0u, 1u);
+
+    /* Mirror enter_menu(SN_MENU_TITLE) sequence */
+    spr_render_init();
+    ui_overlay_init();
+    ui_overlay_clear();
+    g_scr2_copy_calls = 0;
+    ui_overlay_draw_menu(&menu, 0x05u, 1u);
+
+    CHECK(g_scr2_copy_calls == 20,
+          "Menu banner: initial Title draw clears 20 SCR2 rows via fast word-copy");
+    CHECK(verify_ui_font_tiles_intact(),
+          "Menu banner: V/W/X/Y/Z and digit font tiles 442..463 intact on Title");
+    CHECK(verify_scr2_text_at(3u, 2u, "SONIC DEVANCED", 1u),
+          "Menu banner: row 2 displays SONIC DEVANCED with palette 1");
+    CHECK(verify_scr2_text_at(4u, 12u, "PRESS START", 1u),
+          "Menu banner: initial blink_on=1 displays PRESS START");
+
+    /* Snapshot rows 1..3 banner tiles and plant a sentinel at (1, 1) */
+    for (r = 0u; r < 3u; ++r) {
+        for (c = 0u; c < 20u; ++c) {
+            banner_snap[r * 20u + c] = g_mock_scr2_map[(((sn_u16)(r + 1u)) << 5) | c];
+        }
+    }
+    init_vram_gen = spr_render_vram_gen();
+    g_mock_scr2_map[(1u << 5) | 1u] = 0xBEEFu;
+
+    /* Run 128 Title frames including 4 PRESS START blink toggles and title Sonic anim */
+    g_scr2_copy_calls = 0;
+    for (tick = 1u; tick <= 128u; ++tick) {
+        sn_u8 blink_on = (sn_u8)((tick & 32u) ? 0u : 1u);
+        sn_u8 frame = (sn_u8)((tick & 64u) ? (SN_FRAME_RUN0 + ((tick >> 2) & 3u)) : SN_FRAME_IDLE);
+        if ((tick & 31u) == 0u) {
+            ui_overlay_draw_menu(&menu, 0x05u, blink_on);
+            CHECK(g_scr2_copy_calls == 0,
+                  "Menu banner: Title blink toggle never calls clear_scr2_keep_font()");
+            CHECK(g_mock_scr2_map[(1u << 5) | 1u] == 0xBEEFu,
+                  "Menu banner: Title blink toggle never clears or rewrites banner rows 1..3");
+            CHECK(verify_scr2_text_at(3u, 2u, "SONIC DEVANCED", 1u),
+                  "Menu banner: SONIC DEVANCED stays intact across blink toggles");
+            if (blink_on) {
+                CHECK(verify_scr2_text_at(4u, 12u, "PRESS START", 1u),
+                      "Menu banner: PRESS START visible on blink_on=1");
+            } else {
+                CHECK(g_mock_scr2_map[(12u << 5) | 4u] == SCR_ENTRY(UI_TILE_FILL, 0u, 0u, 0u),
+                      "Menu banner: PRESS START erased to box fill on blink_on=0");
+            }
+        }
+        spr_render_title_sonic(80, 50, frame, (sn_u8)tick);
+    }
+
+    CHECK(spr_render_vram_gen() == init_vram_gen,
+          "Menu banner: title Sonic sprite animation does not bump vram_gen or trigger font reload");
+    CHECK(verify_ui_font_tiles_intact(),
+          "Menu banner: V/W/X/Y/Z font tiles remain intact after 128 Title frames");
+
+    /* Restore sentinel cell and verify rows 1..3 match initial snapshot identically */
+    g_mock_scr2_map[(1u << 5) | 1u] = banner_snap[1];
+    for (r = 0u; r < 3u; ++r) {
+        for (c = 0u; c < 20u; ++c) {
+            CHECK(g_mock_scr2_map[(((sn_u16)(r + 1u)) << 5) | c] == banner_snap[r * 20u + c],
+                  "Menu banner: rows 1..3 byte-identical after 128 Title frames");
+        }
+    }
+
+    /* Screen transition Title -> Main Menu MUST trigger full redraw and clear old banner */
+    sn_menu_flow_enter_screen(&menu, SN_MENU_MAIN);
+    g_scr2_copy_calls = 0;
+    ui_overlay_draw_menu(&menu, 0x05u, 1u);
+    CHECK(g_scr2_copy_calls == 20,
+          "Menu banner: Title -> Main Menu transition runs full SCR2 clear");
+    CHECK(verify_scr2_text_at(5u, 2u, "MAIN MENU", 1u),
+          "Menu banner: Main Menu header drawn after transition");
+
+    /* Cursor movement on Main Menu MUST NOT clear SCR2 or rewrite banner rows 1..3 */
+    g_mock_scr2_map[(1u << 5) | 1u] = 0xCAFEu;
+    g_scr2_copy_calls = 0;
+    menu.main_cursor = 1u;
+    ui_overlay_draw_menu(&menu, 0x05u, 1u);
+    CHECK(g_scr2_copy_calls == 0,
+          "Menu banner: Main Menu cursor move never clears SCR2");
+    CHECK(g_mock_scr2_map[(1u << 5) | 1u] == 0xCAFEu,
+          "Menu banner: Main Menu cursor move leaves top banner untouched");
+    CHECK(verify_ui_font_tiles_intact(),
+          "Menu banner: V/W/X/Y/Z font tiles stay intact across Main Menu updates");
+
+    /* Transition back to Title restores SONIC DEVANCED cleanly */
+    sn_menu_flow_enter_screen(&menu, SN_MENU_TITLE);
+    g_scr2_copy_calls = 0;
+    ui_overlay_draw_menu(&menu, 0x05u, 1u);
+    CHECK(g_scr2_copy_calls == 20,
+          "Menu banner: Main Menu -> Title transition runs full SCR2 clear");
+    CHECK(verify_scr2_text_at(3u, 2u, "SONIC DEVANCED", 1u),
+          "Menu banner: SONIC DEVANCED restored cleanly on return to Title");
+}
+
 int main(void) {
     test_bug1_boot_menu_vram_font_integrity();
     test_bug2_ring_collection_disappearance();
+    test_bug3_menu_banner_no_flicker();
     if (g_fail > 0) {
         fprintf(stderr, "test_ngpc_render_vram: %d failure(s)\n", g_fail);
         return 1;

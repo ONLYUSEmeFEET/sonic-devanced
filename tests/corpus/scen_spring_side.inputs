@@ -1,0 +1,9 @@
+# act=0
+# frames=240
+# warp_x=2650
+# warp_y=354
+# Scenario: NGHZ Act 1 red upward spring side push (IA 8 at x=2704, y=368), idle release, walk away, then jump-bounce
+0-69:RIGHT
+110-134:LEFT
+135-174:RIGHT
+155-169:A

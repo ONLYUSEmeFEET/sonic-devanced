@@ -185,16 +185,20 @@ static void enter_menu(SnMenuScreen screen)
 #endif
     play_bgm_checked(SN_BGM_TITLE);
     wait_vblank();
+    HW_WIN_W = 0u;
+    HW_WIN_H = 0u;
     HW_WIN_Y = 0u;
-    HW_WIN_W = SCREEN_W;
-    HW_WIN_H = SCREEN_H;
     HW_SPR_OFS_Y = 0u;
     HW_PAL_BG[0] = bg_col;
     k2ge_stream_clear_scr1();
     spr_render_hide_all();
+    ui_overlay_clear();
     ui_overlay_draw_menu(&g_menu, g_player.emeralds_mask, 1u);
     spr_render_title_sonic(80, 50, SN_FRAME_IDLE, 0u);
     sn_sfx_update();
+    wait_vblank();
+    HW_WIN_W = SCREEN_W;
+    HW_WIN_H = SCREEN_H;
 }
 
 static void step_active_boss(void)

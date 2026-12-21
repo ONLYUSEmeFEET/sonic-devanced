@@ -1299,6 +1299,10 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
         }
 
         if (!p->in_air && !p->spindashing && !just_sd_rel) {
+            /* SA1 player.c:4601: clear MOVESTATE_20 (pushing) when stationary on flat ground */
+            if ((((sn_u8)(p->rotation + 0x20u)) & 0xC0u) == 0u && p->qSpeedGround == 0) {
+                p->pushing = 0u;
+            }
             if (p->rotation == 0u) {
                 p->qSpeedAirX = p->qSpeedGround;
                 p->qSpeedAirY = 0;

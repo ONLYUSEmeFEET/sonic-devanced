@@ -1324,15 +1324,27 @@ static sn_u8 coll_player_platform(SnPlayerState *p, sn_s16 wx, sn_s16 wy,
         }
     }
 
+    /* SA1 collision__sub_800CBBC.inc: skip horizontal side push on wall quadrants,
+     * push out to sl-ox_side (left) or sr+ox_side+1 (right), ignore retreat velocity,
+     * and set MOVESTATE_20 (pushing) ONLY when moving into the object while grounded. */
+    if ((((sn_u8)(p->rotation + 0x20u) & 0xC0u) >> 6) & 1u) {
+        return 0u;
+    }
     if (py + oy - 1 >= st && py - oy + 1 <= sb) {
         if (px < wx) {
             sn_s16 push_x = (sn_s16)(sl - ox_side);
             p->qWorldX = SN_Q(push_x);
-            if (p->qSpeedAirX > 0) p->qSpeedAirX = 0;
-            if (!p->in_air) {
-                if (p->qSpeedGround > 0) p->qSpeedGround = 0;
+            if (p->qSpeedAirX < 0) {
+                return 0u;
+            }
+            if (p->in_air) {
+                p->qSpeedAirX = 0;
+            } else if (p->qSpeedAirX > 0) {
                 p->pushing = 1u;
                 p->rolling = 0u;
+                p->facing_left = 0u;
+                p->qSpeedGround = 0;
+                p->qSpeedAirX = 0;
                 p->off_x = 6;
                 if (p->off_y != 14) {
                     sn_s8 cur_y = p->off_y ? p->off_y : 14;
@@ -1342,13 +1354,19 @@ static sn_u8 coll_player_platform(SnPlayerState *p, sn_s16 wx, sn_s16 wy,
             }
             return 4u;
         } else {
-            sn_s16 push_x = (sn_s16)(sr + ox_side);
+            sn_s16 push_x = (sn_s16)(sr + ox_side + 1);
             p->qWorldX = SN_Q(push_x);
-            if (p->qSpeedAirX < 0) p->qSpeedAirX = 0;
-            if (!p->in_air) {
-                if (p->qSpeedGround < 0) p->qSpeedGround = 0;
+            if (p->qSpeedAirX > 0) {
+                return 0u;
+            }
+            if (p->in_air) {
+                p->qSpeedAirX = 0;
+            } else if (p->qSpeedAirX < 0) {
                 p->pushing = 1u;
                 p->rolling = 0u;
+                p->facing_left = 1u;
+                p->qSpeedGround = 0;
+                p->qSpeedAirX = 0;
                 p->off_x = 6;
                 if (p->off_y != 14) {
                     sn_s8 cur_y = p->off_y ? p->off_y : 14;
@@ -4044,15 +4062,13 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                 if (coll_player_platform(p, ix, iy, -12, -17, 12, -1) & 1u) {
                     sn_s16 acc = spring_accel(act->ia_d0[idx], act->ia_d1[idx]);
                     p->qSpeedAirY = (sn_s16)(-acc);
-                    p->qSpeedGround = 0;
                     p->in_air = 1u;
                     p->jumping = 0u;
                     p->on_platform = 0u;
                     p->spring_state = ((act->ia_d0[idx] & 1) != 0) ? 2u : 1u;
                     p->rolling = 0u;
                     sn_player_clear_grinding(p);
-                    p->off_x = 6;
-                    p->off_y = 14;
+                    set_shift_offsets(p, 6, 14);
                     p->rotation = 0u;
                     p->ground_mode = 0u;
                     w->anim_ia_idx = idx;
