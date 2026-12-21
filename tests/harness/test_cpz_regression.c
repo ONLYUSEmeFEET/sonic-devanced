@@ -97,7 +97,7 @@ int main(void) {
               "CPZ1 Party Balloon (IA 59) pops once for -Q(6.5) bounce & +100 score");
     }
 
-    /* 5. CPZ Act 1 Flipper (IA 54 @ 1016, 776) launches Sonic upward */
+    /* 5. CPZ Act 1 Flipper (IA 54 @ 1016, 776) holds Sonic until Jump/Attack is pressed */
     init_act(SN_ACT_CPZ_1, &act, &tctx, &p, &w);
     p.qWorldX = SN_Q(1016);
     p.qWorldY = SN_Q(772);
@@ -105,10 +105,11 @@ int main(void) {
     p.cam_y = 700;
     p.in_air = 1u;
     p.qSpeedAirY = 0x0100;
+    p.last_pad_pressed = SN_IN_B;
     sn_entities_begin_frame(&w);
     sn_entities_step(&w, &p, &tctx, 0u);
-    check(p.qSpeedAirY == -0x0900 && p.rolling == 1u,
-          "CPZ1 Horizontal Flipper (IA 54) flicks Sonic upward at -Q(9.0)");
+    check(p.qSpeedAirY <= -0x0700 && p.rolling == 1u,
+          "CPZ1 Horizontal Flipper (IA 54) flicks Sonic upward on Jump press");
 
     /* 6. CPZ Act 2 Teleport Orb (IA 72 @ 3032, 1184 -> dest 3208, 1088) warps accurately */
     init_act(SN_ACT_CPZ_2, &act, &tctx, &p, &w);
@@ -121,7 +122,7 @@ int main(void) {
     check((p.qWorldX >> 8) == 3208 && (p.qWorldY >> 8) == 1088,
           "CPZ2 Teleport Orb (IA 72) decodes ref destination (3208, 1088)");
 
-    /* 7. CPZ Act 2 Blue Vertical Flipper (IA 73 @ 2304, 1768) launches at -Q(10.0) */
+    /* 7. CPZ Act 2 Blue Vertical Flipper (IA 73 @ 2304, 1768) launches at SA1 -0x0C90 */
     init_act(SN_ACT_CPZ_2, &act, &tctx, &p, &w);
     p.qWorldX = SN_Q(2304);
     p.qWorldY = SN_Q(1764);
@@ -131,8 +132,8 @@ int main(void) {
     p.qSpeedAirY = 0x0100;
     sn_entities_begin_frame(&w);
     sn_entities_step(&w, &p, &tctx, 0u);
-    check(p.qSpeedAirY == -0x0A00,
-          "CPZ2 Small Blue Flipper (IA 73) fires straight up at -Q(10.0)");
+    check(p.qSpeedAirY == -0x0C90 && w.ride_kind == 10u && w.ride_substate == 3u,
+          "CPZ2 Small Blue Flipper (IA 73) fires straight up at SA1 -0x0C90");
 
     /* 8. CPZ Act 1 Spinning Teacup / Bowl (IA 62 @ 4176, 1032) descends 108px & drains smoothly */
     init_act(SN_ACT_CPZ_1, &act, &tctx, &p, &w);

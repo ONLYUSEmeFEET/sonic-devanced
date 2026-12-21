@@ -32,25 +32,24 @@ static void b3_setup_path(const SnActDesc *act, sn_u8 path_id, sn_s16 scale,
      *   4: Top-Left -> Bottom-Left   5: Top-Right -> Bottom-Right
      *   6: Bottom-Left -> Top-Left   7: Bottom-Right -> Top-Right */
     sn_s16 cx = act->boss_cam_x;
-    sn_s16 cy = act->boss_cam_y;
     sn_s16 fy = act->boss_floor_y;
-    sn_s16 hspd = (sn_s16)((0x01E8 * (sn_s32)scale) / 10); /* retail 1.91 px/f */
-    sn_s16 vspd = (sn_s16)((0x0160 * (sn_s32)scale) / 10); /* retail 1.38 px/f */
+    sn_s16 hspd = (sn_s16)((0x01E9 * (sn_s32)scale) / 10); /* EU ROM 0x4ACE24: 0x01E9 (1.91 px/f) */
+    sn_s16 vspd = (sn_s16)((0x0160 * (sn_s32)scale) / 10); /* EU ROM 0x4ACE24: 0x0160 (1.38 px/f) */
     sn_s16 sx = (sn_s16)(cx + 48);
-    sn_s16 sy = (sn_s16)(fy - 36);
+    sn_s16 sy = (sn_s16)(fy - 32);
     sn_s16 vx = 0;
     sn_s16 vy = 0;
     sn_u8  fl = 1u;
 
     switch (path_id & 7u) {
-        case 0u: sx = (sn_s16)(cx - 16);  sy = (sn_s16)(fy - 84); vx = hspd;  fl = 0u; break;
-        case 1u: sx = (sn_s16)(cx - 16);  sy = (sn_s16)(fy - 36); vx = hspd;  fl = 0u; break;
-        case 2u: sx = (sn_s16)(cx + 176); sy = (sn_s16)(fy - 84); vx = (sn_s16)(-hspd); fl = 1u; break;
-        case 3u: sx = (sn_s16)(cx + 176); sy = (sn_s16)(fy - 36); vx = (sn_s16)(-hspd); fl = 1u; break;
-        case 4u: sx = (sn_s16)(cx + 48);  sy = (sn_s16)(cy - 18); vy = vspd;  fl = 0u; break;
-        case 5u: sx = (sn_s16)(cx + 112); sy = (sn_s16)(cy - 18); vy = vspd;  fl = 1u; break;
-        case 6u: sx = (sn_s16)(cx + 48);  sy = (sn_s16)(fy + 18); vy = (sn_s16)(-vspd); fl = 0u; break;
-        default: sx = (sn_s16)(cx + 112); sy = (sn_s16)(fy + 18); vy = (sn_s16)(-vspd); fl = 1u; break;
+        case 0u: sx = (sn_s16)(cx - 16);  sy = (sn_s16)(fy - 72);  vx = hspd;  fl = 0u; break;
+        case 1u: sx = (sn_s16)(cx - 16);  sy = (sn_s16)(fy - 32);  vx = hspd;  fl = 0u; break;
+        case 2u: sx = (sn_s16)(cx + 176); sy = (sn_s16)(fy - 72);  vx = (sn_s16)(-hspd); fl = 1u; break;
+        case 3u: sx = (sn_s16)(cx + 176); sy = (sn_s16)(fy - 32);  vx = (sn_s16)(-hspd); fl = 1u; break;
+        case 4u: sx = (sn_s16)(cx + 48);  sy = (sn_s16)(fy - 118); vy = vspd;  fl = 0u; break;
+        case 5u: sx = (sn_s16)(cx + 112); sy = (sn_s16)(fy - 118); vy = vspd;  fl = 1u; break;
+        case 6u: sx = (sn_s16)(cx + 48);  sy = (sn_s16)(fy + 18);  vy = (sn_s16)(-vspd); fl = 0u; break;
+        default: sx = (sn_s16)(cx + 112); sy = (sn_s16)(fy + 18);  vy = (sn_s16)(-vspd); fl = 1u; break;
     }
     *out_qx = SN_Q(sx);
     *out_qy = SN_Q(sy);
@@ -60,10 +59,11 @@ static void b3_setup_path(const SnActDesc *act, sn_u8 path_id, sn_s16 scale,
 }
 
 static sn_u8 b3_out_of_arena(const SnActDesc *act, sn_s16 x, sn_s16 y) {
-    if (x < (sn_s16)(act->boss_cam_x - 22) || x > (sn_s16)(act->boss_cam_x + SN_VIRT_W + 22)) {
+    /* Chamber spans 160 px (SN_VIEW_W); keep despawn symmetric 6 px past pipe spawns. */
+    if (x < (sn_s16)(act->boss_cam_x - 22) || x > (sn_s16)(act->boss_cam_x + SN_VIEW_W + 22)) {
         return 1u;
     }
-    if (y < (sn_s16)(act->boss_cam_y - 24) || y > (sn_s16)(act->boss_floor_y + 24)) {
+    if (y < (sn_s16)(act->boss_floor_y - 124) || y > (sn_s16)(act->boss_floor_y + 24)) {
         return 1u;
     }
     return 0u;
@@ -74,7 +74,6 @@ static void b3_step_pipes(const SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w,
     sn_s16 py = (sn_s16)(p->qWorldY >> 8);
     sn_s16 rem = (sn_s16)(16 - (sn_s16)b->pipe_ext);
     sn_s16 cx = act->boss_cam_x;
-    sn_s16 cy = act->boss_cam_y;
     sn_s16 fy = act->boss_floor_y;
     sn_u8  i;
 
@@ -96,27 +95,31 @@ static void b3_step_pipes(const SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w,
             pipe_y = (sn_s16)(fy - 4 + rem);
         } else if (i == 2u) {
             pipe_x = (sn_s16)(cx + 156 + rem);
-            pipe_y = (sn_s16)(fy - 36);
+            pipe_y = (sn_s16)(fy - 32);
             spr = OBJ_SPR_BOSS3_PIPE_V;
-            hflip = 1u;
+            hflip = 0x01u;
         } else if (i == 3u) {
             pipe_x = (sn_s16)(cx + 156 + rem);
-            pipe_y = (sn_s16)(fy - 84);
+            pipe_y = (sn_s16)(fy - 72);
             spr = OBJ_SPR_BOSS3_PIPE_V;
-            hflip = 1u;
+            hflip = 0x01u;
         } else if (i == 4u) {
+            /* EU ROM 0x4ACDD2 pipe 4: flags=0x0800 (V-flip = bit 1); kept inside 160x120 view */
             pipe_x = (sn_s16)(cx + 112);
-            pipe_y = (sn_s16)(cy + 12 - rem);
+            pipe_y = (sn_s16)(fy - 100 - rem);
+            hflip = 0x02u;
         } else if (i == 5u) {
+            /* EU ROM 0x4ACDD2 pipe 5: flags=0x0800 (V-flip = bit 1); kept inside 160x120 view */
             pipe_x = (sn_s16)(cx + 48);
-            pipe_y = (sn_s16)(cy + 12 - rem);
+            pipe_y = (sn_s16)(fy - 100 - rem);
+            hflip = 0x02u;
         } else if (i == 6u) {
             pipe_x = (sn_s16)(cx + 4 - rem);
-            pipe_y = (sn_s16)(fy - 36);
+            pipe_y = (sn_s16)(fy - 32);
             spr = OBJ_SPR_BOSS3_PIPE_V;
         } else {
             pipe_x = (sn_s16)(cx + 4 - rem);
-            pipe_y = (sn_s16)(fy - 84);
+            pipe_y = (sn_s16)(fy - 72);
             spr = OBJ_SPR_BOSS3_PIPE_V;
         }
 
@@ -186,7 +189,6 @@ static void b3_check_hit(SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w) {
         p->on_platform = 0u;
         sn_player_add_score(p, 200u);
         sn_entities_spawn_particle(w, ex, ey, OBJ_SPR_EXPLOSION, 14u);
-        sn_sfx_play(SN_SFX_BOSS_HIT);
         if (b->hp == 0u) {
             b->state = SN_B3_EXPLODE;
             b->timer = 110u;
@@ -199,6 +201,8 @@ static void b3_check_hit(SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w) {
             sn_player_add_score(p, 1000u);
             sn_bgm_play(SN_BGM_BOSS_CLEAR);
             sn_sfx_play(SN_SFX_BOSS_EXPLODE);
+        } else {
+            sn_sfx_play(SN_SFX_BOSS_HIT);
         }
     } else if (p->invinc_timer == 0u) {
         sn_entities_hurt_player(w, p, ex);
@@ -310,6 +314,9 @@ void sn_boss_z3_step(SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
         p->cam_lock_x = act->boss_cam_x;
         p->cam_lock_y = act->boss_cam_y;
     }
+    if (p->cam_lock_active) {
+        sn_camera_set_boss_view(SN_BV_LOCK_X, 0, 0);
+    }
 
     if (b->invuln > 0u) b->invuln--;
     if (b->face_timer > 0u) {
@@ -364,7 +371,7 @@ void sn_boss_z3_step(SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
             /* Retail Task_802F644: ascend into ceiling pipe before first cross-chamber volley */
             b->qy -= 0x01C0;
             b3_draw_pod(b, w);
-            if ((sn_s16)(b->qy >> 8) <= (sn_s16)(act->boss_cam_y - 20)) {
+            if ((sn_s16)(b->qy >> 8) <= (sn_s16)(act->boss_floor_y - 120)) {
                 b->egg_active = 0u;
                 b->state = SN_B3_WAIT_VOLLEY;
                 b->timer = 28u;
@@ -454,10 +461,16 @@ void sn_boss_z3_step(SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
                 }
                 b3_draw_pod(b, w);
             } else {
+                sn_s16 cap_x = (sn_s16)(b->qx >> 8);
+                if (cap_x < (sn_s16)(act->boss_cam_x + 24)) {
+                    cap_x = (sn_s16)(act->boss_cam_x + 24);
+                } else if (cap_x > (sn_s16)(act->boss_cam_x + SN_VIEW_W - 24)) {
+                    cap_x = (sn_s16)(act->boss_cam_x + SN_VIEW_W - 24);
+                }
                 b->ball_active = 0u;
                 b->pipe_ext = 0u;
                 b->state = SN_B3_CAPSULE_DROP;
-                b->qx = SN_Q(act->boss_cam_x + 80);
+                b->qx = SN_Q(cap_x);
                 b->qy = SN_Q(act->boss_floor_y - 112);
             }
             break;

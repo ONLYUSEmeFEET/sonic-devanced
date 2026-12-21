@@ -91,10 +91,10 @@ def compute_ia_flags(sa2_zip: pathlib.Path) -> list[int]:
         flags[i] |= IA_F_WY
 
     # Zone 3 (CPZ) interactables
-    cpz_base = [42, 49, 51, 52, 53, 54, 56, 57, 58, 59, 63, 64, 72, 73, 74, 107, 114]
+    cpz_base = [42, 51, 52, 53, 54, 56, 57, 58, 59, 63, 64, 72, 73, 74, 107, 114]
     cpz_wx = [48, 61]
     cpz_wy = [62, 65, 67, 68]
-    cpz_wx_wy = [50, 55, 60, 71, 91]
+    cpz_wx_wy = [49, 50, 55, 60, 71, 91]
     for i in cpz_base:
         flags[i] |= IA_F_CPZ
     for i in cpz_wx:

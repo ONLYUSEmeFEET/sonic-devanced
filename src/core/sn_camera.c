@@ -6,6 +6,12 @@
  * cross-checked against SonicN 0x100A8FA8.
  */
 
+static sn_s16 s_active_vx = 0;
+static sn_s16 s_active_vy = 0;
+static sn_u8  s_bv_mode = SN_BV_NONE;
+static sn_s16 s_bv_fx = 0;
+static sn_s16 s_bv_fy = 0;
+
 static sn_s16 cam_clamp_s16(sn_s32 v, sn_s32 lo, sn_s32 hi) {
     if (hi < lo) {
         return (sn_s16)lo;
@@ -88,6 +94,9 @@ void sn_camera_unlock(SnCamera *cam, const SnCollisionMap *m) {
     cam->max_x = m ? (sn_s16)m->px_width : SN_VIRT_W;
     cam->max_y = m ? (sn_s16)m->px_height : SN_VIRT_H;
     cam->pan_active = 0u;
+    s_bv_mode = SN_BV_NONE;
+    s_bv_fx = 0;
+    s_bv_fy = 0;
 }
 
 void sn_camera_update_wh(SnCamera *cam, sn_s16 view_w, sn_s16 view_h,
@@ -203,8 +212,11 @@ void sn_camera_update(SnCamera *cam, sn_s16 px, sn_s16 py, sn_s8 off_y, sn_u8 in
     sn_camera_update_wh(cam, SN_VIRT_W, SN_VIRT_H, px, py, off_y, in_air, grav_inv);
 }
 
-static sn_s16 s_active_vx = 0;
-static sn_s16 s_active_vy = 0;
+void sn_camera_set_boss_view(sn_u8 mode, sn_s16 focus_x, sn_s16 focus_y) {
+    s_bv_mode = mode;
+    s_bv_fx = focus_x;
+    s_bv_fy = focus_y;
+}
 
 void sn_view_cam_reset(SnViewCam *vc) {
     if (!vc) {
@@ -214,6 +226,9 @@ void sn_view_cam_reset(SnViewCam *vc) {
     vc->vx = 0;
     vc->vy = 0;
     vc->initialized = 0u;
+    s_bv_mode = SN_BV_NONE;
+    s_bv_fx = 0;
+    s_bv_fy = 0;
 }
 
 void sn_view_cam_update(
@@ -235,21 +250,50 @@ void sn_view_cam_update(
     sn_s16 dy;
     sn_s16 dead_y;
     sn_s16 step_y;
+    sn_s16 y_anchor;
+    sn_u8  bv_mode;
+    sn_s16 bv_fx;
+    sn_s16 bv_fy;
+    sn_u8  is_b4_bounds;
 
     if (!vc || !cam) {
         return;
     }
 
+    bv_mode = s_bv_mode;
+    bv_fx = s_bv_fx;
+    bv_fy = s_bv_fy;
+    s_bv_mode = SN_BV_NONE;
+    s_bv_fx = 0;
+    s_bv_fy = 0;
+
+    is_b4_bounds = (sn_u8)(
+        cam->pan_active == 0u &&
+        (sn_s32)(cam->max_x - cam->min_x) == 320 &&
+        (sn_s32)(cam->max_y - cam->min_y) == 192
+    );
+    y_anchor = ((bv_mode & SN_BV_BIAS_Y_UP) != 0u || is_b4_bounds) ? 102 : 68;
+
     target_anchor = facing_left ? 100 : 60;
     lo_x = cam->x;
     hi_x = (sn_s16)(cam->x + (SN_VIRT_W - SN_VIEW_W));
+    if ((bv_mode & SN_BV_CLAMP_MAX_X) != 0u) {
+        sn_s16 cap_hi = (sn_s16)(bv_fx - SN_VIEW_W);
+        if (cap_hi < lo_x) cap_hi = lo_x;
+        if (cap_hi < hi_x) hi_x = cap_hi;
+    }
     lo_y = cam->y;
     hi_y = (sn_s16)(cam->y + (SN_VIRT_H - SN_VIEW_H));
 
     if (!vc->initialized) {
         vc->anchor_x = target_anchor;
-        vc->vx = cam_clamp_s16((sn_s16)(px - vc->anchor_x), lo_x, hi_x);
-        vc->vy = cam_clamp_s16((sn_s16)(py - 68), lo_y, hi_y);
+        if ((bv_mode & SN_BV_LOCK_X) != 0u) {
+            tx = lo_x;
+        } else {
+            tx = cam_clamp_s16((sn_s16)(px - vc->anchor_x), lo_x, hi_x);
+        }
+        vc->vx = tx;
+        vc->vy = cam_clamp_s16((sn_s16)(py - y_anchor), lo_y, hi_y);
         vc->initialized = 1u;
         return;
     }
@@ -263,14 +307,33 @@ void sn_view_cam_update(
         if (vc->anchor_x < target_anchor) vc->anchor_x = target_anchor;
     }
 
-    tx = cam_clamp_s16((sn_s16)(px - vc->anchor_x), lo_x, hi_x);
+    if ((bv_mode & SN_BV_LOCK_X) != 0u) {
+        tx = lo_x;
+    } else if ((bv_mode & SN_BV_FOCUS_X) != 0u) {
+        sn_s16 mid_x = (sn_s16)(((sn_s32)px + (sn_s32)bv_fx) >> 1);
+        sn_s16 min_px = (sn_s16)(px - (SN_VIEW_W - 20));
+        sn_s16 max_px = (sn_s16)(px - 20);
+        tx = (sn_s16)(mid_x - (SN_VIEW_W >> 1));
+        if (tx < min_px) tx = min_px;
+        if (tx > max_px) tx = max_px;
+        tx = cam_clamp_s16(tx, lo_x, hi_x);
+    } else {
+        tx = cam_clamp_s16((sn_s16)(px - vc->anchor_x), lo_x, hi_x);
+    }
     dx = (sn_s16)(tx - vc->vx);
     if (dx > 16) dx = 16;
     if (dx < -16) dx = -16;
     vc->vx = cam_clamp_s16((sn_s16)(vc->vx + dx), lo_x, hi_x);
 
     /* Vertical deadzone + smooth tracking inside [cam->y .. cam->y + 40] */
-    ty = cam_clamp_s16((sn_s16)(py - 68), lo_y, hi_y);
+    ty = cam_clamp_s16((sn_s16)(py - y_anchor), lo_y, hi_y);
+    if ((bv_mode & SN_BV_BIAS_Y_UP) != 0u && bv_fy > 0) {
+        sn_s16 floor_lo = (sn_s16)(bv_fy - (SN_VIEW_H - 2));
+        if (floor_lo > lo_y) {
+            sn_s16 want_y = (floor_lo < hi_y) ? floor_lo : hi_y;
+            if (ty < want_y) ty = want_y;
+        }
+    }
     dy = (sn_s16)(ty - vc->vy);
     dead_y = in_air ? 14 : 4;
     step_y = in_air ? 4 : 6;

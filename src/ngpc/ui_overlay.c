@@ -15,18 +15,19 @@
  *   30    : '-'
  *   31    : solid panel background fill
  *
- * Temporary UI-only extended alphabet loaded into 454..463 (inside object
- * VRAM pool 416..463 while gameplay sprites are hidden):
- *   0..9  : F H I K Q V W X Y Z
+ * Temporary UI-only digits and extended alphabet loaded into 442..463
+ * (inside object VRAM pool 416..463 while gameplay sprites are hidden):
+ *   442..453: '0'..'9', ':', '/' (UI_DIG_FONT_BASE)
+ *   454..463: F H I K Q V W X Y Z (UI_EXT_FONT_BASE)
  */
 
 #define UI_TILE_FILL      (NGHZ1_HUD_VRAM_BASE + 31u)
-#define UI_DIG_FONT_BASE  442u /* 11 tiles: '0'..'9', ':' with solid navy bg */
+#define UI_DIG_FONT_BASE  442u /* 12 tiles: '0'..'9', ':', '/' with solid navy bg */
 #define UI_EXT_FONT_BASE  454u /* 10 tiles: F H I K Q V W X Y Z with solid navy bg */
 
 static sn_u8 s_ext_font_loaded;
 
-static const sn_u8 s_dig_glyphs[11][8] = {
+static const sn_u8 s_dig_glyphs[12][8] = {
     { 0x3C, 0x66, 0x6E, 0x76, 0x66, 0x66, 0x3C, 0x00 }, /* 0 */
     { 0x18, 0x38, 0x18, 0x18, 0x18, 0x18, 0x7E, 0x00 }, /* 1 */
     { 0x3C, 0x66, 0x06, 0x1C, 0x30, 0x60, 0x7E, 0x00 }, /* 2 */
@@ -37,7 +38,8 @@ static const sn_u8 s_dig_glyphs[11][8] = {
     { 0x7E, 0x06, 0x0C, 0x18, 0x30, 0x30, 0x30, 0x00 }, /* 7 */
     { 0x3C, 0x66, 0x66, 0x3C, 0x66, 0x66, 0x3C, 0x00 }, /* 8 */
     { 0x3C, 0x66, 0x66, 0x3E, 0x06, 0x0C, 0x38, 0x00 }, /* 9 */
-    { 0x00, 0x18, 0x18, 0x00, 0x18, 0x18, 0x00, 0x00 }  /* : */
+    { 0x00, 0x18, 0x18, 0x00, 0x18, 0x18, 0x00, 0x00 }, /* : */
+    { 0x06, 0x06, 0x0C, 0x18, 0x30, 0x60, 0x60, 0x00 }  /* / */
 };
 
 static const sn_u8 s_ext_glyphs[10][8] = {
@@ -46,7 +48,7 @@ static const sn_u8 s_ext_glyphs[10][8] = {
     { 0x3C, 0x18, 0x18, 0x18, 0x18, 0x18, 0x3C, 0x00 }, /* 2: I */
     { 0x66, 0x6C, 0x78, 0x70, 0x78, 0x6C, 0x66, 0x00 }, /* 3: K */
     { 0x3C, 0x66, 0x66, 0x66, 0x6A, 0x6C, 0x36, 0x00 }, /* 4: Q */
-    { 0xC3, 0x66, 0x66, 0x66, 0x3C, 0x18, 0x18, 0x00 }, /* 5: V */
+    { 0x66, 0x66, 0x66, 0x66, 0x3C, 0x18, 0x18, 0x00 }, /* 5: V */
     { 0x63, 0x63, 0x63, 0x6B, 0x7F, 0x77, 0x63, 0x00 }, /* 6: W */
     { 0x66, 0x66, 0x3C, 0x18, 0x3C, 0x66, 0x66, 0x00 }, /* 7: X */
     { 0x66, 0x66, 0x66, 0x3C, 0x18, 0x18, 0x18, 0x00 }, /* 8: Y */
@@ -66,7 +68,7 @@ static void load_ext_font(void) {
     /* Invalidate object VRAM cache because 442..463 overlaps the 416..463 pool */
     spr_render_invalidate_obj_cache();
 
-    for (g = 0u; g < 11u; ++g) {
+    for (g = 0u; g < 12u; ++g) {
         dst = HW_TILE_DATA + (((u32)UI_DIG_FONT_BASE + (u32)g) << 3);
         for (r = 0u; r < 8u; ++r) {
             sn_u8 bits = s_dig_glyphs[g][r];
@@ -98,6 +100,7 @@ static sn_u16 char_to_tile(char c) {
     if (c >= '0' && c <= '9') return (sn_u16)(UI_DIG_FONT_BASE + (sn_u16)(c - '0'));
     switch (c) {
         case ':': return (sn_u16)(UI_DIG_FONT_BASE + 10u);
+        case '/': return (sn_u16)(UI_DIG_FONT_BASE + 11u);
         case 'A': return (sn_u16)(NGHZ1_HUD_VRAM_BASE + 13u);
         case 'B': return (sn_u16)(NGHZ1_HUD_VRAM_BASE + 14u);
         case 'C': return (sn_u16)(NGHZ1_HUD_VRAM_BASE + 15u);
@@ -249,27 +252,56 @@ void ui_overlay_draw_menu(const SnMenuFlow *menu, sn_u8 emeralds_mask, sn_u8 bli
         }
         draw_text_pal(4u, 15u, "EMERALDS:", 2u);
         draw_u16(14u, 15u, (sn_u16)ec, 2u);
-        draw_text_pal(15u, 15u, "-7", 2u);
+        draw_text_pal(15u, 15u, "/7", 2u);
     } else if (menu->screen == (sn_u8)SN_MENU_MAIN) {
         draw_box(1u, 1u, 18u, 3u, 1u);
         draw_text_pal(5u, 2u, "MAIN MENU", 1u);
 
+        if (menu->continue_act > 0u) {
+            const char *clab;
+            if (menu->continue_act == 1u)      clab = (menu->main_cursor == SN_MAIN_ITEM_CONTINUE) ? "> CONTINUE Z1-2" : "  CONTINUE Z1-2";
+            else if (menu->continue_act == 2u) clab = (menu->main_cursor == SN_MAIN_ITEM_CONTINUE) ? "> CONTINUE Z2-1" : "  CONTINUE Z2-1";
+            else if (menu->continue_act == 3u) clab = (menu->main_cursor == SN_MAIN_ITEM_CONTINUE) ? "> CONTINUE Z2-2" : "  CONTINUE Z2-2";
+            else if (menu->continue_act == 4u) clab = (menu->main_cursor == SN_MAIN_ITEM_CONTINUE) ? "> CONTINUE Z3-1" : "  CONTINUE Z3-1";
+            else if (menu->continue_act == 5u) clab = (menu->main_cursor == SN_MAIN_ITEM_CONTINUE) ? "> CONTINUE Z3-2" : "  CONTINUE Z3-2";
+            else if (menu->continue_act == 6u) clab = (menu->main_cursor == SN_MAIN_ITEM_CONTINUE) ? "> CONTINUE Z4-1" : "  CONTINUE Z4-1";
+            else                               clab = (menu->main_cursor == SN_MAIN_ITEM_CONTINUE) ? "> CONTINUE Z4-2" : "  CONTINUE Z4-2";
 #if SN_DEBUG_BUILD
-        draw_box(1u, 10u, 18u, 8u, 0u);
-        draw_text(3u, 11u, (menu->main_cursor == SN_MAIN_ITEM_START) ? "> START" : "  START");
-        draw_text(3u, 12u, (menu->main_cursor == SN_MAIN_ITEM_OPTIONS) ? "> OPTIONS" : "  OPTIONS");
-        draw_text_pal(3u, 13u, (menu->main_cursor == SN_MAIN_ITEM_DEBUG) ? "> DEBUG SELECT" : "  DEBUG SELECT", 2u);
-        draw_text_pal(4u, 16u, "EMERALDS:", 2u);
-        draw_u16(14u, 16u, (sn_u16)ec, 2u);
-        draw_text_pal(15u, 16u, "-7", 2u);
+            draw_box(1u, 9u, 18u, 9u, 0u);
+            draw_text(2u, 10u, clab);
+            draw_text(2u, 11u, (menu->main_cursor == SN_MAIN_ITEM_START) ? "> START" : "  START");
+            draw_text(2u, 12u, (menu->main_cursor == SN_MAIN_ITEM_OPTIONS) ? "> OPTIONS" : "  OPTIONS");
+            draw_text_pal(2u, 13u, (menu->main_cursor == SN_MAIN_ITEM_DEBUG) ? "> DEBUG SELECT" : "  DEBUG SELECT", 2u);
+            draw_text_pal(4u, 16u, "EMERALDS:", 2u);
+            draw_u16(14u, 16u, (sn_u16)ec, 2u);
+            draw_text_pal(15u, 16u, "/7", 2u);
 #else
-        draw_box(1u, 10u, 18u, 7u, 0u);
-        draw_text(4u, 11u, (menu->main_cursor == SN_MAIN_ITEM_START) ? "> START" : "  START");
-        draw_text(4u, 13u, (menu->main_cursor == SN_MAIN_ITEM_OPTIONS) ? "> OPTIONS" : "  OPTIONS");
-        draw_text_pal(4u, 15u, "EMERALDS:", 2u);
-        draw_u16(14u, 15u, (sn_u16)ec, 2u);
-        draw_text_pal(15u, 15u, "-7", 2u);
+            draw_box(1u, 9u, 18u, 8u, 0u);
+            draw_text(2u, 10u, clab);
+            draw_text(2u, 11u, (menu->main_cursor == SN_MAIN_ITEM_START) ? "> START" : "  START");
+            draw_text(2u, 12u, (menu->main_cursor == SN_MAIN_ITEM_OPTIONS) ? "> OPTIONS" : "  OPTIONS");
+            draw_text_pal(4u, 15u, "EMERALDS:", 2u);
+            draw_u16(14u, 15u, (sn_u16)ec, 2u);
+            draw_text_pal(15u, 15u, "/7", 2u);
 #endif
+        } else {
+#if SN_DEBUG_BUILD
+            draw_box(1u, 10u, 18u, 8u, 0u);
+            draw_text(3u, 11u, (menu->main_cursor == SN_MAIN_ITEM_START) ? "> START" : "  START");
+            draw_text(3u, 12u, (menu->main_cursor == SN_MAIN_ITEM_OPTIONS) ? "> OPTIONS" : "  OPTIONS");
+            draw_text_pal(3u, 13u, (menu->main_cursor == SN_MAIN_ITEM_DEBUG) ? "> DEBUG SELECT" : "  DEBUG SELECT", 2u);
+            draw_text_pal(4u, 16u, "EMERALDS:", 2u);
+            draw_u16(14u, 16u, (sn_u16)ec, 2u);
+            draw_text_pal(15u, 16u, "/7", 2u);
+#else
+            draw_box(1u, 10u, 18u, 7u, 0u);
+            draw_text(4u, 11u, (menu->main_cursor == SN_MAIN_ITEM_START) ? "> START" : "  START");
+            draw_text(4u, 13u, (menu->main_cursor == SN_MAIN_ITEM_OPTIONS) ? "> OPTIONS" : "  OPTIONS");
+            draw_text_pal(4u, 15u, "EMERALDS:", 2u);
+            draw_u16(14u, 15u, (sn_u16)ec, 2u);
+            draw_text_pal(15u, 15u, "/7", 2u);
+#endif
+        }
     } else if (menu->screen == (sn_u8)SN_MENU_CHAR_SELECT) {
         /* DV-005: Sonic selectable; Tails, Knuckles, and Amy shown locked */
         draw_box(1u, 1u, 18u, 3u, 1u);
@@ -342,16 +374,13 @@ void ui_overlay_draw_menu(const SnMenuFlow *menu, sn_u8 emeralds_mask, sn_u8 bli
     }
 }
 
-void ui_overlay_draw_pause(sn_u8 cursor, sn_u8 control_swap, sn_u8 perf_hud, sn_u8 act_index) {
+void ui_overlay_draw_pause(sn_u8 cursor, sn_u8 control_swap, sn_u8 bgm_enabled,
+                           sn_u8 perf_hud, sn_u8 act_index, sn_u32 score) {
     load_ext_font();
     clear_scr2_keep_font();
     HW_SCR_PRIO = 0x80u;
 #if SN_DEBUG_BUILD
     draw_box(2u, 3u, 16u, 13u, 0u);
-#else
-    (void)perf_hud;
-    draw_box(2u, 3u, 16u, 11u, 0u);
-#endif
     if (act_index == 0u)      draw_text_pal(3u, 4u, "PAUSED - Z1-1", 1u);
     else if (act_index == 1u) draw_text_pal(3u, 4u, "PAUSED - Z1-2", 1u);
     else if (act_index == 2u) draw_text_pal(3u, 4u, "PAUSED - Z2-1", 1u);
@@ -360,6 +389,39 @@ void ui_overlay_draw_pause(sn_u8 cursor, sn_u8 control_swap, sn_u8 perf_hud, sn_
     else if (act_index == 5u) draw_text_pal(3u, 4u, "PAUSED - Z3-2", 1u);
     else if (act_index == 6u) draw_text_pal(3u, 4u, "PAUSED - Z4-1", 1u);
     else                      draw_text_pal(3u, 4u, "PAUSED - Z4-2", 1u);
+    draw_text_pal(3u, 5u, "SCORE:", 2u);
+    draw_u32(10u, 5u, score, 2u);
+    draw_text(4u, 7u, (cursor == 0u) ? "> RESUME" : "  RESUME");
+    draw_text(4u, 8u, (cursor == 1u) ? "> RESTART ACT" : "  RESTART ACT");
+    if (control_swap) {
+        draw_text(4u, 9u, (cursor == 2u) ? "> CTRL A-JMP" : "  CTRL A-JMP");
+    } else {
+        draw_text(4u, 9u, (cursor == 2u) ? "> CTRL B-JMP" : "  CTRL B-JMP");
+    }
+    if (bgm_enabled) {
+        draw_text(4u, 10u, (cursor == 3u) ? "> BGM ON" : "  BGM ON");
+    } else {
+        draw_text(4u, 10u, (cursor == 3u) ? "> BGM OFF" : "  BGM OFF");
+    }
+    if (perf_hud) {
+        draw_text(4u, 11u, (cursor == 4u) ? "> PERF ON" : "  PERF ON");
+    } else {
+        draw_text(4u, 11u, (cursor == 4u) ? "> PERF OFF" : "  PERF OFF");
+    }
+    draw_text(4u, 13u, (cursor == 5u) ? "> TITLE" : "  TITLE");
+#else
+    (void)perf_hud;
+    draw_box(2u, 2u, 16u, 14u, 0u);
+    if (act_index == 0u)      draw_text_pal(3u, 3u, "PAUSED - Z1-1", 1u);
+    else if (act_index == 1u) draw_text_pal(3u, 3u, "PAUSED - Z1-2", 1u);
+    else if (act_index == 2u) draw_text_pal(3u, 3u, "PAUSED - Z2-1", 1u);
+    else if (act_index == 3u) draw_text_pal(3u, 3u, "PAUSED - Z2-2", 1u);
+    else if (act_index == 4u) draw_text_pal(3u, 3u, "PAUSED - Z3-1", 1u);
+    else if (act_index == 5u) draw_text_pal(3u, 3u, "PAUSED - Z3-2", 1u);
+    else if (act_index == 6u) draw_text_pal(3u, 3u, "PAUSED - Z4-1", 1u);
+    else                      draw_text_pal(3u, 3u, "PAUSED - Z4-2", 1u);
+    draw_text_pal(3u, 4u, "SCORE:", 2u);
+    draw_u32(10u, 4u, score, 2u);
     draw_text(4u, 6u,  (cursor == 0u) ? "> RESUME" : "  RESUME");
     draw_text(4u, 8u,  (cursor == 1u) ? "> RESTART ACT" : "  RESTART ACT");
     if (control_swap) {
@@ -367,15 +429,12 @@ void ui_overlay_draw_pause(sn_u8 cursor, sn_u8 control_swap, sn_u8 perf_hud, sn_
     } else {
         draw_text(4u, 10u, (cursor == 2u) ? "> CTRL B-JMP" : "  CTRL B-JMP");
     }
-#if SN_DEBUG_BUILD
-    if (perf_hud) {
-        draw_text(4u, 12u, (cursor == 3u) ? "> PERF ON" : "  PERF ON");
+    if (bgm_enabled) {
+        draw_text(4u, 12u, (cursor == 3u) ? "> BGM ON" : "  BGM ON");
     } else {
-        draw_text(4u, 12u, (cursor == 3u) ? "> PERF OFF" : "  PERF OFF");
+        draw_text(4u, 12u, (cursor == 3u) ? "> BGM OFF" : "  BGM OFF");
     }
     draw_text(4u, 14u, (cursor == 4u) ? "> TITLE" : "  TITLE");
-#else
-    draw_text(4u, 12u, (cursor == 3u) ? "> TITLE" : "  TITLE");
 #endif
 }
 

@@ -56,6 +56,9 @@ void sn_sfx_play(sn_u8 sfx_id);
 void sn_sfx_update(void);
 void sn_sfx_mute(void);
 
+extern sn_u8 g_sn_bgm_enabled;
+
+void sn_bgm_set_enabled(sn_u8 enabled);
 void sn_bgm_play(sn_u8 bgm_id);
 void sn_bgm_stop(void);
 void sn_bgm_pause(sn_u8 paused);

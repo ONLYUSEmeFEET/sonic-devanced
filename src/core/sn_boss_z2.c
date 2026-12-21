@@ -65,6 +65,9 @@ void sn_boss_z2_step(SnBossZ2 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
     py = (sn_s16)(p->qWorldY >> 8);
     min_bx = (sn_s16)(act->boss_cam_x + 24);
     max_bx = (sn_s16)(act->boss_cam_x + SN_VIRT_W - 24);
+    if (act->coll_map && max_bx > (sn_s16)(act->coll_map->px_width - 24)) {
+        max_bx = (sn_s16)(act->coll_map->px_width - 24);
+    }
 
     /* Wait until Sonic approaches the SBZ Act 2 boss room */
     if (b->state == SN_B2_IDLE) {
@@ -95,6 +98,10 @@ void sn_boss_z2_step(SnBossZ2 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
         p->cam_lock_active = 1u;
         p->cam_lock_x = act->boss_cam_x;
         p->cam_lock_y = act->boss_cam_y;
+    }
+
+    if (p->cam_lock_active && act->coll_map) {
+        sn_camera_set_boss_view(SN_BV_CLAMP_MAX_X, (sn_s16)act->coll_map->px_width, 0);
     }
 
     if (b->invuln > 0u) {
@@ -150,7 +157,7 @@ void sn_boss_z2_step(SnBossZ2 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
                 if (b->hp <= 4u && (b->hop_count & 3u) == 1u) {
                     /* Retail High-Jump Shockwave Slam */
                     b->qvx = 0;
-                    b->qvy = -0x0800;
+                    b->qvy = -0x0A00;
                     b->qgrav = 0x0020;
                     b->high_slam_flag = 1u;
                     b->state = SN_B2_HIGH_JUMP;
@@ -161,7 +168,7 @@ void sn_boss_z2_step(SnBossZ2 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
                     sn_s16 base_vx;
                     if (dist_x > 112) dist_x = 112;
                     if (dist_x < -112) dist_x = -112;
-                    base_vx = (sn_s16)((dist_x * 4) / 3); /* ~Q(dist/72 * 1.1) scaled cleanly */
+                    base_vx = (sn_s16)(((sn_s32)dist_x * 256) / 72); /* SA1 Task_802DEFC: (playerX - bossX) / 72 */
                     b->qvx = (sn_s16)((base_vx * sc) / 10);
                     b->qvy = (sn_s16)((-0x0480 * sc) / 10);
                     b->qgrav = (sn_s16)((0x0020 * sc * sc) / 100);
@@ -202,7 +209,7 @@ void sn_boss_z2_step(SnBossZ2 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
             b->qvy = (sn_s16)(b->qvy + 0x0020);
             b->qy += (sn_s32)b->qvy;
             /* While high off-screen, track directly above Sonic */
-            if ((sn_s16)(b->qy >> 8) < (sn_s16)(act->boss_floor_y - 140)) {
+            if ((sn_s16)(b->qy >> 8) < (sn_s16)(act->boss_floor_y - 200)) {
                 sn_s16 tx = px;
                 if (tx < min_bx) tx = min_bx;
                 if (tx > max_bx) tx = max_bx;
@@ -375,6 +382,10 @@ void sn_boss_z2_step(SnBossZ2 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
             if (sn_player_is_attacking(p) && b->invuln == 0u) {
                 if (b->hp > 0u) {
                     b->hp--;
+                    if (b->hp == 4u) {
+                        /* SA1 boss_2_egg_press.c:113-115: trigger High-Jump Slam on next coil */
+                        b->hop_count = 1u;
+                    }
                 }
                 b->invuln = 32u;
                 b->egg_face = 2u;

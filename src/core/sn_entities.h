@@ -147,7 +147,7 @@ extern "C" {
 #define SN_MAX_SCATTER_RINGS        32u
 #define SN_MAX_PARTICLES            6u
 #define SN_MAX_DRAW_OBJS            20u
-#define SN_MAX_PLATS                8u
+#define SN_MAX_PLATS                10u
 
 typedef struct SnPlatState {
     sn_u8  active;
@@ -248,6 +248,16 @@ typedef struct SnEntityWorld {
     sn_s16        ride_ty;            /* target Y (pipe/crane) or exit vy */
     sn_s32        ride_qvel;          /* Q24.8 distance along hook rail */
     sn_s16        ride_qacc;          /* Q8.8 speed/accel for hook rail / rope / exit vx */
+    /* Compact Zone 4 (IMZ) active skating stone (IA 84) state */
+    sn_u16        stone_ia_idx;       /* 0xFFFF if none active */
+    sn_u8         stone_state;        /* 0=idle, 1=ground slide, 2=airborne */
+    sn_u8         stone_bounces;      /* remaining landings before shatter (d0) */
+    sn_u8         stone_dir;          /* 0=right (+dv), 1=left (-dv) (d1) */
+    sn_u8         stone_riding;       /* 1 if player is riding stone */
+    sn_s32        stone_qx;           /* Q24.8 world X */
+    sn_s32        stone_qy;           /* Q24.8 world Y */
+    sn_s16        stone_qvx;          /* Q8.8 horizontal velocity */
+    sn_s16        stone_qvy;          /* Q8.8 vertical velocity */
 } SnEntityWorld;
 
 void sn_entities_init(SnEntityWorld *w, const SnActDesc *act);

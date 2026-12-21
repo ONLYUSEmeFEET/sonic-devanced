@@ -483,23 +483,46 @@ def compile_sa1_bgm_track(
     }
 
 
-def _dominant_midi_in_pcm(samples: Tuple[int, ...], sr: float, lo_m: int = 48, hi_m: int = 98) -> int:
-    if not samples:
+def _dominant_midi_in_pcm(
+    samples: Tuple[int, ...],
+    sr: float,
+    lo_m: int = 48,
+    hi_m: int = 98,
+    window: str = "rect",
+) -> int:
+    """
+    Alias-free full-rate Goertzel DFT pitch detector over contiguous PCM samples.
+    Removes DC mean before evaluating candidate MIDI bins at the true sample rate `sr`.
+    Supports `window="rect"` (default rectangular window) or `window="hann"`.
+    """
+    n = len(samples)
+    if n < 2:
         return 72
+    mean = sum(samples) / n
+    if window == "hann":
+        inv = 2.0 * math.pi / (n - 1)
+        data = [(samples[i] - mean) * (0.5 - 0.5 * math.cos(inv * i)) for i in range(n)]
+    else:
+        data = [samples[i] - mean for i in range(n)]
+
     best_m = 72
     best_p = -1.0
-    step = max(1, len(samples) // 256)
     for m in range(lo_m, hi_m + 1):
         hz = 440.0 * (2.0 ** ((m - 69.0) / 12.0))
         if hz > sr * 0.45:
             continue
         w = 2.0 * math.pi * hz / sr
-        re = 0.0
-        im = 0.0
-        for j in range(0, len(samples), step):
-            s = samples[j]
-            re += s * math.cos(w * j)
-            im += s * math.sin(w * j)
+        cw = math.cos(w)
+        sw = math.sin(w)
+        coeff = 2.0 * cw
+        s1 = 0.0
+        s2 = 0.0
+        for x in data:
+            s0 = x + coeff * s1 - s2
+            s2 = s1
+            s1 = s0
+        re = s1 - s2 * cw
+        im = s2 * sw
         p = re * re + im * im
         if p > best_p:
             best_p = p
@@ -530,18 +553,32 @@ def compile_sa1_sfx(m4a: Sa1M4aRom, spec: Dict[str, Any]) -> Tuple[int, bytes]:
         total_f = int(spec.get("frame_len", 16))
         env_id = ea.ENV_PRESETS[spec.get("env", "sfx_decay")]
         seg_len = max(32, len(active) // slices)
+        win_mode = str(spec.get("window", "rect"))
         pitches: List[int] = []
         for s in range(slices):
             seg = active[s * seg_len : min(len(active), (s + 1) * seg_len)]
-            pitches.append(_dominant_midi_in_pcm(seg, sr))
+            pitches.append(_dominant_midi_in_pcm(seg, sr, window=win_mode))
         ops = bytearray([ea.OP_SET_ENV, env_id, ea.OP_SET_PAN, 0, ea.OP_SET_VOL, 0])
         if spec.get("slide", False) and len(pitches) >= 2:
             ops.extend((ea.OP_PITCH_SLIDE, pitches[0], pitches[-1], max(4, min(30, total_f))))
         else:
             per_f = max(2, total_f // len(pitches))
-            for idx_p, m in enumerate(pitches):
-                dur = per_f if idx_p + 1 < len(pitches) else max(per_f, total_f - per_f * (len(pitches) - 1))
-                ops.extend((ea.OP_NOTE, m, min(30, dur)))
+            durs: List[int] = [
+                per_f if idx_p + 1 < len(pitches) else max(per_f, total_f - per_f * (len(pitches) - 1))
+                for idx_p in range(len(pitches))
+            ]
+            if spec.get("merge_notes", False):
+                merged: List[Tuple[int, int]] = []
+                for m, dur in zip(pitches, durs):
+                    if merged and merged[-1][0] == m and merged[-1][1] + dur <= 30:
+                        merged[-1] = (m, merged[-1][1] + dur)
+                    else:
+                        merged.append((m, min(30, dur)))
+                for m, dur in merged:
+                    ops.extend((ea.OP_NOTE, m, dur))
+            else:
+                for m, dur in zip(pitches, durs):
+                    ops.extend((ea.OP_NOTE, m, min(30, dur)))
         ops.append(ea.OP_END)
         return ch_slot, bytes(ops)
 
@@ -563,14 +600,30 @@ def compile_sa1_sfx(m4a: Sa1M4aRom, spec: Dict[str, Any]) -> Tuple[int, bytes]:
         if pb_list and notes:
             ev = notes[0]
             sf = ea.quantize_to_frames(ev["start_sec"])
-            ef = max(sf + 1, ea.quantize_to_frames(ev["end_sec"]))
-            dur = max(6, min(32, ef - sf))
-            attn = ea.vol_to_attn(ev["vel"], ev["vol"], boost=2)
-            note_pbs = [pb for (t, c, pb) in pb_list if c == ev["ch"] and ev["start_sec"] - 0.02 <= t <= ev["end_sec"] + 0.05]
+            ch_pbs = [(t, pb) for (t, c, pb) in pb_list if c == ev["ch"]]
+            last_pb_sec = max((t for (t, _pb) in ch_pbs), default=ev["end_sec"])
+            end_sec_eff = max(ev["end_sec"], last_pb_sec)
+            # Read GBA CGB noise voice LFSR mode (wav: 0=white 15-bit, 1=metallic 7-bit)
+            # and envelope release directly from SA1 Europe ROM voicegroup.
+            noise_wav = 0
+            noise_rel = 2
+            vg_ptr = seq["vg_ptr"]
+            if 0x08000000 <= vg_ptr < 0x08800000:
+                voff = (vg_ptr - 0x08000000) + ev["prog"] * 12
+                if 0 <= voff <= len(m4a.rom) - 12:
+                    noise_wav = struct.unpack_from("<I", m4a.rom, voff + 4)[0]
+                    noise_rel = m4a.rom[voff + 11]
+            max_dur = 24 if noise_rel == 0 else 32
+            dur = max(12, min(max_dur, ea.quantize_to_frames(end_sec_eff) - sf))
+            attn = ea.vol_to_attn(ev["vel"], ev["vol"], boost=2) & 0x0F
+            if noise_wav == 1:
+                # Bit 4 selects T6W28 periodic/metallic noise (0xE3) in OP_NOISE_SLIDE.
+                attn |= 0x10
+            note_pbs = [pb for (t, pb) in ch_pbs if ev["start_sec"] - 0.02 <= t <= end_sec_eff + 0.05]
             n_start = ea.clamp_midi(ev["note"] + int(round(ev["pb_start"])), 48, 96)
             n_end = ea.clamp_midi(ev["note"] + int(round(note_pbs[-1] if note_pbs else 0)), 48, 96)
             if n_end == n_start:
-                n_end = ea.clamp_midi(n_start - 12 if sid in (143, 145) else n_start + 12, 48, 96)
+                n_end = ea.clamp_midi(n_start - 12 if noise_wav == 1 else n_start + 12, 48, 96)
             ops.extend((ea.OP_NOISE_SLIDE, n_start, n_end, attn, dur))
         else:
             dur_f = max(10, min(32, ea.quantize_to_frames(seq["duration_sec"])))

@@ -17,6 +17,40 @@ sn_u8 sn_menu_zone_act1(sn_u8 zone_id) {
     return SN_ACT_NGHZ_1;
 }
 
+static sn_u8 main_item_default(const SnMenuFlow *m) {
+    return (m->continue_act > 0u) ? SN_MAIN_ITEM_CONTINUE : SN_MAIN_ITEM_START;
+}
+
+static sn_u8 main_item_next(const SnMenuFlow *m, sn_u8 cur) {
+    if (cur == SN_MAIN_ITEM_CONTINUE) {
+        return SN_MAIN_ITEM_START;
+    } else if (cur == SN_MAIN_ITEM_START) {
+        return SN_MAIN_ITEM_OPTIONS;
+    } else if (cur == SN_MAIN_ITEM_OPTIONS) {
+        if (m->debug_enabled) {
+            return SN_MAIN_ITEM_DEBUG;
+        }
+        return main_item_default(m);
+    } else {
+        return main_item_default(m);
+    }
+}
+
+static sn_u8 main_item_prev(const SnMenuFlow *m, sn_u8 cur) {
+    if (cur == SN_MAIN_ITEM_CONTINUE) {
+        return m->debug_enabled ? SN_MAIN_ITEM_DEBUG : SN_MAIN_ITEM_OPTIONS;
+    } else if (cur == SN_MAIN_ITEM_START) {
+        if (m->continue_act > 0u) {
+            return SN_MAIN_ITEM_CONTINUE;
+        }
+        return m->debug_enabled ? SN_MAIN_ITEM_DEBUG : SN_MAIN_ITEM_OPTIONS;
+    } else if (cur == SN_MAIN_ITEM_OPTIONS) {
+        return SN_MAIN_ITEM_START;
+    } else {
+        return SN_MAIN_ITEM_OPTIONS;
+    }
+}
+
 void sn_menu_flow_init(SnMenuFlow *m, sn_u8 control_swap, sn_u8 debug_enabled) {
     m->screen             = (sn_u8)SN_MENU_TITLE;
     m->main_cursor        = SN_MAIN_ITEM_START;
@@ -29,6 +63,7 @@ void sn_menu_flow_init(SnMenuFlow *m, sn_u8 control_swap, sn_u8 debug_enabled) {
     m->bgm_enabled        = 1u;
     m->selected_char      = (sn_u8)SN_CHAR_SONIC;
     m->launch_act         = SN_ACT_NGHZ_1;
+    m->continue_act       = 0u;
     m->locked_flash_timer = 0u;
     m->redraw             = 1u;
     m->save_dirty         = 0u;
@@ -37,11 +72,28 @@ void sn_menu_flow_init(SnMenuFlow *m, sn_u8 control_swap, sn_u8 debug_enabled) {
     m->action             = (sn_u8)SN_MENU_ACT_NONE;
 }
 
+void sn_menu_flow_set_continue(SnMenuFlow *m, sn_u8 unlocked_act) {
+    if (unlocked_act == 0u) {
+        m->continue_act = 0u;
+        if (m->main_cursor == SN_MAIN_ITEM_CONTINUE) {
+            m->main_cursor = SN_MAIN_ITEM_START;
+        }
+    } else {
+        if (unlocked_act >= SN_ACT_COUNT) {
+            unlocked_act = (sn_u8)(SN_ACT_COUNT - 1u);
+        }
+        m->continue_act = unlocked_act;
+    }
+}
+
 void sn_menu_flow_enter_screen(SnMenuFlow *m, SnMenuScreen screen) {
     if (screen == SN_MENU_DEBUG_SELECT && !m->debug_enabled) {
         screen = SN_MENU_MAIN;
     }
     m->screen             = (sn_u8)screen;
+    if (screen == SN_MENU_MAIN) {
+        m->main_cursor = main_item_default(m);
+    }
     m->locked_flash_timer = 0u;
     m->redraw             = 1u;
     m->save_dirty         = 0u;
@@ -70,21 +122,19 @@ SnMenuAction sn_menu_flow_step(SnMenuFlow *m, sn_u8 pressed) {
     if (m->screen == (sn_u8)SN_MENU_TITLE) {
         if (pressed & (SN_IN_B | SN_IN_A | SN_IN_OPTION)) {
             m->screen      = (sn_u8)SN_MENU_MAIN;
-            m->main_cursor = SN_MAIN_ITEM_START;
+            m->main_cursor = main_item_default(m);
             m->sfx_event   = (sn_u8)SN_MENU_SFX_SELECT;
             m->redraw      = 1u;
             return SN_MENU_ACT_NONE;
         }
     } else if (m->screen == (sn_u8)SN_MENU_MAIN) {
-        sn_u8 max_item = m->debug_enabled ? SN_MAIN_ITEM_DEBUG : SN_MAIN_ITEM_OPTIONS;
-
         if (pressed & SN_IN_UP) {
-            m->main_cursor = (m->main_cursor == 0u) ? max_item : (sn_u8)(m->main_cursor - 1u);
+            m->main_cursor = main_item_prev(m, m->main_cursor);
             m->sfx_event   = (sn_u8)SN_MENU_SFX_MOVE;
             m->redraw      = 1u;
             return SN_MENU_ACT_NONE;
         } else if (pressed & SN_IN_DOWN) {
-            m->main_cursor = (m->main_cursor >= max_item) ? 0u : (sn_u8)(m->main_cursor + 1u);
+            m->main_cursor = main_item_next(m, m->main_cursor);
             m->sfx_event   = (sn_u8)SN_MENU_SFX_MOVE;
             m->redraw      = 1u;
             return SN_MENU_ACT_NONE;
@@ -96,7 +146,12 @@ SnMenuAction sn_menu_flow_step(SnMenuFlow *m, sn_u8 pressed) {
         } else if (confirm) {
             m->sfx_event = (sn_u8)SN_MENU_SFX_SELECT;
             m->redraw    = 1u;
-            if (m->main_cursor == SN_MAIN_ITEM_START) {
+            if (m->main_cursor == SN_MAIN_ITEM_CONTINUE && m->continue_act > 0u) {
+                m->selected_char = (sn_u8)SN_CHAR_SONIC;
+                m->launch_act    = m->continue_act;
+                m->action        = (sn_u8)SN_MENU_ACT_CONTINUE;
+                return SN_MENU_ACT_CONTINUE;
+            } else if (m->main_cursor == SN_MAIN_ITEM_START) {
                 m->screen             = (sn_u8)SN_MENU_CHAR_SELECT;
                 m->char_cursor        = (sn_u8)SN_CHAR_SONIC;
                 m->locked_flash_timer = 0u;

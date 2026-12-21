@@ -11,9 +11,9 @@ extern "C" {
  * Portable SonicN-order menu flow state machine (DV-003 and DV-005).
  *
  * Flow:
- *   Title -> Main Menu (Start, Options[, Debug Select])
+ *   Title -> Main Menu ([Continue,] Start, Options[, Debug Select])
  *         -> Character Select (Sonic unlocked; Tails, Knuckles, Amy locked)
- *         -> Zone 1 Act 1
+ *         -> Zone 1 Act 1 (or unlocked act via Continue)
  *
  * Extracted from main.c so host unit tests (tests/harness/test_menu_flow.c)
  * verify every screen transition, locked character rejection, and Options
@@ -40,7 +40,8 @@ typedef enum SnMenuAction {
     SN_MENU_ACT_NONE = 0,
     SN_MENU_ACT_START_GAME,
     SN_MENU_ACT_START_ACT,
-    SN_MENU_ACT_START_BOSS
+    SN_MENU_ACT_START_BOSS,
+    SN_MENU_ACT_CONTINUE
 } SnMenuAction;
 
 typedef enum SnMenuSfx {
@@ -54,6 +55,7 @@ typedef enum SnMenuSfx {
 #define SN_MAIN_ITEM_START    0u
 #define SN_MAIN_ITEM_OPTIONS  1u
 #define SN_MAIN_ITEM_DEBUG    2u
+#define SN_MAIN_ITEM_CONTINUE 3u
 
 #define SN_OPT_ITEM_CONTROLS  0u
 #define SN_OPT_ITEM_BGM       1u
@@ -81,6 +83,7 @@ typedef struct SnMenuFlow {
     sn_u8 bgm_enabled;
     sn_u8 selected_char;
     sn_u8 launch_act;
+    sn_u8 continue_act;
     sn_u8 locked_flash_timer;
     sn_u8 redraw;
     sn_u8 save_dirty;
@@ -92,6 +95,7 @@ typedef struct SnMenuFlow {
 sn_u8 sn_menu_char_is_unlocked(sn_u8 char_id);
 sn_u8 sn_menu_zone_act1(sn_u8 zone_id);
 void  sn_menu_flow_init(SnMenuFlow *m, sn_u8 control_swap, sn_u8 debug_enabled);
+void  sn_menu_flow_set_continue(SnMenuFlow *m, sn_u8 unlocked_act);
 void  sn_menu_flow_enter_screen(SnMenuFlow *m, SnMenuScreen screen);
 SnMenuAction sn_menu_flow_step(SnMenuFlow *m, sn_u8 pressed);
 

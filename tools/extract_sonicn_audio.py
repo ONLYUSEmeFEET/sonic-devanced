@@ -923,7 +923,7 @@ def export_c_bank(
     """
     Export build/gen_assets/zone1_audio_bank.{h,c} for NGPC Cartridge ROM:
       - 7 Smart Hybrid Zone 1 BGM songs (streamed lock-free into Z80 256B page rings)
-      - 18-entry resident Z80 PSG SFX blob (<= 512 B, lives at Z80 0x0600..0x07FF)
+      - 18-entry resident Z80 PSG SFX blob (<= 512 B, lives at Z80 0x0800..0x09FF)
         so all in-game SFX play cleanly over BGM without muting the T6W28 PSG.
     """
     gen_dir = REPO_ROOT / "build" / "gen_assets"
@@ -963,8 +963,8 @@ def export_c_bank(
         bgm_descs.append((enum_name, ch_meta))
 
     # Build 18-slot resident Z80 PSG SFX bank (matches SN_SFX_* 1..18 in src/audio/sn_sfx.h)
-    # Format in Z80 RAM 0x0600..0x07FF:
-    #   0x0600..0x0625: 19 x u16 LE addresses (index 0 unused, 1..18 = SN_SFX_*)
+    # Format in Z80 RAM 0x0800..0x09FF:
+    #   0x0800..0x0825: 19 x u16 LE addresses (index 0 unused, 1..18 = SN_SFX_*)
     #   Each SFX starts with 1 header byte: channel_slot (0=Tone0, 1=Tone1, 2=Tone2, 3=Noise)
     #   followed by standard bytecode ending in OP_END (0x00).
     def get_psg_bytes(name: str) -> bytes:
@@ -1033,7 +1033,7 @@ def export_c_bank(
         sfx_blob.append(ch_slot & 3)
         sfx_blob.extend(raw_ops)
 
-    assert len(sfx_blob) <= 512, f"Z80 SFX blob {len(sfx_blob)} exceeds 512 B window (0x0600..0x07FF)!"
+    assert len(sfx_blob) <= 512, f"Z80 SFX blob {len(sfx_blob)} exceeds 512 B window (0x0800..0x09FF)!"
 
     # Write header
     h_lines = [

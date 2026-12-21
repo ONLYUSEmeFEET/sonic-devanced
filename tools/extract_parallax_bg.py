@@ -34,16 +34,18 @@ BG_MAP_W = 32
 BG_MAP_H = 16      # 256x128 px (covers 160x120 LetterBox cleanly)
 
 # Verified SA1 Europe (ASOP) ROM offsets for Zone 1-4 Act 1 BG layers:
-# (name, zone_key, tiles_off, tiles_bytes, tm_off, tm_w, tm_h, pal_off, row_start, tile_period_cols, sky_key_dist2)
-# tile_period_cols=16 tiles the left 128px of the GBA BG twice across 256px so dense scenes
-# prune cleanly into NGPC's 64-tile SCR2 VRAM cap without patchwork artifacts (logged in DV-007/BG).
+# (name, zone_key, tiles_off, tiles_bytes, tm_off, tm_w, tm_h, pal_off, row_start, tile_period_cols, sky_key_dist2, mirror_half)
+# tile_period_cols=16 tiles the left 128px of the GBA BG across 256px so dense scenes prune
+# cleanly into NGPC's 64-tile SCR2 VRAM cap without patchwork artifacts (logged in DV-007/BG).
+# mirror_half=True mirrors the second half horizontally with hardware HFLIP so both the midpoint
+# (col 15 -> 16) and wrap (col 31 -> 0) seams are mathematically zero while halving VRAM tile demand.
 # sky_key_dist2 keys near-backdrop GBA sky-gradient shades cleanly to transparent SCR2 backdrop
 # so clouds and mountains do not fragment into mismatched 8x8 sky-band boxes under 64-tile pruning.
 ZONE_ROM_SPECS = [
-    ("z1_nghz", "nghz", 0x634378,  6656, 0x635D78, 32, 32, 0x4AE574,  0, 32, 40000),
-    ("z2_sbz",  "sbz",  0x636594,  5120, 0x637994, 32, 64, 0x4DD5D4,  0, 32,     0),
-    ("z3_cpz",  "cpz",  0x6389B0,  4608, 0x639BB0, 32, 32, 0x50E08C,  0, 32,  4000),
-    ("z4_imz",  "imz",  0x63A3CC, 16384, 0x63E3CC, 32, 64, 0x544840, 12,  8, 16000),
+    ("z1_nghz", "nghz", 0x634378,  6656, 0x635D78, 32, 32, 0x4AE574,  0, 16, 40000, True),
+    ("z2_sbz",  "sbz",  0x636594,  5120, 0x637994, 32, 64, 0x4DD5D4,  0, 32,     0, False),
+    ("z3_cpz",  "cpz",  0x6389B0,  4608, 0x639BB0, 32, 32, 0x50E08C,  0, 32,  4000, False),
+    ("z4_imz",  "imz",  0x63A3CC, 16384, 0x63E3CC, 32, 64, 0x544840, 12,  8, 16000, False),
 ]
 
 
@@ -85,18 +87,21 @@ def decode_4bpp_tile(buf: bytes, off: int) -> List[int]:
 
 
 def build_8_palettes(
-    tiles_rgb: List[List[Tuple[int, int, int]]],
+    cell_k2ges: List[List[int]],
     backdrop_k: int,
 ) -> List[Tuple[int, int, int, int]]:
-    """Derive 8 K2GE 3-color+transparent palettes by greedy squared-RGB error minimization."""
+    """Derive 8 K2GE 3-color+transparent palettes by greedy squared-RGB error minimization.
+
+    Consumes exact 12-bit K2GE indices from cell_k2ges directly to avoid rgb8_to_k2ge
+    nibble-rounding drift (which shifted 0xFC0 -> 0xFD0 and polluted cloud palettes).
+    """
     cand_set = set()
     freq: Dict[int, int] = {}
     tile_color_counts: List[List[Tuple[int, int]]] = []
-    for trgb in tiles_rgb:
+    for tk2 in cell_k2ges:
         counts: Dict[int, int] = {}
-        for rgb in trgb:
-            k = kpal.rgb8_to_k2ge(*rgb)
-            if k == backdrop_k:
+        for k in tk2:
+            if k < 0 or k == backdrop_k:
                 continue
             counts[k] = counts.get(k, 0) + 1
             freq[k] = freq.get(k, 0) + 1
@@ -189,6 +194,7 @@ def extract_zone_bg_from_rom(
     row_start: int,
     tile_period_cols: int = 32,
     sky_key_dist2: int = 0,
+    mirror_half: bool = False,
 ) -> Tuple[str, int, List[int], List[int], List[int], int]:
     """Extract a 32x16 SCR2 parallax slice directly from the SA1 Europe GBA ROM."""
     pal256_raw = struct.unpack_from("<256H", rom, pal_off)
@@ -206,10 +212,15 @@ def extract_zone_bg_from_rom(
     tile_cache: Dict[int, List[int]] = {}
     for ty in range(BG_MAP_H):
         for tx in range(BG_MAP_W):
-            src_tx = tx % tile_period_cols
+            mir = 0
+            if mirror_half and ((tx // tile_period_cols) & 1):
+                src_tx = (tile_period_cols - 1) - (tx % tile_period_cols)
+                mir = 1
+            else:
+                src_tx = tx % tile_period_cols
             e = tm[(row_start + ty) * tm_w + src_tx]
             tid = e & 0x3FF
-            hf = (e >> 10) & 1
+            hf = ((e >> 10) & 1) ^ mir
             vf = (e >> 11) & 1
             sp = (e >> 12) & 0xF
             if tid >= n_src_tiles:
@@ -242,16 +253,25 @@ def extract_zone_bg_from_rom(
             cell_rgbs.append(trgb)
             cell_k2ges.append(tk2)
 
-    pals = build_8_palettes(cell_rgbs, bd_k)
+    pals = build_8_palettes(cell_k2ges, bd_k)
     pal_rgbs = [[kpal.k2ge_to_rgb8(c) for c in p] for p in pals]
 
-    # Quantize every cell to its lowest-error K2GE palette
+    # Global color frequency so equal-error palette ties prefer the scene's dominant family
+    global_k_freq: Dict[int, int] = {}
+    for tk2 in cell_k2ges:
+        for kc in tk2:
+            if kc >= 0:
+                global_k_freq[kc] = global_k_freq.get(kc, 0) + 1
+    pal_fam_score = [sum(global_k_freq.get(p[c], 0) for c in (1, 2, 3)) for p in pals]
+
+    # Quantize every cell to its lowest-error K2GE palette (tie-break by dominant color family)
     cell_quant: List[Tuple[Tuple[int, ...], int]] = []
     for trgb, tk2 in zip(cell_rgbs, cell_k2ges):
         if all(k < 0 for k in tk2):
             cell_quant.append((tuple([0] * 64), 0))
             continue
         best_err = 1 << 60
+        best_fam = -1
         best_idx = tuple([0] * 64)
         best_pal = 0
         for pi, prgb in enumerate(pal_rgbs):
@@ -272,8 +292,9 @@ def extract_zone_bg_from_rom(
                     m, bi = d3, 3
                 idxs[k] = bi
                 err += m
-            if err < best_err:
+            if err < best_err or (err == best_err and pal_fam_score[pi] > best_fam):
                 best_err = err
+                best_fam = pal_fam_score[pi]
                 best_idx = tuple(idxs)
                 best_pal = pi
         cell_quant.append((best_idx, best_pal))
@@ -318,17 +339,20 @@ def extract_zone_bg_from_rom(
         ]
 
         dist_mat: List[List[int]] = [[0] * n_u for _ in range(n_u)]
-        uniq_rgbs_hf = [
-            [uniq_rgbs[u][y * 8 + (7 - x)] for y in range(8) for x in range(8)]
+        uniq_rgbs_flips = [
+            [
+                [uniq_rgbs[u][(7 - y if vf else y) * 8 + (7 - x if hf else x)] for y in range(8) for x in range(8)]
+                for vf in (0, 1) for hf in (0, 1)
+            ]
             for u in range(n_u)
         ]
         for i in range(n_u):
             ri = uniq_rgbs[i]
             for j in range(i + 1, n_u):
-                rj = uniq_rgbs[j]
-                d0 = sum(rgb_dist2(a, b) for a, b in zip(ri, rj))
-                dh = sum(rgb_dist2(a, b) for a, b in zip(ri, uniq_rgbs_hf[j]))
-                d = d0 if d0 < dh else dh
+                d = min(
+                    sum(rgb_dist2(a, b) for a, b in zip(ri, uniq_rgbs_flips[j][f]))
+                    for f in range(4)
+                )
                 dist_mat[i][j] = d
                 dist_mat[j][i] = d
 
@@ -360,15 +384,15 @@ def extract_zone_bg_from_rom(
 
         kept = [i for i in range(n_u) if active[i]]
         kept_tiles = [uniq_tiles[k] for k in kept]
-        kept_pals = [tile_pal_sample[k] for k in kept]
-        kept_variants: List[Tuple[int, int, int, List[Tuple[int, int, int]]]] = []
+        kept_variants: List[Tuple[int, int, int, int, List[Tuple[int, int, int]]]] = []
         for new_i, k_old in enumerate(kept):
             t = uniq_tiles[k_old]
-            th = flip_idx64(t, 1, 0)
-            for kp in range(len(pal_rgbs)):
-                prgb = pal_rgbs[kp]
-                kept_variants.append((new_i, kp, 0, [backdrop_rgb if ci == 0 else prgb[ci] for ci in t]))
-                kept_variants.append((new_i, kp, 1, [backdrop_rgb if ci == 0 else prgb[ci] for ci in th]))
+            for vf in (0, 1):
+                for hf in (0, 1):
+                    tf = flip_idx64(t, hf, vf)
+                    for kp in range(len(pal_rgbs)):
+                        prgb = pal_rgbs[kp]
+                        kept_variants.append((new_i, kp, hf, vf, [backdrop_rgb if ci == 0 else prgb[ci] for ci in tf]))
 
         old_to_new = {old: new_i for new_i, old in enumerate(kept)}
         new_cell_map: List[Tuple[int, int, int, int]] = []
@@ -381,14 +405,22 @@ def extract_zone_bg_from_rom(
                 src_rgb = cell_rgbs[cell_i]
                 best_d = 1 << 60
                 best_entry = (0, 0, 0, 0)
-                for new_i, kp, khf, dst_rgb in kept_variants:
-                    # Prefer same palette family so cloud cells never remap to cyan ocean palettes
+                found_same_pal = False
+                for new_i, kp, khf, kvf, dst_rgb in kept_variants:
+                    # Prefer same palette family so cloud cells never remap to island/ocean palettes
                     if name == "z1_nghz" and kp != p:
                         continue
                     d = sum(rgb_dist2(a, b) for a, b in zip(src_rgb, dst_rgb))
                     if d < best_d:
                         best_d = d
-                        best_entry = (new_i, kp, khf, 0)
+                        best_entry = (new_i, kp, khf, kvf)
+                        found_same_pal = True
+                if not found_same_pal:
+                    for new_i, kp, khf, kvf, dst_rgb in kept_variants:
+                        d = sum(rgb_dist2(a, b) for a, b in zip(src_rgb, dst_rgb))
+                        if d < best_d:
+                            best_d = d
+                            best_entry = (new_i, kp, khf, kvf)
                 new_cell_map.append(best_entry)
         uniq_tiles = kept_tiles
         cell_map = new_cell_map

@@ -394,7 +394,7 @@ void sn_player_init(SnPlayerState *p, SnTerrainCtx *tctx, sn_s16 spawn_x, sn_s16
     p->time_over       = 0u;
     p->enemy_chain     = 0u;
     p->score           = 0u;
-    p->next_1up_score  = 50000u;
+    p->next_1up_score  = 50000UL;
     p->act_cleared     = 0u;
     p->emerald_awarded = 0u;
     p->timer_sub       = 0u;
@@ -983,7 +983,9 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
             p->qSpeedAirX = (sn_s16)(p->qSpeedAirX >> 1);
             p->qSpeedAirY = (sn_s16)(p->qSpeedAirY >> 2);
         } else if (was_uw && !now_uw) {
-            p->qSpeedAirY = (sn_s16)(p->qSpeedAirY << 1);
+            if (p->qSpeedAirY < 0) {
+                p->qSpeedAirY = (sn_s16)(p->qSpeedAirY << 1);
+            }
         }
     }
     if (p->underwater && !p->act_cleared) {
@@ -1290,8 +1292,10 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
     min_x = SN_Q(0);
     max_x = SN_Q((sn_s32)tctx->map->px_width - 16);
     if (p->cam_lock_active) {
-        min_x = SN_Q((sn_s32)p->cam_lock_x + 12);
-        max_x = SN_Q((sn_s32)p->cam_lock_x + SN_VIRT_W - 12);
+        sn_s32 lock_min = SN_Q((sn_s32)p->cam_lock_x + 12);
+        sn_s32 lock_max = SN_Q((sn_s32)p->cam_lock_x + SN_VIRT_W - 12);
+        if (lock_min > min_x) min_x = lock_min;
+        if (lock_max < max_x) max_x = lock_max;
     }
     max_y = SN_Q((sn_s32)tctx->map->px_height - 16);
     /* SA1 clamps left/right AFTER movement (allows 1 frame overshoot past 0, then clamps to 0 with speed=0) */

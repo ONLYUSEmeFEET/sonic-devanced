@@ -266,7 +266,7 @@ static void test_crane_claw(void) {
     tctx.map = act->coll_map;
     sn_div12_caches_clear(&tctx);
 
-    /* SBZ1 idx=88: pos=(7800, 352) u2=30 -> carries 240 px right to x=8040 at y=368 */
+    /* SBZ1 idx=88: pos=(7800, 352) u2=30 -> snaps to iy+104 (456), lifts 48 px to iy+56 (408), carries 240 px right to x=8040 */
     sn_player_init(&p, &tctx, 7800, 400);
     sn_entities_init(&w, act);
     for (f = 0; f < 200; ++f) {
@@ -283,7 +283,7 @@ static void test_crane_claw(void) {
         }
     }
     snprintf(buf, sizeof(buf), "grabbed=%d rel=%d min_y=%d end=(%d,%d)", grabbed, released, (int)min_y, (int)end_x, (int)end_y);
-    check(grabbed && released && min_y <= 372 && end_x >= 8035 && end_x <= 8045,
+    check(grabbed && released && min_y >= 406 && min_y <= 410 && end_x >= 8035 && end_x <= 8045,
           "IA80_CraneClaw_LiftAndCarry", buf);
 }
 
@@ -335,7 +335,7 @@ static void test_drop_chute(sn_u8 act_idx, const char *name, sn_s16 sx, sn_s16 s
     sn_entities_init(&w, act);
     for (f = 0; f < 100; ++f) {
         step_both(&p, &w, &tctx, 0u, 0u, (sn_u8)f);
-        if (w.ride_kind == 7u) entered = 1;
+        if (w.ride_kind == 10u && w.ride_substate == 4u) entered = 1;
         if (entered && w.ride_kind == 0u && !exited) {
             exited = 1;
             end_y = (sn_s16)(p.qWorldY >> 8);
@@ -380,13 +380,27 @@ static void test_layer_toggle_offset(void) {
     tctx.map = act->coll_map;
     sn_div12_caches_clear(&tctx);
 
-    /* SBZ2 idx=16: IA 17 at (1312, 800) d0=-1 -> box X=[1304..1328], Y=[800..824] */
+    /* SBZ2 idx=16: IA 17 at (1312, 800) d2=3, d3=3 -> box X=[1312..1336], Y=[800..824].
+     * SA1 toggle_player_layer.c ignores unused d0=-1 (no offset). */
     sn_player_init(&p, &tctx, 1306, 808);
+    p.qWorldY = SN_Q(808); /* keep inside Y=[800..824] (avoid init floor snap to 826) */
     p.layer = 1u;
     sn_entities_init(&w, act);
-    step_both(&p, &w, &tctx, 0u, 0u, 0u);
-    snprintf(buf, sizeof(buf), "layer=%u at x=1306 (ix=1312, d0=-1)", (unsigned)p.layer);
-    check(p.layer == 0u, "IA17_OffsetD0_SBZ2", buf);
+    sn_entities_begin_frame(&w);
+    sn_entities_step(&w, &p, &tctx, 0u);
+    if (p.layer == 1u) {
+        sn_player_init(&p, &tctx, 1312, 808);
+        p.qWorldY = SN_Q(808);
+        p.layer = 1u;
+        sn_entities_init(&w, act);
+        sn_entities_begin_frame(&w);
+        sn_entities_step(&w, &p, &tctx, 0u);
+        snprintf(buf, sizeof(buf), "layer=%u at x=1312 (ignored unused d0=-1)", (unsigned)p.layer);
+        check(p.layer == 0u, "IA17_NoUnusedOffsetD0_SBZ2", buf);
+    } else {
+        snprintf(buf, sizeof(buf), "layer=%u unexpectedly changed at x=1306 (ix=1312, d0=-1)", (unsigned)p.layer);
+        check(0, "IA17_NoUnusedOffsetD0_SBZ2", buf);
+    }
 }
 
 static void test_z1_loops_regression(void) {

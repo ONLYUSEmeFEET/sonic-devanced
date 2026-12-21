@@ -234,7 +234,7 @@
   "sfx": [
     { "id": 1,  "enum": "SN_SFX_JUMP",         "song_id": 116, "sa1_name": "SE_JUMP",               "channel": 0, "method": "m4a_seq",        "authored": false, "max_notes": 6 },
     { "id": 2,  "enum": "SN_SFX_ATTACK",       "song_id": 113, "sa1_name": "SE_SONIC_INSTA_SHIELD", "channel": 3, "method": "m4a_seq",        "authored": false, "max_notes": 2 },
-    { "id": 3,  "enum": "SN_SFX_RING",         "song_id": 102, "sa1_name": "SE_RING",               "channel": 1, "method": "m4a_pcm_to_psg", "authored": false, "slices": 2, "frame_len": 16, "env": "sfx_decay" },
+    { "id": 3,  "enum": "SN_SFX_RING",         "song_id": 102, "sa1_name": "SE_RING",               "channel": 1, "method": "m4a_pcm_to_psg", "authored": false, "slices": 6, "frame_len": 16, "merge_notes": true, "env": "sfx_decay" },
     { "id": 4,  "enum": "SN_SFX_SPINDASH_REV", "song_id": 109, "sa1_name": "SE_SPIN_ATTACK",        "channel": 1, "method": "m4a_pcm_to_psg", "authored": false, "slices": 2, "frame_len": 10, "slide": true, "env": "sfx_flat" },
     { "id": 5,  "enum": "SN_SFX_SPINDASH_REL", "song_id": 110, "sa1_name": "SE_SPINDASH_RELEASE",   "channel": 3, "method": "m4a_seq",        "authored": false, "max_notes": 2 },
     { "id": 6,  "enum": "SN_SFX_SPRING",       "song_id": 170, "sa1_name": "SE_SPRING",             "channel": 0, "method": "m4a_seq",        "authored": false, "max_notes": 8 },

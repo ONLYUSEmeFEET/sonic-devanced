@@ -74,6 +74,19 @@ typedef struct SnViewCam {
     sn_u8  initialized;
 } SnViewCam;
 
+/*
+ * Optional presentation-only boss framing hints for 160x120 SnViewCam (DV-002).
+ * Applied on the next sn_view_cam_update() call and then cleared automatically
+ * so hints can never stick across transitions or affect SnCamera simulation.
+ */
+#define SN_BV_NONE         0x00u
+#define SN_BV_FOCUS_X      0x01u  /* Bias X toward midpoint of player and focus_x */
+#define SN_BV_LOCK_X       0x02u  /* Lock vx to cam->x (centered chamber, e.g. Boss 3) */
+#define SN_BV_BIAS_Y_UP    0x04u  /* Raise view toward cam->y while keeping feet visible */
+#define SN_BV_CLAMP_MAX_X  0x08u  /* Clamp vx + SN_VIEW_W <= focus_x (map right edge) */
+
+void sn_camera_set_boss_view(sn_u8 mode, sn_s16 focus_x, sn_s16 focus_y);
+
 void sn_view_cam_reset(SnViewCam *vc);
 void sn_view_cam_update(
     SnViewCam *vc,

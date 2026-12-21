@@ -156,6 +156,91 @@ int main(void) {
     check(act == SN_MENU_ACT_START_BOSS && m.debug_zone == SN_ZONE_SBZ,
           "Debug Select BOSS triggers Boss Z2 launch");
 
+    /* 5. Continue item: release & debug modes, clamping, and START independence */
+    sn_menu_flow_init(&m, 0u, 0u);
+    sn_menu_flow_set_continue(&m, (sn_u8)(SN_ACT_COUNT + 5u));
+    check(m.continue_act == (sn_u8)(SN_ACT_COUNT - 1u),
+          "set_continue clamps >= SN_ACT_COUNT to SN_ACT_COUNT - 1");
+
+    sn_menu_flow_set_continue(&m, 0u);
+    check(m.continue_act == 0u, "set_continue(0) clears continue_act");
+    sn_menu_flow_step(&m, SN_IN_OPTION);     /* Title -> Main */
+    check(m.main_cursor == SN_MAIN_ITEM_START,
+          "Release Main Menu defaults to START when continue_act == 0");
+    sn_menu_flow_step(&m, SN_IN_UP);
+    check(m.main_cursor == SN_MAIN_ITEM_OPTIONS,
+          "Release Main Menu hides CONTINUE when continue_act == 0 (UP wraps START -> OPTIONS)");
+
+    /* Release with nonzero continue_act */
+    sn_menu_flow_set_continue(&m, SN_ACT_SBZ_2);
+    check(m.continue_act == SN_ACT_SBZ_2, "set_continue stores valid nonzero act");
+    sn_menu_flow_enter_screen(&m, SN_MENU_MAIN);
+    check(m.main_cursor == SN_MAIN_ITEM_CONTINUE,
+          "Release Main Menu defaults to CONTINUE when continue_act > 0");
+    sn_menu_flow_step(&m, SN_IN_UP);
+    check(m.main_cursor == SN_MAIN_ITEM_OPTIONS,
+          "Release Main Menu with CONTINUE wraps UP -> OPTIONS");
+    sn_menu_flow_step(&m, SN_IN_DOWN);
+    check(m.main_cursor == SN_MAIN_ITEM_CONTINUE,
+          "Release Main Menu with CONTINUE wraps DOWN OPTIONS -> CONTINUE");
+    sn_menu_flow_step(&m, SN_IN_DOWN);
+    check(m.main_cursor == SN_MAIN_ITEM_START,
+          "Release Main Menu with CONTINUE steps DOWN CONTINUE -> START");
+    sn_menu_flow_step(&m, SN_IN_UP);
+    check(m.main_cursor == SN_MAIN_ITEM_CONTINUE,
+          "Release Main Menu with CONTINUE steps UP START -> CONTINUE");
+    act = sn_menu_flow_step(&m, SN_IN_B);
+    check(act == SN_MENU_ACT_CONTINUE && m.launch_act == SN_ACT_SBZ_2 &&
+          m.selected_char == (sn_u8)SN_CHAR_SONIC,
+          "Release CONTINUE returns SN_MENU_ACT_CONTINUE with launch_act == continue_act");
+
+    /* START still launches NGHZ_1 even when continue_act > 0 */
+    sn_menu_flow_step(&m, SN_IN_DOWN);       /* CONTINUE -> START */
+    sn_menu_flow_step(&m, SN_IN_B);          /* -> CHAR_SELECT */
+    act = sn_menu_flow_step(&m, SN_IN_B);    /* Confirm Sonic */
+    check(act == SN_MENU_ACT_START_GAME && m.launch_act == SN_ACT_NGHZ_1,
+          "Release START still launches SN_ACT_NGHZ_1 with continue_act > 0");
+
+    /* Clearing continue_act while cursor is on CONTINUE moves cursor back to START */
+    sn_menu_flow_enter_screen(&m, SN_MENU_MAIN);
+    check(m.main_cursor == SN_MAIN_ITEM_CONTINUE,
+          "Re-entering Release Main Menu defaults to CONTINUE");
+    sn_menu_flow_set_continue(&m, 0u);
+    check(m.continue_act == 0u && m.main_cursor == SN_MAIN_ITEM_START,
+          "set_continue(0) resets cursor from CONTINUE to START");
+
+    /* Debug mode with nonzero continue_act */
+    sn_menu_flow_init(&m, 0u, 1u);
+    sn_menu_flow_set_continue(&m, (sn_u8)(SN_ACT_COUNT + 99u));
+    check(m.continue_act == (sn_u8)(SN_ACT_COUNT - 1u),
+          "Debug set_continue clamps >= SN_ACT_COUNT");
+    sn_menu_flow_set_continue(&m, SN_ACT_CPZ_1);
+    sn_menu_flow_step(&m, SN_IN_B);          /* Title -> Main */
+    check(m.main_cursor == SN_MAIN_ITEM_CONTINUE,
+          "Debug Main Menu defaults to CONTINUE when continue_act > 0");
+    sn_menu_flow_step(&m, SN_IN_DOWN);
+    check(m.main_cursor == SN_MAIN_ITEM_START, "Debug CONTINUE -> START");
+    sn_menu_flow_step(&m, SN_IN_DOWN);
+    check(m.main_cursor == SN_MAIN_ITEM_OPTIONS, "Debug START -> OPTIONS");
+    sn_menu_flow_step(&m, SN_IN_DOWN);
+    check(m.main_cursor == SN_MAIN_ITEM_DEBUG, "Debug OPTIONS -> DEBUG");
+    sn_menu_flow_step(&m, SN_IN_DOWN);
+    check(m.main_cursor == SN_MAIN_ITEM_CONTINUE, "Debug DEBUG wraps DOWN -> CONTINUE");
+    sn_menu_flow_step(&m, SN_IN_UP);
+    check(m.main_cursor == SN_MAIN_ITEM_DEBUG, "Debug CONTINUE wraps UP -> DEBUG");
+    sn_menu_flow_step(&m, SN_IN_DOWN);       /* -> CONTINUE */
+    act = sn_menu_flow_step(&m, SN_IN_OPTION);
+    check(act == SN_MENU_ACT_CONTINUE && m.launch_act == SN_ACT_CPZ_1 &&
+          m.selected_char == (sn_u8)SN_CHAR_SONIC,
+          "Debug CONTINUE returns SN_MENU_ACT_CONTINUE with launch_act == continue_act");
+
+    /* Debug START still launches NGHZ_1 even when continue_act > 0 */
+    sn_menu_flow_step(&m, SN_IN_DOWN);       /* CONTINUE -> START */
+    sn_menu_flow_step(&m, SN_IN_B);          /* -> CHAR_SELECT */
+    act = sn_menu_flow_step(&m, SN_IN_B);    /* Confirm Sonic */
+    check(act == SN_MENU_ACT_START_GAME && m.launch_act == SN_ACT_NGHZ_1,
+          "Debug START still launches SN_ACT_NGHZ_1 with continue_act > 0");
+
     printf("Result: %d/%d passed\n", g_pass, g_pass + g_fail);
     return (g_fail == 0) ? 0 : 1;
 }

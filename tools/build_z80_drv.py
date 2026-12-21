@@ -4,12 +4,12 @@ Sonic Devanced - True-Stereo Z80 T6W28 Sound Driver Assembler & Verifier.
 
 Generates build/gen_assets/z80_stereo_drv.{h,c} containing a self-contained
 Z80 machine-code driver for NGPC shared Z80 RAM (0x0000..0x0FFF / CPU 0x7000..0x7FFF):
-  - 0x0000..0x04FF: Z80 driver code (~1.0 KB)
-  - 0x0500..0x05BF: Pre-packed T6W28 note divider LUT (MIDI 43..100) + Env LUT
-  - 0x0600..0x07FF: Resident 18-SFX bank (uploaded once at boot)
-  - 0x0800..0x0BFF: 4 x 256-byte page-aligned lock-free BGM ring buffers (Ch0..Ch3)
-  - 0x0C00..0x0DFF: Shared control + 4 BGM + 4 SFX channel state blocks
-  - 0x0E00..0x0FFF: Z80 stack (SP = 0x1000)
+  - 0x0000..0x06FF: Z80 driver code (< 0x0700)
+  - 0x0700..0x07B9: Pre-packed T6W28 note divider LUT (MIDI 43..100) + Env LUT + Pan LUT
+  - 0x0800..0x09FF: Resident 18-SFX bank (up to 512 B, uploaded once at boot)
+  - 0x0A00..0x0DFF: 4 x 256-byte page-aligned lock-free BGM ring buffers (Ch0..Ch3)
+  - 0x0E00..0x0EFF: Shared control + 4 BGM + 4 SFX channel state blocks
+  - 0x0F00..0x0FFF: Z80 stack (SP = 0x1000)
 
 Hardware contracts verified against ares/ngp/{cpu/timers.cpp, apu/memory.cpp, psg/psg.cpp, t6w28.cpp}:
   - IM 1 IRQ (0x0038): Timer 3 rising edge at 60.000 Hz, acked via out (0xFF), a.
@@ -202,6 +202,7 @@ class Z80Asm:
     def inc_b(self) -> None: self.emit(0x04)
     def dec_b(self) -> None: self.emit(0x05)
     def inc_c(self) -> None: self.emit(0x0C)
+    def dec_c(self) -> None: self.emit(0x0D)
     def inc_e(self) -> None: self.emit(0x1C)
     def inc_l(self) -> None: self.emit(0x2C)
     def xor_a(self) -> None: self.emit(0xAF)
@@ -216,17 +217,20 @@ class Z80Asm:
     def add_a_b(self) -> None: self.emit(0x80)
     def add_a_c(self) -> None: self.emit(0x81)
     def add_a_e(self) -> None: self.emit(0x83)
+    def add_a_l(self) -> None: self.emit(0x85)
     def add_a_a(self) -> None: self.emit(0x87)
     def sub_imm(self, v: int) -> None: self.emit(0xD6, v & 0xFF)
     def sub_b(self) -> None: self.emit(0x90)
     def sub_c(self) -> None: self.emit(0x91)
     def sub_d(self) -> None: self.emit(0x92)
+    def sub_l(self) -> None: self.emit(0x95)
     def cp_imm(self, v: int) -> None: self.emit(0xFE, v & 0xFF)
     def cp_b(self) -> None: self.emit(0xB8)
     def cp_c(self) -> None: self.emit(0xB9)
     def cp_d(self) -> None: self.emit(0xBA)
     def cp_hl(self) -> None: self.emit(0xBE)
     def srl_a(self) -> None: self.emit(0xCB, 0x3F)
+    def rla(self) -> None: self.emit(0x17)
     def rrca(self) -> None: self.emit(0x0F)
     def rlca(self) -> None: self.emit(0x07)
     def bit_a(self, bit: int) -> None: self.emit(0xCB, 0x47 | (bit << 3))
@@ -813,8 +817,9 @@ def build_driver_binary() -> bytes:
     a.call("fetch_byte")
     a.ret_c()
     a.ld_ix_r(F_NOTE1, "a")
-    a.call("fetch_byte")
+    a.call("fetch_byte")      # attn | (0x10 for periodic/metallic 0xE3 noise)
     a.ret_c()
+    a.ld_r_r("b", "a")
     a.and_imm(0x0F)
     a.ld_ix_r(F_VOL, "a")
     a.call("fetch_byte")
@@ -824,7 +829,14 @@ def build_driver_binary() -> bytes:
     a.ld_ix_imm8(F_AGE, 0)
     a.set_ix(0, F_FLAGS)
     a.set_ix(4, F_FLAGS)       # noise_slide = 1
-    a.ld_ix_imm8(F_NOTE2, 1)   # retrigger flag for 0xE7 noise control
+    a.ld_r_r("a", "b")
+    a.and_imm(0x10)
+    a.jr_z("ns_white")
+    a.ld_ix_imm8(F_NOTE2, 2)   # retrigger flag: 2 = periodic/metallic 0xE3
+    a.jr("ns_mode_ok")
+    a.label("ns_white")
+    a.ld_ix_imm8(F_NOTE2, 1)   # retrigger flag: 1 = white noise 0xE7
+    a.label("ns_mode_ok")
     a.jp("sc_tick_active")
 
     a.label("op_unknown")
@@ -835,7 +847,7 @@ def build_driver_binary() -> bytes:
     # ------------------------------------------------------------------
     a.label("sc_tick_active")
     a.bit_ix(0, F_FLAGS)
-    a.jr_z("sc_dec_timer")
+    a.jp_z("sc_dec_timer")
     # Update arpeggio if bit2 set
     a.bit_ix(2, F_FLAGS)
     a.jr_z("sc_chk_slide")
@@ -883,23 +895,87 @@ def build_driver_binary() -> bytes:
     a.ld_r_ix("a", F_NOTE2)
     a.label("arp_set")
     a.ld_ix_r(F_CUR_N, "a")
-    a.jr("sc_inc_age")
+    a.jp("sc_inc_age")
 
-    # Update pitch slide (bit3) or noise slide (bit4): linear step toward F_NOTE1
+    # Update pitch slide (bit3) or noise slide (bit4):
+    # Exact duration-scaled linear interpolation across dur frames:
+    #   cur_n = n0 +/- floor((abs(n1 - n0) * age + denom/2) / denom), denom = max(1, dur - 1)
     a.label("sc_chk_slide")
     a.ld_r_ix("a", F_FLAGS)
     a.and_imm(0x18)
-    a.jr_z("sc_inc_age")
-    # Simple smooth slide: move F_CUR_N 1 semitone toward F_NOTE1 every frame (or every 2nd if slow)
-    a.ld_r_ix("a", F_CUR_N)
-    a.ld_r_ix("b", F_NOTE1)
-    a.cp_b()
-    a.jr_z("sc_inc_age")
-    a.jr_c("sl_up")
+    a.jp_z("sc_inc_age")
+    a.ld_r_ix("a", F_ARP_STP)  # slide_dur
+    a.cp_imm(2)
+    a.jr_c("sl_set_end")       # dur <= 1 -> snap directly to F_NOTE1
     a.dec_a()
+    a.ld_r_r("b", "a")         # B = denom = dur - 1 (>= 1)
+    a.ld_r_ix("a", F_AGE)
+    a.cp_b()
+    a.jr_nc("sl_set_end")      # age >= denom -> snap to F_NOTE1
+    a.ld_r_r("c", "a")         # C = age
+    a.ld_r_ix("d", F_NOTE0)    # D = n0
+    a.ld_r_ix("a", F_NOTE1)    # A = n1
+    a.cp_d()
+    a.jp_z("sc_inc_age")       # n0 == n1 -> flat
+    a.ld_e_imm(0)              # E = 0 -> upward
+    a.jr_nc("sl_abs_ok")
+    a.ld_e_imm(1)              # E = 1 -> downward
+    a.ld_r_r("a", "d")
+    a.ld_r_ix("d", F_NOTE1)    # swap: A = n0, D = n1
+    a.label("sl_abs_ok")
+    a.sub_d()                  # A = abs(n1 - n0)
+    a.push_de()                # save E = direction
+    a.ld_r_r("e", "a")
+    a.ld_d_imm(0)              # DE = abs(n1 - n0)
+    a.ld_hl_imm(0)             # HL = accumulator
+    a.ld_r_r("a", "c")         # A = age
+    a.ld_c_imm(8)              # 8-bit shift-add multiply: HL = DE * age
+    a.label("sl_mul_l")
+    a.add_hl_hl()
+    a.rlca()
+    a.jr_nc("sl_mul_skip")
+    a.add_hl_de()
+    a.label("sl_mul_skip")
+    a.dec_c()
+    a.jr_nz("sl_mul_l")
+    # Round half-up: HL += (B >> 1)
+    a.ld_r_r("a", "b")
+    a.srl_a()
+    a.ld_r_r("e", "a")
+    a.ld_d_imm(0)
+    a.add_hl_de()
+    # Explicit zero-divisor guard before 16-by-8 restoring division HL / B
+    a.ld_r_r("a", "b")
+    a.or_a()
+    a.jr_nz("sl_div_ok")
+    a.ld_b_imm(1)
+    a.label("sl_div_ok")
+    a.xor_a()                  # A = remainder
+    a.ld_c_imm(16)
+    a.label("sl_div_l")
+    a.add_hl_hl()
+    a.rla()
+    a.jr_c("sl_div_sub")       # 9-bit remainder >= 256 >= B
+    a.cp_b()
+    a.jr_c("sl_div_no_sub")
+    a.label("sl_div_sub")
+    a.sub_b()
+    a.inc_l()
+    a.label("sl_div_no_sub")
+    a.dec_c()
+    a.jr_nz("sl_div_l")
+    a.pop_de()                 # restore E = direction (0=up, 1=down)
+    a.ld_r_r("a", "e")
+    a.or_a()
+    a.ld_r_ix("a", F_NOTE0)
+    a.jr_nz("sl_dir_dn")
+    a.add_a_l()
     a.jr("sl_st")
-    a.label("sl_up")
-    a.inc_a()
+    a.label("sl_dir_dn")
+    a.sub_l()
+    a.jr("sl_st")
+    a.label("sl_set_end")
+    a.ld_r_ix("a", F_NOTE1)
     a.label("sl_st")
     a.ld_ix_r(F_CUR_N, "a")
 
@@ -1107,12 +1183,18 @@ def build_driver_binary() -> bytes:
     a.inc_hl()
     a.ld_r_r("a", "(hl)")    # hi6
     a.ld_mem_a(0x4000)
-    # Write 0xE7 (white noise tracked to own noise.pitch) only on retrigger
+    # Write 0xE7 (white) or 0xE3 (periodic/metallic) tracked to own noise.pitch on retrigger
     a.ld_r_ix("a", F_NOTE2)
     a.or_a()
     a.jr_z("rvn_s_vol")
     a.ld_ix_imm8(F_NOTE2, 0)
+    a.cp_imm(2)
+    a.jr_z("rvn_s_per")
     a.ld_a_imm(0xE7)
+    a.jr("rvn_s_wr")
+    a.label("rvn_s_per")
+    a.ld_a_imm(0xE3)
+    a.label("rvn_s_wr")
     a.ld_mem_a(0x4000)
     a.label("rvn_s_vol")
     # Gentle decay over slide: attn = min(15, F_VOL + (age >> 2))
@@ -1215,7 +1297,7 @@ def build_driver_binary() -> bytes:
     assert code_end <= Z80_LUT_NOTES, f"Z80 code (0x{code_end:04X}) overflowed LUT start 0x{Z80_LUT_NOTES:04X}!"
 
     # ------------------------------------------------------------------
-    # 0x0500: Pre-packed T6W28 Note Divider LUT (MIDI 43..100, 58 entries)
+    # 0x0700: Pre-packed T6W28 Note Divider LUT (MIDI 43..100, 58 entries)
     # ------------------------------------------------------------------
     a.org(Z80_LUT_NOTES)
     for midi in range(43, 101):
@@ -1224,7 +1306,7 @@ def build_driver_binary() -> bytes:
         a.db(n & 0x0F, (n >> 4) & 0x3F)
 
     # ------------------------------------------------------------------
-    # 0x0580: Envelope LUT (10 presets x 4 bytes: dec_spd, sus_add, vib_delay, vib_depth)
+    # 0x0780: Envelope LUT (10 presets x 4 bytes: dec_spd, sus_add, vib_delay, vib_depth)
     # ------------------------------------------------------------------
     a.org(Z80_LUT_ENV)
     env_rows = [
@@ -1243,14 +1325,14 @@ def build_driver_binary() -> bytes:
         a.db(*row)
 
     # ------------------------------------------------------------------
-    # 0x05B0: Stereo Pan Attenuation Offsets (dL, dR)
+    # 0x07B0: Stereo Pan Attenuation Offsets (dL, dR)
     # ------------------------------------------------------------------
     a.org(Z80_LUT_PAN)
     for dl, dr in [(0, 0), (0, 2), (2, 0), (0, 15), (15, 0)]:
         a.db(dl, dr)
 
     raw = a.finalize()
-    print(f"Assembled Z80 Stereo T6W28 Driver: code=0x{code_end:04X} ({code_end} B), total w/ LUTs={len(raw)} B (<= 0x0600)")
+    print(f"Assembled Z80 Stereo T6W28 Driver: code=0x{code_end:04X} ({code_end} B, < 0x0700), total w/ LUTs={len(raw)} B (<= 0x0800)")
     return raw
 
 

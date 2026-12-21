@@ -4,11 +4,11 @@
 #include "../../build/gen_assets/nghz_act1_entities.h"
 
 /*
- * Zone 1 Boss: Egg Hammer Tank II (NGHZ Act 2 arena, x = 10816..10976, floor y = 744).
- * Uses 4 compact K2GE sprite parts (21 tiles, 22 OAM sprites total):
+ * Zone 1 Boss: Egg Hammer Tank II (NGHZ Act 2 arena, x = 10832..10952, floor y = 744).
+ * Uses 4 compact K2GE sprite parts (29 OAM cells total):
  *   - OBJ_SPR_BOSS_BODY   (12 cells)
- *   - OBJ_SPR_BOSS_EGGMAN ( 4 cells)
- *   - OBJ_SPR_BOSS_HAMMER ( 4 cells)
+ *   - OBJ_SPR_BOSS_EGGMAN ( 6 cells)
+ *   - OBJ_SPR_BOSS_HAMMER ( 9 cells)
  *   - OBJ_SPR_BOSS_SEG    ( 1 cell, drawn twice for arm linkage)
  */
 
@@ -64,8 +64,8 @@ void sn_boss_z1_step(SnBossZ1 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
     b->anim_tick++;
     px = (sn_s16)(p->qWorldX >> 8);
     py = (sn_s16)(p->qWorldY >> 8);
-    min_bx = (sn_s16)(act->boss_cam_x + 48);
-    max_bx = (sn_s16)(act->boss_cam_x + SN_VIRT_W - 44);
+    min_bx = (sn_s16)(act->boss_cam_x + 56);
+    max_bx = (sn_s16)(act->boss_cam_x + SN_VIRT_W - 64);
 
     /* Phase 1: Retail Eggman flying/fleeing chase intro along the Act 2 suspension bridge */
     if (b->state == SN_BOSS_IDLE) {
@@ -123,6 +123,7 @@ void sn_boss_z1_step(SnBossZ1 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
     } else if (b->state == SN_BOSS_CHASE_FLEE) {
         sn_s16 bob = (sn_s16)((b->anim_tick & 8u) ? -2 : 2);
         sn_s16 target_x = (sn_s16)(act->boss_spawn_x + 64);
+        sn_s16 rel_x;
         if (b->x < target_x) {
             /* SA1 Task_8025E6C: Eggman moves right at +2 px/f until past DISPLAY_WIDTH+64 */
             b->x = (sn_s16)(b->x + 2);
@@ -130,13 +131,15 @@ void sn_boss_z1_step(SnBossZ1 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
                 b->x = target_x;
             }
         }
-        {
-            sn_s16 rel_x = (sn_s16)(b->x - p->cam.x);
+        /* Latch unlock once past DISPLAY_WIDTH+64 so Sonic is never re-locked mid-run */
+        if (!b->slam_impacted) {
+            rel_x = (sn_s16)(b->x - p->cam.x);
             if (rel_x < (sn_s16)(SN_VIRT_W + 65)) {
                 p->qSpeedGround = 0;
                 p->qSpeedAirX = 0;
                 p->cutscene_lock = 1u;
             } else {
+                b->slam_impacted = 1u;
                 p->cutscene_lock = 0u;
                 if (p->cam.max_x < p->cam.x + SN_VIRT_W + 512) {
                     p->cam.max_x = (sn_s16)act->coll_map->px_width;
@@ -174,6 +177,10 @@ void sn_boss_z1_step(SnBossZ1 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
         p->cam_lock_active = 1u;
         p->cam_lock_x = act->boss_cam_x;
         p->cam_lock_y = act->boss_cam_y;
+    }
+
+    if (p->cam_lock_active && b->state >= SN_BOSS_INTRO && b->state <= SN_BOSS_EXPLODE) {
+        sn_camera_set_boss_view(SN_BV_FOCUS_X, b->x, 0);
     }
 
     if (b->invuln > 0u) {
@@ -313,7 +320,7 @@ void sn_boss_z1_step(SnBossZ1 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
                 b->timer--;
             } else {
                 b->state = SN_BOSS_CAPSULE_DROP;
-                b->x = (sn_s16)(act->boss_cam_x + 92);
+                b->x = (sn_s16)(act->boss_cam_x + (SN_VIRT_W / 2));
                 b->y = (sn_s16)(act->boss_floor_y - 112);
             }
             return;

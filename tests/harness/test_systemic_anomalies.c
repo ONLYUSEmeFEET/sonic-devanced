@@ -15,6 +15,7 @@
 #include "sn_entities.h"
 #include "sn_player.h"
 #include "sn_terrain.h"
+#include "nghz_act1_entities.h"
 
 static int g_fails = 0;
 
@@ -227,6 +228,62 @@ static void test_all_zones_late_act_rings_and_sbz2_pipes(void) {
     }
 }
 
+static void test_sbz1_crane_claw_pit_escape(void) {
+    const SnActDesc *act = sn_act_get(SN_ACT_SBZ_1);
+    SnTerrainCtx tctx;
+    SnPlayerState p;
+    SnEntityWorld w;
+    int f;
+    int saw_claw_draw = 0;
+    int grabbed = 0;
+    int cleared_wall = 0;
+    sn_s16 min_y = 9999;
+
+    tctx.map = act->coll_map;
+    sn_div12_caches_clear(&tctx);
+    sn_player_init(&p, &tctx, 7800, 514);
+    sn_entities_init(&w, act);
+    p.in_air = 0u;
+    sn_player_update_camera(&p, act->coll_map);
+
+    /* Standing on y=528 floor: Crane Claw at (7800,352) must be visible on screen */
+    sn_entities_begin_frame(&w);
+    sn_entities_step(&w, &p, &tctx, 0u);
+    {
+        sn_u8 di;
+        for (di = 0u; di < w.draw_count; ++di) {
+            if (w.draw_objs[di].spr_id == OBJ_SPR_SBZ_CRANE_CLAW) {
+                saw_claw_draw = 1;
+            }
+        }
+    }
+    CHECK(saw_claw_draw, "SBZ1 Crane Claw (7800,352) is visible while standing on y=528 pit floor");
+
+    /* Jump from y=528 floor: must grab Crane Claw, lift to y=408, and carry past x=7968 wall */
+    for (f = 0; f < 220; ++f) {
+        sn_u8 held = (f >= 2 && f <= 45) ? SN_IN_B : 0u;
+        sn_u8 pressed = (f == 2) ? SN_IN_B : 0u;
+        sn_s16 cur_x;
+        sn_s16 cur_y;
+        sn_player_step(&p, &tctx, held, pressed, act->ring_x, act->ring_y, act->ring_count);
+        sn_entities_begin_frame(&w);
+        sn_entities_step(&w, &p, &tctx, (sn_u8)f);
+        cur_x = (sn_s16)(p.qWorldX >> 8);
+        cur_y = (sn_s16)(p.qWorldY >> 8);
+        if (w.ride_kind == 3u) {
+            grabbed = 1;
+            if (cur_y < min_y) min_y = cur_y;
+        }
+        if (grabbed && w.ride_kind == 0u && cur_x >= 8030) {
+            cleared_wall = 1;
+            break;
+        }
+    }
+    CHECK(grabbed, "SBZ1 Crane Claw grabbed when jumping from y=528 pit floor");
+    CHECK(min_y <= 410, "SBZ1 Crane Claw lifted Sonic up to y=408 (matching GBA SA1)");
+    CHECK(cleared_wall, "SBZ1 Crane Claw carried Sonic past x=7968 wall to x>=8030");
+}
+
 int main(void) {
     test_view_cam_smoothness();
     test_score_arithmetic();
@@ -236,6 +293,7 @@ int main(void) {
     test_sbz_pipe_networks_enter_and_exit();
     test_sbz1_region_boundary_ring_collect();
     test_all_zones_late_act_rings_and_sbz2_pipes();
+    test_sbz1_crane_claw_pit_escape();
 
     if (g_fails > 0) {
         fprintf(stderr, "test_systemic_anomalies: %d failure(s)\n", g_fails);
