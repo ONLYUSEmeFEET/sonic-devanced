@@ -101,3 +101,6 @@ desktop.ini
 
 # --- Third-party GBA decomp reference copies (sa2-main), keep local ---
 tests/reference/ref_*.c
+
+# --- Local extracted sprite preview PNGs (keep local, never commit retail art) ---
+assets/sprites/*.png
