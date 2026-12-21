@@ -308,14 +308,15 @@ void sn_boss_z3_step(SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
         return;
     }
 
-    /* Lock camera cleanly once Sonic steps into the 160px Boss 3 chamber */
+    /* Lock canonical GBA 240x160 boss box; let SnViewCam pan smoothly inside map width so Sonic never runs off-screen */
     if (!p->cam_lock_active && px >= (sn_s16)(act->boss_cam_x + 12)) {
         p->cam_lock_active = 1u;
         p->cam_lock_x = act->boss_cam_x;
         p->cam_lock_y = act->boss_cam_y;
     }
     if (p->cam_lock_active) {
-        sn_camera_set_boss_view(SN_BV_LOCK_X, 0, 0);
+        sn_s16 max_x = act->coll_map ? (sn_s16)act->coll_map->px_width : (sn_s16)(act->boss_cam_x + SN_VIRT_W);
+        sn_camera_set_boss_view(SN_BV_CLAMP_MAX_X, max_x, 0);
     }
 
     if (b->invuln > 0u) b->invuln--;

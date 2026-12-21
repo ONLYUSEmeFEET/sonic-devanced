@@ -157,8 +157,9 @@ static void b4_draw_spider(const SnBossZ4 *b, SnEntityWorld *w) {
     } else if (b->egg_face == 1u) {
         face_spr = OBJ_SPR_BOSS4_EGG_LAUGH;
     }
-    sn_entities_add_draw(w, ex, ey, body_spr, 0u);
+    /* Emit Eggman face before spider body so lower K2GE OAM index draws Eggman in front (SA1 OAM 21 vs 22) */
     sn_entities_add_draw(w, ex, (sn_s16)(ey - 6), face_spr, 0u);
+    sn_entities_add_draw(w, ex, ey, body_spr, 0u);
 }
 
 static void b4_check_hit(SnBossZ4 *b, SnPlayerState *p, SnEntityWorld *w) {
@@ -250,12 +251,19 @@ void sn_boss_z4_step(SnBossZ4 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
         }
     }
 
-    b4_step_icicles(b, p, w, act);
-
     if (b->state == SN_B4_INTRO) {
         /* SA1 Task_EggSpiderInit: 120f wait -> walk to -120 while shiftY -> -96 -> laugh -> fight */
+        sn_s16 ex;
+        sn_s16 ey;
         b->qx += (sn_s32)b->qvx;
         b->qy += (sn_s32)b->qvy;
+        ex = (sn_s16)(b->qx >> 8);
+        ey = (sn_s16)(b->qy >> 8);
+        if (b->substate >= 1u) {
+            sn_camera_set_boss_view((sn_u8)(SN_BV_FOCUS_X | SN_BV_FOCUS_Y | SN_BV_ARENA_Y), ex, (sn_s16)(ey + 44));
+        } else {
+            sn_camera_set_boss_view((sn_u8)(SN_BV_BIAS_Y_UP | SN_BV_ARENA_Y), 0, 0);
+        }
         b4_draw_spider(b, w);
         if (b->substate == 0u) {
             if (b->timer > 0u) {
@@ -305,13 +313,16 @@ void sn_boss_z4_step(SnBossZ4 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
                 sn_bgm_play(SN_BGM_BOSS_1);
             }
         }
+        b4_step_icicles(b, p, w, act);
         return;
     } else if (b->state == SN_B4_WAIT) {
         if (b->icicle_cd > 0u) {
             b->icicle_cd--;
         }
+        sn_camera_set_boss_view((sn_u8)(SN_BV_FOCUS_X | SN_BV_BIAS_Y_UP | SN_BV_ARENA_Y), (sn_s16)(b->qx >> 8), 0);
         b4_draw_spider(b, w);
         b4_check_hit(b, p, w);
+        b4_step_icicles(b, p, w, act);
         if (b->state != SN_B4_WAIT) {
             return;
         }
@@ -336,8 +347,10 @@ void sn_boss_z4_step(SnBossZ4 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
             b->icicle_cd--;
         }
         b->qx += (sn_s32)b->qvx;
+        sn_camera_set_boss_view((sn_u8)(SN_BV_FOCUS_X | SN_BV_BIAS_Y_UP | SN_BV_ARENA_Y), (sn_s16)(b->qx >> 8), 0);
         b4_draw_spider(b, w);
         b4_check_hit(b, p, w);
+        b4_step_icicles(b, p, w, act);
         if (b->state != SN_B4_WALK) {
             return;
         }
@@ -352,8 +365,10 @@ void sn_boss_z4_step(SnBossZ4 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
         if (b->icicle_cd > 0u) {
             b->icicle_cd--;
         }
+        sn_camera_set_boss_view((sn_u8)(SN_BV_FOCUS_X | SN_BV_BIAS_Y_UP | SN_BV_ARENA_Y), (sn_s16)(b->qx >> 8), 0);
         b4_draw_spider(b, w);
         b4_check_hit(b, p, w);
+        b4_step_icicles(b, p, w, act);
         if (b->state != SN_B4_PRE_SHAKE) {
             return;
         }
@@ -375,8 +390,10 @@ void sn_boss_z4_step(SnBossZ4 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
         if (b->icicle_cd > 0u) {
             b->icicle_cd--;
         }
+        sn_camera_set_boss_view((sn_u8)(SN_BV_FOCUS_X | SN_BV_BIAS_Y_UP | SN_BV_ARENA_Y), (sn_s16)(b->qx >> 8), 0);
         b4_draw_spider(b, w);
         b4_check_hit(b, p, w);
+        b4_step_icicles(b, p, w, act);
         if (b->state != SN_B4_SHAKE) {
             return;
         }
@@ -407,7 +424,9 @@ void sn_boss_z4_step(SnBossZ4 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
             sn_entities_spawn_particle(w, (sn_s16)((b->qx >> 8) + ex_off), (sn_s16)((b->qy >> 8) + ey_off), OBJ_SPR_EXPLOSION, 16u);
             sn_sfx_play(SN_SFX_BOSS_EXPLODE);
         }
+        sn_camera_set_boss_view((sn_u8)(SN_BV_FOCUS_X | SN_BV_BIAS_Y_UP | SN_BV_ARENA_Y), (sn_s16)(b->qx >> 8), 0);
         b4_draw_spider(b, w);
+        b4_step_icicles(b, p, w, act);
         if (b->timer > 120u && (sn_s16)(b->qy >> 8) >= (sn_s16)(fy - 28)) {
             b->qy = SN_Q((sn_s32)fy - 28);
             b->qvy = 0;
@@ -423,9 +442,11 @@ void sn_boss_z4_step(SnBossZ4 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
             sn_entities_spawn_particle(w, (sn_s16)((b->qx >> 8) + ex_off), (sn_s16)((b->qy >> 8) + ey_off), OBJ_SPR_EXPLOSION, 16u);
             sn_sfx_play(SN_SFX_BOSS_EXPLODE);
         }
+        sn_camera_set_boss_view((sn_u8)(SN_BV_FOCUS_X | SN_BV_BIAS_Y_UP | SN_BV_ARENA_Y), (sn_s16)(b->qx >> 8), 0);
         if ((b->timer & 2u) == 0u) {
             b4_draw_spider(b, w);
         }
+        b4_step_icicles(b, p, w, act);
         if (b->timer > 300u) {
             b->state = SN_B4_CAPSULE_DROP;
             b->qx = SN_Q((sn_s32)ox - 120);
@@ -433,6 +454,7 @@ void sn_boss_z4_step(SnBossZ4 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
         }
         return;
     } else if (b->state == SN_B4_CAPSULE_DROP) {
+        b4_step_icicles(b, p, w, act);
         b->qy += SN_Q(3);
         if ((sn_s16)(b->qy >> 8) >= fy) {
             b->qy = SN_Q(fy);
@@ -447,6 +469,7 @@ void sn_boss_z4_step(SnBossZ4 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
         sn_s16 cap_y = (sn_s16)(b->qy >> 8);
         sn_s16 dx = (sn_s16)(px - cap_x);
         sn_s16 dy = (sn_s16)((sn_s16)(p->qWorldY >> 8) - (cap_y - 18));
+        b4_step_icicles(b, p, w, act);
         sn_entities_add_draw(w, cap_x, cap_y, OBJ_SPR_CAPSULE, 0u);
         sn_entities_add_draw(w, cap_x, (sn_s16)(cap_y - 24), OBJ_SPR_CAPSULE_BTN, 0u);
         if (dx >= -24 && dx <= 24 && dy >= -26 && dy <= 24) {

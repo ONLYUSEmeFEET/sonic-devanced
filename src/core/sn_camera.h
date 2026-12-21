@@ -72,6 +72,8 @@ typedef struct SnViewCam {
     sn_s16 vx;
     sn_s16 vy;
     sn_u8  initialized;
+    sn_s16 look_y;      /* -56..+56 presentation-only vertical look pan */
+    sn_u8  look_timer;  /* stationary hold frames before look pan begins */
 } SnViewCam;
 
 /*
@@ -81,11 +83,14 @@ typedef struct SnViewCam {
  */
 #define SN_BV_NONE         0x00u
 #define SN_BV_FOCUS_X      0x01u  /* Bias X toward midpoint of player and focus_x */
-#define SN_BV_LOCK_X       0x02u  /* Lock vx to cam->x (centered chamber, e.g. Boss 3) */
+#define SN_BV_LOCK_X       0x02u  /* Lock vx to cam->x (centered chamber) */
 #define SN_BV_BIAS_Y_UP    0x04u  /* Raise view toward cam->y while keeping feet visible */
 #define SN_BV_CLAMP_MAX_X  0x08u  /* Clamp vx + SN_VIEW_W <= focus_x (map right edge) */
+#define SN_BV_ARENA_Y      0x10u  /* Allow vy to pan smoothly across [cam->min_y..cam->max_y-SN_VIEW_H] */
+#define SN_BV_FOCUS_Y      0x20u  /* Center vy on focus_y (for boss intro/cutscene framing) */
 
 void sn_camera_set_boss_view(sn_u8 mode, sn_s16 focus_x, sn_s16 focus_y);
+void sn_camera_set_look_dir(sn_s8 dir); /* -1 = look up, +1 = look down, 0 = neutral */
 
 void sn_view_cam_reset(SnViewCam *vc);
 void sn_view_cam_update(

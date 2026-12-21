@@ -11,6 +11,8 @@
 #include <string.h>
 
 #include "sn_act.h"
+#include "sn_boss_z3.h"
+#include "sn_boss_z4.h"
 #include "sn_camera.h"
 #include "sn_entities.h"
 #include "sn_player.h"
@@ -284,6 +286,338 @@ static void test_sbz1_crane_claw_pit_escape(void) {
     CHECK(cleared_wall, "SBZ1 Crane Claw carried Sonic past x=7968 wall to x>=8030");
 }
 
+static void test_view_cam_look_and_boss_box(void) {
+    SnCamera cam;
+    SnViewCam vc;
+    int f;
+
+    memset(&cam, 0, sizeof(cam));
+    cam.min_x = 0;
+    cam.max_x = 4096;
+    cam.min_y = 0;
+    cam.max_y = 1024;
+    cam.x = 400;
+    cam.y = 300;
+
+    sn_view_cam_reset(&vc);
+    sn_camera_set_look_dir(0);
+    sn_view_cam_update(&vc, &cam, 500, 380, 0u, 0u);
+    {
+        sn_s16 base_vy = vc.vy;
+        for (f = 0; f < 70; ++f) {
+            sn_camera_set_look_dir(-1);
+            sn_view_cam_update(&vc, &cam, 500, 380, 0u, 0u);
+        }
+        CHECK(vc.look_y == -56, "SnViewCam hold Up reaches -56 px look_y");
+        CHECK(vc.vy < base_vy - 40, "SnViewCam hold Up pans viewport upward");
+        CHECK(cam.y == 300, "SnViewCam hold Up never mutates SnCamera.y");
+
+        for (f = 0; f < 25; ++f) {
+            sn_camera_set_look_dir(0);
+            sn_view_cam_update(&vc, &cam, 500, 380, 0u, 0u);
+        }
+        CHECK(vc.look_y == 0, "SnViewCam releasing Up smoothly returns look_y to 0");
+
+        for (f = 0; f < 70; ++f) {
+            sn_camera_set_look_dir(1);
+            sn_view_cam_update(&vc, &cam, 500, 380, 0u, 0u);
+        }
+        CHECK(vc.look_y == 56, "SnViewCam hold Down reaches +56 px look_y");
+        sn_camera_set_look_dir(0);
+    }
+
+    /* Boss 3 (CPZ2) 240x160 boss box: Sonic at left (7476) and right (7664) stays on-screen */
+    {
+        const SnActDesc *act = sn_act_get(SN_ACT_CPZ_2);
+        SnTerrainCtx tctx;
+        SnPlayerState p;
+        SnEntityWorld w;
+        SnBossZ3 b3;
+
+        memset(&p, 0, sizeof(p));
+        tctx.map = act->coll_map;
+        sn_div12_caches_clear(&tctx);
+        sn_player_init(&p, &tctx, 7560, 1180);
+        sn_entities_init(&w, act);
+        sn_boss_z3_init(&b3, act);
+        p.cam.min_x = 7464;
+        p.cam.max_x = 7680;
+        p.cam.x = 7464;
+        p.cam.y = 1040;
+        p.cam.min_y = 1040;
+        p.cam.max_y = 1200;
+        b3.state = SN_B3_WAIT_VOLLEY;
+
+        sn_view_cam_reset(&vc);
+        p.qWorldX = SN_Q(7664);
+        for (f = 0; f < 50; ++f) {
+            sn_entities_begin_frame(&w);
+            sn_boss_z3_step(&b3, &p, &w, act);
+            sn_view_cam_update(&vc, &p.cam, 7664, 1180, 0u, 0u);
+        }
+        CHECK(7664 >= vc.vx + 8 && 7664 <= vc.vx + SN_VIEW_W - 8,
+              "Boss 3 SnViewCam keeps Sonic on-screen at right chamber edge x=7664");
+        CHECK(vc.vx + SN_VIEW_W <= (sn_s16)act->coll_map->px_width,
+              "Boss 3 SnViewCam never exceeds map right edge");
+    }
+}
+
+static void test_boss4_draw_and_breathing(void) {
+    const SnActDesc *act = sn_act_get(SN_ACT_IMZ_2);
+    SnTerrainCtx tctx;
+    SnPlayerState p;
+    SnEntityWorld w;
+    SnBossZ4 b4;
+    SnViewCam vc;
+    int f;
+    int face_idx = -1;
+    int body_idx = -1;
+    int icicle_idx = -1;
+    sn_u8 di;
+
+    memset(&p, 0, sizeof(p));
+    tctx.map = act->coll_map;
+    sn_div12_caches_clear(&tctx);
+    sn_player_init(&p, &tctx, 8600, 1770);
+    p.water_level = act->water_level;
+    sn_entities_init(&w, act);
+    sn_boss_z4_init(&b4, act);
+
+    /* Trigger Boss 4 intro (cam.x >= 8448, origin 8816,1616) and verify Egg Spider is framed */
+    p.qWorldX = SN_Q(8600);
+    p.qWorldY = SN_Q(1778);
+    sn_player_update_camera(&p, act->coll_map);
+    sn_view_cam_reset(&vc);
+    for (f = 0; f < 200; ++f) {
+        sn_entities_begin_frame(&w);
+        sn_boss_z4_step(&b4, &p, &w, act);
+        sn_player_update_camera(&p, act->coll_map);
+        sn_view_cam_update(&vc, &p.cam, (sn_s16)(p.qWorldX >> 8), (sn_s16)(p.qWorldY >> 8), 0u, 0u);
+    }
+    CHECK(b4.state != SN_B4_IDLE, "Boss 4 activates in IMZ2 boss chamber");
+    {
+        sn_s16 ey = (sn_s16)(b4.qy >> 8);
+        CHECK(ey >= vc.vy - 16 && ey <= vc.vy + SN_VIEW_H,
+              "Boss 4 Egg Spider is framed inside 160x120 SnViewCam during intro");
+    }
+
+    /* Force active icicle alongside spider to verify OAM draw order: face < body < icicle */
+    b4.state = SN_B4_WALK;
+    b4.ic_active[0] = 1u;
+    b4.ic_x[0] = (sn_s16)(b4.qx >> 8);
+    b4.ic_qy[0] = SN_Q(1700);
+    b4.ic_qvy[0] = 0;
+    sn_entities_begin_frame(&w);
+    sn_boss_z4_step(&b4, &p, &w, act);
+    for (di = 0u; di < w.draw_count; ++di) {
+        sn_u8 sid = w.draw_objs[di].spr_id;
+        if (face_idx < 0 && (sid == OBJ_SPR_BOSS4_EGGMAN || sid == OBJ_SPR_BOSS4_EGG_LAUGH || sid == OBJ_SPR_BOSS4_EGG_HURT)) {
+            face_idx = (int)di;
+        }
+        if (body_idx < 0 && (sid == OBJ_SPR_BOSS4_BODY || sid == OBJ_SPR_BOSS4_WALK0 || sid == OBJ_SPR_BOSS4_WALK1 || sid == OBJ_SPR_BOSS4_SHAKE)) {
+            body_idx = (int)di;
+        }
+        if (icicle_idx < 0 && sid == OBJ_SPR_BOSS4_ICICLE) {
+            icicle_idx = (int)di;
+        }
+    }
+    CHECK(face_idx >= 0 && body_idx >= 0, "Boss 4 emits both Eggman face and spider body sprites");
+    CHECK(face_idx < body_idx, "Boss 4 emits Eggman face before spider body (K2GE OAM priority)");
+    CHECK(icicle_idx < 0 || body_idx < icicle_idx, "Boss 4 emits spider before icicle sprites");
+
+    /* Breathing test: jumping off underwater icicle at y=1688 breaks water_level=1664 and resets air_timer */
+    p.cutscene_lock = 0u;
+    p.water_level = 1664;
+    p.qWorldX = SN_Q(8600);
+    p.qWorldY = SN_Q(1688);
+    p.in_air = 0u;
+    p.underwater = 1u;
+    p.air_timer = 900u;
+    p.qSpeedGround = 0;
+    p.qSpeedAirX = 0;
+    p.qSpeedAirY = 0;
+    {
+        int breathed = 0;
+        for (f = 0; f < 40; ++f) {
+            sn_u8 held = (f < 25) ? SN_IN_B : 0u;
+            sn_u8 pressed = (f == 0) ? SN_IN_B : 0u;
+            sn_player_step(&p, &tctx, held, pressed, NULL, NULL, 0u);
+            if (p.air_timer == 0u && (sn_s16)(p.qWorldY >> 8) < 1664) {
+                breathed = 1;
+                break;
+            }
+        }
+        CHECK(breathed, "Boss 4 underwater jump from icicle (y=1688) breaks water_level=1664 and resets air_timer");
+    }
+}
+
+static void test_cpz_rod_and_tri_bumper(void) {
+    /* 1. CPZ1 ia[25] SN_IA_RED_FLAG at (1336, 1392), d1=0 (launch right) */
+    {
+        const SnActDesc *act = sn_act_get(SN_ACT_CPZ_1);
+        SnTerrainCtx tctx;
+        SnPlayerState p;
+        SnEntityWorld w;
+        int grabbed = 0;
+        int launched = 0;
+        int f;
+
+        memset(&p, 0, sizeof(p));
+        tctx.map = act->coll_map;
+        sn_div12_caches_clear(&tctx);
+        sn_player_init(&p, &tctx, 1332, 1384);
+        sn_entities_init(&w, act);
+        p.qWorldX = SN_Q(1332);
+        p.qWorldY = SN_Q(1384);
+        p.in_air = 0u;
+        p.facing_left = 0u;
+        p.qSpeedGround = 0x0400;
+        p.cam_x = 1220;
+        p.cam_y = 1310;
+
+        for (f = 0; f < 24; ++f) {
+            sn_entities_begin_frame(&w);
+            sn_entities_step(&w, &p, &tctx, (sn_u8)f);
+            if (w.ride_kind == 13u) grabbed = 1;
+            if (grabbed && w.ride_kind == 0u && (p.qSpeedGround >= 0x0A00 || p.qSpeedAirX >= 0x0A00)) {
+                launched = 1;
+                break;
+            }
+        }
+        CHECK(grabbed, "CPZ1 red flag / orange rod (IA 42) grabs Sonic when running past");
+        CHECK(launched, "CPZ1 red flag / orange rod launches Sonic at +Q(10.5) after spin");
+    }
+
+    /* 2. CPZ2 ia[27] SN_IA_BUMPER_TRI_BIG at (1152, 1152), d0=0, d1=0 */
+    {
+        const SnActDesc *act = sn_act_get(SN_ACT_CPZ_2);
+        SnTerrainCtx tctx;
+        SnPlayerState p;
+        SnEntityWorld w;
+
+        memset(&p, 0, sizeof(p));
+        tctx.map = act->coll_map;
+        sn_div12_caches_clear(&tctx);
+        sn_player_init(&p, &tctx, 1140, 1148);
+        sn_entities_init(&w, act);
+        p.qWorldX = SN_Q(1140);
+        p.qWorldY = SN_Q(1148);
+        p.in_air = 1u;
+        p.qSpeedAirX = 0x0200;
+        p.qSpeedAirY = 0x0100;
+        p.cam_x = 1040;
+        p.cam_y = 1080;
+
+        sn_entities_begin_frame(&w);
+        sn_entities_step(&w, &p, &tctx, 0u);
+        CHECK(p.score >= 10UL && (p.qSpeedAirX != 0x0200 || p.qSpeedAirY != 0x0100),
+              "CPZ2 triangle bumper (IA 53) bounces Sonic cleanly and awards +10 score");
+    }
+}
+
+static void test_imz_bubbles_and_diag_spring(void) {
+    /* 1. IMZ1 ia[29] SN_IA_AIR_BUBBLES at (3776, 1728): slot recycling when SN_MAX_PLATS is full */
+    {
+        const SnActDesc *act = sn_act_get(SN_ACT_IMZ_1);
+        SnTerrainCtx tctx;
+        SnPlayerState p;
+        SnEntityWorld w;
+        sn_u8 i;
+        int f;
+        int saw_bubble = 0;
+
+        memset(&p, 0, sizeof(p));
+        tctx.map = act->coll_map;
+        sn_div12_caches_clear(&tctx);
+        sn_player_init(&p, &tctx, 3776, 1720);
+        sn_entities_init(&w, act);
+
+        /* Pre-fill all SN_MAX_PLATS with far-away entries */
+        for (i = 0u; i < SN_MAX_PLATS; ++i) {
+            w.plats[i].active = 1u;
+            w.plats[i].ia_idx = (sn_u16)i;
+            w.plats[i].state = 0u;
+            w.plats[i].timer = 0u;
+            w.plats[i].fall_y = 0;
+        }
+
+        p.qWorldX = SN_Q(3776);
+        p.qWorldY = SN_Q(1720);
+        p.cam_x = 3660;
+        p.cam_y = 1640;
+        p.water_level = act->water_level;
+        p.underwater = 1u;
+
+        for (f = 0; f < 160; ++f) {
+            sn_entities_begin_frame(&w);
+            sn_entities_step(&w, &p, &tctx, (sn_u8)f);
+            for (i = 0u; i < SN_MAX_PLATS; ++i) {
+                if (w.plats[i].active && w.plats[i].ia_idx == 29u) {
+                    saw_bubble = 1;
+                }
+            }
+        }
+        CHECK(saw_bubble, "IMZ1 air bubbles (IA 94) recycle far-off platform slot and keep spawning");
+    }
+
+    /* 2. IMZ1 ia[25] SN_IA_SPRING_BIG_UPRIGHT at (3552, 1016): upper hitbox triggers cleanly */
+    {
+        const SnActDesc *act = sn_act_get(SN_ACT_IMZ_1);
+        SnTerrainCtx tctx;
+        SnPlayerState p;
+        SnEntityWorld w;
+
+        memset(&p, 0, sizeof(p));
+        tctx.map = act->coll_map;
+        sn_div12_caches_clear(&tctx);
+        sn_player_init(&p, &tctx, 3552, 998);
+        sn_entities_init(&w, act);
+        p.qWorldX = SN_Q(3552);
+        p.qWorldY = SN_Q(998);
+        p.in_air = 1u;
+        p.qSpeedAirX = 0x0200;
+        p.qSpeedAirY = 0x0100;
+        p.cam_x = 3440;
+        p.cam_y = 940;
+
+        sn_entities_begin_frame(&w);
+        sn_entities_step(&w, &p, &tctx, 0u);
+        CHECK(p.qSpeedAirY <= -0x0400 && p.qSpeedAirX >= 0x0400,
+              "IMZ1 diagonal snow-cliff spring (IA 13) launches Sonic at upper hitbox y=iy-18");
+    }
+}
+
+static void test_steep_slope_facing_anim(void) {
+    const SnActDesc *act = sn_act_get(SN_ACT_CPZ_1);
+    SnTerrainCtx tctx;
+    SnPlayerState p;
+
+    memset(&p, 0, sizeof(p));
+    tctx.map = act->coll_map;
+    sn_div12_caches_clear(&tctx);
+    sn_player_init(&p, &tctx, act->spawn_x, act->spawn_y);
+
+    /* Steep downhill slope (ground_mode=1, rot=0x26): must NOT use 90-deg WALL_RUN frames */
+    p.in_air = 0u;
+    p.rolling = 0u;
+    p.ground_mode = 1u;
+    p.rotation = 0x26u;
+    p.qSpeedGround = 0x0500;
+    sn_player_step(&p, &tctx, SN_IN_RIGHT, 0u, NULL, NULL, 0u);
+    CHECK(p.anim_frame < SN_FRAME_WALL_RUN0 || p.anim_frame > (SN_FRAME_WALL_RUN0 + 3u),
+          "Steep slope rot=0x26 does not emit backwards 90-deg WALL_RUN frame");
+
+    /* Steep uphill/downhill slope (ground_mode=3, rot=0xD8): must NOT use WALL_RUN frames */
+    p.in_air = 0u;
+    p.rolling = 0u;
+    p.ground_mode = 3u;
+    p.rotation = 0xD8u;
+    p.qSpeedGround = 0x0500;
+    sn_player_step(&p, &tctx, SN_IN_RIGHT, 0u, NULL, NULL, 0u);
+    CHECK(p.anim_frame < SN_FRAME_WALL_RUN0 || p.anim_frame > (SN_FRAME_WALL_RUN0 + 3u),
+          "Steep slope rot=0xD8 does not emit backwards 90-deg WALL_RUN frame");
+}
+
 int main(void) {
     test_view_cam_smoothness();
     test_score_arithmetic();
@@ -294,6 +628,11 @@ int main(void) {
     test_sbz1_region_boundary_ring_collect();
     test_all_zones_late_act_rings_and_sbz2_pipes();
     test_sbz1_crane_claw_pit_escape();
+    test_view_cam_look_and_boss_box();
+    test_boss4_draw_and_breathing();
+    test_cpz_rod_and_tri_bumper();
+    test_imz_bubbles_and_diag_spring();
+    test_steep_slope_facing_anim();
 
     if (g_fails > 0) {
         fprintf(stderr, "test_systemic_anomalies: %d failure(s)\n", g_fails);

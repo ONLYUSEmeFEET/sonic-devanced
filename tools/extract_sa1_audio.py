@@ -320,6 +320,10 @@ def compile_sa1_bgm_track(
     bass_chs: List[int] = cfg["bass_tracks"]
     drum_chs: List[int] = cfg["drum_tracks"]
     ch_tr: Dict[int, int] = {int(k): int(v) for k, v in cfg.get("track_transpose", {}).items()}
+    lead_min = int(cfg.get("lead_min_midi", ea.PSG_LEAD_MIN_MIDI))
+    lead_max = int(cfg.get("lead_max_midi", ea.PSG_LEAD_MAX_MIDI))
+    harm_min = int(cfg.get("harm_min_midi", ea.PSG_HARM_MIN_MIDI))
+    harm_max = int(cfg.get("harm_max_midi", ea.PSG_HARM_MAX_MIDI))
 
     ch_events: Dict[int, List[Tuple[int, int, int, int, int]]] = {}
     for ev in seq["notes"]:
@@ -344,9 +348,9 @@ def compile_sa1_bgm_track(
         if ch in bass_set and ch not in lead_set:
             ch_events[ch] = ea.normalize_channel_phrases(ch_events[ch], 64, ea.T6W28_MIN_MIDI)
         elif ch in lead_set:
-            ch_events[ch] = ea.normalize_channel_phrases(ch_events[ch], ea.PSG_LEAD_MAX_MIDI, ea.PSG_LEAD_MIN_MIDI)
+            ch_events[ch] = ea.normalize_channel_phrases(ch_events[ch], lead_max, lead_min)
         else:
-            ch_events[ch] = ea.normalize_channel_phrases(ch_events[ch], ea.PSG_HARM_MAX_MIDI, ea.PSG_HARM_MIN_MIDI)
+            ch_events[ch] = ea.normalize_channel_phrases(ch_events[ch], harm_max, harm_min)
 
     active_at: List[Dict[int, List[Tuple[int, int, int, int]]]] = [{} for _ in range(total_frames)]
     for ch, evs in ch_events.items():
@@ -366,7 +370,7 @@ def compile_sa1_bgm_track(
         for lc in lead_chs:
             if lc in af:
                 best = max(af[lc], key=lambda t: (t[0], t[3]))
-                n_clamped = ea.clamp_midi(best[0], ea.PSG_LEAD_MIN_MIDI, ea.PSG_LEAD_MAX_MIDI)
+                n_clamped = ea.clamp_midi(best[0], lead_min, lead_max)
                 tl_lead[f] = ((n_clamped,), max(0, best[1] - 1), 0)
                 used_lead_note = (lc, best[0])
                 break
@@ -378,7 +382,7 @@ def compile_sa1_bgm_track(
             for note, attn, _pan, _sf in sorted(af[hc], key=lambda t: -t[0]):
                 if used_lead_note is not None and used_lead_note == (hc, note):
                     continue
-                n_clamped = ea.clamp_midi(note, ea.PSG_HARM_MIN_MIDI, ea.PSG_HARM_MAX_MIDI)
+                n_clamped = ea.clamp_midi(note, harm_min, harm_max)
                 if all(abs(n_clamped - x[0]) >= 2 for x in harm_cands):
                     harm_cands.append((n_clamped, min(13, attn + 2), 1 if allow_arp else 0))
 

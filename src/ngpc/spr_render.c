@@ -141,7 +141,7 @@ static const sn_u16 s_life_icon_tiles[7][8] = {
     /* 2 (tile 437, PAL 0, bottom-left): lower quills + cheek outline */
     { 0x6AAAu, 0x6AA8u, 0x69A0u, 0x69A0u, 0x1A60u, 0x1A10u, 0x0604u, 0x0100u },
     /* 3 (tile 438, PAL 0, bottom-right): white eye + dark pupil + nose */
-    { 0xB7A5u, 0x27D4u, 0x47D4u, 0x0005u, 0x0000u, 0x0000u, 0x0000u, 0x0000u },
+    { 0xB7A5u, 0x37D4u, 0x47D4u, 0x0005u, 0x0000u, 0x0000u, 0x0000u, 0x0000u },
     /* 4 (tile 439, PAL 1, top-right overlay): peach inner ear */
     { 0x0000u, 0x0000u, 0x0800u, 0x2800u, 0x0000u, 0x0000u, 0x0000u, 0x0000u },
     /* 5 (tile 440, PAL 1, bottom-left overlay): left cheek peach/brown */
@@ -515,6 +515,17 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
     sn_s16 max_ry;
 
     sn_camera_get_active_view(&cam_x, &cam_y);
+    {
+        sn_s8 look_dir = 0;
+        if (!p->in_air && !p->cutscene_lock && !p->ia_override && !p->dead_timer) {
+            if (p->looking_up) {
+                look_dir = -1;
+            } else if (p->crouching) {
+                look_dir = 1;
+            }
+        }
+        sn_camera_set_look_dir(look_dir);
+    }
     s_oam_rot++;
     s_pending_sonic_frame = sonic_frame;
     ring_tlo = (sn_u8)((NGHZ1_RING_VRAM_BASE & 0xFFu) + (((anim_tick >> 3) & 3u) << 2));
@@ -698,23 +709,23 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
         }
     }
 
-    /* 3c. Optional water-surface wave line (after HUD, Player, Boss/objects; skipped during Boss 4 lock) */
+    /* 3c. Optional water-surface wave line (after HUD, Player, Boss/objects; sparse during Boss 4 lock) */
     if (p->water_level > 0 && idx < SPR_MAX) {
         sn_u8 is_boss4_lock = (sn_u8)(act && act->has_boss && act->zone_id == SN_ZONE_IMZ &&
                                       p->cam.max_x <= act->boss_spawn_x);
-        if (!is_boss4_lock) {
-            sn_s16 wy = (sn_s16)(p->water_level - cam_y);
-            if (wy >= -4 && wy < 120) {
-                sn_u8 wx_off = (sn_u8)((anim_tick >> 2) & 7u);
-                sn_u8 wy_u = (wy < 2) ? 0u : (sn_u8)(wy - 2);
-                sn_u8 wave_tlo = (sn_u8)((NGHZ1_SONIC_VRAM_BASE + 31u) & 0xFFu);
-                sn_u8 wcol;
-                oam = g_shadow_oam + ((u16)idx << 2);
-                pal_p = g_shadow_pal + idx;
-                for (wcol = 0u; wcol < 10u && idx < SPR_MAX; ++wcol) {
-                    sn_u8 wx = (sn_u8)((wcol << 4) + wx_off);
-                    PUT_SPR_HI(oam, pal_p, idx, wx, wy_u, wave_tlo, 0u, hud_fl1);
-                }
+        sn_s16 wy = (sn_s16)(p->water_level - cam_y);
+        if (wy >= -4 && wy < 120) {
+            sn_u8 wx_off = (sn_u8)((anim_tick >> 2) & 7u);
+            sn_u8 wy_u = (wy < 2) ? 0u : (sn_u8)(wy - 2);
+            sn_u8 wave_tlo = (sn_u8)((NGHZ1_SONIC_VRAM_BASE + 31u) & 0xFFu);
+            sn_u8 wcnt = is_boss4_lock ? 5u : 10u;
+            sn_u8 wshift = is_boss4_lock ? 5u : 4u;
+            sn_u8 wcol;
+            oam = g_shadow_oam + ((u16)idx << 2);
+            pal_p = g_shadow_pal + idx;
+            for (wcol = 0u; wcol < wcnt && idx < SPR_MAX; ++wcol) {
+                sn_u8 wx = (sn_u8)((wcol << wshift) + wx_off);
+                PUT_SPR_HI(oam, pal_p, idx, wx, wy_u, wave_tlo, 0u, hud_fl1);
             }
         }
     }

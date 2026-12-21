@@ -37,6 +37,69 @@
 #define PHYS_OFF_X          6       /* ref: sonicn.app 0x100B7240 (unverified) */
 #define PHYS_OFF_Y          14      /* ref: sonicn.app 0x100B7248 (unverified) */
 
+static sn_s32 sensor_right_sa1(SnTerrainCtx *tctx, const SnPlayerState *p, sn_u8 *out_rot) {
+    sn_s16 x = (sn_s16)((p->qWorldX >> 8) + (sn_s32)(p->off_y ? p->off_y : PHYS_OFF_Y));
+    sn_s16 y = (sn_s16)(p->qWorldY >> 8);
+    sn_s16 spread = (sn_s16)(2 + (p->off_x ? p->off_x : PHYS_OFF_X));
+    sn_u8  rot_a[1];
+    sn_u8  rot_b[1];
+    sn_s32 d_a;
+    sn_s32 d_b;
+    /* SA1 sub_8022C44: resultA at y + spread (bottom), resultB at y - spread (top); tie picks resultB. */
+    rot_a[0] = 0u;
+    rot_b[0] = 0u;
+    d_a = sn_coll_raycast_3tile_rot(tctx, (sn_s32)x, (sn_s32)(y + spread), (sn_u32)p->layer, 8, rot_a, SN_PROBE_HEIGHT_X_ROT);
+    d_b = sn_coll_raycast_3tile_rot(tctx, (sn_s32)x, (sn_s32)(y - spread), (sn_u32)p->layer, 8, rot_b, SN_PROBE_HEIGHT_X_ROT);
+    if (d_a < d_b) {
+        out_rot[0] = rot_a[0];
+        return d_a;
+    }
+    out_rot[0] = rot_b[0];
+    return d_b;
+}
+
+static sn_s32 sensor_ceil_sa1(SnTerrainCtx *tctx, const SnPlayerState *p, sn_u8 *out_rot) {
+    sn_s16 x = (sn_s16)(p->qWorldX >> 8);
+    sn_s16 y = (sn_s16)((p->qWorldY >> 8) - (sn_s32)(p->off_y ? p->off_y : PHYS_OFF_Y));
+    sn_s16 spread = (sn_s16)(2 + (p->off_x ? p->off_x : PHYS_OFF_X));
+    sn_u8  rot_a[1];
+    sn_u8  rot_b[1];
+    sn_s32 d_a;
+    sn_s32 d_b;
+    /* SA1 sub_80229EC: resultA at x + spread (right), resultB at x - spread (left); tie picks resultB. */
+    rot_a[0] = 0u;
+    rot_b[0] = 0u;
+    d_a = sn_coll_raycast_3tile_rot(tctx, (sn_s32)y, (sn_s32)(x + spread), (sn_u32)p->layer, -8, rot_a, SN_PROBE_HEIGHT_Y_ROT);
+    d_b = sn_coll_raycast_3tile_rot(tctx, (sn_s32)y, (sn_s32)(x - spread), (sn_u32)p->layer, -8, rot_b, SN_PROBE_HEIGHT_Y_ROT);
+    if (d_a < d_b) {
+        out_rot[0] = rot_a[0];
+        return d_a;
+    }
+    out_rot[0] = rot_b[0];
+    return d_b;
+}
+
+static sn_s32 sensor_left_sa1(SnTerrainCtx *tctx, const SnPlayerState *p, sn_u8 *out_rot) {
+    sn_s16 x = (sn_s16)((p->qWorldX >> 8) - (sn_s32)(p->off_y ? p->off_y : PHYS_OFF_Y));
+    sn_s16 y = (sn_s16)(p->qWorldY >> 8);
+    sn_s16 spread = (sn_s16)(2 + (p->off_x ? p->off_x : PHYS_OFF_X));
+    sn_u8  rot_a[1];
+    sn_u8  rot_b[1];
+    sn_s32 d_a;
+    sn_s32 d_b;
+    /* SA1 sub_8022B18: resultA at y - spread (top), resultB at y + spread (bottom); tie picks resultB. */
+    rot_a[0] = 0u;
+    rot_b[0] = 0u;
+    d_a = sn_coll_raycast_3tile_rot(tctx, (sn_s32)x, (sn_s32)(y - spread), (sn_u32)p->layer, -8, rot_a, SN_PROBE_HEIGHT_X_ROT);
+    d_b = sn_coll_raycast_3tile_rot(tctx, (sn_s32)x, (sn_s32)(y + spread), (sn_u32)p->layer, -8, rot_b, SN_PROBE_HEIGHT_X_ROT);
+    if (d_a < d_b) {
+        out_rot[0] = rot_a[0];
+        return d_a;
+    }
+    out_rot[0] = rot_b[0];
+    return d_b;
+}
+
 static void fill_probe_box(const SnPlayerState *p, SnPlayerProbeBox *box) {
     box->qWorldX    = p->qWorldX;
     box->qWorldY    = p->qWorldY;
@@ -550,7 +613,8 @@ static void update_animation(SnPlayerState *p) {
         return;
     }
 
-    if (p->ground_mode == 1u || p->ground_mode == 3u) {
+    if ((p->ground_mode == 3u && p->rotation >= 0xA0u && p->rotation <= 0xD0u) ||
+        (p->ground_mode == 1u && p->rotation >= 0x30u && p->rotation < 0x60u)) {
         p->anim_accum = (sn_u16)(p->anim_accum + 0x0060u + (abs_spd >> 3));
         p->anim_frame = (sn_u8)(SN_FRAME_WALL_RUN0 + ((p->anim_accum >> 8) & 3u));
         return;
@@ -1458,10 +1522,7 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
             sn_s32 abs_vy = (p->qSpeedAirY < 0) ? -(sn_s32)p->qSpeedAirY : (sn_s32)p->qSpeedAirY;
             sn_s32 max_snap = (abs_vy >> 8) + 3;
             if (max_snap > 11) max_snap = 11;
-            fill_probe_box(p, &box);
-            box.offX = (sn_s8)((p->off_y ? p->off_y : PHYS_OFF_Y) - 2);
-            box.offY = (sn_s8)((p->off_x ? p->off_x : PHYS_OFF_X) + 2);
-            dist = sn_player_sensor_right(tctx, &box, rot, (sn_s32 *)0);
+            dist = sensor_right_sa1(tctx, p, rot);
             if (dist < -11) {
                 /* SA1 sub_8022C44: return without changing pos or rotation */
             } else if (dist <= max_snap) {
@@ -1479,7 +1540,7 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
             sn_s32 abs_vx = (p->qSpeedAirX < 0) ? -(sn_s32)p->qSpeedAirX : (sn_s32)p->qSpeedAirX;
             sn_s32 max_snap = (abs_vx >> 8) + 3;
             if (max_snap > 11) max_snap = 11;
-            dist = sn_player_sensor_ceil(tctx, &box, rot, (sn_s32 *)0);
+            dist = sensor_ceil_sa1(tctx, p, rot);
             if (dist < -11) {
                 /* SA1 sub_80229EC: return without changing pos or rotation */
             } else if (dist <= max_snap) {
@@ -1497,10 +1558,7 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
             sn_s32 abs_vy = (p->qSpeedAirY < 0) ? -(sn_s32)p->qSpeedAirY : (sn_s32)p->qSpeedAirY;
             sn_s32 max_snap = (abs_vy >> 8) + 3;
             if (max_snap > 11) max_snap = 11;
-            fill_probe_box(p, &box);
-            box.offX = (sn_s8)((p->off_y ? p->off_y : PHYS_OFF_Y) - 2);
-            box.offY = (sn_s8)((p->off_x ? p->off_x : PHYS_OFF_X) + 2);
-            dist = sn_player_sensor_left(tctx, &box, rot, (sn_s32 *)0);
+            dist = sensor_left_sa1(tctx, p, rot);
             if (dist < -11) {
                 /* SA1 sub_8022B18: return without changing pos or rotation */
             } else if (dist <= max_snap) {
