@@ -7,20 +7,71 @@
 #endif
 
 sn_u8 g_sn_bgm_enabled = 1u;
+static sn_u8 s_host_cur_bgm = SN_BGM_NONE;
+static sn_u8 s_host_pending_bgm = SN_BGM_NONE;
+static sn_u8 s_host_bgm_paused = 0u;
 
 void sn_sfx_init(void) {
 #if !defined(SN_HOST_BUILD)
     HW_SOUNDCPU_CTRL = Z80_STOP;
 #endif
     g_sn_bgm_enabled = 1u;
+    s_host_cur_bgm = SN_BGM_NONE;
+    s_host_pending_bgm = SN_BGM_NONE;
+    s_host_bgm_paused = 0u;
 }
 void sn_sfx_play(sn_u8 sfx_id) { (void)sfx_id; }
 void sn_sfx_update(void) { }
-void sn_sfx_mute(void) { }
-void sn_bgm_set_enabled(sn_u8 enabled) { g_sn_bgm_enabled = enabled ? 1u : 0u; }
-void sn_bgm_play(sn_u8 bgm_id) { (void)bgm_id; }
-void sn_bgm_stop(void) { }
-void sn_bgm_pause(sn_u8 paused) { (void)paused; }
+void sn_sfx_mute(void) {
+    s_host_cur_bgm = SN_BGM_NONE;
+    s_host_pending_bgm = SN_BGM_NONE;
+    s_host_bgm_paused = 0u;
+}
+void sn_bgm_stop(void) {
+    s_host_cur_bgm = SN_BGM_NONE;
+    s_host_pending_bgm = SN_BGM_NONE;
+    s_host_bgm_paused = 0u;
+}
+void sn_bgm_play(sn_u8 bgm_id) {
+    if (bgm_id == SN_BGM_NONE) {
+        sn_bgm_stop();
+        return;
+    }
+    s_host_pending_bgm = bgm_id;
+    if (!g_sn_bgm_enabled) {
+        return;
+    }
+    if (bgm_id == s_host_cur_bgm && !s_host_bgm_paused) {
+        return;
+    }
+    s_host_cur_bgm = bgm_id;
+    s_host_bgm_paused = 0u;
+}
+void sn_bgm_restart(sn_u8 bgm_id) {
+    s_host_cur_bgm = SN_BGM_NONE;
+    s_host_bgm_paused = 0u;
+    sn_bgm_play(bgm_id);
+}
+void sn_bgm_set_enabled(sn_u8 enabled) {
+    g_sn_bgm_enabled = enabled ? 1u : 0u;
+    if (!g_sn_bgm_enabled) {
+        s_host_cur_bgm = SN_BGM_NONE;
+        s_host_bgm_paused = 0u;
+    } else if (s_host_pending_bgm != SN_BGM_NONE) {
+        sn_bgm_play(s_host_pending_bgm);
+    }
+}
+void sn_bgm_pause(sn_u8 paused) {
+    if (paused) {
+        if (s_host_cur_bgm != SN_BGM_NONE) {
+            s_host_bgm_paused = 1u;
+        }
+    } else {
+        s_host_bgm_paused = 0u;
+    }
+}
+sn_u8 sn_bgm_is_paused(void) { return s_host_bgm_paused; }
+sn_u8 sn_bgm_current(void) { return s_host_cur_bgm; }
 
 #else /* NGPC Hardware: True-Stereo Z80 T6W28 BGM + SFX Driver */
 
@@ -47,6 +98,7 @@ void sn_bgm_pause(sn_u8 paused) { (void)paused; }
 #define Z80_RING_CH0       ((volatile u8 *)0x7A00)
 #define Z80_BGM_ACTIVE     (*(volatile u8 *)0x7E01)
 #define Z80_CMD_WR         (*(volatile u8 *)0x7E02)
+#define Z80_CMD_RD         (*(volatile u8 *)0x7E03)
 #define Z80_RING_RD        ((volatile u8 *)0x7E04)
 #define Z80_RING_WR        ((volatile u8 *)0x7E08)
 
@@ -56,12 +108,13 @@ void sn_bgm_pause(sn_u8 paused) { (void)paused; }
 #define Z80_CMD_BGM_RESUME 0x83u
 #define Z80_CMD_MUTE_ALL   0x84u
 
-/* BSS-only TLCS-900 stream cursors (zero .data, ~40 bytes total RAM!) */
+/* BSS-only TLCS-900 stream cursors (zero .data, ~42 bytes total RAM!) */
 sn_u8         g_sn_bgm_enabled;
 static sn_u8  s_audio_ready;
 static sn_u8  s_cur_bgm;
 static sn_u8  s_pending_bgm;
 static sn_u8  s_bgm_streaming;
+static sn_u8  s_bgm_paused;
 static const sn_u8 *s_cur_blob;
 static sn_u8  s_ch_done[4];
 static sn_u16 s_ch_base[4];
@@ -134,6 +187,7 @@ void sn_sfx_init(void) {
     s_cur_bgm = SN_BGM_NONE;
     s_pending_bgm = SN_BGM_NONE;
     s_bgm_streaming = 0u;
+    s_bgm_paused = 0u;
     s_cur_blob = g_z1_bgm_blob;
     for (i = 0u; i < 4u; ++i) {
         s_ch_done[i] = 1u;
@@ -183,10 +237,11 @@ static void bgm_stop_hw(void) {
         return;
     }
     s_bgm_streaming = 0u;
+    s_bgm_paused = 0u;
     s_cur_bgm = SN_BGM_NONE;
     z80_send_cmd(Z80_CMD_BGM_STOP);
     for (wait = 0u; wait < 24000u; ++wait) {
-        if (Z80_BGM_ACTIVE == 0u) {
+        if (Z80_BGM_ACTIVE == 0u && Z80_CMD_RD == Z80_CMD_WR) {
             break;
         }
         if ((wait & 0x00FFu) == 0u) {
@@ -203,7 +258,7 @@ void sn_bgm_stop(void) {
 void sn_bgm_set_enabled(sn_u8 enabled) {
     g_sn_bgm_enabled = enabled ? 1u : 0u;
     if (!g_sn_bgm_enabled) {
-        if (s_bgm_streaming || s_cur_bgm != SN_BGM_NONE) {
+        if (s_bgm_streaming || s_bgm_paused || s_cur_bgm != SN_BGM_NONE) {
             bgm_stop_hw();
         }
     } else if (s_pending_bgm != SN_BGM_NONE) {
@@ -227,15 +282,16 @@ void sn_bgm_play(sn_u8 bgm_id) {
     if (!g_sn_bgm_enabled) {
         return;
     }
-    if (bgm_id == s_cur_bgm && s_bgm_streaming) {
+    if (bgm_id == s_cur_bgm && s_bgm_streaming && !s_bgm_paused) {
         return;
     }
 
-    /* Stop any running BGM cleanly and wait for Z80 ack so PSG silences before ring refill */
+    /* Stop any running/paused BGM cleanly and wait for Z80 ack before ring refill */
     s_bgm_streaming = 0u;
+    s_bgm_paused = 0u;
     z80_send_cmd(Z80_CMD_BGM_STOP);
     for (wait = 0u; wait < 24000u; ++wait) {
-        if (Z80_BGM_ACTIVE == 0u) {
+        if (Z80_BGM_ACTIVE == 0u && Z80_CMD_RD == Z80_CMD_WR) {
             break;
         }
         if ((wait & 0x00FFu) == 0u) {
@@ -264,14 +320,44 @@ void sn_bgm_play(sn_u8 bgm_id) {
 
     s_cur_bgm = bgm_id;
     s_bgm_streaming = 1u;
+    s_bgm_paused = 0u;
     z80_send_cmd(Z80_CMD_BGM_START);
 }
 
-void sn_bgm_pause(sn_u8 paused) {
-    if (!s_audio_ready || s_cur_bgm == SN_BGM_NONE) {
+void sn_bgm_restart(sn_u8 bgm_id) {
+    if (!s_audio_ready) {
         return;
     }
-    z80_send_cmd(paused ? Z80_CMD_BGM_PAUSE : Z80_CMD_BGM_RESUME);
+    s_bgm_streaming = 0u;
+    s_bgm_paused = 0u;
+    s_cur_bgm = SN_BGM_NONE;
+    sn_bgm_play(bgm_id);
+}
+
+void sn_bgm_pause(sn_u8 paused) {
+    if (!s_audio_ready) {
+        return;
+    }
+    if (!paused) {
+        s_bgm_paused = 0u;
+        if (s_cur_bgm != SN_BGM_NONE && g_sn_bgm_enabled) {
+            z80_send_cmd(Z80_CMD_BGM_RESUME);
+        }
+        return;
+    }
+    if (s_cur_bgm == SN_BGM_NONE) {
+        return;
+    }
+    s_bgm_paused = 1u;
+    z80_send_cmd(Z80_CMD_BGM_PAUSE);
+}
+
+sn_u8 sn_bgm_is_paused(void) {
+    return s_bgm_paused;
+}
+
+sn_u8 sn_bgm_current(void) {
+    return s_cur_bgm;
 }
 
 void sn_sfx_play(sn_u8 sfx_id) {
@@ -286,6 +372,7 @@ void sn_sfx_mute(void) {
         return;
     }
     s_bgm_streaming = 0u;
+    s_bgm_paused = 0u;
     s_cur_bgm = SN_BGM_NONE;
     s_pending_bgm = SN_BGM_NONE;
     z80_send_cmd(Z80_CMD_MUTE_ALL);
@@ -297,7 +384,7 @@ void sn_sfx_mute(void) {
  */
 void sn_sfx_update(void) {
     sn_u8 ch;
-    if (!s_audio_ready || !s_bgm_streaming) {
+    if (!s_audio_ready || !s_bgm_streaming || s_bgm_paused) {
         return;
     }
     for (ch = 0u; ch < 4u; ++ch) {

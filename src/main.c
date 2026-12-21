@@ -239,7 +239,8 @@ static void start_act_at(sn_u8 act_index, sn_s16 spawn_x, sn_s16 spawn_y, sn_u16
     step_active_boss();
     sn_entities_mark_prio_end(&g_world);
     sn_entities_step(&g_world, &g_player, &g_terrain, 0u);
-    play_bgm_checked(g_cur_act->bgm_id);
+    /* Always unpause and restart stage BGM from the beginning on act start/restart */
+    sn_bgm_restart(g_cur_act->bgm_id);
 
     /* Blank display window across full tilemap reset so VRAM writes never tear active scanlines */
     wait_vblank();
@@ -705,7 +706,7 @@ void main(void)
                 sn_boss_z3_init(&g_boss3, g_cur_act);
                 sn_boss_z4_init(&g_boss4, g_cur_act);
                 g_invinc_bgm_active = 0u;
-                play_bgm_checked(g_cur_act->bgm_id);
+                sn_bgm_restart(g_cur_act->bgm_id);
             }
             /* Queue Boss ahead of particles/shields so Boss sprites never flicker or lose OAM slots */
             sn_entities_begin_frame(&g_world);

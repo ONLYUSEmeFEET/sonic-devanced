@@ -1050,6 +1050,10 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
     {
         sn_u8 was_uw = p->underwater;
         sn_u8 now_uw = (sn_u8)(p->water_level > 0 && ((sn_s16)(p->qWorldY >> 8) - 4) >= p->water_level);
+        /* Do not falsely enter water when curling on a near-surface dry jump shifts qWorldY down by 5 px */
+        if (!was_uw && now_uw && p->in_air && p->qSpeedAirY < 0) {
+            now_uw = 0u;
+        }
         p->underwater = now_uw;
         if (!was_uw && now_uw) {
             p->qSpeedAirX = (sn_s16)(p->qSpeedAirX >> 1);
@@ -1060,7 +1064,8 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
             }
         }
     }
-    if (p->underwater && !p->act_cleared) {
+    /* Hold air_timer at 0 during boss intro cutscene_lock so underwater intros do not drain breath */
+    if (p->underwater && !p->act_cleared && !p->cutscene_lock) {
         p->air_timer++;
         if (p->air_timer == 1200u || p->air_timer == 1500u || p->air_timer == 1560u ||
             p->air_timer == 1620u || p->air_timer == 1680u || p->air_timer == 1740u) {

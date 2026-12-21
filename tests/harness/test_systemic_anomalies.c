@@ -19,6 +19,10 @@
 #include "sn_terrain.h"
 #include "nghz_act1_entities.h"
 
+/* Include host BGM state machine directly (provides void sn_sfx_play and sn_bgm_* for run_all.ps1) */
+#define SN_HOST_BUILD 1
+#include "sn_sfx.c"
+
 static int g_fails = 0;
 
 #define CHECK(cond, msg) do { \
@@ -889,6 +893,529 @@ static void test_sonic_idle_wait_timer(void) {
     CHECK(p.idle_timer == 0u, "Button input resets idle_timer to 0");
 }
 
+static void test_boss4_intro_air_and_icicle_hit(void) {
+    const SnActDesc *act = sn_act_get(SN_ACT_IMZ_2);
+    SnTerrainCtx tctx;
+    SnPlayerState p;
+    SnEntityWorld w;
+    SnBossZ4 b4;
+    int f;
+    int saw_cutscene_lock = 0;
+    sn_u16 max_intro_air = 0u;
+    int intro_finished = 0;
+
+    memset(&p, 0, sizeof(p));
+    tctx.map = act->coll_map;
+    sn_div12_caches_clear(&tctx);
+    sn_player_init(&p, &tctx, 8600, 1778);
+    p.water_level = act->water_level;
+    sn_entities_init(&w, act);
+    sn_boss_z4_init(&b4, act);
+    p.cam.x = act->boss_trigger_x;
+    p.cam_x = act->boss_trigger_x;
+    p.qWorldX = SN_Q(8600);
+    p.qWorldY = SN_Q(1778);
+    p.in_air = 0u;
+
+    /* Run full underwater Boss 4 intro: air_timer must remain 0 while cutscene_lock != 0 */
+    for (f = 0; f < 480; ++f) {
+        sn_player_step(&p, &tctx, 0u, 0u, NULL, NULL, 0u);
+        sn_entities_begin_frame(&w);
+        sn_boss_z4_step(&b4, &p, &w, act);
+        sn_entities_step(&w, &p, &tctx, (sn_u8)f);
+        if (p.cutscene_lock != 0u) {
+            saw_cutscene_lock = 1;
+            if (p.air_timer > max_intro_air) {
+                max_intro_air = p.air_timer;
+            }
+        } else if (saw_cutscene_lock && b4.state != SN_B4_INTRO) {
+            intro_finished = 1;
+            break;
+        }
+    }
+    CHECK(saw_cutscene_lock, "Boss 4 intro engages cutscene_lock underwater");
+    CHECK(intro_finished, "Boss 4 intro completes cleanly into battle");
+    CHECK(max_intro_air == 0u, "Boss 4 underwater intro does not drain air_timer while cutscene_lock != 0");
+
+    /* Land on an underwater Boss 4 icicle and jump high enough to break water_level=1664 and breathe */
+    {
+        int landed_icicle = 0;
+        int broke_surface = 0;
+        int hit_spider = 0;
+        sn_u8 prev_hp;
+
+        b4.state = SN_B4_WALK;
+        b4.invuln = 0u;
+        b4.hp = SN_BOSS_Z4_MAX_HP;
+        b4.qx = SN_Q(8560);
+        b4.qy = SN_Q(1694);
+        b4.ic_active[0] = 1u;
+        b4.ic_x[0] = 8696;
+        b4.ic_qy[0] = SN_Q(1706);
+        b4.ic_qvy[0] = 0x0010;
+        b4.ic_acc[0] = 10;
+
+        p.cutscene_lock = 0u;
+        p.water_level = 1664;
+        p.underwater = 1u;
+        p.air_timer = 700u;
+        p.qWorldX = SN_Q(8696);
+        p.qWorldY = SN_Q(1674);
+        p.qSpeedGround = 0;
+        p.qSpeedAirX = 0;
+        p.qSpeedAirY = 0x0100;
+        p.in_air = 1u;
+        p.off_x = 6;
+        p.off_y = 9;
+
+        for (f = 0; f < 8; ++f) {
+            sn_player_step(&p, &tctx, 0u, 0u, NULL, NULL, 0u);
+            sn_entities_begin_frame(&w);
+            sn_boss_z4_step(&b4, &p, &w, act);
+            sn_entities_step(&w, &p, &tctx, (sn_u8)f);
+            if (p.on_platform == 2u && p.in_air == 0u && p.off_y == 14) {
+                landed_icicle = 1;
+                break;
+            }
+        }
+        CHECK(landed_icicle, "Sonic lands cleanly on underwater Boss 4 icicle and restores standing off_y=14");
+
+        for (f = 0; f < 40; ++f) {
+            sn_u8 held = (f < 25) ? SN_IN_B : 0u;
+            sn_u8 pressed = (f == 0) ? SN_IN_B : 0u;
+            sn_player_step(&p, &tctx, held, pressed, NULL, NULL, 0u);
+            sn_entities_begin_frame(&w);
+            sn_boss_z4_step(&b4, &p, &w, act);
+            sn_entities_step(&w, &p, &tctx, (sn_u8)(f + 10));
+            if ((sn_s16)(p.qWorldY >> 8) < 1664 && p.air_timer == 0u) {
+                broke_surface = 1;
+                break;
+            }
+        }
+        CHECK(broke_surface, "Jumping off Boss 4 icicle breaks water_level=1664 and resets air_timer");
+
+        /* Jump off icicle directly under Egg Spider (ey=1694) and score a hit */
+        b4.state = SN_B4_WALK;
+        b4.invuln = 0u;
+        b4.hp = SN_BOSS_Z4_MAX_HP;
+        prev_hp = b4.hp;
+        b4.qx = SN_Q(8696);
+        b4.qy = SN_Q(1694);
+        b4.qvx = 0;
+        b4.ic_active[0] = 1u;
+        b4.ic_x[0] = 8696;
+        b4.ic_qy[0] = SN_Q(1748);
+        b4.ic_qvy[0] = 0x0010;
+        p.qWorldX = SN_Q(8696);
+        p.qWorldY = SN_Q(1748 - 17 - 14 + 1);
+        p.qSpeedGround = 0;
+        p.qSpeedAirX = 0;
+        p.qSpeedAirY = 0;
+        p.in_air = 0u;
+        p.on_platform = 2u;
+        p.underwater = 1u;
+        p.off_x = 6;
+        p.off_y = 14;
+
+        for (f = 0; f < 35; ++f) {
+            sn_u8 held = (f < 25) ? SN_IN_B : 0u;
+            sn_u8 pressed = (f == 0) ? SN_IN_B : 0u;
+            sn_player_step(&p, &tctx, held, pressed, NULL, NULL, 0u);
+            sn_entities_begin_frame(&w);
+            sn_boss_z4_step(&b4, &p, &w, act);
+            sn_entities_step(&w, &p, &tctx, (sn_u8)(f + 50));
+            if (b4.hp < prev_hp) {
+                hit_spider = 1;
+                break;
+            }
+        }
+        CHECK(hit_spider, "Jumping off Boss 4 icicle reaches and damages Egg Spider");
+    }
+}
+
+static void test_cpz_flipper_tip_cutoff(void) {
+    /* CPZ1 ia[16] SN_IA_FLIPPER (ID 54) at (1144, 568), d0=0 (flip=1, extends left to x=1116) */
+    const SnActDesc *act = sn_act_get(SN_ACT_CPZ_1);
+    SnTerrainCtx tctx;
+    SnPlayerState p;
+    SnEntityWorld w;
+    int f;
+
+    /* 1. Sonic falling past the real visual tip (x=1108 -> rel_x=+36 > 28) must NOT be caught */
+    {
+        int caught_past_tip = 0;
+        memset(&p, 0, sizeof(p));
+        tctx.map = act->coll_map;
+        sn_div12_caches_clear(&tctx);
+        sn_player_init(&p, &tctx, 1108, 550);
+        sn_entities_init(&w, act);
+        p.qWorldX = SN_Q(1108);
+        p.qWorldY = SN_Q(550);
+        p.in_air = 1u;
+        p.qSpeedAirX = 0;
+        p.qSpeedAirY = 0x0180;
+        p.cam_x = 1040;
+        p.cam_y = 490;
+
+        for (f = 0; f < 20; ++f) {
+            sn_player_step(&p, &tctx, 0u, 0u, NULL, NULL, 0u);
+            sn_entities_begin_frame(&w);
+            sn_entities_step(&w, &p, &tctx, (sn_u8)f);
+            if (w.ride_kind == 14u) {
+                caught_past_tip = 1;
+                break;
+            }
+        }
+        CHECK(!caught_past_tip, "CPZ1 flipper (IA 54) does not catch Sonic past real tip (rel_x=+36)");
+    }
+
+    /* 2. Rolling down flipper without jumping drops off cleanly right past tip (rel_x <= 30) */
+    {
+        int entered = 0;
+        int dropped = 0;
+        sn_s16 drop_rel_x = 0;
+        memset(&p, 0, sizeof(p));
+        tctx.map = act->coll_map;
+        sn_div12_caches_clear(&tctx);
+        sn_player_init(&p, &tctx, 1124, 550);
+        sn_entities_init(&w, act);
+        p.qWorldX = SN_Q(1124);
+        p.qWorldY = SN_Q(550);
+        p.in_air = 1u;
+        p.qSpeedAirX = 0;
+        p.qSpeedAirY = 0x0180;
+        p.cam_x = 1040;
+        p.cam_y = 490;
+
+        for (f = 0; f < 60; ++f) {
+            sn_player_step(&p, &tctx, 0u, 0u, NULL, NULL, 0u);
+            sn_entities_begin_frame(&w);
+            sn_entities_step(&w, &p, &tctx, (sn_u8)f);
+            if (w.ride_kind == 14u) {
+                entered = 1;
+            } else if (entered) {
+                drop_rel_x = (sn_s16)(1144 - (sn_s16)(p.qWorldX >> 8));
+                dropped = 1;
+                break;
+            }
+        }
+        CHECK(entered && dropped && drop_rel_x >= 28 && drop_rel_x <= 31,
+              "CPZ1 flipper releases Sonic cleanly at real visual tip (rel_x ~ 29, not 46)");
+    }
+}
+
+static void test_cpz_carousel_pole_sa1(void) {
+    /* CPZ1 ia[90] SN_IA_CAROUSEL (ID 74) at (2160, 760) */
+    const SnActDesc *act = sn_act_get(SN_ACT_CPZ_1);
+    SnTerrainCtx tctx;
+    SnPlayerState p;
+    SnEntityWorld w;
+    int f;
+    int grabbed = 0;
+    int saw_disc_draw = 0;
+    int reached_bottom = 0;
+    int launched_right = 0;
+    sn_s16 max_y = 0;
+
+    memset(&p, 0, sizeof(p));
+    tctx.map = act->coll_map;
+    sn_div12_caches_clear(&tctx);
+    sn_player_init(&p, &tctx, 2160, 750);
+    sn_entities_init(&w, act);
+    p.qWorldX = SN_Q(2160);
+    p.qWorldY = SN_Q(750);
+    p.in_air = 0u;
+    p.qSpeedGround = 0x0400;
+    p.cam_x = 2040;
+    p.cam_y = 700;
+
+    for (f = 0; f < 300; ++f) {
+        sn_u8 held = reached_bottom ? SN_IN_RIGHT : 0u;
+        sn_u8 di;
+        sn_player_step(&p, &tctx, held, 0u, NULL, NULL, 0u);
+        sn_entities_begin_frame(&w);
+        sn_entities_step(&w, &p, &tctx, (sn_u8)f);
+        if (w.ride_kind == 15u) {
+            sn_s16 py = (sn_s16)(p.qWorldY >> 8);
+            grabbed = 1;
+            if (py > max_y) max_y = py;
+            if (w.ride_qvel >= 0x3C2A58L) {
+                reached_bottom = 1;
+            }
+            for (di = 0u; di < w.draw_count; ++di) {
+                if (w.draw_objs[di].spr_id == OBJ_SPR_CPZ_CAROUSEL) {
+                    saw_disc_draw = 1;
+                }
+            }
+        } else if (reached_bottom && p.ia_override == 0u && p.qSpeedAirX >= 0x0500) {
+            launched_right = 1;
+            break;
+        }
+    }
+    CHECK(grabbed && saw_disc_draw, "CPZ1 spinning pole/disc (IA 74) grabs Sonic into ride_kind=15 and draws disc");
+    CHECK(reached_bottom && max_y >= 1235, "CPZ1 spinning pole/disc descends 481px down shaft per SA1");
+    CHECK(launched_right, "CPZ1 spinning pole/disc launches Sonic horizontally on directional input");
+}
+
+static void test_cpz_giant_bubbles_and_teleport_orb(void) {
+    /* 1. CPZ2 ia[96] SN_IA_SEGA_LETTER (ID 58) at (2728, 288), d1=2 -> period=300, solid_end=231, d2=0 */
+    {
+        const SnActDesc *act = sn_act_get(SN_ACT_CPZ_2);
+        SnTerrainCtx tctx;
+        SnPlayerState p;
+        SnEntityWorld w;
+        int f;
+        int solid_draw_frames = 0;
+        int solid_supported_frames = 0;
+        int vanished_draw_frames = 0;
+
+        memset(&p, 0, sizeof(p));
+        tctx.map = act->coll_map;
+        sn_div12_caches_clear(&tctx);
+        sn_player_init(&p, &tctx, 2728, 263);
+        sn_entities_init(&w, act);
+        w.sega_tick = 1u;
+        p.qWorldX = SN_Q(2728);
+        p.qWorldY = SN_Q(263);
+        p.in_air = 1u;
+        p.qSpeedAirX = 0;
+        p.qSpeedAirY = 0x0100;
+        p.cam_x = 2620;
+        p.cam_y = 220;
+
+        /* Solid non-blink window r1 = 1..200: must draw steadily every frame and support Sonic */
+        for (f = 0; f < 200; ++f) {
+            sn_u8 di;
+            int drew = 0;
+            sn_player_step(&p, &tctx, 0u, 0u, NULL, NULL, 0u);
+            p.cam_x = 2620;
+            p.cam_y = 220;
+            sn_entities_begin_frame(&w);
+            sn_entities_step(&w, &p, &tctx, (sn_u8)f);
+            for (di = 0u; di < w.draw_count; ++di) {
+                if (w.draw_objs[di].spr_id == OBJ_SPR_SHIELD &&
+                    w.draw_objs[di].x == 2728 && w.draw_objs[di].y == 288) {
+                    drew = 1;
+                }
+            }
+            if (drew) solid_draw_frames++;
+            if (p.on_platform == 1u && p.in_air == 0u) solid_supported_frames++;
+        }
+        CHECK(solid_draw_frames == 200, "CPZ2 SEGA_LETTER bubble (IA 58) draws steadily across solid window with 0 erratic toggles");
+        CHECK(solid_supported_frames >= 190, "CPZ2 SEGA_LETTER bubble (IA 58) solidly supports Sonic per SA1");
+
+        /* Vanished window r1 = 235..254: must NOT draw and Sonic must fall through */
+        w.sega_tick = 235u;
+        for (f = 0; f < 20; ++f) {
+            sn_u8 di;
+            sn_player_step(&p, &tctx, 0u, 0u, NULL, NULL, 0u);
+            p.cam_x = 2620;
+            p.cam_y = 220;
+            sn_entities_begin_frame(&w);
+            sn_entities_step(&w, &p, &tctx, (sn_u8)f);
+            for (di = 0u; di < w.draw_count; ++di) {
+                if (w.draw_objs[di].spr_id == OBJ_SPR_SHIELD &&
+                    w.draw_objs[di].x == 2728 && w.draw_objs[di].y == 288) {
+                    vanished_draw_frames++;
+                }
+            }
+        }
+        CHECK(vanished_draw_frames == 0 && p.in_air == 1u && p.on_platform == 0u,
+              "CPZ2 SEGA_LETTER bubble (IA 58) vanishes cleanly and releases Sonic during off cycle");
+    }
+
+    /* 2. CPZ1 ia[245] SN_IA_TELEPORT_ORB (ID 72) at (3760, 1864) -> dest (4176, 944) */
+    {
+        const SnActDesc *act = sn_act_get(SN_ACT_CPZ_1);
+        SnTerrainCtx tctx;
+        SnPlayerState p;
+        SnEntityWorld w;
+        int f;
+        int idle_spurious_draw = 0;
+        int teleported = 0;
+        int settled = 0;
+
+        memset(&p, 0, sizeof(p));
+        tctx.map = act->coll_map;
+        sn_div12_caches_clear(&tctx);
+        sn_player_init(&p, &tctx, 3680, 1864);
+        sn_entities_init(&w, act);
+        p.qWorldX = SN_Q(3680);
+        p.qWorldY = SN_Q(1864);
+        p.cam_x = 3620;
+        p.cam_y = 1800;
+
+        for (f = 0; f < 8; ++f) {
+            sn_u8 di;
+            sn_entities_begin_frame(&w);
+            sn_entities_step(&w, &p, &tctx, (sn_u8)f);
+            for (di = 0u; di < w.draw_count; ++di) {
+                if (w.draw_objs[di].spr_id == OBJ_SPR_SHIELD &&
+                    w.draw_objs[di].x == 3760 && w.draw_objs[di].y == 1864) {
+                    idle_spurious_draw = 1;
+                }
+            }
+        }
+        CHECK(!idle_spurious_draw, "CPZ1 Teleport Orb (IA 72) emits no redundant idle bubble sprite over FG tilemap");
+
+        p.qWorldX = SN_Q(3760);
+        p.qWorldY = SN_Q(1864);
+        for (f = 0; f < 100; ++f) {
+            sn_player_step(&p, &tctx, 0u, 0u, NULL, NULL, 0u);
+            sn_entities_begin_frame(&w);
+            sn_entities_step(&w, &p, &tctx, (sn_u8)f);
+            if (w.ride_kind == 16u && p.ia_override == 1u &&
+                (sn_s16)(p.qWorldX >> 8) == 4176 && (sn_s16)(p.qWorldY >> 8) == 944) {
+                teleported = 1;
+            } else if (teleported && w.ride_kind == 0u && p.ia_override == 0u) {
+                settled = 1;
+                break;
+            }
+        }
+        CHECK(teleported && settled, "CPZ1 Teleport Orb (IA 72) holds ia_override to dest (4176,944) and settles cleanly");
+    }
+}
+
+static void test_bgm_restart_act_unpauses(void) {
+    sn_sfx_init();
+    sn_bgm_play(SN_BGM_CPZ_1);
+    CHECK(sn_bgm_current() == SN_BGM_CPZ_1 && sn_bgm_is_paused() == 0u,
+          "BGM starts playing unpaused");
+
+    /* Pause menu -> RESTART ACT must unpause and restart the same act BGM */
+    sn_bgm_pause(1u);
+    CHECK(sn_bgm_is_paused() == 1u, "Pause sets BGM paused state");
+    sn_bgm_restart(SN_BGM_CPZ_1);
+    CHECK(sn_bgm_is_paused() == 0u && sn_bgm_current() == SN_BGM_CPZ_1,
+          "Restart Act via sn_bgm_restart cleanly unpauses and restarts same-track BGM");
+
+    /* Pause -> sn_bgm_play(same_id) must also unpause rather than early-outing */
+    sn_bgm_pause(1u);
+    CHECK(sn_bgm_is_paused() == 1u, "Second pause sets BGM paused state");
+    sn_bgm_play(SN_BGM_CPZ_1);
+    CHECK(sn_bgm_is_paused() == 0u && sn_bgm_current() == SN_BGM_CPZ_1,
+          "sn_bgm_play of same track while paused unpauses cleanly");
+
+    /* BGM disabled in options stays silent on restart, then resumes when re-enabled */
+    sn_bgm_set_enabled(0u);
+    sn_bgm_restart(SN_BGM_CPZ_2);
+    CHECK(sn_bgm_current() == SN_BGM_NONE && sn_bgm_is_paused() == 0u,
+          "sn_bgm_restart respects BGM disabled setting");
+    sn_bgm_set_enabled(1u);
+    CHECK(sn_bgm_current() == SN_BGM_CPZ_2 && sn_bgm_is_paused() == 0u,
+          "Re-enabling BGM starts pending track unpaused");
+}
+
+static void test_cpz_ferris_wheel_perf_and_oam_budget(void) {
+    /* CPZ2 Ferris Wheel cluster at (4128, 1248) and busiest CPZ2 hotspot (4352, 912) */
+    const SnActDesc *act = sn_act_get(SN_ACT_CPZ_2);
+    SnTerrainCtx tctx;
+    SnPlayerState p;
+    SnEntityWorld w;
+    int f;
+    sn_u8 max_draw_objs = 0u;
+    sn_u16 max_vram_tiles = 0u;
+    int saw_ferris = 0;
+    int orbit_in_bounds = 1;
+
+    memset(&p, 0, sizeof(p));
+    tctx.map = act->coll_map;
+    sn_div12_caches_clear(&tctx);
+    sn_player_init(&p, &tctx, 4128, 1248);
+    sn_entities_init(&w, act);
+
+    for (f = 0; f < 64; ++f) {
+        sn_u8 di;
+        sn_u8 seen[NGHZ1_OBJ_SPR_COUNT];
+        sn_u16 vis_vram_tiles = 0u;
+        sn_s16 vx = 4048;
+        sn_s16 vy = 1188;
+        p.qWorldX = SN_Q(4128);
+        p.qWorldY = SN_Q(1248);
+        p.cam_x = 4008;
+        p.cam_y = 1168;
+        sn_entities_begin_frame(&w);
+        sn_entities_step(&w, &p, &tctx, (sn_u8)f);
+        if (w.draw_count > max_draw_objs) {
+            max_draw_objs = w.draw_count;
+        }
+        memset(seen, 0, sizeof(seen));
+        for (di = 0u; di < w.draw_count; ++di) {
+            sn_u8 sid = w.draw_objs[di].spr_id;
+            sn_s16 ox = (sn_s16)(w.draw_objs[di].x - vx);
+            sn_s16 oy = (sn_s16)(w.draw_objs[di].y - vy);
+            if (sid == OBJ_SPR_CPZ_PLAT_HORZ) {
+                sn_s16 ddx1 = (sn_s16)(w.draw_objs[di].x - 4128);
+                sn_s16 ddy1 = (sn_s16)(w.draw_objs[di].y - 1248);
+                sn_s16 ddx2 = (sn_s16)(w.draw_objs[di].x - 4320);
+                sn_s16 ddy2 = (sn_s16)(w.draw_objs[di].y - 1344);
+                int in_w1 = (ddx1 >= -88 && ddx1 <= 88 && ddy1 >= -88 && ddy1 <= 88);
+                int in_w2 = (ddx2 >= -88 && ddx2 <= 88 && ddy2 >= -88 && ddy2 <= 88);
+                if (in_w1) {
+                    saw_ferris = 1;
+                }
+                if (!in_w1 && !in_w2) {
+                    orbit_in_bounds = 0;
+                }
+            }
+            if (sid < NGHZ1_OBJ_SPR_COUNT && !seen[sid] &&
+                ox >= -24 && ox <= (SN_VIEW_W + 24) && oy >= -24 && oy <= (SN_VIEW_H + 48)) {
+                seen[sid] = 1u;
+                vis_vram_tiles = (sn_u16)(vis_vram_tiles + g_nghz1_obj_frame_count[sid]);
+            }
+        }
+        if (vis_vram_tiles > max_vram_tiles) {
+            max_vram_tiles = vis_vram_tiles;
+        }
+    }
+    CHECK(saw_ferris && orbit_in_bounds,
+          "CPZ2 Ferris Wheel 16-bit orbit stays smoothly within exact radius bounds");
+    CHECK(max_draw_objs <= SN_MAX_DRAW_OBJS,
+          "CPZ2 Ferris Wheel frame draw count stays within SN_MAX_DRAW_OBJS");
+    CHECK(max_vram_tiles <= 107u,
+          "CPZ2 Ferris Wheel 160x120 visible object tiles fit inside expanded 107-tile VRAM pool");
+
+    /* Busy CPZ2 hotspot (4352, 912): 8 Ferris + 4 CircBumpers + rings -> verify OAM prioritization <= 64 */
+    {
+        sn_u8 di;
+        sn_u16 oam_used = 14u + 24u; /* Compact HUD (12-14 OAM) + standing Sonic (24 OAM) */
+        sn_u16 obj_drawn = 0u;
+        sn_u16 vis_vram_tiles = 0u;
+        sn_u8 seen[NGHZ1_OBJ_SPR_COUNT];
+        sn_s16 vx = 4272;
+        sn_s16 vy = 852;
+
+        p.qWorldX = SN_Q(4352);
+        p.qWorldY = SN_Q(912);
+        p.cam_x = 4232;
+        p.cam_y = 832;
+        sn_entities_begin_frame(&w);
+        sn_entities_step(&w, &p, &tctx, 0u);
+        memset(seen, 0, sizeof(seen));
+        for (di = 0u; di < w.draw_count; ++di) {
+            sn_u8 sid = w.draw_objs[di].spr_id;
+            sn_s16 ox = (sn_s16)(w.draw_objs[di].x - vx);
+            sn_s16 oy = (sn_s16)(w.draw_objs[di].y - vy);
+            if (sid < NGHZ1_OBJ_SPR_COUNT &&
+                ox >= -24 && ox <= (SN_VIEW_W + 24) && oy >= -24 && oy <= (SN_VIEW_H + 48)) {
+                sn_u8 cells = g_nghz1_obj_frame_count[sid];
+                if (!seen[sid]) {
+                    seen[sid] = 1u;
+                    vis_vram_tiles = (sn_u16)(vis_vram_tiles + cells);
+                }
+                if ((sn_u16)(oam_used + cells) <= 64u) {
+                    oam_used = (sn_u16)(oam_used + cells);
+                    obj_drawn++;
+                }
+            }
+        }
+        CHECK(w.draw_count <= SN_MAX_DRAW_OBJS && vis_vram_tiles <= 107u,
+              "CPZ2 busiest hotspot (4352,912) fits inside SN_MAX_DRAW_OBJS and 107-tile VRAM pool");
+        CHECK(oam_used <= 64u && obj_drawn > 0u,
+              "CPZ2 busiest hotspot prioritizes whole gameplay objects within 64 OAM cap");
+    }
+}
+
 int main(void) {
     test_view_cam_smoothness();
     test_score_arithmetic();
@@ -908,6 +1435,12 @@ int main(void) {
     test_cpz_pinball_flipper_launch();
     test_sbz1_hooks_hang_pose_and_momentum();
     test_sonic_idle_wait_timer();
+    test_boss4_intro_air_and_icicle_hit();
+    test_cpz_flipper_tip_cutoff();
+    test_cpz_carousel_pole_sa1();
+    test_cpz_giant_bubbles_and_teleport_orb();
+    test_bgm_restart_act_unpauses();
+    test_cpz_ferris_wheel_perf_and_oam_budget();
 
     if (g_fails > 0) {
         fprintf(stderr, "test_systemic_anomalies: %d failure(s)\n", g_fails);

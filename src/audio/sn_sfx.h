@@ -60,8 +60,11 @@ extern sn_u8 g_sn_bgm_enabled;
 
 void sn_bgm_set_enabled(sn_u8 enabled);
 void sn_bgm_play(sn_u8 bgm_id);
+void sn_bgm_restart(sn_u8 bgm_id);
 void sn_bgm_stop(void);
 void sn_bgm_pause(sn_u8 paused);
+sn_u8 sn_bgm_is_paused(void);
+sn_u8 sn_bgm_current(void);
 
 #ifdef __cplusplus
 }

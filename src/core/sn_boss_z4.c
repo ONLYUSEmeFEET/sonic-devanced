@@ -63,16 +63,24 @@ static void b4_spawn_icicle(SnBossZ4 *b, sn_s16 ox, sn_s16 oy) {
     }
 }
 
+static sn_s16 s_b4_view_x;
+static sn_s16 s_b4_view_y;
+
 static void b4_step_icicles(SnBossZ4 *b, SnPlayerState *p, SnEntityWorld *w, const SnActDesc *act) {
     sn_s16 px = (sn_s16)(p->qWorldX >> 8);
     sn_s16 py = (sn_s16)(p->qWorldY >> 8);
     sn_s16 oy = act->boss_cam_y;
     sn_s16 fy = act->boss_floor_y;
+    sn_s16 max_stand_y = (sn_s16)(fy + 16);
     sn_s16 water_y = (p->water_level > 0) ? p->water_level : act->water_level;
-    sn_u8  i;
+    sn_u8  k;
+    sn_u8  rot = (sn_u8)(b->anim_tick & 1u);
     sn_u8  stood_on_icicle = 0u;
 
-    for (i = 0u; i < SN_B4_MAX_ICICLES; ++i) {
+    sn_camera_get_active_view(&s_b4_view_x, &s_b4_view_y);
+
+    for (k = 0u; k < SN_B4_MAX_ICICLES; ++k) {
+        sn_u8  i = (sn_u8)(k ^ rot);
         sn_s16 ix;
         sn_s16 iy;
         sn_s32 step_y;
@@ -86,7 +94,6 @@ static void b4_step_icicles(SnBossZ4 *b, SnPlayerState *p, SnEntityWorld *w, con
             in_water = 0u;
             b->ic_qvy[i] += (sn_s32)b->ic_acc[i];
             b->ic_qy[i] += b->ic_qvy[i];
-            step_y = b->ic_qvy[i];
         } else {
             in_water = 1u;
             if (b->hp == 0u) {
@@ -105,13 +112,20 @@ static void b4_step_icicles(SnBossZ4 *b, SnPlayerState *p, SnEntityWorld *w, con
 
         ix = b->ic_x[i];
         iy = (sn_s16)(b->ic_qy[i] >> 8);
-        sn_entities_add_draw(w, ix, iy, OBJ_SPR_BOSS4_ICICLE, 0u);
+        /* Draw 16x24 icicle (dy=-12..+12) shifted -5 so visual top aligns with SA1 hitbox[0].top (-17);
+         * cull outside 160px active view (when set) so off-screen icicles do not waste prio OAM. */
+        if (s_b4_view_x == 0 || (ix >= (sn_s16)(s_b4_view_x - 16) && ix <= (sn_s16)(s_b4_view_x + SN_VIEW_W + 16))) {
+            sn_entities_add_draw(w, ix, (sn_s16)(iy - 5), OBJ_SPR_BOSS4_ICICLE, 0u);
+        }
 
-        if (in_water && iy <= fy && !p->ia_override && (!p->in_air || p->qSpeedAirY >= 0)) {
+        /* SA1 Coll_Player_PlatformCrumbling + anim_0630 HITBOX(0, -12, -17, 11, 6) + sub_8031AB4 */
+        if (in_water && !stood_on_icicle && iy <= max_stand_y && !p->ia_override && (!p->in_air || p->qSpeedAirY >= 0)) {
+            sn_s16 off_x = (sn_s16)(p->off_x ? p->off_x : 6);
+            sn_s16 off_y = (sn_s16)(p->off_y ? p->off_y : 14);
             sn_s16 dx = (sn_s16)(px - ix);
             sn_s16 dy = (sn_s16)(py - iy);
-            if (dx >= -14 && dx <= 14 && dy >= -26 && dy <= -4) {
-                p->qWorldY = SN_Q(iy - 16) + SN_Q(1) + step_y;
+            if (dx >= (sn_s16)(-12 - off_x) && dx <= (sn_s16)(11 + off_x) &&
+                dy >= (sn_s16)(-17 - off_y - 2) && dy <= (sn_s16)(6 + off_y)) {
                 if (p->in_air) {
                     p->qSpeedGround = p->qSpeedAirX;
                     p->qSpeedAirY = 0;
@@ -120,7 +134,14 @@ static void b4_step_icicles(SnBossZ4 *b, SnPlayerState *p, SnEntityWorld *w, con
                     p->spring_state = 0u;
                     p->rolling = 0u;
                     p->hurt_air = 0u;
+                    p->airdash_used = 0u;
+                    p->enemy_chain = 0u;
+                    /* SA1 sub_8021BE0: restore standing hitbox offsets on landing */
+                    p->off_x = 6;
+                    p->off_y = 14;
+                    off_y = 14;
                 }
+                p->qWorldY = (b->ic_qy[i] - SN_Q((sn_s32)17 + (sn_s32)off_y)) + SN_Q(1);
                 p->on_platform = 2u;
                 p->rotation = 0u;
                 p->ground_mode = 0u;
@@ -128,7 +149,7 @@ static void b4_step_icicles(SnBossZ4 *b, SnPlayerState *p, SnEntityWorld *w, con
             }
         } else if (!in_water && b->hp > 0u && p->invuln_timer == 0u && p->invinc_timer == 0u && p->dead_timer == 0u) {
             sn_s16 dx = (sn_s16)(px - ix);
-            sn_s16 dy = (sn_s16)(py - (iy + 10));
+            sn_s16 dy = (sn_s16)(py - (iy + 5));
             if (dx >= -10 && dx <= 10 && dy >= -10 && dy <= 10) {
                 sn_entities_hurt_player(w, p, ix);
             }
@@ -244,6 +265,7 @@ void sn_boss_z4_step(SnBossZ4 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
             p->qSpeedGround = 0;
             p->qSpeedAirX = 0;
             p->cutscene_lock = 1u;
+            p->air_timer = 0u;
             sn_bgm_play(SN_BGM_BOSS_INTRO);
         }
         return;
@@ -324,6 +346,7 @@ void sn_boss_z4_step(SnBossZ4 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
                 b->qy = SN_Q((sn_s32)oy + 78);
                 p->cam.shift_y = 0;
                 p->cutscene_lock = 0u;
+                p->air_timer = 0u;
                 b->state = SN_B4_WAIT;
                 b->timer = 30u;
                 sn_bgm_play(SN_BGM_BOSS_1);
