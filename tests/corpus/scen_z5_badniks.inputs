@@ -1,0 +1,10 @@
+# act=8
+# frames=240
+# warp_x=660
+# warp_y=740
+# rings=10
+# Scenario: AIZ Act 1 Leon badnik encounter at (712, 752)
+0-50:RIGHT
+51-65:RIGHT+A
+66-150:RIGHT
+151-239:LEFT

@@ -59,7 +59,12 @@ _SOURCE_LINE_RE = re.compile(r"^\s*\*\s*source:\s*(.+?)\s+sha256=([0-9a-fA-F]{64
 _GENERATOR_LINE_RE = re.compile(r"^\s*\*\s*generator:\s*(\S+)\s*$")
 
 _SHA_CACHE: Dict[pathlib.Path, str] = {}
+_SHA_LF_CACHE: Dict[pathlib.Path, str] = {}
 _MANIFEST_CACHE: Dict[pathlib.Path, Dict[str, str]] = {}
+
+# Non-canonical repo text sources whose git checkout line endings (LF vs CRLF)
+# may differ between environments; canonical retail binaries are NEVER normalized.
+_TEXT_SOURCE_EXTS = frozenset({".json", ".py", ".c", ".h", ".txt", ".csv", ".asm", ".s", ".md"})
 
 
 def _to_path(p: Union[str, pathlib.Path]) -> pathlib.Path:
@@ -94,6 +99,19 @@ def sha256_file(path: Union[str, pathlib.Path]) -> str:
             h.update(chunk)
     digest = h.hexdigest().lower()
     _SHA_CACHE[pp] = digest
+    return digest
+
+
+def sha256_file_lf(path: Union[str, pathlib.Path]) -> str:
+    """SHA-256 of a text source file with CRLF normalized to LF (non-canonical text only)."""
+    pp = _to_path(path)
+    if pp in _SHA_LF_CACHE:
+        return _SHA_LF_CACHE[pp]
+    if not pp.is_file():
+        raise FileNotFoundError(f"Source file not found for SHA-256: {pp}")
+    raw = pp.read_bytes().replace(b"\r\n", b"\n")
+    digest = hashlib.sha256(raw).hexdigest().lower()
+    _SHA_LF_CACHE[pp] = digest
     return digest
 
 
@@ -320,11 +338,19 @@ def run_audit(extra_paths: Optional[Iterable[pathlib.Path]] = None) -> int:
                 continue
             actual_sha = sha256_file(src_path)
             if actual_sha != stamped_sha:
-                failures.append(
-                    f"{rel_f}: SHA-256 mismatch for '{src_rel}' "
-                    f"(stamped {stamped_sha[:12]}..., disk {actual_sha[:12]}...)"
+                # Non-canonical tracked text files may be checked out with CRLF on Windows
+                # while stamped with LF (or vice versa). Canonical binaries require exact bytes.
+                lf_ok = (
+                    src_rel not in canonical
+                    and src_path.suffix.lower() in _TEXT_SOURCE_EXTS
+                    and sha256_file_lf(src_path) == stamped_sha
                 )
-                continue
+                if not lf_ok:
+                    failures.append(
+                        f"{rel_f}: SHA-256 mismatch for '{src_rel}' "
+                        f"(stamped {stamped_sha[:12]}..., disk {actual_sha[:12]}...)"
+                    )
+                    continue
             if src_rel in canonical:
                 alias, exp_sha = canonical[src_rel]
                 if stamped_sha != exp_sha:

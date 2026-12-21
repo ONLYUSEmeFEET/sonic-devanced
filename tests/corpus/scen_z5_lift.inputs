@@ -1,0 +1,8 @@
+# act=8
+# frames=240
+# warp_x=2046
+# warp_y=1462
+# Scenario: AIZ Act 1 Lift pulley (IA 88 LIFT at 2048, 1464) grab, 128px climb, and jump dismount
+0-79:RIGHT
+80-95:RIGHT+A
+96-239:RIGHT

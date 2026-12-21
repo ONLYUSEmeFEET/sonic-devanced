@@ -13,6 +13,7 @@
 #include "sn_act.h"
 #include "sn_boss_z3.h"
 #include "sn_boss_z4.h"
+#include "sn_boss_z5.h"
 #include "sn_camera.h"
 #include "sn_entities.h"
 #include "sn_player.h"
@@ -1416,6 +1417,144 @@ static void test_cpz_ferris_wheel_perf_and_oam_budget(void) {
     }
 }
 
+static void test_aiz_late_act_gimmicks_and_boss5_oam(void) {
+    /* 1. Late-act AIZ1 & AIZ2 ring collection (final ring index in each act) */
+    {
+        sn_u8 acts[2] = { SN_ACT_AIZ_1, SN_ACT_AIZ_2 };
+        int k;
+        for (k = 0; k < 2; ++k) {
+            const SnActDesc *act = sn_act_get(acts[k]);
+            SnTerrainCtx tctx;
+            SnPlayerState p;
+            sn_u16 last_idx = (sn_u16)(act->ring_count - 1u);
+            sn_s16 rx = (sn_s16)act->ring_x[last_idx];
+            sn_s16 ry = (sn_s16)act->ring_y[last_idx];
+
+            memset(&p, 0, sizeof(p));
+            tctx.map = act->coll_map;
+            sn_div12_caches_clear(&tctx);
+            sn_player_init(&p, &tctx, rx, (sn_s16)(ry - 8));
+            p.qWorldX = SN_Q(rx);
+            p.qWorldY = SN_Q(ry - 8);
+            sn_player_collect_rings(&p, act->ring_x, act->ring_y, act->ring_count);
+            CHECK(p.ring_count >= 1u, "AIZ late-act final ring collects cleanly");
+        }
+    }
+
+    /* 2. AIZ2 Bounce Block (IA 25 at 336, 984) enters CHARSTATE_BOUNCE (spring_state == 4u) */
+    {
+        const SnActDesc *act = sn_act_get(SN_ACT_AIZ_2);
+        SnTerrainCtx tctx;
+        SnPlayerState p;
+        SnEntityWorld w;
+        int f;
+        int bounced = 0;
+
+        memset(&p, 0, sizeof(p));
+        tctx.map = act->coll_map;
+        sn_div12_caches_clear(&tctx);
+        sn_player_init(&p, &tctx, 336, 956);
+        sn_entities_init(&w, act);
+        p.qWorldX = SN_Q(336);
+        p.qWorldY = SN_Q(956);
+        p.in_air = 1u;
+        p.qSpeedAirX = 0;
+        p.qSpeedAirY = 0x0200;
+        p.cam_x = 220;
+        p.cam_y = 890;
+
+        for (f = 0; f < 16; ++f) {
+            sn_player_step(&p, &tctx, 0u, 0u, NULL, NULL, 0u);
+            sn_entities_begin_frame(&w);
+            sn_entities_step(&w, &p, &tctx, (sn_u8)f);
+            if (p.spring_state == 4u && p.qSpeedAirY < 0) {
+                bounced = 1;
+                break;
+            }
+        }
+        CHECK(bounced, "AIZ2 Bounce Block (IA 25) launches Sonic into CHARSTATE_BOUNCE (spring_state=4)");
+    }
+
+    /* 3. AIZ2 Boss 5 Phase 2 with 2 active rockets fits SnViewCam, <= 36 boss cells, <= 64 OAM */
+    {
+        const SnActDesc *act = sn_act_get(SN_ACT_AIZ_2);
+        SnTerrainCtx tctx;
+        SnPlayerState p;
+        SnEntityWorld w;
+        SnBossZ5 b5;
+        SnViewCam vc;
+        sn_u8 di;
+        sn_u8 seen[NGHZ1_OBJ_SPR_COUNT];
+        sn_u16 boss_cells = 0u;
+        sn_u16 vis_vram_tiles = 0u;
+
+        memset(&p, 0, sizeof(p));
+        tctx.map = act->coll_map;
+        sn_div12_caches_clear(&tctx);
+        sn_player_init(&p, &tctx, 9340, 1140);
+        sn_entities_init(&w, act);
+        sn_boss_z5_init(&b5, act);
+        p.cam.min_x = act->boss_cam_x;
+        p.cam.max_x = (sn_s16)(act->boss_cam_x + SN_VIRT_W);
+        p.cam.min_y = act->boss_cam_y;
+        p.cam.max_y = (sn_s16)(act->boss_cam_y + SN_VIRT_H);
+        p.cam.x = act->boss_cam_x;
+        p.cam.y = act->boss_cam_y;
+        p.cam_x = act->boss_cam_x;
+        p.cam_y = act->boss_cam_y;
+
+        b5.state = SN_B5_COMBAT_IDLE;
+        b5.phase = 1u;
+        b5.draw_flags = 1u;
+        b5.qx = SN_Q(140);
+        b5.qy = SN_Q(-28);
+        b5.rk_active[0] = 1u;
+        b5.rk_qx[0] = SN_Q(100);
+        b5.rk_qy[0] = SN_Q(-40);
+        b5.rk_angle[0] = 0x80u;
+        b5.rk_active[1] = 1u;
+        b5.rk_qx[1] = SN_Q(120);
+        b5.rk_qy[1] = SN_Q(-56);
+        b5.rk_angle[1] = 0x80u;
+
+        sn_view_cam_reset(&vc);
+        sn_view_cam_update(&vc, &p.cam, 9340, 1140, 0u, 0u);
+        sn_entities_begin_frame(&w);
+        sn_boss_z5_step(&b5, &p, &w, act);
+
+        memset(seen, 0, sizeof(seen));
+        for (di = 0u; di < w.draw_count; ++di) {
+            sn_u8 sid = w.draw_objs[di].spr_id;
+            if (sid < NGHZ1_OBJ_SPR_COUNT) {
+                sn_u8 cells = g_nghz1_obj_frame_count[sid];
+                boss_cells = (sn_u16)(boss_cells + cells);
+                if (!seen[sid]) {
+                    seen[sid] = 1u;
+                    vis_vram_tiles = (sn_u16)(vis_vram_tiles + cells);
+                }
+            }
+        }
+        CHECK(boss_cells > 0u && boss_cells <= 36u,
+              "Boss 5 Phase 2 + 2 active rockets stays within 36-cell dynamic OAM budget");
+        CHECK(vis_vram_tiles <= 107u,
+              "Boss 5 visible object tiles fit comfortably inside 107-tile VRAM pool");
+        CHECK((sn_u16)(14u + 11u + boss_cells) <= 64u,
+              "Boss 5 + curled Sonic + HUD fits inside 64 hardware OAM sprites");
+        CHECK((act->boss_spawn_x + 140) >= vc.vx && (act->boss_spawn_x + 140) <= vc.vx + SN_VIEW_W,
+              "Boss 5 Mecha Knuckles is framed inside 160x120 SnViewCam");
+    }
+
+    /* 4. AIZ BGM IDs (SN_BGM_AIZ_1, SN_BGM_AIZ_2, SN_BGM_BOSS_5) play/pause/restart cleanly */
+    sn_sfx_init();
+    sn_bgm_play(SN_BGM_AIZ_1);
+    CHECK(sn_bgm_current() == SN_BGM_AIZ_1 && sn_bgm_is_paused() == 0u, "SN_BGM_AIZ_1 plays unpaused");
+    sn_bgm_pause(1u);
+    sn_bgm_restart(SN_BGM_AIZ_2);
+    CHECK(sn_bgm_current() == SN_BGM_AIZ_2 && sn_bgm_is_paused() == 0u, "SN_BGM_AIZ_2 restarts unpaused");
+    sn_bgm_play(SN_BGM_BOSS_5);
+    CHECK(sn_bgm_current() == SN_BGM_BOSS_5 && sn_bgm_is_paused() == 0u, "SN_BGM_BOSS_5 switches cleanly");
+}
+
 int main(void) {
     test_view_cam_smoothness();
     test_score_arithmetic();
@@ -1441,6 +1580,7 @@ int main(void) {
     test_cpz_giant_bubbles_and_teleport_orb();
     test_bgm_restart_act_unpauses();
     test_cpz_ferris_wheel_perf_and_oam_budget();
+    test_aiz_late_act_gimmicks_and_boss5_oam();
 
     if (g_fails > 0) {
         fprintf(stderr, "test_systemic_anomalies: %d failure(s)\n", g_fails);

@@ -32,7 +32,7 @@ BTN_MAP = {
 }
 
 CHIP1_DIR_BYTES = 4096
-CHIP1_TRACE_MAX = 0x1F0000  # 0x800000..0x9EFFFF (leave top 64 KB for save + margin)
+CHIP1_TRACE_MAX = 0x170000  # 0x880000..0x9EFFFF (above Chip 1 ROM data, leave top 64 KB for save + margin)
 SNTR_HDR_SIZE = 24
 SNTR_REC_SIZE = 120
 

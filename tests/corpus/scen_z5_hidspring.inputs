@@ -1,0 +1,7 @@
+# act=9
+# frames=240
+# warp_x=7540
+# warp_y=1330
+# Scenario: AIZ Act 2 Hiding Spring (IA 108 SPRING__HIDING at 7584, 1352)
+0-80:RIGHT
+81-239:RIGHT

@@ -1,0 +1,9 @@
+# act=9
+# frames=240
+# warp_x=2320
+# warp_y=1185
+# Scenario: AIZ Act 2 Hang Bar (IA 83 HANG_BAR at 2344, 1200, d=[-13,0,28,2])
+0-60:RIGHT
+61-100:LEFT
+101-115:RIGHT+A
+116-239:RIGHT

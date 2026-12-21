@@ -91,18 +91,28 @@ extern "C" {
 #define SN_IA_STEAM_EXHAUST         79u
 #define SN_IA_CRANE_CLAW            80u
 #define SN_IA_MOVING_SPRING         81u
+#define SN_IA_IRON_BALL             82u
+#define SN_IA_HANG_BAR              83u
 #define SN_IA_SKATING_STONE         84u
 #define SN_IA_PLAT_85               85u
+#define SN_IA_RUN_WHEEL             86u
+#define SN_IA_TORCH                 87u
+#define SN_IA_LIFT                  88u
 #define SN_IA_PLAT_89               89u
+#define SN_IA_PLAYER_FLOAT          90u
 #define SN_IA_FERRIS_WHEEL          91u
+#define SN_IA_BOULDER_SPAWNER       92u
 #define SN_IA_AIR_BUBBLES           94u
 #define SN_IA_ICE_BLOCK             95u
 #define SN_IA_SBZ_FORCE_SPIN        96u
+#define SN_IA_UPDRAFT_DEBRIS        97u
 #define SN_IA_UNDERWATER_LAVA_PLAT  98u
+#define SN_IA_BOOSTER_STEEP         100u
 #define SN_IA_SPECIAL_SPRING        102u
 #define SN_IA_LAVA                  105u
 #define SN_IA_TRACK                 106u
 #define SN_IA_LAUNCHER_107          107u
+#define SN_IA_SPRING_HIDING         108u
 #define SN_IA_PIPE_ENTRANCE         110u
 #define SN_IA_PIPE_EXIT             111u
 #define SN_IA_BREAKABLE_WALL        114u
@@ -129,6 +139,8 @@ extern "C" {
 #define SN_ENEMY_HANABII            8u
 #define SN_ENEMY_SLOT               9u
 #define SN_ENEMY_PIERROT            10u
+#define SN_ENEMY_LEON               11u
+#define SN_ENEMY_WAMU               13u
 #define SN_ENEMY_MOLE               15u
 #define SN_ENEMY_YUKIMARU           16u
 #define SN_ENEMY_YUKIMARU_SIDEWAYS  17u
@@ -140,6 +152,7 @@ extern "C" {
 #define SN_ENEMY_EGG_PRESS          23u
 #define SN_ENEMY_EGG_BALL           24u
 #define SN_ENEMY_EGG_SPIDER         25u
+#define SN_ENEMY_MECHA_KNUCKLES     26u
 
 /* Fixed-RAM pool limits (compact for 11 KiB NGPC user RAM) */
 #define SN_MAX_ACTIVE_ENEMIES       8u
@@ -238,7 +251,7 @@ typedef struct SnEntityWorld {
     sn_u8         moving_spring_active; /* SA1 moving_spring.c:254 active IA 81 clears MOVESTATE_20 */
     sn_u8         steam_tick;         /* 0..159 ref: sa2-main sa1 160-frame steam cycle */
     sn_u16        steam_ride_idx;     /* IA idx holding SA1 SteamExhaust2 unk74 carry bit, or 0xFFFF */
-    sn_u8         ride_kind;          /* 0=none, 1..9=Z1/Z2, 10=marble, 11=bowl, 12=ia107, 13=rod, 14=flipper, 15=carousel, 16=teleport */
+    sn_u8         ride_kind;          /* 0=none, 1..9=Z1/Z2, 10=marble, 11=bowl, 12=ia107, 13=rod, 14=flipper, 15=carousel, 16=teleport, 17=hangbar, 18=lift */
     sn_u16        ride_ia_idx;
     sn_u8         ride_substate;
     sn_u8         ride_node_order;
@@ -260,6 +273,24 @@ typedef struct SnEntityWorld {
     sn_s32        stone_qy;           /* Q24.8 world Y */
     sn_s16        stone_qvx;          /* Q8.8 horizontal velocity */
     sn_s16        stone_qvy;          /* Q8.8 vertical velocity */
+    /* Compact Zone 5 (AIZ) active run wheel (IA 86), boulder (IA 92), hiding spring (IA 108) state */
+    sn_u16        wheel_ia_idx;       /* 0xFFFF if none active */
+    sn_u8         wheel_riding;       /* 1 if player is standing on wheel */
+    sn_u8         wheel_dir;          /* d0 & 7 */
+    sn_s32        wheel_qmax;         /* u2 * 4320 (Q(16.875)) */
+    sn_s32        wheel_qpos;         /* SA1 qUnk40 */
+    sn_s32        wheel_qspd;         /* SA1 qUnk44 */
+    sn_u16        boulder_ia_idx;     /* 0xFFFF if no active boulder */
+    sn_u8         boulder_air;        /* SA1 unkB0: 0=ground, 1=air */
+    sn_u8         boulder_bounces;    /* SA1 unkB1: remaining bounces */
+    sn_u8         boulder_tick;       /* 0..119 mod-120 spawn counter (zero 32-bit div) */
+    sn_s32        boulder_qx;         /* Q24.8 world X */
+    sn_s32        boulder_qy;         /* Q24.8 world Y */
+    sn_s16        boulder_qvx;        /* SA1 qUnkA0 */
+    sn_s16        boulder_qvy;        /* SA1 qUnkA4 */
+    sn_u16        hspring_ia_idx;     /* active IA 108 hiding spring idx or 0xFFFF */
+    sn_u8         hspring_frame;      /* 0=v0 hitbox, 1..5=v1 anim steps */
+    sn_u8         hspring_timer;      /* remaining frames in current v1 step */
 } SnEntityWorld;
 
 void sn_entities_init(SnEntityWorld *w, const SnActDesc *act);
@@ -271,6 +302,7 @@ void sn_entities_spawn_particle(SnEntityWorld *w, sn_s16 x, sn_s16 y, sn_u8 spr_
 void sn_entities_spawn_scatter(SnEntityWorld *w, sn_s16 wx, sn_s16 wy, sn_u8 count);
 void sn_entities_hurt_player(SnEntityWorld *w, SnPlayerState *p, sn_s16 hazard_x);
 void sn_entities_step(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 anim_tick);
+void sn_entities_step_post_player(SnEntityWorld *w, SnPlayerState *p);
 
 #ifdef __cplusplus
 }

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """
-extract_parallax_bg.py - Extract GBA Sonic Advance (Europe ASOP) Zone 1-4 BG layers
+extract_parallax_bg.py - Extract GBA Sonic Advance (Europe ASOP) Zone 1-5 BG layers
 directly from the hash-verified ROM into K2GE 2bpp VRAM tiles (slots 256..319, max 64
 tiles/zone) and 32x16 scrolling SCR2 tilemaps using SCR2 palettes 4..11.
 
-All procedural programmer art has been removed; all four zones extract GBA SA1 BG layers.
+All procedural programmer art has been removed; all five zones extract GBA SA1 BG layers.
+Zone 5 (Angel Island Zone) arrays are placed in Chip 1 (f_const2).
 Downsampling and tile pruning (to <= 64 VRAM tiles/zone) are logged in docs/divergences.md.
 """
 
@@ -33,20 +34,29 @@ SCR2_PAL_BASE = 4  # Palettes 4..11 (8 palettes); 0..2 reserved for ui_overlay
 BG_MAP_W = 32
 BG_MAP_H = 16      # 256x128 px (covers 160x120 LetterBox cleanly)
 
-# Verified SA1 Europe (ASOP) ROM offsets for Zone 1-4 Act 1 BG layers:
-# (name, zone_key, tiles_off, tiles_bytes, tm_off, tm_w, tm_h, pal_off, row_start, tile_period_cols, sky_key_dist2, mirror_half)
-# tile_period_cols=16 tiles the left 128px of the GBA BG across 256px so dense scenes prune
+# Verified SA1 Europe (ASOP) ROM offsets for Zone 1-5 Act 1 BG layers:
+# (name, zone_key, tiles_off, tiles_bytes, tm_off, tm_w, tm_h, pal_off, row_start, tile_period_cols, sky_key_dist2, mirror_half, col_start, chip1)
+# tile_period_cols=16 tiles the 128px slice of the GBA BG across 256px so dense scenes prune
 # cleanly into NGPC's 64-tile SCR2 VRAM cap without patchwork artifacts (logged in DV-007/BG).
 # mirror_half=True mirrors the second half horizontally with hardware HFLIP so both the midpoint
 # (col 15 -> 16) and wrap (col 31 -> 0) seams are mathematically zero while halving VRAM tile demand.
 # sky_key_dist2 keys near-backdrop GBA sky-gradient shades cleanly to transparent SCR2 backdrop
 # so clouds and mountains do not fragment into mismatched 8x8 sky-band boxes under 64-tile pruning.
 ZONE_ROM_SPECS = [
-    ("z1_nghz", "nghz", 0x634378,  6656, 0x635D78, 32, 32, 0x4AE574,  0, 16, 40000, True),
-    ("z2_sbz",  "sbz",  0x636594,  5120, 0x637994, 32, 64, 0x4DD5D4,  0, 32,     0, False),
-    ("z3_cpz",  "cpz",  0x6389B0,  4608, 0x639BB0, 32, 32, 0x50E08C,  0, 32,  4000, False),
-    ("z4_imz",  "imz",  0x63A3CC, 16384, 0x63E3CC, 32, 64, 0x544840, 12,  8, 16000, False),
+    ("z1_nghz", "nghz", 0x634378,  6656, 0x635D78, 32, 32, 0x4AE574,  0, 16, 40000, True,   0, False),
+    ("z2_sbz",  "sbz",  0x636594,  5120, 0x637994, 32, 64, 0x4DD5D4,  0, 32,     0, False,  0, False),
+    ("z3_cpz",  "cpz",  0x6389B0,  4608, 0x639BB0, 32, 32, 0x50E08C,  0, 32,  4000, False,  0, False),
+    ("z4_imz",  "imz",  0x63A3CC, 16384, 0x63E3CC, 32, 64, 0x544840, 12,  8, 16000, False,  0, False),
+    ("z5_aiz",  "aiz",  0x63F3E8,  9216, 0x6417E8, 30, 20, 0x57EF0C,  1, 16, 12000, True,  14, True),
 ]
+
+CHIP1_PRAGMA_BEGIN = """#if !defined(__GNUC__) && !defined(_MSC_VER) && !defined(SN_HOST_BUILD) && !defined(SN_HOST_TEST)
+#pragma section const f_const2
+#endif"""
+
+CHIP1_PRAGMA_END = """#if !defined(__GNUC__) && !defined(_MSC_VER) && !defined(SN_HOST_BUILD) && !defined(SN_HOST_TEST)
+#pragma section const f_const
+#endif"""
 
 
 def rgb_dist2(a: Tuple[int, int, int], b: Tuple[int, int, int]) -> int:
@@ -195,7 +205,9 @@ def extract_zone_bg_from_rom(
     tile_period_cols: int = 32,
     sky_key_dist2: int = 0,
     mirror_half: bool = False,
-) -> Tuple[str, int, List[int], List[int], List[int], int]:
+    col_start: int = 0,
+    chip1: bool = False,
+) -> Tuple[str, int, List[int], List[int], List[int], int, bool]:
     """Extract a 32x16 SCR2 parallax slice directly from the SA1 Europe GBA ROM."""
     pal256_raw = struct.unpack_from("<256H", rom, pal_off)
     pal256_k2ge = [kpal.bgr555_to_k2ge(c) for c in pal256_raw]
@@ -214,10 +226,11 @@ def extract_zone_bg_from_rom(
         for tx in range(BG_MAP_W):
             mir = 0
             if mirror_half and ((tx // tile_period_cols) & 1):
-                src_tx = (tile_period_cols - 1) - (tx % tile_period_cols)
+                src_tx = col_start + (tile_period_cols - 1) - (tx % tile_period_cols)
                 mir = 1
             else:
-                src_tx = tx % tile_period_cols
+                src_tx = col_start + (tx % tile_period_cols)
+            src_tx %= tm_w
             e = tm[(row_start + ty) * tm_w + src_tx]
             tid = e & 0x3FF
             hf = ((e >> 10) & 1) ^ mir
@@ -407,8 +420,8 @@ def extract_zone_bg_from_rom(
                 best_entry = (0, 0, 0, 0)
                 found_same_pal = False
                 for new_i, kp, khf, kvf, dst_rgb in kept_variants:
-                    # Prefer same palette family so cloud cells never remap to island/ocean palettes
-                    if name == "z1_nghz" and kp != p:
+                    # Prefer same palette family so cloud cells never remap to island/ocean/jungle palettes
+                    if name in ("z1_nghz", "z5_aiz") and kp != p:
                         continue
                     d = sum(rgb_dist2(a, b) for a, b in zip(src_rgb, dst_rgb))
                     if d < best_d:
@@ -457,12 +470,19 @@ def extract_zone_bg_from_rom(
                     if ci != 0:
                         ppx[tx * 8 + x, ty * 8 + y] = prgb[ci]
     prev.save(PREV_DIR / f"parallax_{name}.png")
+    wrap2x = Image.new("RGB", (BG_MAP_W * 16, BG_MAP_H * 8), backdrop_rgb)
+    wrap2x.paste(prev, (0, 0))
+    wrap2x.paste(prev, (BG_MAP_W * 8, 0))
+    wrap2x.resize((BG_MAP_W * 16 * 3, BG_MAP_H * 8 * 3), Image.NEAREST).save(
+        PREV_DIR / f"parallax_{name}_wrap2x_3x.png"
+    )
 
     print(
         f"[parallax] {name}: {len(uniq_tiles)}/{VRAM_BG_MAX_TILES} VRAM tiles "
         f"(pruned from {pre_prune_count}), {len(tile_words)*2} B tiles, {len(scr2_words)*2} B map"
+        + (" [chip1:f_const2]" if chip1 else "")
     )
-    return name, len(uniq_tiles), flat_pals, tile_words, scr2_words, pre_prune_count
+    return name, len(uniq_tiles), flat_pals, tile_words, scr2_words, pre_prune_count, chip1
 
 
 def fmt_u16(name: str, arr: List[int], per_line: int = 16) -> str:
@@ -483,8 +503,8 @@ def main() -> int:
     results = []
     prune_notes: List[str] = []
     for spec in ZONE_ROM_SPECS:
-        name, ntiles, pals, tiles, smap, pre_cnt = extract_zone_bg_from_rom(rom, *spec)
-        results.append((name, ntiles, pals, tiles, smap))
+        name, ntiles, pals, tiles, smap, pre_cnt, chip1 = extract_zone_bg_from_rom(rom, *spec)
+        results.append((name, ntiles, pals, tiles, smap, chip1))
         prune_notes.append(f"{name}: {pre_cnt} -> {ntiles} tiles (max {VRAM_BG_MAX_TILES})")
 
     GEN_DIR.mkdir(parents=True, exist_ok=True)
@@ -521,13 +541,17 @@ def main() -> int:
     c_parts = [
         '#include "zone_parallax_bg.h"',
     ]
-    for name, ntiles, pals, tiles, smap in results:
+    for name, ntiles, pals, tiles, smap, chip1 in results:
+        if chip1:
+            c_parts.append(CHIP1_PRAGMA_BEGIN)
         c_parts.append(fmt_u16(f"s_bg_{name}_pals", pals, 4))
         c_parts.append(fmt_u16(f"s_bg_{name}_tiles", tiles, 16))
         c_parts.append(fmt_u16(f"s_bg_{name}_map", smap, 16))
+        if chip1:
+            c_parts.append(CHIP1_PRAGMA_END)
 
     desc_lines = [f"const SnParallaxBgDesc g_sn_parallax_bgs[{len(results)}] = {{"]
-    for name, ntiles, _p, _t, _m in results:
+    for name, ntiles, _p, _t, _m, _c1 in results:
         desc_lines.append(f"    {{ s_bg_{name}_pals, s_bg_{name}_tiles, {ntiles}u, s_bg_{name}_map }},")
     desc_lines.append("};")
     c_parts.append("\n".join(desc_lines))

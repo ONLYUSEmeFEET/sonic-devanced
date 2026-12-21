@@ -1,0 +1,9 @@
+# act=8
+# frames=240
+# warp_x=2704
+# warp_y=820
+# Scenario: AIZ Act 1 Run Wheel (IA 86 RUN_WHEEL at 2704, 848)
+0-90:RIGHT
+91-140:LEFT
+141-155:RIGHT+A
+156-239:RIGHT

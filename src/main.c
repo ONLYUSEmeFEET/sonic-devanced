@@ -1,11 +1,11 @@
 /*
  * Sonic Devanced - Neo Geo Pocket Color Native Port
  *
- * Playable Zones 1 to 4 in 160x120 LetterBox framing (DV-002):
+ * Playable Zones 1 to 5 in 160x120 LetterBox framing (DV-002):
  *   - Terrain collision (src/core/sn_terrain.c; device gate verified)
  *   - Multi-act data-driven engine (src/core/sn_act.c)
  *   - Z80 T6W28 PSG sound effects driver (src/audio/sn_sfx.c)
- *   - Boss fights in Act 2 arenas (src/core/sn_boss_z1..z4.c)
+ *   - Boss fights in Act 2 arenas (src/core/sn_boss_z1..z5.c)
  *   - SonicN-order SCR2 menus (DV-003, DV-005), Pause, Act Clear, SNDV v3 Save
  *   - DV-008+ cutscene slot hooks and Moon Zone unlock gate (src/ngpc/sn_scenes.c)
  */
@@ -21,6 +21,7 @@
 #include "core/sn_boss_z2.h"
 #include "core/sn_boss_z3.h"
 #include "core/sn_boss_z4.h"
+#include "core/sn_boss_z5.h"
 #include "ngpc/k2ge_stream.h"
 #include "ngpc/spr_render.h"
 #include "ngpc/ui_overlay.h"
@@ -67,6 +68,7 @@ static SnBossZ1        g_boss1;
 static SnBossZ2        g_boss2;
 static SnBossZ3        g_boss3;
 static SnBossZ4        g_boss4;
+static SnBossZ5        g_boss5;
 static SnSaveData      g_save;
 static SnMenuFlow      g_menu;
 static const SnActDesc *g_cur_act;
@@ -197,7 +199,9 @@ static void enter_menu(SnMenuScreen screen)
 
 static void step_active_boss(void)
 {
-    if (g_cur_act->zone_id == SN_ZONE_IMZ) {
+    if (g_cur_act->zone_id == SN_ZONE_AIZ) {
+        sn_boss_z5_step(&g_boss5, &g_player, &g_world, g_cur_act);
+    } else if (g_cur_act->zone_id == SN_ZONE_IMZ) {
         sn_boss_z4_step(&g_boss4, &g_player, &g_world, g_cur_act);
     } else if (g_cur_act->zone_id == SN_ZONE_CPZ) {
         sn_boss_z3_step(&g_boss3, &g_player, &g_world, g_cur_act);
@@ -235,10 +239,12 @@ static void start_act_at(sn_u8 act_index, sn_s16 spawn_x, sn_s16 spawn_y, sn_u16
     sn_boss_z2_init(&g_boss2, g_cur_act);
     sn_boss_z3_init(&g_boss3, g_cur_act);
     sn_boss_z4_init(&g_boss4, g_cur_act);
+    sn_boss_z5_init(&g_boss5, g_cur_act);
     sn_entities_begin_frame(&g_world);
     step_active_boss();
     sn_entities_mark_prio_end(&g_world);
     sn_entities_step(&g_world, &g_player, &g_terrain, 0u);
+    sn_entities_step_post_player(&g_world, &g_player);
     /* Always unpause and restart stage BGM from the beginning on act start/restart */
     sn_bgm_restart(g_cur_act->bgm_id);
 
@@ -294,6 +300,12 @@ static void start_boss_z4(void)
     /* Approach just left of IMZ Act 2 Boss 4 underwater chamber (Egg Spider) */
     start_act_at(SN_ACT_IMZ_2, 8544, 1770, 50u);
 }
+
+static void start_boss_z5(void)
+{
+    /* Approach just left of AIZ Act 2 Boss 5 arena (Mecha Knuckles) */
+    start_act_at(SN_ACT_AIZ_2, 9000, 1140, 50u);
+}
 #endif
 
 static void save_progress_on_clear(void)
@@ -325,9 +337,14 @@ static void save_progress_on_clear(void)
         if (g_player.timer_secs < g_save.best_time_cpz2) g_save.best_time_cpz2 = g_player.timer_secs;
     } else if (g_act_idx == SN_ACT_IMZ_1) {
         if (g_save.unlocked_act < SN_ACT_IMZ_2) g_save.unlocked_act = SN_ACT_IMZ_2;
-    } else {
-        if (g_save.unlocked_act < SN_ACT_IMZ_2) g_save.unlocked_act = SN_ACT_IMZ_2;
+    } else if (g_act_idx == SN_ACT_IMZ_2) {
+        if (g_save.unlocked_act < SN_ACT_AIZ_1) g_save.unlocked_act = SN_ACT_AIZ_1;
         g_save.zones_cleared_hi |= 0x08u; /* Zone 4 cleared */
+    } else if (g_act_idx == SN_ACT_AIZ_1) {
+        if (g_save.unlocked_act < SN_ACT_AIZ_2) g_save.unlocked_act = SN_ACT_AIZ_2;
+    } else {
+        if (g_save.unlocked_act < SN_ACT_AIZ_2) g_save.unlocked_act = SN_ACT_AIZ_2;
+        g_save.zones_cleared_hi |= 0x10u; /* Zone 5 cleared */
     }
     sn_save_v2_write(&g_save);
 }
@@ -372,7 +389,7 @@ void main(void)
     HW_PAL_BG[0] = 0x0F00u; /* BGR444 blue = trace running */
     spr_render_hide_all();
     {
-        sn_u8 ok = sn_trace_run_all(&g_terrain, &g_player, &g_world, &g_boss1, &g_boss2, &g_boss3, &g_boss4);
+        sn_u8 ok = sn_trace_run_all(&g_terrain, &g_player, &g_world, &g_boss1, &g_boss2, &g_boss3, &g_boss4, &g_boss5);
         HW_PAL_BG[0] = ok ? 0x00F0u : 0x000Fu; /* BGR444 green = DONE, red = FAIL */
     }
     for (;;) {
@@ -477,8 +494,10 @@ void main(void)
                     start_boss_z2();
                 } else if (g_menu.debug_zone == SN_ZONE_CPZ) {
                     start_boss_z3();
-                } else {
+                } else if (g_menu.debug_zone == SN_ZONE_IMZ) {
                     start_boss_z4();
+                } else {
+                    start_boss_z5();
                 }
 #endif
             } else {
@@ -544,6 +563,16 @@ void main(void)
                     g_player.lives = keep_lives;
                 } else if (g_act_idx == SN_ACT_IMZ_1) {
                     start_act(SN_ACT_IMZ_2);
+                    g_player.score = keep_score;
+                    g_player.next_1up_score = keep_next1up;
+                    g_player.lives = keep_lives;
+                } else if (g_act_idx == SN_ACT_IMZ_2) {
+                    start_act(SN_ACT_AIZ_1);
+                    g_player.score = keep_score;
+                    g_player.next_1up_score = keep_next1up;
+                    g_player.lives = keep_lives;
+                } else if (g_act_idx == SN_ACT_AIZ_1) {
+                    start_act(SN_ACT_AIZ_2);
                     g_player.score = keep_score;
                     g_player.next_1up_score = keep_next1up;
                     g_player.lives = keep_lives;
@@ -705,6 +734,7 @@ void main(void)
                 sn_boss_z2_init(&g_boss2, g_cur_act);
                 sn_boss_z3_init(&g_boss3, g_cur_act);
                 sn_boss_z4_init(&g_boss4, g_cur_act);
+                sn_boss_z5_init(&g_boss5, g_cur_act);
                 g_invinc_bgm_active = 0u;
                 sn_bgm_restart(g_cur_act->bgm_id);
             }
@@ -713,6 +743,7 @@ void main(void)
             step_active_boss();
             sn_entities_mark_prio_end(&g_world);
             sn_entities_step(&g_world, &g_player, &g_terrain, anim_tick);
+            sn_entities_step_post_player(&g_world, &g_player);
             sn_view_cam_update(&g_view_cam, &g_player.cam, (sn_s16)(g_player.qWorldX >> 8), (sn_s16)(g_player.qWorldY >> 8), g_player.facing_left, g_player.in_air);
             sn_camera_set_active_view(g_view_cam.vx, g_view_cam.vy);
 #if SN_DEBUG_BUILD
@@ -741,7 +772,13 @@ void main(void)
                 sn_u8 resume_bgm = g_cur_act->bgm_id;
                 g_invinc_bgm_active = 0u;
                 if (g_cur_act->has_boss) {
-                    if (g_cur_act->zone_id == SN_ZONE_IMZ && g_boss4.state >= SN_B4_WAIT && g_boss4.state < SN_B4_DEFEAT_FALL) {
+                    if (g_cur_act->zone_id == SN_ZONE_AIZ && g_boss5.state >= SN_B5_EGGMOBILE) {
+                        resume_bgm = SN_BGM_BOSS_CLEAR;
+                    } else if (g_cur_act->zone_id == SN_ZONE_AIZ && g_boss5.state >= SN_B5_INTRO_REACT && g_boss5.phase != 0u) {
+                        resume_bgm = SN_BGM_BOSS_5;
+                    } else if (g_cur_act->zone_id == SN_ZONE_AIZ && g_boss5.state >= SN_B5_INTRO_REACT) {
+                        resume_bgm = SN_BGM_BOSS_INTRO;
+                    } else if (g_cur_act->zone_id == SN_ZONE_IMZ && g_boss4.state >= SN_B4_WAIT && g_boss4.state < SN_B4_DEFEAT_FALL) {
                         resume_bgm = SN_BGM_BOSS_1;
                     } else if (g_cur_act->zone_id == SN_ZONE_IMZ && g_boss4.state == SN_B4_INTRO) {
                         resume_bgm = SN_BGM_BOSS_INTRO;

@@ -205,25 +205,30 @@ int main(void) {
               "Kiki (EN 0) climbs palm tree >=48px and throws bomb at top");
     }
 
-    /* 9. Rhinotank (EN 3) charges at 3 px/f when Sonic stands ahead */
+    /* 9. Rhinotank (EN 3) revs up (25f) and charges at -Q(3) (-0x0300) when Sonic stands ahead */
     init_act(SN_ACT_NGHZ_1, &act, &tctx, &p, &w);
     p.qWorldX = SN_Q(6860); /* 52 px left of Rhinotank @ 6912 */
     p.qWorldY = SN_Q(448);
     p.cam_x = 6820; p.cam_y = 380;
     {
+        int revved = 0;
         int charged = 0;
-        for (i = 0; i < 30; ++i) {
+        for (i = 0; i < 40; ++i) {
             sn_u8 j;
             sn_entities_begin_frame(&w);
             sn_entities_step(&w, &p, &tctx, (sn_u8)i);
             for (j = 0u; j < SN_MAX_ACTIVE_ENEMIES; ++j) {
-                if (w.enemies[j].active && w.enemies[j].type == SN_ENEMY_RHINOTANK &&
-                    w.enemies[j].state == 2u && w.enemies[j].vx == -3) {
-                    charged = 1;
+                if (w.enemies[j].active && w.enemies[j].type == SN_ENEMY_RHINOTANK) {
+                    if (w.enemies[j].state == 1u) {
+                        revved = 1;
+                    }
+                    if (w.enemies[j].state == 0u && w.enemies[j].max_y == 1 && w.enemies[j].vx == -0x0300) {
+                        charged = 1;
+                    }
                 }
             }
         }
-        check(charged, "Rhinotank (EN 3) revs and charges at -3 px/f when Sonic is ahead");
+        check(revved && charged, "Rhinotank (EN 3) revs up and charges at -0x0300 Q8.8 when Sonic is ahead");
     }
 
     /* 10. KeroKero (EN 4) sits still when Sonic > 80px away, leaps when within 80px */

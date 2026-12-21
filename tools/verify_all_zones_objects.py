@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 verify_all_zones_objects.py - Exhaustive SA1-to-NGPC object & runtime-cap verifier
-across ALL extracted acts (Zones 1-4, and future Zones 5-7).
+across ALL extracted acts (Zones 1-5, and future Zones 6-7).
 
 Verifies:
   1. 100% object parity between canonical GBA SA1 map CSVs (sa2-main.zip) and
@@ -43,6 +43,8 @@ ACT_MAP = [
     ("z3_a2", "cpz_act2",  "cpz_act2", "sa2-main/data/sa1/maps/zone_3/act_2"),
     ("z4_a1", "imz_act1",  "imz_act1", "sa2-main/data/sa1/maps/zone_4/act_1"),
     ("z4_a2", "imz_act2",  "imz_act2", "sa2-main/data/sa1/maps/zone_4/act_2"),
+    ("z5_a1", "aiz_act1",  "aiz_act1", "sa2-main/data/sa1/maps/zone_5/act_1"),
+    ("z5_a2", "aiz_act2",  "aiz_act2", "sa2-main/data/sa1/maps/zone_5/act_2"),
 ]
 
 # DV-001: Special-stage spring (IA 102) is intentionally removed from NGPC acts
@@ -182,9 +184,9 @@ def main() -> int:
                 )
 
     if total_errs:
-        print(f"\nOBJECT VERIFY FAILED: {total_errs} issue(s) across Z1-Z4.")
+        print(f"\nOBJECT VERIFY FAILED: {total_errs} issue(s) across Z1-Z5.")
         return 1
-    print("\nOBJECT VERIFY PASSED: All 8 acts (Z1-Z4) match SA1 object tables with 0 cap/cull issues.")
+    print(f"\nOBJECT VERIFY PASSED: All {len(ACT_MAP)} acts (Z1-Z5) match SA1 object tables with 0 cap/cull issues.")
     return 0
 
 

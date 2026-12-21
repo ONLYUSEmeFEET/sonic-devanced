@@ -11,6 +11,7 @@ sn_u8 sn_menu_char_is_unlocked(sn_u8 char_id) {
 }
 
 sn_u8 sn_menu_zone_act1(sn_u8 zone_id) {
+    if (zone_id == SN_ZONE_AIZ) return SN_ACT_AIZ_1;
     if (zone_id == SN_ZONE_IMZ) return SN_ACT_IMZ_1;
     if (zone_id == SN_ZONE_CPZ) return SN_ACT_CPZ_1;
     if (zone_id == SN_ZONE_SBZ) return SN_ACT_SBZ_1;

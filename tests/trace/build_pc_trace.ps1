@@ -30,6 +30,7 @@ $Sources = @(
     "src/core/sn_boss_z2.c",
     "src/core/sn_boss_z3.c",
     "src/core/sn_boss_z4.c",
+    "src/core/sn_boss_z5.c",
     "build/gen_assets/nghz_act1_coll.c",
     "build/gen_assets/nghz_act1_gfx.c",
     "build/gen_assets/nghz_act1_entities.c",
@@ -53,7 +54,13 @@ $Sources = @(
     "build/gen_assets/imz_act1_entities.c",
     "build/gen_assets/imz_act2_coll.c",
     "build/gen_assets/imz_act2_gfx.c",
-    "build/gen_assets/imz_act2_entities.c"
+    "build/gen_assets/imz_act2_entities.c",
+    "build/gen_assets/aiz_act1_coll.c",
+    "build/gen_assets/aiz_act1_gfx.c",
+    "build/gen_assets/aiz_act1_entities.c",
+    "build/gen_assets/aiz_act2_coll.c",
+    "build/gen_assets/aiz_act2_gfx.c",
+    "build/gen_assets/aiz_act2_entities.c"
 ) | ForEach-Object { Join-Path $RepoRoot $_ }
 
 $Flags = @(

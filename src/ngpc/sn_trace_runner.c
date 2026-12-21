@@ -13,8 +13,8 @@ sn_u8 sn_trace_runner_unused(void) {
 
 extern void ngpc_flash_program_bytes_asm(u32 abs_addr, const void *src, u16 len);
 
-#define TRACE_CHIP1_BASE   0x800000UL
-#define TRACE_DATA_START   0x801000UL
+#define TRACE_CHIP1_BASE   0x880000UL
+#define TRACE_DATA_START   0x881000UL
 #define TRACE_DIR_ENTRY_SZ 32u
 #define SNTR_MAX_OBJ_SLOTS 8u
 #define SNTR_HASH_OFFSET   112u
@@ -144,7 +144,8 @@ sn_u8 sn_trace_run_all(
     SnBossZ1 *b1,
     SnBossZ2 *b2,
     SnBossZ3 *b3,
-    SnBossZ4 *b4
+    SnBossZ4 *b4,
+    SnBossZ5 *b5
 ) {
     u32 flash_pos = TRACE_DATA_START;
     sn_u16 ci;
@@ -190,6 +191,7 @@ sn_u8 sn_trace_run_all(
         else if (act->zone_id == SN_ZONE_SBZ) sn_boss_z2_init(b2, act);
         else if (act->zone_id == SN_ZONE_CPZ) sn_boss_z3_init(b3, act);
         else if (act->zone_id == SN_ZONE_IMZ) sn_boss_z4_init(b4, act);
+        else if (act->zone_id == SN_ZONE_AIZ) sn_boss_z5_init(b5, act);
 
         /* Write 24-byte SNTR v1 header */
         zero_buf(s_rec, 24u);
@@ -260,10 +262,14 @@ sn_u8 sn_trace_run_all(
                         boss_hp = b4->hp; boss_state = b4->state;
                         boss_x = (sn_s16)(b4->qx >> 8); boss_y = (sn_s16)(b4->qy >> 8);
                     }
+                } else if (act->zone_id == SN_ZONE_AIZ) {
+                    sn_boss_z5_step(b5, p, w, act);
+                    /* GBA SA1 keeps gBossIndex=0 throughout Boss 5; trace boss_* fields stay 0. */
                 }
             }
 
             sn_player_step_after_cam(p, tctx, pad_held, pad_pressed, (const sn_u16 *)0, (const sn_u16 *)0, 0u);
+            sn_entities_step_post_player(w, p);
 
             zero_buf(s_rec, SNTR_RECORD_SIZE);
             timer_val = (sn_u32)p->timer_secs * 60UL + (sn_u32)p->timer_sub;
@@ -316,7 +322,7 @@ sn_u8 sn_trace_run_all(
         ngpc_flash_program_bytes_asm(TRACE_CHIP1_BASE + 16UL + (u32)ci * 32UL, s_dir, TRACE_DIR_ENTRY_SZ);
     }
 
-    /* Program 16-byte SNTD DONE header at 0x800000 */
+    /* Program 16-byte SNTD DONE header at TRACE_CHIP1_BASE (0x880000) */
     zero_buf(s_dir, 16u);
     s_dir[0] = (sn_u8)'S';
     s_dir[1] = (sn_u8)'N';

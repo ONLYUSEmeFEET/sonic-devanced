@@ -24,6 +24,12 @@
 #include "../../build/gen_assets/imz_act2_coll.h"
 #include "../../build/gen_assets/imz_act2_gfx.h"
 #include "../../build/gen_assets/imz_act2_entities.h"
+#include "../../build/gen_assets/aiz_act1_coll.h"
+#include "../../build/gen_assets/aiz_act1_gfx.h"
+#include "../../build/gen_assets/aiz_act1_entities.h"
+#include "../../build/gen_assets/aiz_act2_coll.h"
+#include "../../build/gen_assets/aiz_act2_gfx.h"
+#include "../../build/gen_assets/aiz_act2_entities.h"
 
 const SnActDesc g_sn_acts[SN_ACT_COUNT] = {
     /* Neo Green Hill Zone Act 1 */
@@ -377,6 +383,94 @@ const SnActDesc g_sn_acts[SN_ACT_COUNT] = {
         g_imz_act2_enemy_d2,
         g_imz_act2_enemy_d3,
         IMZ2_ENEMY_COUNT
+    },
+    /* Angel Island Zone Act 1 (retail spawn 104, 851) */
+    {
+        SN_ACT_AIZ_1,
+        SN_ZONE_AIZ,
+        0x00u,
+        0u,
+        SN_BGM_AIZ_1,
+        AIZ_BG_BACKDROP_COLOR,
+        g_aiz_scr1_pals,
+        g_aiz_spr_pals,
+        104, 851,
+        0, 0, 0, 0, 0, 0,
+        &g_aiz_act1_coll_map,
+        g_aiz_act1_rom_fg_tiles,
+        AIZ1_ROM_FG_TILE_COUNT,
+        g_aiz_act1_fg_meta_tid,
+        g_aiz_act1_rom_to_slot,
+        g_aiz_act1_comp_map,
+        AIZ1_MAP_W_META,
+        AIZ1_MAP_H_META,
+        g_aiz_act1_ring_spawn_x,
+        g_aiz_act1_ring_spawn_y,
+        AIZ1_RING_SPAWN_COUNT,
+        g_aiz_act1_ia_x,
+        g_aiz_act1_ia_y,
+        g_aiz_act1_ia_type,
+        g_aiz_act1_ia_d0,
+        g_aiz_act1_ia_d1,
+        g_aiz_act1_ia_d2,
+        g_aiz_act1_ia_d3,
+        AIZ1_IA_COUNT,
+        g_aiz_act1_item_x,
+        g_aiz_act1_item_y,
+        g_aiz_act1_item_type,
+        AIZ1_ITEMBOX_COUNT,
+        g_aiz_act1_enemy_x,
+        g_aiz_act1_enemy_y,
+        g_aiz_act1_enemy_type,
+        g_aiz_act1_enemy_d0,
+        g_aiz_act1_enemy_d1,
+        g_aiz_act1_enemy_d2,
+        g_aiz_act1_enemy_d3,
+        AIZ1_ENEMY_COUNT
+    },
+    /* Angel Island Zone Act 2 (retail spawn 104, 947; Boss 5 Mecha Knuckles trigger cam.x=8888, arena 9256..9496, cam_y=1008, floor=1154) */
+    {
+        SN_ACT_AIZ_2,
+        SN_ZONE_AIZ,
+        0x00u,
+        1u,
+        SN_BGM_AIZ_2,
+        AIZ_BG_BACKDROP_COLOR,
+        g_aiz_scr1_pals,
+        g_aiz_spr_pals,
+        104, 947,
+        8888, 9256, 1008, 9256, 1154, 0,
+        &g_aiz_act2_coll_map,
+        g_aiz_act2_rom_fg_tiles,
+        AIZ2_ROM_FG_TILE_COUNT,
+        g_aiz_act2_fg_meta_tid,
+        g_aiz_act2_rom_to_slot,
+        g_aiz_act2_comp_map,
+        AIZ2_MAP_W_META,
+        AIZ2_MAP_H_META,
+        g_aiz_act2_ring_spawn_x,
+        g_aiz_act2_ring_spawn_y,
+        AIZ2_RING_SPAWN_COUNT,
+        g_aiz_act2_ia_x,
+        g_aiz_act2_ia_y,
+        g_aiz_act2_ia_type,
+        g_aiz_act2_ia_d0,
+        g_aiz_act2_ia_d1,
+        g_aiz_act2_ia_d2,
+        g_aiz_act2_ia_d3,
+        AIZ2_IA_COUNT,
+        g_aiz_act2_item_x,
+        g_aiz_act2_item_y,
+        g_aiz_act2_item_type,
+        AIZ2_ITEMBOX_COUNT,
+        g_aiz_act2_enemy_x,
+        g_aiz_act2_enemy_y,
+        g_aiz_act2_enemy_type,
+        g_aiz_act2_enemy_d0,
+        g_aiz_act2_enemy_d1,
+        g_aiz_act2_enemy_d2,
+        g_aiz_act2_enemy_d3,
+        AIZ2_ENEMY_COUNT
     }
 };
 

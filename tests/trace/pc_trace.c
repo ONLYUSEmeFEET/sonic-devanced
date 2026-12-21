@@ -22,6 +22,7 @@
 #include "sn_boss_z2.h"
 #include "sn_boss_z3.h"
 #include "sn_boss_z4.h"
+#include "sn_boss_z5.h"
 
 #define SNTR_MAX_OBJ_SLOTS 8u
 #define SNTR_HASH_OFFSET   112u
@@ -254,6 +255,7 @@ int main(int argc, char **argv) {
     SnBossZ2 b2;
     SnBossZ3 b3;
     SnBossZ4 b4;
+    SnBossZ5 b5;
 
     memset(&tctx, 0, sizeof(tctx));
     memset(&p, 0, sizeof(p));
@@ -281,6 +283,7 @@ int main(int argc, char **argv) {
     else if (act->zone_id == SN_ZONE_SBZ) sn_boss_z2_init(&b2, act);
     else if (act->zone_id == SN_ZONE_CPZ) sn_boss_z3_init(&b3, act);
     else if (act->zone_id == SN_ZONE_IMZ) sn_boss_z4_init(&b4, act);
+    else if (act->zone_id == SN_ZONE_AIZ) sn_boss_z5_init(&b5, act);
 
     FILE *out = fopen(out_path, "wb");
     if (!out) {
@@ -346,11 +349,15 @@ int main(int argc, char **argv) {
                     boss_hp = b4.hp; boss_state = b4.state;
                     boss_x = (int16_t)(b4.qx >> 8); boss_y = (int16_t)(b4.qy >> 8);
                 }
+            } else if (act->zone_id == SN_ZONE_AIZ) {
+                sn_boss_z5_step(&b5, &p, &w, act);
+                /* GBA SA1 keeps gBossIndex=0 throughout Boss 5; trace boss_* fields stay 0. */
             }
         }
 
         sn_player_step_after_cam(&p, &tctx, pad_held, pad_pressed,
                                  (const sn_u16 *)0, (const sn_u16 *)0, 0u);
+        sn_entities_step_post_player(&w, &p);
 
         uint16_t active_objs = 0u;
         uint16_t slot_kind[SNTR_MAX_OBJ_SLOTS] = {0};

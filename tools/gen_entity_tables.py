@@ -31,6 +31,7 @@ IA_F_WY = 0x02
 IA_F_CPZ = 0x04
 IA_F_SBZ = 0x08
 IA_F_IMZ = 0x10
+IA_F_AIZ = 0x20
 
 
 def sha256_bytes(b: bytes) -> str:
@@ -125,6 +126,17 @@ def compute_ia_flags(sa2_zip: pathlib.Path) -> list[int]:
         flags[i] |= IA_F_IMZ | IA_F_WY
     for i in imz_wx_wy:
         flags[i] |= IA_F_IMZ | IA_F_WX | IA_F_WY
+
+    # Zone 5 (AIZ) interactables
+    aiz_base = [87, 97, 100, 108]
+    aiz_wy = [88]
+    aiz_wx_wy = [82, 83, 86, 90, 92]
+    for i in aiz_base:
+        flags[i] |= IA_F_AIZ
+    for i in aiz_wy:
+        flags[i] |= IA_F_AIZ | IA_F_WY
+    for i in aiz_wx_wy:
+        flags[i] |= IA_F_AIZ | IA_F_WX | IA_F_WY
 
     # Sanity check against sa2-main.zip archive presence
     with zipfile.ZipFile(sa2_zip) as z:
@@ -247,6 +259,7 @@ def main() -> int:
 #define IA_F_CPZ 0x04u
 #define IA_F_SBZ 0x08u
 #define IA_F_IMZ 0x10u
+#define IA_F_AIZ 0x20u
 
 #define SN_SCATTER_LIFETIME_SA1 256u
 #define SN_SCATTER_MAX_SP_SA1   48u

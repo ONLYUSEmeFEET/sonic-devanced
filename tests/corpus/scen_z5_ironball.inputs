@@ -1,0 +1,8 @@
+# act=8
+# frames=240
+# warp_x=1336
+# warp_y=1232
+# rings=10
+# Scenario: AIZ Act 1 Iron Ball pendulum (IA 82 IRON_BALL at 1352, 1232) hazard & ring scatter
+0-120:RIGHT
+121-239:LEFT

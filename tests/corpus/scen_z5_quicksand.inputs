@@ -1,0 +1,10 @@
+# act=8
+# frames=240
+# warp_x=4448
+# warp_y=900
+# Scenario: AIZ Act 1 quicksand pit (IA 27 Task_WaterfallZone5 at 4416, 904)
+0-50:RIGHT
+51-60:RIGHT+A
+61-120:RIGHT
+121-130:A
+131-239:LEFT

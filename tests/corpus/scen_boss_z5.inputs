@@ -1,0 +1,13 @@
+# act=9
+# frames=430
+# warp_x=9000
+# warp_y=1140
+# rings=10
+# Scenario: AIZ Act 2 Mecha Knuckles (Boss 5) spawn (cam.x=8888), Y slew (1070->1008), arena lock (p.x>=9288), X pan (->9256), intro unlock (f=340), and deterministic jump-attack hit + rebound (f=382)
+0-139:RIGHT
+341-343:DOWN
+344-346:DOWN+A
+347-350:DOWN
+351-372:RIGHT
+373-375:RIGHT+A
+402-429:RIGHT

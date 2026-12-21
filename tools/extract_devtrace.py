@@ -3,8 +3,9 @@
 extract_devtrace.py - Extract SNTR v1 device traces (.devtrace) from a 4 MB
 NGPC emulator flash save (.sav / .ngf / .fla) written by SN_TRACE_BUILD.
 
-Chip 1 starts at file offset 0x200000 (mapped at 0x800000 on NGPC).
-Header at Chip 1 + 0x00:
+Chip 1 trace buffer starts at file offset 0x280000 (mapped at 0x880000 on NGPC,
+above Zone 5 f_const2 data at 0x800000..0x87FFFF).
+Header at TRACE_CHIP1_BASE + 0x00:
   0x00..0x03 : "SNTD"
   0x04..0x05 : version (u16 LE, 1)
   0x06..0x07 : case_count (u16 LE)
@@ -27,7 +28,7 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "tools" / "gba_oracle"))
 import trace_format as tf  # noqa: E402
 
-CHIP1_FILE_OFF = 0x200000
+CHIP1_FILE_OFF = 0x280000
 HDR_SIZE = 24
 REC_SIZE = tf.RECORD_SIZE
 HASH_OFF = tf.HASH_OFFSET

@@ -79,6 +79,7 @@ sn_u8 sn_bgm_current(void) { return s_host_cur_bgm; }
 #include "../../build/gen_assets/z80_stereo_drv.h"
 #include "../../build/gen_assets/zone1_audio_bank.h"
 #include "../../build/gen_assets/imz_audio_bank.h"
+#include "../../build/gen_assets/aiz_audio_bank.h"
 
 /*
  * Z80 Shared RAM Map (TLCS-900 view 0x7000..0x7FFF <-> Z80 0x0000..0x0FFF):
@@ -274,7 +275,7 @@ void sn_bgm_play(sn_u8 bgm_id) {
     if (!s_audio_ready) {
         return;
     }
-    if (bgm_id == SN_BGM_NONE || bgm_id > (sn_u8)(SN_BGM_COUNT + SN_IMZ_BGM_COUNT)) {
+    if (bgm_id == SN_BGM_NONE || bgm_id > (sn_u8)(SN_BGM_COUNT + SN_IMZ_BGM_COUNT + SN_AIZ_BGM_COUNT)) {
         sn_bgm_stop();
         return;
     }
@@ -303,9 +304,12 @@ void sn_bgm_play(sn_u8 bgm_id) {
     if (bgm_id <= SN_BGM_COUNT) {
         s_cur_blob = g_z1_bgm_blob;
         song = &g_z1_bgm_songs[(sn_u8)(bgm_id - 1u)];
-    } else {
+    } else if (bgm_id <= (sn_u8)(SN_BGM_COUNT + SN_IMZ_BGM_COUNT)) {
         s_cur_blob = g_imz_bgm_blob;
         song = &g_imz_bgm_songs[(sn_u8)(bgm_id - SN_BGM_COUNT - 1u)];
+    } else {
+        s_cur_blob = g_aiz_bgm_blob;
+        song = &g_aiz_bgm_songs[(sn_u8)(bgm_id - SN_BGM_COUNT - SN_IMZ_BGM_COUNT - 1u)];
     }
     for (ch = 0u; ch < 4u; ++ch) {
         s_ch_base[ch] = song->ch[ch].off;

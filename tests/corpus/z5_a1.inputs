@@ -1,0 +1,8 @@
+# act=8
+# frames=300
+# Zone 5 Act 1 (Angel Island Zone Act 1) baseline run + jumps
+0-140:RIGHT
+141-155:RIGHT+A
+156-207:RIGHT
+208-226:RIGHT+A
+227-299:RIGHT
