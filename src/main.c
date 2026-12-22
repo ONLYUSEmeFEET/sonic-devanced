@@ -326,8 +326,8 @@ static void start_boss_z5(void)
 
 static void start_boss_z6(void)
 {
-    /* Approach just left of CAZ Act 2 Boss 6 arena (Egg Snake) */
-    start_act_at(SN_ACT_Z6_2, 9700, 1920, 50u);
+    /* Boss 6 Egg Snake bridge spans x=10000..10256, y=1920; match scen_boss_z6 warp */
+    start_act_at(SN_ACT_Z6_2, 9980, 1840, 50u);
 }
 #endif
 

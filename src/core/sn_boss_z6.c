@@ -928,7 +928,9 @@ void sn_boss_z6_step(SnBossZ6 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
 
     /* ---- IDLE: wait for virtual 240x160 camera to reach Boss 6 region ---- */
     if (b->state == SN_B6_IDLE) {
-        if (p->cam.x >= act->boss_trigger_x) {
+        if (p->cam.x >= act->boss_trigger_x &&
+            p->cam.y >= (sn_s16)(oy - 160) &&
+            p->cam.y <= (sn_s16)(spawn_y + 160)) {
             sn_boss_z6_init(b, act);
             b->state = SN_B6_INIT;
             sn_camera_set_boss_bounds(&p->cam, oy, (sn_s16)(spawn_y + 32),

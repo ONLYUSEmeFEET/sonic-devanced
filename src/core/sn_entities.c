@@ -5252,13 +5252,22 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                 pdy = (sn_s16)(py - cur_y);
                 prev_pdy = (sn_s16)(py - (iy + poy));
                 {
+                    sn_u8  grav_inv = (sn_u8)((p->stage_flags & SN_STG_GRAVITY_INV) ? 1u : 0u);
                     sn_s16 hw = (act->zone_id == SN_ZONE_NGHZ) ? 22 : 24;
-                    sn_s16 snap_y = (act->zone_id == SN_ZONE_NGHZ) ? (sn_s16)(cur_y - 22) : (sn_s16)(cur_y - 16);
-                    sn_s16 prev_py = (sn_s16)(py - (p->in_air ? (p->qSpeedAirY >> 8) : 0));
-                    if (!p->ia_override && (!p->in_air || p->qSpeedAirY >= 0) && pdx >= -hw && pdx <= hw &&
-                        ((pdy >= -28 && pdy <= 4) ||
-                         (p->in_air && prev_py <= (sn_s16)(cur_y - 10) && py >= (sn_s16)(cur_y - 24)) ||
-                         (p->on_platform && prev_pdy >= -28 && prev_pdy <= 4))) {
+                    sn_s16 snap_y = grav_inv
+                        ? ((act->zone_id == SN_ZONE_NGHZ) ? (sn_s16)(cur_y + 22) : (sn_s16)(cur_y + 16))
+                        : ((act->zone_id == SN_ZONE_NGHZ) ? (sn_s16)(cur_y - 22) : (sn_s16)(cur_y - 16));
+                    sn_s16 prev_py = grav_inv
+                        ? (sn_s16)(py + (p->in_air ? (p->qSpeedAirY >> 8) : 0))
+                        : (sn_s16)(py - (p->in_air ? (p->qSpeedAirY >> 8) : 0));
+                    sn_u8  in_band = grav_inv
+                        ? (sn_u8)((pdy >= -4 && pdy <= 28) ||
+                                  (p->in_air && prev_py >= (sn_s16)(cur_y + 10) && py <= (sn_s16)(cur_y + 24)) ||
+                                  (p->on_platform && prev_pdy >= -4 && prev_pdy <= 28))
+                        : (sn_u8)((pdy >= -28 && pdy <= 4) ||
+                                  (p->in_air && prev_py <= (sn_s16)(cur_y - 10) && py >= (sn_s16)(cur_y - 24)) ||
+                                  (p->on_platform && prev_pdy >= -28 && prev_pdy <= 4));
+                    if (!p->ia_override && (!p->in_air || p->qSpeedAirY >= 0) && pdx >= -hw && pdx <= hw && in_band) {
                         p->qWorldX += SN_Q(ox - pox);
                         p->qWorldY = SN_Q(snap_y);
                         if (p->in_air) {
@@ -5337,14 +5346,22 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                 }
                 pdy = (sn_s16)(py - cur_y);
                 {
+                    sn_u8  grav_inv = (sn_u8)((p->stage_flags & SN_STG_GRAVITY_INV) ? 1u : 0u);
                     sn_s16 hw = (act->zone_id == SN_ZONE_NGHZ) ? 20
                         : ((itype == SN_IA_PLATFORM_CRUMBLING) ? 30 : 24);
-                    sn_s16 snap_y = (act->zone_id == SN_ZONE_NGHZ) ? (sn_s16)(cur_y - 22) : (sn_s16)(cur_y - 16);
-                    sn_s16 prev_py = (sn_s16)(py - (p->in_air ? (p->qSpeedAirY >> 8) : 0));
+                    sn_s16 snap_y = grav_inv
+                        ? ((act->zone_id == SN_ZONE_NGHZ) ? (sn_s16)(cur_y + 22) : (sn_s16)(cur_y + 16))
+                        : ((act->zone_id == SN_ZONE_NGHZ) ? (sn_s16)(cur_y - 22) : (sn_s16)(cur_y - 16));
+                    sn_s16 prev_py = grav_inv
+                        ? (sn_s16)(py + (p->in_air ? (p->qSpeedAirY >> 8) : 0))
+                        : (sn_s16)(py - (p->in_air ? (p->qSpeedAirY >> 8) : 0));
+                    sn_u8  in_band = grav_inv
+                        ? (sn_u8)((pdy >= -4 && pdy <= 28) ||
+                                  (p->in_air && prev_py >= (sn_s16)(cur_y + 10) && py <= (sn_s16)(cur_y + 24)))
+                        : (sn_u8)((pdy >= -28 && pdy <= 4) ||
+                                  (p->in_air && prev_py <= (sn_s16)(cur_y - 10) && py >= (sn_s16)(cur_y - 24)));
                     if (solid && !p->ia_override && (!p->in_air || p->qSpeedAirY >= 0) &&
-                        dx >= -hw && dx <= hw &&
-                        ((pdy >= -28 && pdy <= 4) ||
-                         (p->in_air && prev_py <= (sn_s16)(cur_y - 10) && py >= (sn_s16)(cur_y - 24)))) {
+                        dx >= -hw && dx <= hw && in_band) {
                         p->qWorldY = SN_Q(snap_y);
                         if (p->in_air) {
                             p->qSpeedGround = p->qSpeedAirX;
@@ -5711,7 +5728,8 @@ static void step_itemboxes(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_tick) 
                 sn_u8 ispr = OBJ_SPR_ITEMBOX;
                 if (kind == SN_ITEM_ONE_UP) ispr = OBJ_SPR_ITEMBOX_1UP;
                 else if (kind == SN_ITEM_SHIELD || kind == SN_ITEM_SHIELD_MAGNETIC) ispr = OBJ_SPR_ITEMBOX_SHIELD;
-                else if (kind == SN_ITEM_SPEED_UP || kind == SN_ITEM_INVINCIBILITY) ispr = OBJ_SPR_ITEMBOX_SHOES;
+                else if (kind == SN_ITEM_SPEED_UP) ispr = OBJ_SPR_ITEMBOX_SHOES;
+                else if (kind == SN_ITEM_INVINCIBILITY) ispr = OBJ_SPR_ITEMBOX;
                 sn_entities_add_draw(w, ix, iy, ispr, 0u);
             }
             dx = px - ix;
@@ -7228,12 +7246,21 @@ static void step_particles_and_shield(SnEntityWorld *w, const SnPlayerState *p) 
 
     /* Active shield / Magnetic Shield / Insta-Shield / Air-Spin burst ring around Sonic */
     if (p->shield == SN_SHIELD_MAGNETIC) {
-        sn_u8 sspr = (p->invinc_timer > 0u && ((p->invinc_timer >> 2) & 1u))
-            ? OBJ_SPR_SHIELD : OBJ_SPR_MAG_SHIELD;
-        sn_entities_add_draw(w, px, py, sspr, 0u);
+        sn_entities_add_draw(w, px, py, OBJ_SPR_MAG_SHIELD, 0u);
     } else if (p->attack_kind == SN_ATK_INSTASHIELD || p->attack_kind == SN_ATK_AIRDASH ||
-               p->shield != SN_SHIELD_NONE || p->invinc_timer > 0u) {
+               p->shield != SN_SHIELD_NONE) {
         sn_entities_add_draw(w, px, py, OBJ_SPR_SHIELD, 0u);
+    }
+    /* Invincibility orbiting sparkles (distinct from shield bubble) */
+    if (p->invinc_timer > 0u) {
+        sn_u8  ang_base = (sn_u8)((p->invinc_timer * 10u) & 0xFFu);
+        sn_u8  k;
+        for (k = 0u; k < 4u; ++k) {
+            sn_u8  a = (sn_u8)(ang_base + (sn_u8)(k << 6));
+            sn_s16 sx = (sn_s16)(px + SN_MUL_S16_SHR8(14, SN_COS_24_8(a)));
+            sn_s16 sy = (sn_s16)(py + SN_MUL_S16_SHR8(14, SN_SIN_24_8(a)));
+            sn_entities_add_draw(w, sx, sy, OBJ_SPR_EXPLOSION_3, 0u);
+        }
     }
 }
 
