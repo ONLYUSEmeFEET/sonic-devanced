@@ -959,6 +959,82 @@ static void test_z6_platform_draw_y_alignment(void) {
     }
 }
 
+static void test_erz_trampoline_and_offsets(void) {
+    const SnActDesc *act;
+    SnTerrainCtx tctx;
+    SnPlayerState p;
+    SnEntityWorld w;
+    sn_u16 i;
+    sn_s16 tx = 0, ty = 0;
+    sn_s16 bx = 0, by = 0;
+    sn_s16 bbx = 0, bby = 0;
+    int found_tramp = 0, found_bw = 0, found_bb = 0;
+    int draw_bw_ok = 0, draw_bb_ok = 0;
+
+    setup_act(SN_ACT_Z6_1, &act, &tctx, &p, &w, 1224, 6504);
+    for (i = 0u; i < act->ia_count; ++i) {
+        if (!found_tramp && act->ia_type[i] == SN_IA_TRAMPOLINE) {
+            tx = act->ia_x[i]; ty = act->ia_y[i]; found_tramp = 1;
+        } else if (!found_bw && act->ia_type[i] == SN_IA_BOOSTER_WALL) {
+            bx = act->ia_x[i]; by = act->ia_y[i]; found_bw = 1;
+        } else if (!found_bb && act->ia_type[i] == SN_IA_BOUNCE_BLOCK) {
+            bbx = act->ia_x[i]; bby = act->ia_y[i]; found_bb = 1;
+        }
+    }
+    CHECK(found_tramp && found_bw && found_bb,
+          "Z6A1 contains trampoline, wall booster, and bounce block IAs");
+
+    /* 1. Damaged Sonic landing on trampoline clears hurt_air (no softlock) */
+    if (found_tramp) {
+        setup_act(SN_ACT_Z6_1, &act, &tctx, &p, &w, tx, (sn_s16)(ty - 10));
+        p.in_air = 1u;
+        p.hurt_air = 1u;
+        p.invuln_timer = 120u;
+        p.qSpeedAirY = 0x0200;
+        p.qSpeedAirX = 0x0080;
+        p.cam_x = (sn_s16)(tx - 120);
+        p.cam_y = (sn_s16)(ty - 80);
+        sn_entities_begin_frame(&w);
+        sn_entities_step(&w, &p, &tctx, 0u);
+        CHECK(p.hurt_air == 0u && p.spring_state == 2u && p.qSpeedAirY <= -0x03C0,
+              "Damaged Sonic bouncing on SN_IA_TRAMPOLINE clears hurt_air and bounces upward");
+    }
+
+    /* 2. IA 47 BOOSTER_WALL draws OBJ_SPR_Z6_BOOST_VERT at ix - 8 */
+    if (found_bw) {
+        sn_u8 di;
+        setup_act(SN_ACT_Z6_1, &act, &tctx, &p, &w, (sn_s16)(bx + 80), by);
+        p.cam_x = (sn_s16)(bx - 120);
+        p.cam_y = (sn_s16)(by - 80);
+        sn_entities_begin_frame(&w);
+        sn_entities_step(&w, &p, &tctx, 0u);
+        for (di = 0u; di < w.draw_count; ++di) {
+            if (w.draw_objs[di].spr_id == OBJ_SPR_Z6_BOOST_VERT &&
+                w.draw_objs[di].x == (sn_s16)(bx - 8) && w.draw_objs[di].y == by) {
+                draw_bw_ok = 1;
+            }
+        }
+        CHECK(draw_bw_ok, "Z6A1 IA 47 BOOSTER_WALL draws OBJ_SPR_Z6_BOOST_VERT shifted -8 px");
+    }
+
+    /* 3. Z6A1 IA 25 BOUNCE_BLOCK draws OBJ_SPR_Z6_BOUNCE_A1 at iy + 3 */
+    if (found_bb) {
+        sn_u8 di;
+        setup_act(SN_ACT_Z6_1, &act, &tctx, &p, &w, (sn_s16)(bbx + 80), bby);
+        p.cam_x = (sn_s16)(bbx - 120);
+        p.cam_y = (sn_s16)(bby - 80);
+        sn_entities_begin_frame(&w);
+        sn_entities_step(&w, &p, &tctx, 0u);
+        for (di = 0u; di < w.draw_count; ++di) {
+            if (w.draw_objs[di].spr_id == OBJ_SPR_Z6_BOUNCE_A1 &&
+                w.draw_objs[di].x == bbx && w.draw_objs[di].y == (sn_s16)(bby + 3)) {
+                draw_bb_ok = 1;
+            }
+        }
+        CHECK(draw_bb_ok, "Z6A1 IA 25 BOUNCE_BLOCK draws OBJ_SPR_Z6_BOUNCE_A1 shifted +3 px");
+    }
+}
+
 int main(void) {
     test_z6_metadata_and_dv001();
     test_erz_launch_countdown_and_respawn();
@@ -966,6 +1042,7 @@ int main(void) {
     test_caz_inverted_gravity();
     test_boss6_egg_snake();
     test_z6_platform_draw_y_alignment();
+    test_erz_trampoline_and_offsets();
     if (g_fail > 0) {
         fprintf(stderr, "test_z6_regression: %d failure(s)\n", g_fail);
         return 1;

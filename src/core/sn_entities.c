@@ -4074,6 +4074,7 @@ static sn_u8 step_aiz_interactable(SnEntityWorld *w, SnPlayerState *p, SnTerrain
                     p->on_platform = 0u;
                     p->in_air = 1u;
                     p->jumping = 0u;
+                    p->hurt_air = 0u;
                     p->rolling = 0u;
                     p->rotation = 0u;
                     p->ground_mode = 0u;
@@ -4113,6 +4114,7 @@ static sn_u8 step_aiz_interactable(SnEntityWorld *w, SnPlayerState *p, SnTerrain
                     p->on_platform = 0u;
                     p->in_air = 1u;
                     p->jumping = 0u;
+                    p->hurt_air = 0u;
                     p->rolling = 0u;
                     p->rotation = 0u;
                     p->ground_mode = 0u;
@@ -4153,7 +4155,8 @@ static sn_u8 step_z6_interactable(SnEntityWorld *w, SnPlayerState *p, sn_u16 idx
             sn_s16 pox = (sn_s16)((p->off_x ? p->off_x : 6) + 5);
             sn_s16 poy = (sn_s16)((p->off_y ? p->off_y : 14) - 1);
             if (on_screen) {
-                sn_entities_add_draw(w, ix, iy, OBJ_SPR_Z6_BOOST_VERT, b_left);
+                /* SA1 anim 472 hitbox is (-16,-8,0,8); sprite is centered at x=0, shift -8 to sit flush */
+                sn_entities_add_draw(w, (sn_s16)(ix - 8), iy, OBJ_SPR_Z6_BOOST_VERT, b_left);
             }
             if (!p->in_air && p->dead_timer == 0u &&
                 px + pox >= (sn_s16)(ix - 16) && px - pox <= ix &&
@@ -4671,6 +4674,7 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                     p->qSpeedAirY = grav_inv ? acc : (sn_s16)(-acc);
                     p->in_air = 1u;
                     p->jumping = 0u;
+                    p->hurt_air = 0u;
                     p->on_platform = 0u;
                     p->spring_state = ((act->ia_d0[idx] & 1) != 0) ? 2u : 1u;
                     p->rolling = 0u;
@@ -4697,6 +4701,7 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                     p->qSpeedAirY = grav_inv ? (sn_s16)(-acc) : acc;
                     p->in_air = 1u;
                     p->jumping = 0u;
+                    p->hurt_air = 0u;
                     p->on_platform = 0u;
                     p->spring_state = 0u;
                     p->rolling = 0u;
@@ -4728,7 +4733,7 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                 if (on_screen) {
                     sn_u8 ext = (sn_u8)(w->anim_ia_idx == idx &&
                         (w->anim_ia_timer >= 7u || (w->anim_ia_timer >= 2u && w->anim_ia_timer <= 4u)));
-                    sn_entities_add_draw(w, (sn_s16)(ix + 8), iy, ext ? OBJ_SPR_SPRING_RIGHT_EXT : OBJ_SPR_SPRING_RIGHT, 0u);
+                    sn_entities_add_draw(w, (sn_s16)(ix + (ext ? 16 : 8)), iy, ext ? OBJ_SPR_SPRING_RIGHT_EXT : OBJ_SPR_SPRING_RIGHT, 0u);
                 }
                 break;
 
@@ -4746,7 +4751,7 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                 if (on_screen) {
                     sn_u8 ext = (sn_u8)(w->anim_ia_idx == idx &&
                         (w->anim_ia_timer >= 7u || (w->anim_ia_timer >= 2u && w->anim_ia_timer <= 4u)));
-                    sn_entities_add_draw(w, (sn_s16)(ix - 8), iy, ext ? OBJ_SPR_SPRING_RIGHT_EXT : OBJ_SPR_SPRING_RIGHT, 1u);
+                    sn_entities_add_draw(w, (sn_s16)(ix - (ext ? 16 : 8)), iy, ext ? OBJ_SPR_SPRING_RIGHT_EXT : OBJ_SPR_SPRING_RIGHT, 1u);
                 }
                 break;
 
@@ -4764,6 +4769,7 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                     p->qSpeedAirY = (sn_s16)(-acc);
                     p->in_air = 1u;
                     p->jumping = 0u;
+                    p->hurt_air = 0u;
                     p->on_platform = 0u;
                     p->spring_state = ((act->ia_d0[idx] & 1) != 0) ? 2u : 3u;
                     p->rolling = 0u;
@@ -4798,6 +4804,7 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                     p->qSpeedAirY = (sn_s16)(-acc);
                     p->in_air = 1u;
                     p->jumping = 0u;
+                    p->hurt_air = 0u;
                     p->on_platform = 0u;
                     p->spring_state = ((act->ia_d0[idx] & 1) != 0) ? 2u : 3u;
                     p->rolling = 0u;
@@ -4975,6 +4982,7 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                     p->qSpeedAirY = (sn_s16)bvy;
                     p->in_air = 1u;
                     p->jumping = 0u;
+                    p->hurt_air = 0u;
                     p->on_platform = 0u;
                     p->spring_state = 2u;
                     p->rolling = 0u;
@@ -5000,6 +5008,7 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                     }
                     if (act->zone_id == SN_ZONE_Z6) {
                         bspr = (act->act_index == SN_ACT_Z6_1) ? OBJ_SPR_Z6_BOUNCE_A1 : OBJ_SPR_Z6_BOUNCE_A2;
+                        by = (sn_s16)(by + 3);
                     } else if (act->zone_id == SN_ZONE_AIZ) bspr = OBJ_SPR_AIZ_BOUNCE_BLK;
                     else if (act->zone_id == SN_ZONE_SBZ) bspr = OBJ_SPR_SBZ_BOUNCE_BLK;
                     else bspr = OBJ_SPR_BOUNCE_BLOCK;
@@ -5021,6 +5030,7 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                         p->on_platform = 0u;
                         p->in_air = 1u;
                         p->jumping = 0u;
+                        p->hurt_air = 0u;
                         p->rolling = 0u;
                         p->spring_state = 4u;
                         p->rotation = 0u;
