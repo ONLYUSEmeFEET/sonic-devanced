@@ -386,10 +386,11 @@ static sn_u8 draw_scatter_rings(sn_u8 idx, const SnEntityWorld *world, sn_s16 ca
         if (!sr->active) continue;
         rem_sc--;
         if (sr->timer < 60u && (sr->timer & 4u)) continue;
+        /* SA1 scatter ring origin (qx, qy) is bottom-center (SA1_ANIM_RING offsetY=16), matching stage rings. */
         idx = draw_ring_16x16(
             idx,
             (sn_s16)(sr->qx >> 8) - cam_x - 8,
-            (sn_s16)(sr->qy >> 8) - cam_y - 8,
+            (sn_s16)(sr->qy >> 8) - cam_y - 16,
             ring_tlo
         );
     }
@@ -683,6 +684,7 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
                    p->rotation >= 0x30u && p->rotation < 0x60u) {
             hf = 1u;
             vf = (p->qSpeedGround >= 0) ? 1u : 0u;
+            sx_base = (sn_s16)(sx_base + 1);
         } else if (!p->in_air && !p->rolling && p->ground_mode == 2u) {
             hf = p->facing_left ? 1u : 0u;
             vf = 1u;
@@ -693,6 +695,14 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
 
         if (p->stage_flags & SN_STG_GRAVITY_INV) {
             vf = (sn_u8)(vf ^ 1u);
+        }
+
+        /* Spin frames are anchored for off_y=9 (rolling/spindash); ground combo SN_ATK_ROLL keeps off_y=14. */
+        if (sonic_frame >= SN_FRAME_SPIN0 && sonic_frame <= (sn_u8)(SN_FRAME_SPIN0 + 3u) &&
+            !p->in_air && (p->off_y == 0 || p->off_y > 9)) {
+            sn_s16 cur_oy = (sn_s16)(p->off_y ? p->off_y : 14);
+            sn_s16 roll_dy = (sn_s16)(cur_oy - 9);
+            sy_base = (sn_s16)(vf ? (sy_base - roll_dy) : (sy_base + roll_dy));
         }
 
         fl1 = p->hidden ? (sn_u8)(SPR_BEHIND | 1u) : (sn_u8)(SPR_FRONT | 1u);
@@ -721,7 +731,7 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
                 sn_s16 dx = (sn_s16)(*cdx++);
                 sn_s16 dy = (sn_s16)(*cdy++);
                 sn_s16 px = hf ? (sx_base - 8 - dx) : (sx_base + dx);
-                sn_s16 py = sy_base - 8 - dy;
+                sn_s16 py = (sn_s16)(sy_base - 7 - dy);
                 sn_u8  cp = *cpal++;
                 if (px > -8 && px < 160 && py > -8 && py < 120) {
                     PUT_SPR_HI(oam, pal_p, idx, px, py, vtile, cp, fl1);

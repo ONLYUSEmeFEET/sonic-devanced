@@ -331,8 +331,8 @@ def extract_dual_layer_sonic_grid(
     Split a decoded 4bpp Sonic pixel grid into K2GE Dual-Layer 6-Color sprites:
       - Layer A (PAL_SPR 0): Navy/Outline (idx 1), Sonic Blue (idx 2), White gloves/eyes (idx 3)
       - Layer B (PAL_SPR 1): Dark brown/shadow (idx 1), Peach skin (idx 2), Red shoe (idx 3)
-    Prunes disconnected <= 3px speed-blur dust specks and anchors feet at y = +15 px
-    (or x = +15 px for 90-degree CCW wall-run frames).
+    Prunes disconnected <= 3px speed-blur dust specks and anchors feet at y = +14 px
+    (or y = +9 px for off_y=9 roll/spindash frames, x = +14 px for 90-degree CCW wall-run frames).
     """
     pal_a = (0, sonic_pal12[4], sonic_pal12[3], sonic_pal12[13])
     pal_b = (0, sonic_pal12[8], sonic_pal12[9], sonic_pal12[11])
@@ -364,6 +364,9 @@ def extract_dual_layer_sonic_grid(
     if anchor_mode == "wall_right":
         anchor_x = (max_x + 1) - 15
         anchor_y = (min_y + max_y + 1) // 2
+    elif anchor_mode == "floor_roll":
+        anchor_x = (min_x + max_x + 1) // 2
+        anchor_y = (max_y + 1) - 10
     else:
         anchor_x = (min_x + max_x + 1) // 2
         anchor_y = (max_y + 1) - 15
@@ -519,9 +522,10 @@ def extract_dual_layer_sonic_frame(
     w: int,
     h: int,
     sonic_pal12: Sequence[int],
+    anchor_mode: str = "floor",
 ) -> Dict:
     grid = decode_sprite_frame_4bpp(chr4, off, w, h)
-    return extract_dual_layer_sonic_grid(grid, sonic_pal12)
+    return extract_dual_layer_sonic_grid(grid, sonic_pal12, anchor_mode=anchor_mode)
 
 
 OAM_DIMS_TABLE = {
@@ -1502,7 +1506,8 @@ def main() -> int:
     max_sonic_per_scanline = 0
     total_specks_pruned = 0
     for name, off, sw, sh in SONIC_FRAMES_SPEC:
-        fr = extract_dual_layer_sonic_frame(chr4, off, sw, sh, sonic_pal12)
+        s_anchor = "floor_roll" if name.startswith("spin_") else "floor"
+        fr = extract_dual_layer_sonic_frame(chr4, off, sw, sh, sonic_pal12, anchor_mode=s_anchor)
         fr["name"] = name
         sonic_frames.append(fr)
         total_specks_pruned += fr["specks_pruned"]
@@ -1586,7 +1591,8 @@ def main() -> int:
     ]
     for name, aid, var, fi in extra_sonic_spec:
         sgrid, _spal = decode_sonicn_oam_sprite(app, app_code_off, chr4, aid, var, fi)
-        fr = extract_dual_layer_sonic_grid(sgrid, sonic_pal12)
+        s_anchor = "floor_roll" if name.startswith("spindash_") else "floor"
+        fr = extract_dual_layer_sonic_grid(sgrid, sonic_pal12, anchor_mode=s_anchor)
         fr["name"] = name
         sonic_frames.append(fr)
         total_specks_pruned += fr["specks_pruned"]

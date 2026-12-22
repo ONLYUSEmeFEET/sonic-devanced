@@ -279,18 +279,30 @@ static void b4_step_icicles(SnBossZ4 *b, SnPlayerState *p, SnEntityWorld *w, con
 
 static void b4_draw_spider(const SnBossZ4 *b, SnEntityWorld *w) {
     sn_s16 ex;
+    sn_s16 wy;
     sn_s16 ey;
     sn_u8  flash_hide;
     sn_u8  body_spr;
     sn_u8  face_spr;
 
-    flash_hide = (sn_u8)(b->invuln > 0u && ((b->invuln & 2u) == 0u));
+    flash_hide = (sn_u8)(b->hp > 0u && b->invuln > 0u && ((b->invuln & 2u) == 0u));
     if (flash_hide) {
         return;
     }
     ex = (sn_s16)(b->qx >> 8);
-    /* Visual Y offset +26 aligns centered NGPC spider sprite with retail HITBOX(0,-23,0,23,53) */
-    ey = (sn_s16)((sn_s16)(b->qy >> 8) + 26);
+    wy = (sn_s16)(b->qy >> 8);
+    /* Attach spider legs flush to ceiling (wy=1632, op_miny=-15 -> +15);
+     * ramp smoothly to +42 during defeat fall so BOSS4_BODY (op_maxy=+12) rests flush on floor (1795). */
+    if (b->state == SN_B4_DEFEAT_FALL || b->state == SN_B4_EXPLODE) {
+        sn_s16 dy = (wy > 1632) ? (sn_s16)(wy - 1632) : 0;
+        sn_s16 off = (sn_s16)(15 + (dy >> 2));
+        if (off > 42) {
+            off = 42;
+        }
+        ey = (sn_s16)(wy + off);
+    } else {
+        ey = (sn_s16)(wy + 15);
+    }
 
     if (b->state == SN_B4_DEFEAT_FALL || b->state == SN_B4_EXPLODE) {
         body_spr = OBJ_SPR_BOSS4_BODY;

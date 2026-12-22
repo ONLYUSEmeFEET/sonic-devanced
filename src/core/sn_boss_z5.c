@@ -759,8 +759,8 @@ static void b5_draw_boss(const SnBossZ5 *b, const SnPlayerState *p, SnEntityWorl
 
     if (b->draw_flags & SN_B5_DF_DRAW_EGG) {
         sn_u16 egg_spr = (b->state == SN_B5_EGGMOBILE_2) ? OBJ_SPR_EGGMAN_SHOCK : OBJ_SPR_BOSS_EGGMAN;
-        sn_entities_add_draw(w, wx, (sn_s16)(wy - 10), egg_spr, b->facing_right);
-        sn_entities_add_draw(w, wx, wy, OBJ_SPR_EGGMOBILE, b->facing_right);
+        sn_entities_add_draw(w, wx, (sn_s16)(wy - 4), egg_spr, b->facing_right);
+        sn_entities_add_draw(w, wx, (sn_s16)(wy + 15), OBJ_SPR_EGGMOBILE, b->facing_right);
         return;
     }
 
@@ -781,7 +781,8 @@ static void b5_draw_boss(const SnBossZ5 *b, const SnPlayerState *p, SnEntityWorl
         sn_entities_add_draw(w, wx, feet_y, OBJ_SPR_BOSS5_P1_ACT, b->facing_right);
     } else if (b->state == SN_B5_SPIN_JUMP || b->state == SN_B5_SPINDASH || b->state == SN_B5_SPIN_DASH_RUN) {
         sn_u16 spr = b->phase ? OBJ_SPR_BOSS5_P2_SPIN : OBJ_SPR_BOSS5_P1_SPIN;
-        sn_entities_add_draw(w, wx, wy, spr, b->facing_right);
+        /* Centered 24x24 spin ball (op_maxy=+11) rests flush on floor at feet_y - 12 */
+        sn_entities_add_draw(w, wx, (sn_s16)(feet_y - 12), spr, b->facing_right);
     } else if (b->state == SN_B5_GLIDE) {
         sn_u16 spr = b->phase ? OBJ_SPR_BOSS5_P2_GLIDE : OBJ_SPR_BOSS5_P1_GLIDE;
         sn_entities_add_draw(w, wx, wy, spr, b->facing_right);
@@ -794,14 +795,14 @@ static void b5_draw_boss(const SnBossZ5 *b, const SnPlayerState *p, SnEntityWorl
         sn_entities_add_draw(w, wx, feet_y, OBJ_SPR_BOSS5_P2_LAUNCH, b->facing_right);
     } else if (b->state == SN_B5_HIT) {
         sn_u16 spr = b->phase ? OBJ_SPR_BOSS5_P2_HIT : OBJ_SPR_BOSS5_P1_HIT;
-        /* P1_HIT and P2_HIT cell bottom is +4 relative to anchor */
-        sn_entities_add_draw(w, wx, (sn_s16)(feet_y - 4), spr, b->facing_right);
+        /* P1_HIT and P2_HIT opaque bottom is -1 relative to anchor */
+        sn_entities_add_draw(w, wx, feet_y, spr, b->facing_right);
     } else if (b->state == SN_B5_HIT_2) {
         if (b->phase) {
-            sn_entities_add_draw(w, wx, (sn_s16)(feet_y - 4), OBJ_SPR_BOSS5_P2_HIT, b->facing_right);
+            sn_entities_add_draw(w, wx, feet_y, OBJ_SPR_BOSS5_P2_HIT, b->facing_right);
         } else {
-            /* P1_GROUND cell bottom is +7 relative to anchor */
-            sn_entities_add_draw(w, wx, (sn_s16)(feet_y - 7), OBJ_SPR_BOSS5_P1_GROUND, b->facing_right);
+            /* P1_GROUND opaque bottom is -1 relative to anchor */
+            sn_entities_add_draw(w, wx, feet_y, OBJ_SPR_BOSS5_P1_GROUND, b->facing_right);
         }
     } else if (b->state == SN_B5_DEFEATED) {
         sn_entities_add_draw(w, wx, feet_y, OBJ_SPR_BOSS5_P2_DEF0, b->facing_right);

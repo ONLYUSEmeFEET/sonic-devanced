@@ -182,11 +182,17 @@ static void b1_step_hammer_combat(SnBossZ1 *b, SnPlayerState *p, SnEntityWorld *
 
 static void b1_draw_tank_body(const SnBossZ1 *b, SnEntityWorld *w, sn_s16 wx, sn_s16 wy) {
     sn_u8  hflip = b->x_flip ? 1u : 0u;
-    sn_s16 egg_y = (sn_s16)(wy - 20);
+    sn_s16 body_y = wy;
+    sn_s16 egg_y;
+    /* Keep defeated treads on bridge deck (y=752) instead of sinking into front rail at wy=755 */
+    if (b->state >= SN_BOSS_DEFEAT_BOUNCE && body_y > B1_TANK_OY) {
+        body_y = B1_TANK_OY;
+    }
+    egg_y = (sn_s16)(body_y - 20);
     if (b->body_anim_tick >= 8u) {
         egg_y = (sn_s16)(egg_y - 1);
     }
-    sn_entities_add_draw(w, wx, wy, OBJ_SPR_BOSS_BODY, hflip);
+    sn_entities_add_draw(w, wx, body_y, OBJ_SPR_BOSS_BODY, hflip);
     sn_entities_add_draw(w, wx, egg_y, OBJ_SPR_BOSS_EGGMAN, hflip);
 }
 
@@ -297,7 +303,7 @@ static void b1_step_defeat_debris(SnBossZ1 *b, SnPlayerState *p, SnEntityWorld *
                 }
             }
             b->ham_rot = (sn_s16)((b->ham_rot + b->ham_rot_spd) & 0x3FF);
-            sn_entities_add_draw(w, hx, hy, OBJ_SPR_BOSS_HAMMER, (b->ham_rot & 0x200) ? 1u : 0u);
+            sn_entities_add_draw(w, hx, (hy > 740) ? 740 : hy, OBJ_SPR_BOSS_HAMMER, (b->ham_rot & 0x200) ? 1u : 0u);
         }
     }
 }
@@ -625,8 +631,8 @@ void sn_boss_z1_step(SnBossZ1 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
         sn_s16 rel_x;
         b->x = B1_INTRO_OX;
         b->y = B1_INTRO_OY;
-        sn_entities_add_draw(w, b->x, b->y, OBJ_SPR_EGGMOBILE, 0u);
-        sn_entities_add_draw(w, b->x, (sn_s16)(b->y - 18), OBJ_SPR_BOSS_EGGMAN, 0u);
+        sn_entities_add_draw(w, b->x, (sn_s16)(b->y + 15), OBJ_SPR_EGGMOBILE, 0u);
+        sn_entities_add_draw(w, b->x, (sn_s16)(b->y - 4), OBJ_SPR_BOSS_EGGMAN, 0u);
 
         if (p->cam.x < (sn_s16)(p->cam.max_x - SN_VIRT_W)) {
             p->cam.min_x = p->cam.x;
@@ -647,8 +653,8 @@ void sn_boss_z1_step(SnBossZ1 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
     } else if (b->state == SN_BOSS_INTRO_SHOCK) {
         b->x = B1_INTRO_OX;
         b->y = B1_INTRO_OY;
-        sn_entities_add_draw(w, b->x, b->y, OBJ_SPR_EGGMOBILE, 0u);
-        sn_entities_add_draw(w, b->x, (sn_s16)(b->y - 18), OBJ_SPR_EGGMAN_SHOCK, 0u);
+        sn_entities_add_draw(w, b->x, (sn_s16)(b->y + 15), OBJ_SPR_EGGMOBILE, 0u);
+        sn_entities_add_draw(w, b->x, (sn_s16)(b->y - 4), OBJ_SPR_EGGMAN_SHOCK, 0u);
         b->timer16++;
         if (b->timer16 >= 96u) {
             b->timer16 = 0u;
@@ -658,8 +664,8 @@ void sn_boss_z1_step(SnBossZ1 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
     } else if (b->state == SN_BOSS_INTRO_TURN) {
         b->x = B1_INTRO_OX;
         b->y = B1_INTRO_OY;
-        sn_entities_add_draw(w, b->x, b->y, OBJ_SPR_EGGMOBILE, 0u);
-        sn_entities_add_draw(w, b->x, (sn_s16)(b->y - 18), OBJ_SPR_BOSS_EGGMAN, 0u);
+        sn_entities_add_draw(w, b->x, (sn_s16)(b->y + 15), OBJ_SPR_EGGMOBILE, 0u);
+        sn_entities_add_draw(w, b->x, (sn_s16)(b->y - 4), OBJ_SPR_BOSS_EGGMAN, 0u);
         b->timer16++;
         if (b->timer16 >= 11u) {
             b->timer16 = 0u;
@@ -683,8 +689,8 @@ void sn_boss_z1_step(SnBossZ1 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
             b->state = SN_BOSS_IDLE;
             return;
         }
-        sn_entities_add_draw(w, b->x, b->y, OBJ_SPR_EGGMOBILE, 1u);
-        sn_entities_add_draw(w, b->x, (sn_s16)(b->y - 18), OBJ_SPR_BOSS_EGGMAN, 1u);
+        sn_entities_add_draw(w, b->x, (sn_s16)(b->y + 15), OBJ_SPR_EGGMOBILE, 1u);
+        sn_entities_add_draw(w, b->x, (sn_s16)(b->y - 4), OBJ_SPR_BOSS_EGGMAN, 1u);
         return;
     } else if (b->state == SN_BOSS_WAIT121) {
         b->x = (sn_s16)(B1_TANK_OX + (sn_s16)(b->qx >> 8));

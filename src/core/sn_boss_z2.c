@@ -283,10 +283,13 @@ static void b2_draw(const SnBossZ2 *b, SnEntityWorld *w, sn_s16 wx, sn_s16 wy, s
     sn_u8  hflip = b->x_flip ? 1u : 0u;
     sn_u16 body_spr = OBJ_SPR_BOSS2_STAND;
     sn_u16 egg_spr = OBJ_SPR_BOSS2_EGGMAN;
+    sn_s16 body_dy = 1;
     sn_s16 egg_dy = -34;
 
     if (no_spring) {
         body_spr = OBJ_SPR_BOSS2_NOSPR;
+        /* Defeat bounce probes wy+16 vs floor; bottom-anchored BOSS2_NOSPR needs +16 to sit flush */
+        body_dy = 16;
         egg_dy = -16;
     } else if (b->state == SN_B2_COIL || b->state == SN_B2_LAND || b->state == SN_B2_HIGH_LAND) {
         body_spr = OBJ_SPR_BOSS2_COIL;
@@ -304,8 +307,9 @@ static void b2_draw(const SnBossZ2 *b, SnEntityWorld *w, sn_s16 wx, sn_s16 wy, s
     }
 
     if (wy >= 1264) {
-        sn_entities_add_draw(w, wx, wy, body_spr, hflip);
-        sn_entities_add_draw(w, wx, (sn_s16)(wy + egg_dy), egg_spr, hflip);
+        sn_s16 draw_y = (sn_s16)(wy + body_dy);
+        sn_entities_add_draw(w, wx, draw_y, body_spr, hflip);
+        sn_entities_add_draw(w, wx, (sn_s16)(draw_y + egg_dy), egg_spr, hflip);
     }
 }
 

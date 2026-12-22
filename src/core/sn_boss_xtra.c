@@ -246,6 +246,7 @@ static sn_s16 s_xtra_view_x;
 static sn_s16 s_xtra_view_y;
 static sn_s16 s_xtra_draw_lo_x;
 static sn_s16 s_xtra_draw_hi_x;
+static sn_s16 s_xtra_foot_fl;
 
 static void xtra_update_draw_x_bounds(const SnPlayerState *p) {
     sn_camera_get_active_view(&s_xtra_view_x, &s_xtra_view_y);
@@ -361,6 +362,12 @@ static sn_s32 xtra_boss_terrain_probe(SnBossXtra *b, SnPlayerState *p, SnTerrain
     s = XTRA_SIN_24_8(a10);
     py1 = (sn_s16)((b->probe_qy[1] >> 8) + ((sn_s16)(s * 21 + c * 8) >> 8) + 6);
     d1 = sn_coll_probe_1tile(tctx, (sn_s32)py1, (sn_s32)(rx + 21), 1uL, 8L, SN_PROBE_HEIGHT_Y);
+    /* Presentation-only lunar floor height cache from grounded foot probes (zero simulation effect) */
+    if (d0 <= 0L) {
+        s_xtra_foot_fl = (sn_s16)(py0 + (sn_s16)d0);
+    } else if (d1 <= 0L) {
+        s_xtra_foot_fl = (sn_s16)(py1 + (sn_s16)d1);
+    }
     d_front = (d1 > d0) ? d0 : d1;
     if (d_front <= 0L && b->state != 1u && (b->stage_time & 1uL) != 0uL) {
         if ((sn_player_pseudo_random(p) & 0x30000uL) == 0uL) {
@@ -381,6 +388,13 @@ static sn_s32 xtra_boss_terrain_probe(SnBossXtra *b, SnPlayerState *p, SnTerrain
     s = XTRA_SIN_24_8(a10);
     py1 = (sn_s16)((b->probe_qy[2] >> 8) + ((sn_s16)(s * 21 + c * 8) >> 8) + 6);
     d1 = sn_coll_probe_1tile(tctx, (sn_s32)py1, (sn_s32)(rx + 21), 1uL, 8L, SN_PROBE_HEIGHT_Y);
+    if (d_front > 0L) {
+        if (d0 <= 0L) {
+            s_xtra_foot_fl = (sn_s16)(py0 + (sn_s16)d0);
+        } else if (d1 <= 0L) {
+            s_xtra_foot_fl = (sn_s16)(py1 + (sn_s16)d1);
+        }
+    }
     d_back = (d1 > d0) ? d0 : d1;
     if (d_back <= 0L && b->state != 1u && (b->stage_time & 1uL) == 0uL) {
         if ((sn_player_pseudo_random(p) & 0x30000uL) == 0uL) {
@@ -1115,6 +1129,25 @@ static void xtra_step_boss_parts(SnBossXtra *b, SnPlayerState *p, SnEntityWorld 
             sn_u16 arm_spr = ((b->stage_time & 4uL) != 0uL) ? OBJ_SPR_XTRA_ARM_1 : OBJ_SPR_XTRA_ARM_0;
             sn_u8 flash_hide = (sn_u8)((b->invuln != 0u && (b->stage_time & 2uL) == 0uL) ? 1u : 0u);
             sn_u8 back_arm_active = (sn_u8)((st == 6u || st == 7u) ? 1u : 0u);
+            sn_s16 fl_y = (s_xtra_foot_fl > 200) ? s_xtra_foot_fl : (sn_s16)(b->base_y + 6);
+            sn_s16 max_arm_y = (sn_s16)(fl_y - 7);
+            sn_s16 max_leg_y = (sn_s16)(fl_y - 8);
+            sn_s16 f_arm_y = (front_fy > max_arm_y) ? max_arm_y : front_fy;
+            sn_s16 b_arm_y = (back_fy > max_arm_y) ? max_arm_y : back_fy;
+            sn_u16 fa0 = (sn_u16)(b->part_u70[14] >> 6);
+            sn_u16 fa1 = (sn_u16)(b->part_u70[13] >> 6);
+            sn_u16 ba0 = (sn_u16)(b->part_u70[17] >> 6);
+            sn_u16 ba1 = (sn_u16)(b->part_u70[16] >> 6);
+            sn_s16 f_dy0 = (sn_s16)(((sn_s16)(XTRA_COS_24_8(fa0) * 9 - XTRA_SIN_24_8(fa0) * 16) >> 8) + 6);
+            sn_s16 f_dy1 = (sn_s16)(((sn_s16)(XTRA_SIN_24_8(fa1) * 21 + XTRA_COS_24_8(fa1) * 8) >> 8) + 6);
+            sn_s16 b_dy0 = (sn_s16)(((sn_s16)(XTRA_COS_24_8(ba0) * 9 - XTRA_SIN_24_8(ba0) * 16) >> 8) + 6);
+            sn_s16 b_dy1 = (sn_s16)(((sn_s16)(XTRA_SIN_24_8(ba1) * 21 + XTRA_COS_24_8(ba1) * 8) >> 8) + 6);
+            sn_s16 f_sole = (f_dy1 > f_dy0) ? f_dy1 : f_dy0;
+            sn_s16 b_sole = (b_dy1 > b_dy0) ? b_dy1 : b_dy0;
+            sn_s16 f_leg_y = (sn_s16)((s_xtra_pqy[14] >> 8) + f_sole - 8);
+            sn_s16 b_leg_y = (sn_s16)((s_xtra_pqy[17] >> 8) + b_sole - 8);
+            if (f_leg_y > max_leg_y) f_leg_y = max_leg_y;
+            if (b_leg_y > max_leg_y) b_leg_y = max_leg_y;
 
             /* Priority core: weakpoint head, main torso, and active attacking fist */
             if (flash_hide == 0u) {
@@ -1122,9 +1155,9 @@ static void xtra_step_boss_parts(SnBossXtra *b, SnPlayerState *p, SnEntityWorld 
             }
             sn_entities_add_draw(w, tx, (sn_s16)(s_xtra_pqy[0] >> 8), torso_spr, 0u);
             if (back_arm_active != 0u) {
-                sn_entities_add_draw(w, back_fx, back_fy, arm_spr, 0u);
+                sn_entities_add_draw(w, back_fx, b_arm_y, arm_spr, 0u);
             } else {
-                sn_entities_add_draw(w, front_fx, front_fy, arm_spr, 0u);
+                sn_entities_add_draw(w, front_fx, f_arm_y, arm_spr, 0u);
             }
             sn_entities_mark_prio_end(w);
 
@@ -1133,14 +1166,14 @@ static void xtra_step_boss_parts(SnBossXtra *b, SnPlayerState *p, SnEntityWorld 
                 sn_entities_add_draw(w, (sn_s16)((s_xtra_pqx[1] >> 8) - 14), (sn_s16)((s_xtra_pqy[1] >> 8) - 8), OBJ_SPR_XTRA_CHARGE, 0u);
             }
 
-            /* Secondary limbs rendered in spare OAM slots after hazards and rings */
-            sn_entities_add_draw(w, (sn_s16)(s_xtra_pqx[13] >> 8), (sn_s16)(s_xtra_pqy[13] >> 8), OBJ_SPR_XTRA_LEG, 0u);
+            /* Secondary limbs: draw thruster feet at foot joints [14]/[17] flush with lunar surface */
+            sn_entities_add_draw(w, (sn_s16)(s_xtra_pqx[14] >> 8), f_leg_y, OBJ_SPR_XTRA_LEG, 0u);
             if (st == 8u || st == 9u) {
-                sn_entities_add_draw(w, back_fx, back_fy, arm_spr, 0u);
+                sn_entities_add_draw(w, back_fx, b_arm_y, arm_spr, 0u);
             } else if (back_arm_active != 0u) {
-                sn_entities_add_draw(w, front_fx, front_fy, arm_spr, 0u);
+                sn_entities_add_draw(w, front_fx, f_arm_y, arm_spr, 0u);
             } else {
-                sn_entities_add_draw(w, (sn_s16)(s_xtra_pqx[16] >> 8), (sn_s16)(s_xtra_pqy[16] >> 8), OBJ_SPR_XTRA_LEG, 0u);
+                sn_entities_add_draw(w, (sn_s16)(s_xtra_pqx[17] >> 8), b_leg_y, OBJ_SPR_XTRA_LEG, 0u);
             }
         } else {
             sn_entities_mark_prio_end(w);
@@ -1430,30 +1463,30 @@ static void xtra_step_hazards(SnBossXtra *b, SnPlayerState *p, SnEntityWorld *w,
                                            k_xtra_laser_l[fi], k_xtra_laser_t[fi],
                                            k_xtra_laser_r[fi], k_xtra_laser_b[fi]);
             }
-            /* Draw compact on-screen laser columns (<= 2 segments/laser, <= 4 total) so every beam stays visible */
+            /* Draw compact on-screen laser columns (<= 2 segments/laser, <= 4 total) with base flush at ly-1 */
             if (lx >= view_lo && lx <= view_hi && laser_segs < 4u) {
                 if (lt < 3u) {
-                    sn_entities_add_draw(w, lx, (sn_s16)(ly - 10), OBJ_SPR_XTRA_LASER, 0u);
+                    sn_entities_add_draw(w, lx, (sn_s16)(ly - 12), OBJ_SPR_XTRA_LASER, 0u);
                     laser_segs = (sn_u8)(laser_segs + 1u);
                 } else if (lt < 6u) {
-                    sn_entities_add_draw(w, lx, (sn_s16)(ly - 10), OBJ_SPR_XTRA_LASER, 0u);
+                    sn_entities_add_draw(w, lx, (sn_s16)(ly - 12), OBJ_SPR_XTRA_LASER, 0u);
                     laser_segs = (sn_u8)(laser_segs + 1u);
                     if (laser_segs < 4u) {
-                        sn_entities_add_draw(w, lx, (sn_s16)(ly - 34), OBJ_SPR_XTRA_LASER, 0u);
+                        sn_entities_add_draw(w, lx, (sn_s16)(ly - 36), OBJ_SPR_XTRA_LASER, 0u);
                         laser_segs = (sn_u8)(laser_segs + 1u);
                     }
                 } else if (lt < 9u) {
-                    sn_entities_add_draw(w, lx, (sn_s16)(ly - 20), OBJ_SPR_XTRA_LASER, 0u);
+                    sn_entities_add_draw(w, lx, (sn_s16)(ly - 12), OBJ_SPR_XTRA_LASER, 0u);
                     laser_segs = (sn_u8)(laser_segs + 1u);
                     if (laser_segs < 4u) {
-                        sn_entities_add_draw(w, lx, (sn_s16)(ly - 60), OBJ_SPR_XTRA_LASER, 0u);
+                        sn_entities_add_draw(w, lx, (sn_s16)(ly - 44), OBJ_SPR_XTRA_LASER, 0u);
                         laser_segs = (sn_u8)(laser_segs + 1u);
                     }
                 } else {
-                    sn_entities_add_draw(w, lx, (sn_s16)(ly - 44), OBJ_SPR_XTRA_LASER, 0u);
+                    sn_entities_add_draw(w, lx, (sn_s16)(ly - 42), OBJ_SPR_XTRA_LASER, 0u);
                     laser_segs = (sn_u8)(laser_segs + 1u);
                     if (laser_segs < 4u) {
-                        sn_entities_add_draw(w, lx, (sn_s16)(ly - 72), OBJ_SPR_XTRA_LASER, 0u);
+                        sn_entities_add_draw(w, lx, (sn_s16)(ly - 66), OBJ_SPR_XTRA_LASER, 0u);
                         laser_segs = (sn_u8)(laser_segs + 1u);
                     }
                 }
@@ -1731,6 +1764,7 @@ void sn_boss_xtra_init(SnBossXtra *b, SnPlayerState *p, const SnActDesc *act) {
     b->qax = 0;
     b->qay = 0;
     b->base_y = (act != (const SnActDesc *)0 && act->boss_floor_y > 0) ? act->boss_floor_y : 248;
+    s_xtra_foot_fl = (sn_s16)(b->base_y + 6);
     b->state_timer = 0;
     b->laser_reps = 0;
     b->cap_timer = 240;

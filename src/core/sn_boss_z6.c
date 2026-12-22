@@ -772,8 +772,8 @@ static sn_u8 b6_step_laser_and_projs(SnBossZ6 *b, SnPlayerState *p, SnEntityWorl
                 if (lt > 8u) {
                     b->laser_over = 1u;
                 }
-                /* Draw single mirrored 24x8 laser emitter (3 cells) */
-                sn_entities_add_draw(w, wx, wy, OBJ_SPR_BOSS6_LASER, b->laser_vflip);
+                /* Draw single mirrored 24x8 laser emitter (3 cells) aligned with body draw Y */
+                sn_entities_add_draw(w, wx, (sn_s16)(wy - 5), OBJ_SPR_BOSS6_LASER, b->laser_vflip);
                 cells = (sn_u8)(cells + 3u);
             }
         }
@@ -882,11 +882,20 @@ static sn_u8 b6_draw_boss(const SnBossZ6 *b, SnEntityWorld *w, sn_s16 wx, sn_s16
     sn_u8 body_flip = 0u;
     sn_u8 flash_hide;
     sn_u8 cells = 9u;
+    sn_s16 draw_y = wy;
 
     /* SA1 sub_8031ED0: flash blink only during COMBAT (Task_8032AF8/sub_8032D44 never flash-hide) */
     flash_hide = (sn_u8)(b->state == SN_B6_COMBAT && b->invuln > 16u && ((b->invuln & 2u) == 0u));
     if (flash_hide) {
         return 0u;
+    }
+
+    if (b->state == SN_B6_INIT || b->state == SN_B6_COMBAT) {
+        /* Align Egg Snake body with bridge orb midline (drawn at sy - 5) */
+        draw_y = (sn_s16)(wy - 5);
+    } else if (draw_y > 2343) {
+        /* Clamp defeated body (op_maxy=+11) flush with lower floor (y=2355) */
+        draw_y = 2343;
     }
 
     if (b->body_var == 0u) {
@@ -905,7 +914,7 @@ static sn_u8 b6_draw_boss(const SnBossZ6 *b, SnEntityWorld *w, sn_s16 wx, sn_s16
     if (b->hide_eggman == 0u) {
         sn_u8 egg_spr = OBJ_SPR_BOSS6_EGGMAN;
         sn_u8 egg_flip = (b->body_var == 3u) ? 0x02u : 0u;
-        sn_s16 egg_y = (b->body_var == 2u) ? (sn_s16)(wy - 16) : (sn_s16)(wy + 16);
+        sn_s16 egg_y = (b->body_var == 2u) ? (sn_s16)(draw_y - 16) : (sn_s16)(draw_y + 16);
         if (b->egg_var == 1u || b->egg_var == 4u) {
             egg_spr = OBJ_SPR_BOSS6_EGG_LAUGH;
         } else if (b->egg_var == 2u || b->egg_var == 5u) {
@@ -915,7 +924,7 @@ static sn_u8 b6_draw_boss(const SnBossZ6 *b, SnEntityWorld *w, sn_s16 wx, sn_s16
         cells = (sn_u8)(cells + 4u);
     }
 
-    sn_entities_add_draw(w, wx, wy, body_spr, body_flip);
+    sn_entities_add_draw(w, wx, draw_y, body_spr, body_flip);
     return cells;
 }
 
@@ -1385,8 +1394,12 @@ void sn_boss_z6_step(SnBossZ6 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
             if (s_b6_view_x == 0 ||
                 (wx >= (sn_s16)(s_b6_view_x - 24) && wx <= (sn_s16)(s_b6_view_x + SN_VIEW_W + 24))) {
                 sn_u8 egg_spr = (b->egg_var == 7u || b->egg_var == 9u) ? OBJ_SPR_EGGMAN_SHOCK : OBJ_SPR_BOSS_EGGMAN;
-                sn_entities_add_draw(w, wx, (sn_s16)(wy - 10), egg_spr, b->egg_hflip);
-                sn_entities_add_draw(w, wx, wy, OBJ_SPR_EGGMOBILE, b->egg_hflip);
+                sn_s16 egg_body_y = (sn_s16)(wy + 15);
+                if (egg_body_y > 2355) {
+                    egg_body_y = 2355;
+                }
+                sn_entities_add_draw(w, wx, (sn_s16)(egg_body_y - 19), egg_spr, b->egg_hflip);
+                sn_entities_add_draw(w, wx, egg_body_y, OBJ_SPR_EGGMOBILE, b->egg_hflip);
                 cells = (sn_u8)(14u + ((egg_spr == OBJ_SPR_EGGMAN_SHOCK) ? 8u : 6u));
             }
         }

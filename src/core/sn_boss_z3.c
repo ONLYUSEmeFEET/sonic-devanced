@@ -148,12 +148,22 @@ static void b3_draw_pod(const SnBossZ3 *b, SnEntityWorld *w) {
     if (!b->egg_active) {
         return;
     }
-    flash_hide = (sn_u8)(b->invuln > 16u && ((b->invuln & 2u) == 0u));
+    flash_hide = (sn_u8)(b->hp > 0u && b->invuln > 16u && ((b->invuln & 2u) == 0u));
     if (flash_hide) {
         return;
     }
     ex = (sn_s16)(b->qx >> 8);
     ey = (sn_s16)(b->qy >> 8);
+    /* Defeat bounce probes wy+24 vs floor; 24x24 pod (op_maxy=+11) needs +12 at rest */
+    if (b->state == SN_B3_DEFEAT_EXPLODE) {
+        ey = (sn_s16)(ey + 12);
+    } else if (b->state == SN_B3_DEFEAT_BOUNCE && ey > (sn_s16)(B3_OY - 45)) {
+        sn_s16 d = (sn_s16)((ey - (B3_OY - 45)) >> 1);
+        if (d > 12) {
+            d = 12;
+        }
+        ey = (sn_s16)(ey + d);
+    }
     face_spr = OBJ_SPR_BOSS3_EGGMAN;
     if (b->egg_face == 2u) {
         face_spr = OBJ_SPR_BOSS3_EGG_HURT;
@@ -339,21 +349,22 @@ static void b3_step_pipes(SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w) {
         if (i <= 1u) {
             wy = (sn_s16)(wy + rem);
             draw_x = (sn_s16)(wx + 28);
-            draw_y = (sn_s16)(wy - 15);
+            /* Align pipe lip top (-4) with solid standing surface (wy - 30) */
+            draw_y = (sn_s16)(wy - 26);
         } else if (i <= 3u) {
             wx = (sn_s16)(wx + rem);
-            draw_x = (sn_s16)(wx - 14);
+            draw_x = (sn_s16)(wx - 4);
             draw_y = (sn_s16)(wy + 28);
             spr = OBJ_SPR_BOSS3_PIPE_V;
             hflip = 0x01u;
         } else if (i <= 5u) {
             wy = (sn_s16)(wy - rem);
             draw_x = (sn_s16)(wx + 28);
-            draw_y = (sn_s16)(wy + 15);
+            draw_y = (sn_s16)(wy + 4);
             hflip = 0x02u;
         } else {
             wx = (sn_s16)(wx - rem);
-            draw_x = (sn_s16)(wx + 14);
+            draw_x = (sn_s16)(wx + 4);
             draw_y = (sn_s16)(wy + 28);
             spr = OBJ_SPR_BOSS3_PIPE_V;
         }
@@ -361,7 +372,17 @@ static void b3_step_pipes(SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w) {
         if (s_b3_view_x == 0 ||
             (draw_x >= (sn_s16)(s_b3_view_x - 32) && draw_x <= (sn_s16)(s_b3_view_x + SN_VIEW_W + 32) &&
              draw_y >= (sn_s16)(s_b3_view_y - 32) && draw_y <= (sn_s16)(s_b3_view_y + SN_VIEW_H + 32))) {
-            sn_entities_add_draw(w, draw_x, draw_y, spr, hflip);
+            if (i <= 1u) {
+                /* Skip pipe rows once retracted below arena floor (y=2259) */
+                if (draw_y <= 2255) {
+                    sn_entities_add_draw(w, draw_x, draw_y, spr, hflip);
+                }
+                if ((sn_s16)(draw_y + 8) <= 2255) {
+                    sn_entities_add_draw(w, draw_x, (sn_s16)(draw_y + 8), spr, hflip);
+                }
+            } else {
+                sn_entities_add_draw(w, draw_x, draw_y, spr, hflip);
+            }
         }
 
         /* Floor pipes 0 & 1 are solid platforms: HITBOX(0, 0, -30, 56, 0) */
@@ -517,7 +538,17 @@ static void b3_step_spike_ball(SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w, 
         sn_entities_spawn_boss_explosion(w, p, ex, ey);
     }
 
-    sn_entities_add_draw(w, bx, by, OBJ_SPR_BOSS3_SPIKEBALL, (b->anim_tick & 4u) ? 1u : 0u);
+    {
+        sn_s16 by_draw = by;
+        if (by > (sn_s16)(B3_OY - 53)) {
+            sn_s16 d = (sn_s16)((by - (B3_OY - 53)) >> 1);
+            if (d > 16) {
+                d = 16;
+            }
+            by_draw = (sn_s16)(by + d);
+        }
+        sn_entities_add_draw(w, bx, by_draw, OBJ_SPR_BOSS3_SPIKEBALL, (b->anim_tick & 4u) ? 1u : 0u);
+    }
 }
 
 void sn_boss_z3_init(SnBossZ3 *b, const SnActDesc *act) {

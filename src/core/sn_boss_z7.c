@@ -837,23 +837,25 @@ static void b7_x2_draw_body(const SnBossZ7 *b, SnEntityWorld *w, sn_s16 wx, sn_s
     } else if (b->egg_var == 2u) {
         espr = OBJ_SPR_BOSSX2_EGG_HURT;
     }
-    /* K2GE draws lower OAM indices in front: near wheels -> drill -> Eggman -> car chassis */
+    /* K2GE draws lower OAM indices in front: near wheels -> drill -> Eggman -> car chassis.
+     * Attached assembly sits -2 px higher so wheels (op_maxy=+7) and defeated chassis (wy=654)
+     * rest flush on X-Zone floor (y=674) with zero clipping. */
     if (b->bslot[X2_B_SPAWNED] != 0u) {
         if (b->bslot[X2_B_WH_ST + 0u] == 1u) {
             sn_s16 w0dx = b->hflip ? (sn_s16)(-k_x2_wh_dx[0]) : (sn_s16)k_x2_wh_dx[0];
-            sn_entities_add_draw(w, (sn_s16)(wx + w0dx), (sn_s16)(wy + 20), wspr, b->hflip);
+            sn_entities_add_draw(w, (sn_s16)(wx + w0dx), (sn_s16)(wy + 18), wspr, b->hflip);
         }
         if (b->bslot[X2_B_WH_ST + 2u] == 1u) {
             sn_s16 w2dx = b->hflip ? (sn_s16)(-k_x2_wh_dx[2]) : (sn_s16)k_x2_wh_dx[2];
-            sn_entities_add_draw(w, (sn_s16)(wx + w2dx), (sn_s16)(wy + 20), wspr, b->hflip);
+            sn_entities_add_draw(w, (sn_s16)(wx + w2dx), (sn_s16)(wy + 18), wspr, b->hflip);
         }
         if (b->bslot[X2_B_DRILL_ST] == 1u) {
-            sn_entities_add_draw(w, (sn_s16)(wx + drill_dx), (sn_s16)(wy + 13), dspr, b->hflip);
+            sn_entities_add_draw(w, (sn_s16)(wx + drill_dx), (sn_s16)(wy + 11), dspr, b->hflip);
         }
     }
-    sn_entities_add_draw(w, (sn_s16)(wx + egg_dx), (sn_s16)(wy + 8), espr, b->hflip);
+    sn_entities_add_draw(w, (sn_s16)(wx + egg_dx), (sn_s16)(wy + 6), espr, b->hflip);
     if (!flash) {
-        sn_entities_add_draw(w, wx, (sn_s16)(wy + 22), OBJ_SPR_BOSSX2_BODY, b->hflip);
+        sn_entities_add_draw(w, wx, (sn_s16)(wy + 20), OBJ_SPR_BOSSX2_BODY, b->hflip);
     }
 }
 
@@ -913,7 +915,7 @@ static void b7_x2_step_children(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w,
                 b7_set_egg_var(b, 1u);
             }
         }
-        sn_entities_add_draw(w, (sn_s16)(dwx + draw_dx), (sn_s16)(dwy + 13), dspr, dhf);
+        sn_entities_add_draw(w, (sn_s16)(dwx + draw_dx), (sn_s16)(dwy + 11), dspr, dhf);
         /* SA1 Task_8036B94: Q(240 + 2 * 72) = Q(384) */
         if ((sn_u32)(dqx + SN_Q(192)) > (sn_u32)SN_Q(384)) {
             b->bslot[X2_B_DRILL_ST] = 0u;
@@ -974,9 +976,12 @@ static void b7_x2_step_children(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w,
                 b->qslot[X2_Q_WH_Y + i] = qwy;
                 b->sslot[X2_S_WH_VY + i] = vy;
             }
-            sn_entities_add_draw(w, (sn_s16)(wx + wdx), (sn_s16)(wy + 20),
-                                 (b->anim_tick & 4u) ? OBJ_SPR_BOSSX2_WHEEL_1 : OBJ_SPR_BOSSX2_WHEEL_0,
-                                 b->hflip);
+            {
+                sn_s16 wdy = (b->sub != 0u) ? 22 : 18;
+                sn_entities_add_draw(w, (sn_s16)(wx + wdx), (sn_s16)(wy + wdy),
+                                     (b->anim_tick & 4u) ? OBJ_SPR_BOSSX2_WHEEL_1 : OBJ_SPR_BOSSX2_WHEEL_0,
+                                     b->hflip);
+            }
         }
     }
 }
@@ -1300,6 +1305,15 @@ static void b7_x3_draw_body(const SnBossZ7 *b, SnEntityWorld *w, sn_s16 wx, sn_s
     sn_u8 flash = (sn_u8)(b->invuln > 16u && (b->invuln & 2u) == 0u);
     sn_u16 bspr = (b->anim_tick & 8u) ? OBJ_SPR_BOSSX3_BODY_1 : OBJ_SPR_BOSSX3_BODY_0;
     sn_u16 espr = OBJ_SPR_BOSSX3_EGGMAN;
+    sn_s16 draw_y = wy;
+    if (b->state == SN_BZ7_DEFEAT && wy > 390) {
+        /* Smoothly seat 32px body (op_maxy=+15) flush on floor (y=426) when wy lands at 406 */
+        sn_s16 d = (sn_s16)((wy - 390) >> 2);
+        if (d > 4) {
+            d = 4;
+        }
+        draw_y = (sn_s16)(wy + d);
+    }
     if (b->egg_var == 1u) {
         espr = OBJ_SPR_BOSSX3_EGG_GRIN;
     } else if (b->egg_var == 2u) {
@@ -1308,9 +1322,9 @@ static void b7_x3_draw_body(const SnBossZ7 *b, SnEntityWorld *w, sn_s16 wx, sn_s
         espr = OBJ_SPR_BOSSX3_EGG_LAUGH;
     }
     if (!flash) {
-        sn_entities_add_draw(w, wx, wy, bspr, b->hflip);
+        sn_entities_add_draw(w, wx, draw_y, bspr, b->hflip);
     }
-    sn_entities_add_draw(w, wx, (sn_s16)(wy - 12), espr, b->hflip);
+    sn_entities_add_draw(w, wx, (sn_s16)(draw_y - 12), espr, b->hflip);
 }
 
 static void b7_x3_spawn_rotary(SnBossZ7 *b) {
@@ -1521,8 +1535,18 @@ static void b7_x3_step_rotary(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w) {
         } else {
             rspr = OBJ_SPR_BOSSX3_ROT_IDLE;
         }
-        sn_entities_add_draw(w, (sn_s16)(rwx - 8), rwy, rspr, b->hflip);
-        sn_entities_add_draw(w, (sn_s16)(rwx + 8), rwy, OBJ_SPR_BOSSX3_ROT_IDLE, (sn_u8)(b->hflip ^ 1u));
+        {
+            sn_s16 rdy = rwy;
+            if (b->state == SN_BZ7_DEFEAT && b->cur_y > 390) {
+                sn_s16 d = (sn_s16)((b->cur_y - 390) >> 2);
+                if (d > 4) {
+                    d = 4;
+                }
+                rdy = (sn_s16)(rwy + d);
+            }
+            sn_entities_add_draw(w, (sn_s16)(rwx - 8), rdy, rspr, b->hflip);
+            sn_entities_add_draw(w, (sn_s16)(rwx + 8), rdy, OBJ_SPR_BOSSX3_ROT_IDLE, (sn_u8)(b->hflip ^ 1u));
+        }
     }
 }
 
@@ -1594,7 +1618,7 @@ static void b7_x3_step_bombs(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w, Sn
                 b7_set_egg_var(b, 3u);
             }
         }
-        sn_entities_add_draw(w, wx, wy, OBJ_SPR_BOSSX3_ORB, 0u);
+        sn_entities_add_draw(w, wx, (sn_s16)(wy + 4), OBJ_SPR_BOSSX3_ORB, 0u);
 
         if ((sn_u32)(bqx + 0xD000L) > 0x1A000UL) {
             b->bslot[X3_B_BOMB_ACT + i] = 0u;
