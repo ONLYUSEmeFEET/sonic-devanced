@@ -9,10 +9,11 @@
 
 /*
  * K2GE hardware sprite renderer for Sonic Devanced (native 160x152):
- *   - Dual-layer 6-color Sonic (VRAM slots 384..415, peak 29 cells)
- *   - Dynamic object/badnik/boss/VFX cache (VRAM slots 416..463, 48 tiles)
+ *   - Dual-layer 6-color Sonic (VRAM slots 320..350, peak 31 cells, drawn first)
+ *   - Dynamic object/badnik/boss/VFX cache (VRAM slots 352..458, 107 tiles)
+ *   - Dual-palette Sonic life icon (VRAM slots 459..463, 5 tiles)
  *   - 4-frame animated Gold Rings (VRAM slots 464..479, all 4 frames resident)
- *   - Compact 10-sprite HUD + UI font (VRAM slots 480..511, 32 tiles)
+ *   - Compact HUD + UI font (VRAM slots 480..511, 32 tiles)
  */
 
 void spr_render_init(void);

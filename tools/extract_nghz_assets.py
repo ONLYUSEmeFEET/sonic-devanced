@@ -866,6 +866,83 @@ def downsample_grid_nearest(grid: List[List[int]], dst_w: int, dst_h: int) -> Li
     return out
 
 
+def downsample_grid_clean(
+    grid: List[List[int]],
+    src_pal12: Sequence[int],
+    dst_w: int,
+    dst_h: int,
+    dark_thresh: int = 260,
+    dark_ratio: float = 0.30,
+    op_thresh: float = 0.38,
+) -> List[List[int]]:
+    """Area-box downsampler with dark-outline preservation for high-detail retail boss sprites."""
+    h = len(grid)
+    w = len(grid[0])
+    min_x, max_x, min_y, max_y = w, -1, h, -1
+    for y in range(h):
+        for x in range(w):
+            if grid[y][x] != 0:
+                if x < min_x: min_x = x
+                if x > max_x: max_x = x
+                if y < min_y: min_y = y
+                if y > max_y: max_y = y
+    if max_x < min_x:
+        return [[0] * dst_w for _ in range(dst_h)]
+    src_w = max_x - min_x + 1
+    src_h = max_y - min_y + 1
+    prgb = [k2ge_to_rgb8(c) for c in src_pal12]
+    pluma = [kpal.k2ge_luma(c) for c in src_pal12]
+
+    out = [[0] * dst_w for _ in range(dst_h)]
+    for dy in range(dst_h):
+        sy0 = min_y + (dy * src_h) / dst_h
+        sy1 = min_y + ((dy + 1) * src_h) / dst_h
+        iy0 = int(sy0)
+        iy1 = min(max_y + 1, max(iy0 + 1, int(sy1 + 0.9999)))
+        for dx in range(dst_w):
+            sx0 = min_x + (dx * src_w) / dst_w
+            sx1 = min_x + ((dx + 1) * src_w) / dst_w
+            ix0 = int(sx0)
+            ix1 = min(max_x + 1, max(ix0 + 1, int(sx1 + 0.9999)))
+            opaque = []
+            tot_area = 0.0
+            op_area = 0.0
+            for sy in range(iy0, iy1):
+                wy = min(sy + 1.0, sy1) - max(float(sy), sy0)
+                if wy <= 0.0:
+                    continue
+                for sx in range(ix0, ix1):
+                    wx = min(sx + 1.0, sx1) - max(float(sx), sx0)
+                    if wx <= 0.0:
+                        continue
+                    a = wx * wy
+                    tot_area += a
+                    v = grid[sy][sx]
+                    if v != 0:
+                        op_area += a
+                        opaque.append((v, a))
+            if op_area < tot_area * op_thresh or not opaque:
+                out[dy][dx] = 0
+                continue
+            dark_w = sum(a for v, a in opaque if pluma[v] <= dark_thresh)
+            if dark_w >= op_area * dark_ratio:
+                dark_cands: Dict[int, float] = {}
+                for v, a in opaque:
+                    if pluma[v] <= dark_thresh:
+                        dark_cands[v] = dark_cands.get(v, 0.0) + a
+                out[dy][dx] = max(dark_cands.items(), key=lambda kv: (kv[1], -kv[0]))[0]
+                continue
+            ar = sum(prgb[v][0] * a for v, a in opaque) / op_area
+            ag = sum(prgb[v][1] * a for v, a in opaque) / op_area
+            ab = sum(prgb[v][2] * a for v, a in opaque) / op_area
+            seen_vs = sorted({v for v, _ in opaque})
+            out[dy][dx] = min(
+                seen_vs,
+                key=lambda v: (prgb[v][0] - ar) ** 2 + (prgb[v][1] - ag) ** 2 + (prgb[v][2] - ab) ** 2,
+            )
+    return out
+
+
 def parse_etc_ring_grid(rings_raw: bytes) -> List[Tuple[int, int]]:
     """Decode SonicN / SA1 region-indexed ring table into sorted (wx, wy) list."""
     _rw0, ring_rw, ring_rh = struct.unpack_from("<III", rings_raw, 0)
@@ -1928,8 +2005,8 @@ def main() -> int:
         ("bossx1_chain",       683, 2, 0, 12, "center",  8,  8, False),  # 264: SA1_ANIM_BOSS_X1_EGGMOBILE_DECO v2 chain link (1 cell)
         ("bossx1_ball_0",      685, 0, 0,  6, "center", 24, 24, False),  # 265: SA1_ANIM_BOSS_X1_BALL f0 checkered ball (9 cells)
         ("bossx1_ball_1",      685, 0, 1,  6, "center", 24, 24, False),  # 266: SA1_ANIM_BOSS_X1_BALL f1 solid orange ball (9 cells)
-        # Boss X2: Egg Drillster (peak: body 12 + eggman 4 + drill 4 + 4*wheel 16 = 36/36 cells)
-        ("bossx2_body",        682, 0, 0, 15, "bottom", 32, 24, False),  # 267: SA1_ANIM_BOSS_X2_EGGDRILLSTER (12 cells)
+        # Boss X2: Egg Drillster (combat: 2 near wheels 8 + drill 4 + eggman 4 + body 14 = 30/36 cells; defeat: 34/36)
+        ("bossx2_body",        682, 0, 0, 15, "bottom", 40, 24, False),  # 267: SA1_ANIM_BOSS_X2_EGGDRILLSTER (14 cells)
         ("bossx2_eggman",      680, 0, 0, 11, "bottom", 16, 14, False),  # 268: SA1_ANIM_BOSS_X2_EGGMAN normal (4 cells)
         ("bossx2_egg_laugh",   680, 1, 0, 11, "bottom", 16, 14, False),  # 269: SA1_ANIM_BOSS_X2_EGGMAN laugh (4 cells)
         ("bossx2_egg_hurt",    680, 2, 0, 11, "bottom", 16, 14, False),  # 270: SA1_ANIM_BOSS_X2_EGGMAN hurt (4 cells)
@@ -1959,15 +2036,15 @@ def main() -> int:
     # Indices 290..308 (19 sprites). Peak Boss Xtra simultaneous OAM <= 36 cells.
     # aid 666 (SA1_ANIM_BOSS_XTRA_PALETTE torso) is 8bpp in action_char8.bin (flagged via is_8bpp="8bpp").
     moon_specs = [
-        ("super_dash_0",       400, 0, 0,  2, "center", 32, 20, False),  # 290: SA1_ANIM_SUPER_SONIC_DASH v0 boost aura
-        ("super_dash_1",       400, 1, 0,  2, "center", 32, 20, False),  # 291: SA1_ANIM_SUPER_SONIC_DASH v1 boost trail
-        ("super_sparkle",      775, 0, 3,  5, "center",  0,  0, False),  # 292: SA1_ANIM_SUPER_SONIC_SPARKLE (8x8, 1 cell)
-        ("xtra_torso_0",       666, 0, 0, 10, "center", 24, 28, "8bpp"), # 293: SA1_ANIM_BOSS_XTRA_PALETTE f0 8bpp torso+thruster (12 cells, true 0.86 ratio)
-        ("xtra_torso_1",       666, 0, 1, 10, "center", 24, 28, "8bpp"), # 294: SA1_ANIM_BOSS_XTRA_PALETTE f1 8bpp torso chest pulse (12 cells)
+        ("super_dash_0",       400, 0, 0,  2, "center", 24, 16, False),  # 290: SA1_ANIM_SUPER_SONIC_DASH v0 boost aura (6 cells)
+        ("super_dash_1",       400, 1, 0,  2, "center", 24, 16, False),  # 291: SA1_ANIM_SUPER_SONIC_DASH v1 boost trail (6 cells)
+        ("super_sparkle",      775, 0, 3,  5, "center",  8,  8, False),  # 292: SA1_ANIM_SUPER_SONIC_SPARKLE (8x8, 1 cell)
+        ("xtra_torso_0",       666, 0, 0, 10, "center", 24, 24, "8bpp"), # 293: SA1_ANIM_BOSS_XTRA_PALETTE f0 8bpp torso+thruster (9 cells)
+        ("xtra_torso_1",       666, 0, 1, 10, "center", 24, 24, "8bpp"), # 294: SA1_ANIM_BOSS_XTRA_PALETTE f1 8bpp torso chest pulse (9 cells)
         ("xtra_head_0",        665, 0, 0,  9, "center", 24, 16, False),  # 295: SA1_ANIM_BOSS_XTRA_HEAD v0 normal (6 cells, PAL 9)
         ("xtra_head_1",        665, 1, 0,  9, "center", 24, 16, False),  # 296: SA1_ANIM_BOSS_XTRA_HEAD v1 glowing attack (6 cells, PAL 9)
-        ("xtra_arm_0",         673, 0, 0,  6, "center", 24, 16, False),  # 297: SA1_ANIM_BOSS_XTRA_ARM f0 claw arm (6 cells, PAL 6)
-        ("xtra_arm_1",         673, 0, 2,  6, "center", 24, 16, False),  # 298: SA1_ANIM_BOSS_XTRA_ARM f2 claw open (6 cells, PAL 6)
+        ("xtra_arm_0",         673, 0, 0,  6, "center", 16, 14, False),  # 297: SA1_ANIM_BOSS_XTRA_ARM f0 claw arm (4 cells, PAL 6)
+        ("xtra_arm_1",         673, 0, 2,  6, "center", 16, 14, False),  # 298: SA1_ANIM_BOSS_XTRA_ARM f2 claw open (4 cells, PAL 6)
         ("xtra_arm_joint",     674, 0, 0,  6, "center",  8,  8, False),  # 299: SA1_ANIM_BOSS_XTRA_ARM_BEARING (1 cell, PAL 6)
         ("xtra_leg",           668, 0, 0, 15, "center", 16, 16, False),  # 300: SA1_ANIM_BOSS_XTRA_PROPULSION leg/thruster (4 cells, PAL 15)
         ("xtra_capsule",       670, 0, 0, 10, "center", 16,  8, False),  # 301: SA1_ANIM_BOSS_XTRA_CAPSULE v0 missile (2 cells)
@@ -2012,6 +2089,16 @@ def main() -> int:
             return [[0 if v == top_ci else v for v in row] for row in grid]
         return grid
 
+    CLEAN_DOWNSAMPLE_NAMES = frozenset({
+        "bossx2_body", "bossx2_eggman", "bossx2_egg_laugh", "bossx2_egg_hurt",
+        "bossx2_drill_0", "bossx2_drill_1", "bossx2_wheel_0", "bossx2_wheel_1",
+        "bossx3_eggman", "bossx3_egg_grin", "bossx3_egg_hurt", "bossx3_egg_laugh",
+        "super_dash_0", "super_dash_1", "super_sparkle",
+        "xtra_torso_0", "xtra_torso_1", "xtra_head_0", "xtra_head_1",
+        "xtra_arm_0", "xtra_arm_1",
+    })
+    bossx2_body_pal16: List[int] = []
+
     def decode_and_record(
         zone_tag: str,
         oname: str,
@@ -2040,6 +2127,8 @@ def main() -> int:
             ogrid, opal16 = decode_sonicn_oam_sprite_8bpp(app, app_code_off, chr8, aid, var, fi)
         else:
             ogrid, opal16 = decode_sonicn_oam_sprite(app, app_code_off, chr4, aid, var, fi)
+        if oname == "bossx2_body":
+            bossx2_body_pal16[:] = opal16
         if oname == "spikes_left":
             ogrid = [row[::-1] for row in ogrid]
         if oname in ("shield", "mag_shield"):
@@ -2049,7 +2138,12 @@ def main() -> int:
         elif do_mirror and do_mirror != "8bpp":
             ogrid = mirror_half_grid_h(ogrid)
         if dw > 0 and dh > 0:
-            ogrid = downsample_grid_nearest(ogrid, dw, dh)
+            if oname in CLEAN_DOWNSAMPLE_NAMES:
+                dt = 240 if oname != "bossx2_body" else 260
+                dr = 0.28 if "egg" in oname else (0.32 if ("drill" in oname or "wheel" in oname) else 0.30)
+                ogrid = downsample_grid_clean(ogrid, opal16, dw, dh, dark_thresh=dt, dark_ratio=dr)
+            else:
+                ogrid = downsample_grid_nearest(ogrid, dw, dh)
         decoded_items.append({
             "zone": zone_tag, "name": oname, "pal_slot": pal_slot, "anchor": anchor,
             "kind": "sprite", "grid": ogrid, "pal16": opal16,
@@ -2135,14 +2229,20 @@ def main() -> int:
     for oname, aid, var, fi, pal_slot, anchor, dw, dh, do_mirror in moon_specs:
         decode_and_record("moon", oname, aid, var, fi, pal_slot, anchor, dw, dh, do_mirror=do_mirror)
 
-    # Derive 16-entry K2GE sprite palettes for NGHZ..Z7 + Moon Zone algorithmically from retail OAM samples
+    # Derive 16-entry K2GE sprite palettes for NGHZ..Z7 + Moon Zone algorithmically from retail OAM samples.
+    # For Z7 PAL 15 (exclusive to Boss X2 Egg Drillster car body, retail pal_id=108), pull the 3 core
+    # retail hues directly from aid 682 pal_id=108: dark outline [5], crimson red [8], bright white [6]
+    # so 3-color k-means does not drop the dark outline or bright red body into greyscale.
+    z7_fixed_spr_slots = dict(fixed_spr_slots)
+    if len(bossx2_body_pal16) >= 14:
+        z7_fixed_spr_slots[15] = (0, bossx2_body_pal16[5], bossx2_body_pal16[8], bossx2_body_pal16[6])
     spr_pals, nghz_spr_meta = kpal.build_spr_palettes_from_samples("nghz", fixed_spr_slots, nghz_hists)
     sbz_spr_pals, sbz_spr_meta = kpal.build_spr_palettes_from_samples("sbz", fixed_spr_slots, sbz_hists)
     cpz_spr_pals, cpz_spr_meta = kpal.build_spr_palettes_from_samples("cpz", fixed_spr_slots, cpz_hists)
     imz_spr_pals, imz_spr_meta = kpal.build_spr_palettes_from_samples("imz", fixed_spr_slots, imz_hists)
     aiz_spr_pals, aiz_spr_meta = kpal.build_spr_palettes_from_samples("aiz", fixed_spr_slots, aiz_hists)
     z6_spr_pals, z6_spr_meta = kpal.build_spr_palettes_from_samples("z6", fixed_spr_slots, z6_hists)
-    z7_spr_pals, z7_spr_meta = kpal.build_spr_palettes_from_samples("z7", fixed_spr_slots, z7_hists)
+    z7_spr_pals, z7_spr_meta = kpal.build_spr_palettes_from_samples("z7", z7_fixed_spr_slots, z7_hists)
     moon_spr_pals, moon_spr_meta = kpal.build_spr_palettes_from_samples("moon", moon_fixed_spr_slots, moon_hists)
     print(
         f"[extract] Sprite palettes derived: "
@@ -2184,6 +2284,12 @@ def main() -> int:
             ofr = extract_single_layer_obj_frame(
                 item["grid"], item["pal16"], zpals[pal_slot], pal_slot, item["anchor"]
             )
+            if item["name"] == "bossx2_body":
+                # Place cells occluded by Eggman/wheels/drill last so tight OAM frames keep 100% of visible chassis
+                occluded = {(-4, -24), (-20, -8), (-12, -8), (12, -8)}
+                ofr["cells"].sort(
+                    key=lambda c: (1 if (c["dx"], c["dy"]) in occluded else 0, c["dy"], c["dx"])
+                )
         ofr["name"] = item["name"]
         obj_frames.append(ofr)
         obj_frame_start.append(len(obj_cell_dx))
@@ -2324,14 +2430,23 @@ def main() -> int:
     assert bossx1_cells <= 36, f"Boss X1 simultaneous cells {bossx1_cells} exceeds 36!"
     print(f"[extract] Boss X1 (Egg Wrecker): peak simultaneous = {bossx1_cells}/36 cells")
 
-    bossx2_cells = (
+    bossx2_combat_cells = (
         len(obj_frames[267]["cells"])
         + max(len(obj_frames[i]["cells"]) for i in range(268, 271))
         + max(len(obj_frames[271]["cells"]), len(obj_frames[272]["cells"]))
+        + 2 * max(len(obj_frames[273]["cells"]), len(obj_frames[274]["cells"]))
+    )
+    bossx2_defeat_cells = (
+        len(obj_frames[267]["cells"])
+        + max(len(obj_frames[i]["cells"]) for i in range(268, 271))
         + 4 * max(len(obj_frames[273]["cells"]), len(obj_frames[274]["cells"]))
     )
-    assert bossx2_cells <= 36, f"Boss X2 simultaneous cells {bossx2_cells} exceeds 36!"
-    print(f"[extract] Boss X2 (Egg Drillster): peak simultaneous (4 wheels) = {bossx2_cells}/36 cells")
+    assert bossx2_combat_cells <= 36, f"Boss X2 combat cells {bossx2_combat_cells} exceeds 36!"
+    assert bossx2_defeat_cells <= 36, f"Boss X2 defeat cells {bossx2_defeat_cells} exceeds 36!"
+    print(
+        f"[extract] Boss X2 (Egg Drillster): combat (2 near wheels) = {bossx2_combat_cells}/36 cells, "
+        f"defeat (4 detached wheels) = {bossx2_defeat_cells}/36 cells"
+    )
 
     bossx3_cells = (
         max(len(obj_frames[275]["cells"]), len(obj_frames[276]["cells"]))

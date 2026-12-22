@@ -40,6 +40,7 @@ static sn_u8  s_obj_vram_used;
 static sn_u16 s_vram_pool_gen;
 static sn_u8  s_oam_rot;
 static sn_u8  s_prev_spr_count;
+static sn_u8  s_vis_crit[SN_MAX_DRAW_OBJS];
 static sn_u8  s_vis_prio[SN_MAX_DRAW_OBJS];
 static sn_u8  s_vis_near[SN_MAX_DRAW_OBJS];
 static sn_u8  s_vis_far[SN_MAX_DRAW_OBJS];
@@ -336,6 +337,65 @@ void spr_render_init(void) {
 #define draw_ring_16x16(idx, rsx, rsy, ring_tlo) \
     ngpc_put_ring16((sn_u16)(idx), (rsx), (rsy), (sn_u16)(ring_tlo))
 
+/* Gameplay-critical incoming projectiles, boss weapons, and Moon Zone hazards/capsules */
+static sn_u8 is_critical_hazard_spr(sn_u16 sid) {
+    if (sid >= OBJ_SPR_XTRA_CAPSULE) {
+        return (sn_u8)(sid == OBJ_SPR_XTRA_CAPSULE ||
+                       sid == OBJ_SPR_XTRA_CAP_OPEN ||
+                       sid == OBJ_SPR_XTRA_LASER ||
+                       sid == OBJ_SPR_XTRA_CHARGE ||
+                       sid == OBJ_SPR_XTRA_ROCK_LG ||
+                       sid == OBJ_SPR_XTRA_ROCK_MD);
+    }
+    if (sid >= OBJ_SPR_BOSS6_SPIKE) {
+        return (sn_u8)(sid == OBJ_SPR_BOSS6_SPIKE ||
+                       sid == OBJ_SPR_BOSS6_LASER ||
+                       sid == OBJ_SPR_BOSS6_PROJ_0 ||
+                       sid == OBJ_SPR_BOSS6_PROJ_1 ||
+                       sid == OBJ_SPR_BOSSX1_BALL_0 ||
+                       sid == OBJ_SPR_BOSSX1_BALL_1 ||
+                       sid == OBJ_SPR_BOSSX2_DRILL_0 ||
+                       sid == OBJ_SPR_BOSSX2_DRILL_1 ||
+                       sid == OBJ_SPR_BOSSX3_ORB);
+    }
+    if (sid == OBJ_SPR_PROJ_BOMB || sid == OBJ_SPR_PROJ_STING || sid == OBJ_SPR_PROJ_CLAW ||
+        sid == OBJ_SPR_BOSS3_SPIKEBALL || sid == OBJ_SPR_BOSS4_ICICLE || sid == OBJ_SPR_BOSS5_ROCKET ||
+        sid == OBJ_SPR_SBZ_SENBON_SPK || sid == OBJ_SPR_SBZ_FIREBALL_0 || sid == OBJ_SPR_SBZ_FIREBALL_1 ||
+        sid == OBJ_SPR_CPZ_HANABII_PRJ || sid == OBJ_SPR_CPZ_SLOT_PRJ ||
+        sid == OBJ_SPR_IMZ_SNOWBALL || sid == OBJ_SPR_IMZ_DRISAME_ICE ||
+        sid == OBJ_SPR_IMZ_KURAA_ZAP || sid == OBJ_SPR_IMZ_PEN_PROJ ||
+        sid == OBJ_SPR_AIZ_BOULDER || sid == OBJ_SPR_Z6_PLASMA_0 || sid == OBJ_SPR_Z6_PLASMA_1) {
+        return 1u;
+    }
+    return 0u;
+}
+
+static sn_u8 draw_scatter_rings(sn_u8 idx, const SnEntityWorld *world, sn_s16 cam_x, sn_s16 cam_y, sn_u8 ring_tlo) {
+    sn_u8 sc_mask;
+    sn_u8 sc_off;
+    sn_u8 rem_sc;
+    sn_u8 i;
+    if (!world || world->scatter_active == 0u || idx > (SPR_MAX - 4u)) {
+        return idx;
+    }
+    sc_mask = (world->scatter_active <= 8u) ? 7u : 31u;
+    sc_off = (sn_u8)(s_oam_rot & sc_mask);
+    rem_sc = world->scatter_active;
+    for (i = 0u; i < SN_MAX_SCATTER_RINGS && rem_sc > 0u && idx <= (SPR_MAX - 4u); ++i) {
+        const SnScatterRing *sr = &world->scatter[(sn_u8)((sc_off + i) & 31u)];
+        if (!sr->active) continue;
+        rem_sc--;
+        if (sr->timer < 60u && (sr->timer & 4u)) continue;
+        idx = draw_ring_16x16(
+            idx,
+            (sn_s16)(sr->qx >> 8) - cam_x - 8,
+            (sn_s16)(sr->qy >> 8) - cam_y - 8,
+            ring_tlo
+        );
+    }
+    return idx;
+}
+
 static sn_u8 draw_one_obj(sn_u8 idx, const SnDrawObj *obj, sn_s16 cam_x, sn_s16 cam_y, sn_u8 no_partial) {
     sn_u16 vbase;
     sn_u16 ostart;
@@ -566,7 +626,8 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
                                    (act && act->spr_pals == g_moon_spr_pals)) ? 1u : 0u);
     ring_tlo = (sn_u8)((NGHZ1_RING_VRAM_BASE & 0xFFu) + (((anim_tick >> 3) & 3u) << 2));
 
-    /* 1. Compact 12..14-sprite HUD (leading zeros trimmed on rings, 5-tile life icon) */
+    /* 1. Fixed 12..14-sprite Essential HUD (in front on K2GE; never exceeds 14 slots so
+     * Player at step 2 always fits within 14 + 31 = 45 <= 64 and can never be evicted). */
     if (p->ring_count != s_hud_ring_val) {
         update_hud_ring_bcd(p->ring_count);
     }
@@ -600,22 +661,10 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
     PUT_SPR_HI(oam, pal_p, idx, 10u,  108u, (sn_u8)((SN_LIFE_VRAM_BASE + 4u) & 0xFFu), 1u, hud_fl1);
     PUT_SPR_HI(oam, pal_p, idx, 22u,  106u, (sn_u8)(hud_base + lives_d),               3u, hud_fl1);
 
-    /* 1b. Underwater 5-4-3-2-1 drowning countdown above Sonic's head (last 5 seconds of breath) */
-    if (p->underwater && p->air_timer >= 1500u && !p->dead_timer) {
-        sn_u8 cd = 5u;
-        sn_s16 cdx_s = (sn_s16)(sonic_wx - cam_x - 4);
-        sn_s16 cdy_s = (sn_s16)(sonic_wy - cam_y - 26);
-        if (p->air_timer >= 1740u)      cd = 1u;
-        else if (p->air_timer >= 1680u) cd = 2u;
-        else if (p->air_timer >= 1620u) cd = 3u;
-        else if (p->air_timer >= 1560u) cd = 4u;
-        if ((anim_tick & 8u) == 0u && cdx_s >= 0 && cdx_s < 152 && cdy_s >= 0 && cdy_s < 112) {
-            PUT_SPR_HI(oam, pal_p, idx, (sn_u8)cdx_s, (sn_u8)cdy_s, (sn_u8)(hud_base + cd), 3u, hud_fl1);
-        }
-    }
-
-    /* 2. Dual-layer 6-color Sonic sprites (hoisted pointers, never flickers) */
-    if (p->invuln_timer == 0u || (p->invuln_timer & 4u) == 0u) {
+    /* 2. Dual-layer 6-color Sonic / Super Sonic ALWAYS drawn first among gameplay sprites.
+     * Blink on anim_tick (not invuln_timer) so held invuln_timer during Moon Zone
+     * knockback spin never freezes Super Sonic invisible for 24+ consecutive frames. */
+    if (p->invuln_timer == 0u || (anim_tick & 2u) == 0u) {
         sn_u8 hf = 0u;
         sn_u8 vf = 0u;
         const sn_s8 *cdx;
@@ -666,6 +715,8 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
                 (sn_u16)((NGHZ1_SONIC_VRAM_BASE & 0xFFu) | ((sn_u16)fl1 << 8))
             );
         } else {
+            oam = g_shadow_oam + ((u16)idx << 2);
+            pal_p = g_shadow_pal + idx;
             for (i = 0u; i < count && idx < SPR_MAX; ++i) {
                 sn_s16 dx = (sn_s16)(*cdx++);
                 sn_s16 dy = (sn_s16)(*cdy++);
@@ -680,14 +731,35 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
         }
     }
 
-    /* 3. Dynamic Stage Objects, Badniks, Boss, and VFX (visible-only cache check + proximity priority) */
+    /* 2b. Underwater 5-4-3-2-1 drowning countdown above Sonic's head (last 5 seconds of breath) */
+    if (p->underwater && p->air_timer >= 1500u && !p->dead_timer && idx < SPR_MAX) {
+        sn_u8 cd = 5u;
+        sn_s16 cdx_s = (sn_s16)(sonic_wx - cam_x - 4);
+        sn_s16 cdy_s = (sn_s16)(sonic_wy - cam_y - 26);
+        if (p->air_timer >= 1740u)      cd = 1u;
+        else if (p->air_timer >= 1680u) cd = 2u;
+        else if (p->air_timer >= 1620u) cd = 3u;
+        else if (p->air_timer >= 1560u) cd = 4u;
+        if ((anim_tick & 8u) == 0u && cdx_s >= 0 && cdx_s < 152 && cdy_s >= 0 && cdy_s < 112) {
+            oam = g_shadow_oam + ((u16)idx << 2);
+            pal_p = g_shadow_pal + idx;
+            PUT_SPR_HI(oam, pal_p, idx, (sn_u8)cdx_s, (sn_u8)cdy_s, (sn_u8)(hud_base + cd), 3u, hud_fl1);
+        }
+    }
+
+    /* 3. Dynamic Stage Objects, Badniks, Boss, and VFX (4-tier priority + thrash-free VRAM eviction) */
     if (world && world->draw_count > 0u) {
         const SnDrawObj *obj = world->draw_objs;
-        sn_u16 pending_tiles = (sn_u16)s_obj_vram_used;
+        sn_u16 vis_unique_tiles = 0u;
+        sn_u16 miss_tiles = 0u;
+        sn_u16 crit_prio_miss_tiles = 0u;
+        sn_u16 miss_cnt = 0u;
+        sn_u16 crit_oam_total = 0u;
         sn_u16 near_oam_total = 0u;
         sn_u16 dyn_oam_total = 0u;
         sn_u8  draw_cnt = world->draw_count;
         sn_u8  prio_cnt = world->prio_draw_count;
+        sn_u8  vis_crit_cnt = 0u;
         sn_u8  vis_prio_cnt = 0u;
         sn_u8  near_cnt = 0u;
         sn_u8  far_cnt = 0u;
@@ -711,13 +783,14 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
             prio_cnt = draw_cnt;
         }
 
-        /* Single pointer-walk pass: cull off-screen objects before counting VRAM tiles or OAM */
+        /* Single pointer-walk pass: cull off-screen objects, measure VRAM footprint, classify priority */
         for (i = 0u; i < draw_cnt; ++i, ++obj) {
             sn_s16 ox = obj->x - cam_x;
             sn_s16 oy = obj->y - cam_y;
             sn_s16 min_oy = (obj->hflip & 0x02u) ? -40 : -24;
             sn_u16 sid;
             sn_u8  ocnt;
+            sn_u8  is_crit;
             if (ox < -24 || ox > 184 || oy < min_oy || oy > 168) {
                 continue;
             }
@@ -729,11 +802,22 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
             if (ocnt == 0u) {
                 continue;
             }
-            if (s_obj_vram_base[sid] == 0u && s_seen_stamp[sid] != gen) {
+            is_crit = is_critical_hazard_spr(sid);
+            if (s_seen_stamp[sid] != gen) {
                 s_seen_stamp[sid] = gen;
-                pending_tiles = (sn_u16)(pending_tiles + (sn_u16)ocnt);
+                vis_unique_tiles = (sn_u16)(vis_unique_tiles + (sn_u16)ocnt);
+                if (s_obj_vram_base[sid] == 0u) {
+                    miss_tiles = (sn_u16)(miss_tiles + (sn_u16)ocnt);
+                    miss_cnt++;
+                    if (is_crit || i < prio_cnt) {
+                        crit_prio_miss_tiles = (sn_u16)(crit_prio_miss_tiles + (sn_u16)ocnt);
+                    }
+                }
             }
-            if (i < prio_cnt) {
+            if (is_crit) {
+                s_vis_crit[vis_crit_cnt++] = i;
+                crit_oam_total = (sn_u16)(crit_oam_total + (sn_u16)ocnt);
+            } else if (i < prio_cnt) {
                 s_vis_prio[vis_prio_cnt++] = i;
             } else {
                 sn_s16 dxs = obj->x - sonic_wx;
@@ -748,16 +832,50 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
             }
         }
 
-        if (pending_tiles > SN_OBJ_VRAM_POOL_CAP) {
-            reset_obj_vram_cache();
+        /* Evict stale VRAM entries only when needed; guard against every-frame thrash when
+         * visible working set itself exceeds SN_OBJ_VRAM_POOL_CAP unless a critical/boss sprite misses. */
+        if (((sn_u16)s_obj_vram_used + miss_tiles > SN_OBJ_VRAM_POOL_CAP) ||
+            ((sn_u16)s_cached_obj_cnt + miss_cnt > 64u) ||
+            ((sn_u16)s_pending_obj_cnt + miss_cnt > 24u)) {
+            if (vis_unique_tiles <= SN_OBJ_VRAM_POOL_CAP || crit_prio_miss_tiles > 0u) {
+                reset_obj_vram_cache();
+            }
         }
 
-        /* 3a. High-priority prefix (Boss) always drawn first, never flickers */
+        /* 3a. Critical incoming hazards, projectiles, and Moon Zone capsules drawn first */
+        if (vis_crit_cnt > 0u && idx < SPR_MAX) {
+            if ((sn_u16)idx + crit_oam_total <= SPR_MAX) {
+                for (i = 0u; i < vis_crit_cnt && idx < SPR_MAX; ++i) {
+                    idx = draw_one_obj(idx, &world->draw_objs[s_vis_crit[i]], cam_x, cam_y, 0u);
+                }
+            } else {
+                sn_u8 rot_off = (sn_u8)(s_oam_rot & 7u);
+                while (rot_off >= vis_crit_cnt) {
+                    rot_off = (sn_u8)(rot_off - vis_crit_cnt);
+                }
+                for (i = 0u; i < vis_crit_cnt && idx < SPR_MAX; ++i) {
+                    sn_u8 oidx = s_vis_crit[rot_off];
+                    rot_off++;
+                    if (rot_off >= vis_crit_cnt) {
+                        rot_off = 0u;
+                    }
+                    idx = draw_one_obj(idx, &world->draw_objs[oidx], cam_x, cam_y, 0u);
+                }
+            }
+        }
+
+        /* 3b. Active Boss core / weakpoint drawn next in priority order */
         for (i = 0u; i < vis_prio_cnt && idx < SPR_MAX; ++i) {
             idx = draw_one_obj(idx, &world->draw_objs[s_vis_prio[i]], cam_x, cam_y, 0u);
         }
 
-        /* 3b. Dynamic interactables/badniks/VFX: near-Sonic first, rotate only on overflow */
+        /* 3b-moon. In Moon Zone, capsule scattered rings are Super Sonic's lifebar:
+         * draw them ahead of decorative secondary boss parts & dash aura. */
+        if (s_pending_super_pal && world->scatter_active > 0u) {
+            idx = draw_scatter_rings(idx, world, cam_x, cam_y, ring_tlo);
+        }
+
+        /* 3c. Secondary boss parts, interactables, badniks, and VFX: near-Sonic first, rotate only on overflow */
         dyn_start_idx = idx;
         if ((sn_u16)idx + dyn_oam_total <= SPR_MAX) {
             for (i = 0u; i < near_cnt && idx < SPR_MAX; ++i) {
@@ -809,30 +927,7 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
         }
     }
 
-#if SN_DEBUG_BUILD
-    /* 3b-perf. Debug PERF HUD placed after Boss & gameplay objects so it never starves flippers/bubbles */
-    if (s_perf_on && idx <= (SPR_MAX - 5u)) {
-        oam = g_shadow_oam + ((u16)idx << 2);
-        pal_p = g_shadow_pal + idx;
-        PUT_SPR_HI(oam, pal_p, idx, 58u,  4u,  (sn_u8)(hud_base + s_perf_d2), 3u, hud_fl1);
-        PUT_SPR_HI(oam, pal_p, idx, 66u,  4u,  (sn_u8)(hud_base + s_perf_d1), 3u, hud_fl1);
-        PUT_SPR_HI(oam, pal_p, idx, 74u,  4u,  (sn_u8)(hud_base + s_perf_d0), 3u, hud_fl1);
-        PUT_SPR_HI(oam, pal_p, idx, 82u,  4u,  (sn_u8)(hud_base + 10u),       3u, hud_fl1);
-        PUT_SPR_HI(oam, pal_p, idx, 90u,  4u,  (sn_u8)(hud_base + s_perf_vb), 3u, hud_fl1);
-        if (idx <= (SPR_MAX - 8u)) {
-            PUT_SPR_HI(oam, pal_p, idx, 34u,  14u, (sn_u8)(hud_base + s_ps_p1),   3u, hud_fl1);
-            PUT_SPR_HI(oam, pal_p, idx, 42u,  14u, (sn_u8)(hud_base + s_ps_p0),   3u, hud_fl1);
-            PUT_SPR_HI(oam, pal_p, idx, 54u,  14u, (sn_u8)(hud_base + s_ps_e1),   3u, hud_fl1);
-            PUT_SPR_HI(oam, pal_p, idx, 62u,  14u, (sn_u8)(hud_base + s_ps_e0),   3u, hud_fl1);
-            PUT_SPR_HI(oam, pal_p, idx, 74u,  14u, (sn_u8)(hud_base + s_ps_s1),   3u, hud_fl1);
-            PUT_SPR_HI(oam, pal_p, idx, 82u,  14u, (sn_u8)(hud_base + s_ps_s0),   3u, hud_fl1);
-            PUT_SPR_HI(oam, pal_p, idx, 94u,  14u, (sn_u8)(hud_base + s_ps_k1),   3u, hud_fl1);
-            PUT_SPR_HI(oam, pal_p, idx, 102u, 14u, (sn_u8)(hud_base + s_ps_k0),   3u, hud_fl1);
-        }
-    }
-#endif
-
-    /* 3c. Optional water-surface wave line (after HUD, Player, Boss/objects; sparse during Boss 4 lock) */
+    /* 3d. Optional water-surface wave line (after Player, HUD, Boss/objects; sparse during Boss 4 lock) */
     if (p->water_level > 0 && idx < SPR_MAX) {
         sn_u8 is_boss4_lock = (sn_u8)(act && act->has_boss && act->zone_id == SN_ZONE_IMZ &&
                                       p->cam.max_x <= act->boss_spawn_x);
@@ -853,23 +948,34 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
         }
     }
 
-    /* 4. Scattered bouncing rings (O(1) idle skip via scatter_active, rotated start index) */
-    if (world && world->scatter_active > 0u && idx <= (SPR_MAX - 4u)) {
-        sn_u8 sc_off = (sn_u8)(s_oam_rot & 31u);
-        sn_u8 rem_sc = world->scatter_active;
-        for (i = 0u; i < SN_MAX_SCATTER_RINGS && rem_sc > 0u && idx <= (SPR_MAX - 4u); ++i) {
-            const SnScatterRing *sr = &world->scatter[(sn_u8)((sc_off + i) & 31u)];
-            if (!sr->active) continue;
-            rem_sc--;
-            if (sr->timer < 60u && (sr->timer & 4u)) continue;
-            idx = draw_ring_16x16(
-                idx,
-                (sn_s16)(sr->qx >> 8) - cam_x - 8,
-                (sn_s16)(sr->qy >> 8) - cam_y - 8,
-                ring_tlo
-            );
+    /* 4. Scattered bouncing rings (non-Moon zones; Moon Zone drew them at 3b-moon or when draw_count==0) */
+    if (world && world->scatter_active > 0u && (!s_pending_super_pal || world->draw_count == 0u)) {
+        idx = draw_scatter_rings(idx, world, cam_x, cam_y, ring_tlo);
+    }
+
+#if SN_DEBUG_BUILD
+    /* 4b. Debug PERF HUD placed strictly after Player, Boss, Hazards, and Scattered Rings
+     * so turning PERF ON never starves gameplay objects or rings. */
+    if (s_perf_on && idx <= (SPR_MAX - 5u)) {
+        oam = g_shadow_oam + ((u16)idx << 2);
+        pal_p = g_shadow_pal + idx;
+        PUT_SPR_HI(oam, pal_p, idx, 58u,  4u,  (sn_u8)(hud_base + s_perf_d2), 3u, hud_fl1);
+        PUT_SPR_HI(oam, pal_p, idx, 66u,  4u,  (sn_u8)(hud_base + s_perf_d1), 3u, hud_fl1);
+        PUT_SPR_HI(oam, pal_p, idx, 74u,  4u,  (sn_u8)(hud_base + s_perf_d0), 3u, hud_fl1);
+        PUT_SPR_HI(oam, pal_p, idx, 82u,  4u,  (sn_u8)(hud_base + 10u),       3u, hud_fl1);
+        PUT_SPR_HI(oam, pal_p, idx, 90u,  4u,  (sn_u8)(hud_base + s_perf_vb), 3u, hud_fl1);
+        if (idx <= (SPR_MAX - 8u)) {
+            PUT_SPR_HI(oam, pal_p, idx, 34u,  14u, (sn_u8)(hud_base + s_ps_p1),   3u, hud_fl1);
+            PUT_SPR_HI(oam, pal_p, idx, 42u,  14u, (sn_u8)(hud_base + s_ps_p0),   3u, hud_fl1);
+            PUT_SPR_HI(oam, pal_p, idx, 54u,  14u, (sn_u8)(hud_base + s_ps_e1),   3u, hud_fl1);
+            PUT_SPR_HI(oam, pal_p, idx, 62u,  14u, (sn_u8)(hud_base + s_ps_e0),   3u, hud_fl1);
+            PUT_SPR_HI(oam, pal_p, idx, 74u,  14u, (sn_u8)(hud_base + s_ps_s1),   3u, hud_fl1);
+            PUT_SPR_HI(oam, pal_p, idx, 82u,  14u, (sn_u8)(hud_base + s_ps_s0),   3u, hud_fl1);
+            PUT_SPR_HI(oam, pal_p, idx, 94u,  14u, (sn_u8)(hud_base + s_ps_k1),   3u, hud_fl1);
+            PUT_SPR_HI(oam, pal_p, idx, 102u, 14u, (sn_u8)(hud_base + s_ps_k0),   3u, hud_fl1);
         }
     }
+#endif
 
     /* 5. Visible uncollected stage Gold Rings (drawn last, X binary searched + Y culled + OAM rotated) */
     if (act && act->ring_count > 0u && idx <= (SPR_MAX - 4u)) {

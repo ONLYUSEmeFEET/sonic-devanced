@@ -120,18 +120,25 @@ void ngpc_copy_words(volatile void *dst, const void *src, sn_u16 word_count) {
     }
 }
 
+extern sn_u8 g_shadow_oam[256];
+extern sn_u8 g_shadow_pal[64];
+
 sn_u8 ngpc_put_metacells(sn_u16 spr_idx, sn_s16 ox, sn_s16 oy,
                          const sn_s8 *cdx, const sn_s8 *cdy, const sn_u8 *cpal,
                          sn_u16 count, sn_u16 vtile_fl1) {
     sn_u16 i;
     sn_u8 idx = (sn_u8)spr_idx;
+    sn_u8 vtile = (sn_u8)(vtile_fl1 & 0xFFu);
+    sn_u8 fl1 = (sn_u8)(vtile_fl1 >> 8);
     (void)ox;
     (void)oy;
     (void)cdx;
     (void)cdy;
-    (void)cpal;
-    (void)vtile_fl1;
     for (i = 0u; i < count && idx < SPR_MAX; ++i) {
+        g_shadow_oam[((u16)idx << 2) + 0u] = vtile;
+        g_shadow_oam[((u16)idx << 2) + 1u] = fl1;
+        g_shadow_pal[idx] = cpal ? cpal[i] : 0u;
+        vtile++;
         idx++;
     }
     return idx;
@@ -516,11 +523,124 @@ static void test_u16_spr_id_and_supersonic(void) {
     }
 }
 
+static void test_moon_priority_blink_and_vram_eviction(void) {
+    const SnActDesc *act = sn_act_get(SN_ACT_Z7_2);
+    SnTerrainCtx tctx;
+    SnPlayerState p;
+    SnEntityWorld w;
+    int f;
+    int invis_streak = 0;
+    int max_invis_streak = 0;
+    int saw_sonic_during_held_invuln = 0;
+    int saw_laser = 0;
+    int saw_rock = 0;
+    int saw_cap = 0;
+    int saw_head = 0;
+    sn_u8 s;
+
+    memset(&tctx, 0, sizeof(tctx));
+    memset(&p, 0, sizeof(p));
+    memset(&w, 0, sizeof(w));
+    tctx.map = act->coll_map;
+    sn_div12_caches_clear(&tctx);
+    sn_player_init(&p, &tctx, 120, 180);
+    sn_entities_init(&w, act);
+    spr_render_init();
+    spr_render_set_super(1u);
+    p.anim_frame = SN_FRAME_SUPER_FLY0;
+    p.ring_count = 25u;
+    sn_camera_set_active_view(80, 120);
+    p.cam_x = 80;
+    p.cam_y = 120;
+
+    /* 1. Held invuln_timer=30 (Moon Zone knockback spin) must blink on anim_tick,
+     * never freezing Super Sonic invisible for 24+ consecutive frames. */
+    p.invuln_timer = 30u;
+    for (f = 0; f < 24; ++f) {
+        int found_sonic = 0;
+        sn_entities_begin_frame(&w);
+        spr_render_prepare(&p, &w, act, (sn_u8)f);
+        for (s = 0u; s < s_prev_spr_count; ++s) {
+            sn_u8 tlo = g_shadow_oam[((u16)s << 2) + 0u];
+            if (tlo >= (sn_u8)(NGHZ1_SONIC_VRAM_BASE & 0xFFu) &&
+                tlo < (sn_u8)((NGHZ1_SONIC_VRAM_BASE + 31u) & 0xFFu)) {
+                found_sonic = 1;
+                break;
+            }
+        }
+        if (found_sonic) {
+            saw_sonic_during_held_invuln = 1;
+            invis_streak = 0;
+        } else {
+            invis_streak++;
+            if (invis_streak > max_invis_streak) max_invis_streak = invis_streak;
+        }
+    }
+    CHECK(saw_sonic_during_held_invuln && max_invis_streak <= 2,
+          "Moon blink: held invuln_timer=30 blinks smoothly (max invisible streak <= 2 frames)");
+
+    /* 2. Critical hazards (laser, rock, capsule) + Boss Head always draw ahead of
+     * decorative secondary sprites and scattered rings under OAM pressure. */
+    p.invuln_timer = 0u;
+    sn_entities_begin_frame(&w);
+    sn_entities_add_draw(&w, 160, 170, OBJ_SPR_XTRA_HEAD_0, 0u);
+    sn_entities_add_draw(&w, 170, 180, OBJ_SPR_XTRA_TORSO_0, 0u);
+    sn_entities_add_draw(&w, 150, 180, OBJ_SPR_XTRA_ARM_0, 0u);
+    sn_entities_mark_prio_end(&w);
+    /* Decorative non-priority parts + critical hazards */
+    sn_entities_add_draw(&w, 170, 196, OBJ_SPR_XTRA_LEG, 0u);
+    sn_entities_add_draw(&w, 166, 196, OBJ_SPR_XTRA_LEG, 0u);
+    sn_entities_add_draw(&w, 120, 180, OBJ_SPR_SUPER_DASH_0, 0u);
+    sn_entities_add_draw(&w, 136, 180, OBJ_SPR_XTRA_LASER, 0u);
+    sn_entities_add_draw(&w, 144, 170, OBJ_SPR_XTRA_ROCK_LG, 0u);
+    sn_entities_add_draw(&w, 132, 164, OBJ_SPR_XTRA_CAPSULE, 0u);
+    spr_render_prepare(&p, &w, act, 0u);
+    spr_render_commit();
+
+    for (s = 0u; s < s_prev_spr_count; ++s) {
+        sn_u16 tile = (sn_u16)(256u + g_shadow_oam[((u16)s << 2) + 0u]);
+        if (s_obj_vram_base[OBJ_SPR_XTRA_LASER] && tile == s_obj_vram_base[OBJ_SPR_XTRA_LASER]) saw_laser = 1;
+        if (s_obj_vram_base[OBJ_SPR_XTRA_ROCK_LG] && tile == s_obj_vram_base[OBJ_SPR_XTRA_ROCK_LG]) saw_rock = 1;
+        if (s_obj_vram_base[OBJ_SPR_XTRA_CAPSULE] && tile == s_obj_vram_base[OBJ_SPR_XTRA_CAPSULE]) saw_cap = 1;
+        if (s_obj_vram_base[OBJ_SPR_XTRA_HEAD_0] && tile == s_obj_vram_base[OBJ_SPR_XTRA_HEAD_0]) saw_head = 1;
+    }
+    CHECK(saw_laser && saw_rock && saw_cap && saw_head,
+          "OAM priority: Moon Zone laser, rock, capsule, and boss head all remain visible under load");
+
+    /* 3. VRAM cache evicts stale sprites when s_cached_obj_cnt reaches 64 even if tiles <= 107. */
+    spr_render_invalidate_obj_cache();
+    {
+        sn_u16 sid;
+        for (sid = 0u; sid < NGHZ1_OBJ_SPR_COUNT && s_cached_obj_cnt < 64u; ++sid) {
+            if (g_nghz1_obj_frame_count[sid] == 1u && sid != OBJ_SPR_XTRA_CHARGE) {
+                (void)alloc_obj_sprite_queued(sid);
+                s_pending_obj_cnt = 0u;
+            }
+        }
+        /* Fill remaining cache slots up to 64 with small sprites if needed */
+        for (sid = 0u; sid < NGHZ1_OBJ_SPR_COUNT && s_cached_obj_cnt < 64u; ++sid) {
+            if (s_obj_vram_base[sid] == 0u && g_nghz1_obj_frame_count[sid] > 0u &&
+                g_nghz1_obj_frame_count[sid] <= 2u && sid != OBJ_SPR_XTRA_CHARGE &&
+                (sn_u16)s_obj_vram_used + (sn_u16)g_nghz1_obj_frame_count[sid] <= SN_OBJ_VRAM_POOL_CAP) {
+                (void)alloc_obj_sprite_queued(sid);
+                s_pending_obj_cnt = 0u;
+            }
+        }
+        sn_entities_begin_frame(&w);
+        sn_entities_add_draw(&w, 140, 170, OBJ_SPR_XTRA_CHARGE, 0u);
+        spr_render_prepare(&p, &w, act, 2u);
+        spr_render_commit();
+        CHECK(s_obj_vram_base[OBJ_SPR_XTRA_CHARGE] >= NGHZ1_OBJ_VRAM_BASE,
+              "VRAM eviction: stale cache evicts cleanly at 64-entry or 107-tile cap so new sprite allocates");
+    }
+}
+
 int main(void) {
     test_bug1_boot_menu_vram_font_integrity();
     test_bug2_ring_collection_disappearance();
     test_bug3_menu_banner_no_flicker();
     test_u16_spr_id_and_supersonic();
+    test_moon_priority_blink_and_vram_eviction();
     if (g_fail > 0) {
         fprintf(stderr, "test_ngpc_render_vram: %d failure(s)\n", g_fail);
         return 1;

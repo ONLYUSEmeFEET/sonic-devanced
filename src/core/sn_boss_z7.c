@@ -102,8 +102,9 @@ static const sn_s8 k_x3_w_air_near[4] = { 50, 50,  0,  0 };
 static const sn_s8 k_x3_w_gnd_far[4]  = { 20, 40, 20, 20 };
 static const sn_s8 k_x3_w_air_far[4]  = { 30, 50,  0, 20 };
 
-/* Boss X2 wheel visual offsets (left-facing) and defeat launch velocities (SA1 Task_8036810) */
-static const sn_s8  k_x2_wh_dx[4]  = { -20, -6, 8, 22 };
+/* Boss X2 wheel visual offsets (left-facing: 0=near front, 1=far front, 2=near rear, 3=far rear)
+ * and defeat launch velocities (SA1 Task_8036810) */
+static const sn_s8  k_x2_wh_dx[4]  = { -9, -17, 15, 6 };
 static const sn_s16 k_x2_wh_vx[4]  = { -0x00C0, -0x0100, 0x0100, 0x00E0 };
 static const sn_s16 k_x2_wh_vy[4]  = { -0x01B0, -0x0180, -0x0190, -0x01A0 };
 
@@ -827,21 +828,38 @@ static void b7_x2_spawn_children(SnBossZ7 *b) {
 static void b7_x2_draw_body(const SnBossZ7 *b, SnEntityWorld *w, sn_s16 wx, sn_s16 wy) {
     sn_u8 flash = (sn_u8)(b->invuln > 16u && (b->invuln & 2u) == 0u);
     sn_u16 espr = OBJ_SPR_BOSSX2_EGGMAN;
+    sn_u16 dspr = (b->anim_tick & 2u) ? OBJ_SPR_BOSSX2_DRILL_1 : OBJ_SPR_BOSSX2_DRILL_0;
+    sn_u16 wspr = (b->qvx != 0L && (b->anim_tick & 4u)) ? OBJ_SPR_BOSSX2_WHEEL_1 : OBJ_SPR_BOSSX2_WHEEL_0;
+    sn_s16 egg_dx = b->hflip ? 2 : -2;
+    sn_s16 drill_dx = b->hflip ? 25 : -25;
     if (b->egg_var == 1u) {
         espr = OBJ_SPR_BOSSX2_EGG_LAUGH;
     } else if (b->egg_var == 2u) {
         espr = OBJ_SPR_BOSSX2_EGG_HURT;
     }
-    if (!flash) {
-        sn_entities_add_draw(w, wx, (sn_s16)(wy + 20), OBJ_SPR_BOSSX2_BODY, b->hflip);
+    /* K2GE draws lower OAM indices in front: near wheels -> drill -> Eggman -> car chassis */
+    if (b->bslot[X2_B_SPAWNED] != 0u) {
+        if (b->bslot[X2_B_WH_ST + 0u] == 1u) {
+            sn_s16 w0dx = b->hflip ? (sn_s16)(-k_x2_wh_dx[0]) : (sn_s16)k_x2_wh_dx[0];
+            sn_entities_add_draw(w, (sn_s16)(wx + w0dx), (sn_s16)(wy + 20), wspr, b->hflip);
+        }
+        if (b->bslot[X2_B_WH_ST + 2u] == 1u) {
+            sn_s16 w2dx = b->hflip ? (sn_s16)(-k_x2_wh_dx[2]) : (sn_s16)k_x2_wh_dx[2];
+            sn_entities_add_draw(w, (sn_s16)(wx + w2dx), (sn_s16)(wy + 20), wspr, b->hflip);
+        }
+        if (b->bslot[X2_B_DRILL_ST] == 1u) {
+            sn_entities_add_draw(w, (sn_s16)(wx + drill_dx), (sn_s16)(wy + 13), dspr, b->hflip);
+        }
     }
-    sn_entities_add_draw(w, wx, (sn_s16)(wy - 4), espr, b->hflip);
+    sn_entities_add_draw(w, (sn_s16)(wx + egg_dx), (sn_s16)(wy + 8), espr, b->hflip);
+    if (!flash) {
+        sn_entities_add_draw(w, wx, (sn_s16)(wy + 22), OBJ_SPR_BOSSX2_BODY, b->hflip);
+    }
 }
 
 static void b7_x2_step_children(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w, SnTerrainCtx *tctx) {
     sn_u8 i;
     sn_u16 dspr = (b->anim_tick & 2u) ? OBJ_SPR_BOSSX2_DRILL_1 : OBJ_SPR_BOSSX2_DRILL_0;
-    sn_u16 wspr = (b->qvx != 0L && (b->anim_tick & 4u)) ? OBJ_SPR_BOSSX2_WHEEL_1 : OBJ_SPR_BOSSX2_WHEEL_0;
 
     if (b->bslot[X2_B_SPAWNED] == 0u) {
         return;
@@ -851,13 +869,11 @@ static void b7_x2_step_children(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w,
     if (b->bslot[X2_B_DRILL_ST] == 1u) {
         sn_s16 dwx = b->cur_x;
         sn_s16 dwy = b->cur_y;
-        sn_s16 draw_dx = b->hflip ? 32 : -32;
         if (b->combat_ready != 0u && b->hits <= 3u) {
             if (b7_coll_hazard_player(p, w, dwx, dwy, -49, 2, -28, 23, b->hflip) == 2u) {
                 b7_set_egg_var(b, 1u);
             }
         }
-        sn_entities_add_draw(w, (sn_s16)(dwx + draw_dx), (sn_s16)(dwy + 12), dspr, b->hflip);
 
         if (b->hits > 2u) {
             sn_u8 fire = 0u;
@@ -890,21 +906,23 @@ static void b7_x2_step_children(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w,
         sn_s16 dwx = (sn_s16)(X2_ORIG_X + (sn_s16)(dqx >> 8));
         sn_s16 dwy = (sn_s16)(X2_ORIG_Y + (sn_s16)(dqy >> 8));
         sn_u8  dhf = b->bslot[X2_B_DRILL_HF];
-        sn_s16 draw_dx = dhf ? 32 : -32;
+        sn_s16 draw_dx = dhf ? 25 : -25;
         b->qslot[X2_Q_DRILL_X] = dqx;
         if (b->hits < 4u) {
             if (b7_coll_hazard_player(p, w, dwx, dwy, -49, 2, -28, 23, dhf) == 2u) {
                 b7_set_egg_var(b, 1u);
             }
         }
-        sn_entities_add_draw(w, (sn_s16)(dwx + draw_dx), (sn_s16)(dwy + 12), dspr, dhf);
+        sn_entities_add_draw(w, (sn_s16)(dwx + draw_dx), (sn_s16)(dwy + 13), dspr, dhf);
         /* SA1 Task_8036B94: Q(240 + 2 * 72) = Q(384) */
         if ((sn_u32)(dqx + SN_Q(192)) > (sn_u32)SN_Q(384)) {
             b->bslot[X2_B_DRILL_ST] = 0u;
         }
     }
 
-    /* 2. Four wheels (sub_803673C -> Task_8036810) */
+    /* 2. Four wheels (sub_803673C -> Task_8036810).
+     * While attached (wst == 1), the 2 near-side foreground wheels (i=0, 2) are drawn in
+     * b7_x2_draw_body ahead of the car chassis; all 4 wheels detach and bounce on defeat. */
     for (i = 0u; i < 4u; ++i) {
         sn_u8 wst = b->bslot[X2_B_WH_ST + i];
         sn_s16 wdx = b->hflip ? (sn_s16)(-k_x2_wh_dx[i]) : (sn_s16)k_x2_wh_dx[i];
@@ -912,7 +930,6 @@ static void b7_x2_step_children(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w,
             continue;
         }
         if (wst == 1u) {
-            sn_entities_add_draw(w, (sn_s16)(b->cur_x + wdx), (sn_s16)(b->cur_y + 20), wspr, b->hflip);
             if (b->hits > 3u) {
                 b->sslot[X2_S_WH_OX + i] = b->cur_x;
                 b->sslot[X2_S_WH_OY + i] = b->cur_y;

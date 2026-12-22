@@ -442,7 +442,7 @@ static void test_xzone_boss_rush_and_oam(void) {
         CHECK(p.cam.min_x == 1480 && p.cam.max_x == 1784,
               "Boss X2 locks horizontal arena camera to 1480..1784");
 
-        /* Sample combat frames (body 12 + eggman 4 + drill 4 + 4 wheels 16 = 36) */
+        /* Sample combat frames (2 near wheels 8 + drill 4 + eggman 4 + body 14 = 30/36) */
         for (f = 0; f < 40; ++f) {
             sn_u16 cells;
             p.qWorldX = SN_Q(1500);
@@ -452,8 +452,8 @@ static void test_xzone_boss_rush_and_oam(void) {
             cells = sum_prio_oam_cells(&w);
             if (cells > max_x2_cells) max_x2_cells = cells;
         }
-        CHECK(max_x2_cells <= 36u && max_x2_cells == 36u,
-              "Boss X2 priority OAM hits exactly 36/36 cells (body + eggman + drill + 4 wheels)");
+        CHECK(max_x2_cells <= 36u && max_x2_cells == 30u,
+              "Boss X2 priority OAM uses 30/36 cells in combat (2 near wheels + drill + eggman + body)");
 
         /* Deliver 4 hits -> defeat -> camera unlock */
         score_before = p.score;
@@ -844,8 +844,8 @@ static void test_boss_xtra_super_egg_robo_and_oam(void) {
         bx.state = saved_st;
         bx.next_state = saved_nst;
     }
-    CHECK(max_xtra_cells <= 33u && max_xtra_cells >= 29u,
-          "Super Egg Robo priority OAM stays strictly within <= 33/36 cells");
+    CHECK(max_xtra_cells <= 33u && max_xtra_cells >= 16u,
+          "Super Egg Robo priority OAM stays strictly within 16..33/36 cells");
 
     /* 3. Capsule dash destroys capsule and spawns 8 scattered rings */
     if (cap_spawned) {
