@@ -5,6 +5,7 @@ SFX directly from the hash-verified ROM into NGPC True-Stereo Z80 T6W28 banks:
   - build/gen_assets/zone1_audio_bank.{h,c} (13 tracks + 18 resident Z80 SFX)
   - build/gen_assets/imz_audio_bank.{h,c}   (2 IMZ tracks)
   - build/gen_assets/aiz_audio_bank.{h,c}   (3 AIZ/Boss 5 tracks in Chip 1 f_const2)
+  - build/gen_assets/z6_audio_bank.{h,c}    (3 Z6 ERZ/CAZ/Boss 6 tracks in Chip 1 f_const2)
 
 Arrangement rules (including any authored layers flagged `"authored": true`) live in
 tools/sa1_bgm_mix.json and are documented under DV-006 in docs/divergences.md.
@@ -694,6 +695,7 @@ def main() -> int:
     z1_tracks: List[Dict[str, Any]] = []
     imz_tracks: List[Dict[str, Any]] = []
     aiz_tracks: List[Dict[str, Any]] = []
+    z6_tracks: List[Dict[str, Any]] = []
     print("=== Extracting SA1 Europe m4a BGM -> NGPC T6W28 Bytecode ===")
     for tname, tcfg in mix_cfg["tracks"].items():
         tr = compile_sa1_bgm_track(m4a, tname, tcfg, layers_cfg)
@@ -707,6 +709,8 @@ def main() -> int:
             imz_tracks.append(tr)
         elif tr["bank"] == "aiz":
             aiz_tracks.append(tr)
+        elif tr["bank"] == "z6":
+            z6_tracks.append(tr)
         else:
             raise ValueError(f"Unknown audio bank {tr['bank']!r} for track {tname!r}")
 
@@ -773,6 +777,18 @@ def main() -> int:
             ch_meta.append((off, len(raw), loff))
         aiz_descs.append((tr["enum"], ch_meta))
     assert len(aiz_blob) < 65536, f"aiz_audio_bank blob {len(aiz_blob)} >= 65536!"
+
+    # Pack z6_audio_bank blob (Chip 1 f_const2)
+    z6_blob = bytearray()
+    z6_descs: List[Tuple[str, List[Tuple[int, int, int]]]] = []
+    for tr in z6_tracks:
+        ch_meta = []
+        for raw, loff in tr["flat_channels"]:
+            off = len(z6_blob)
+            z6_blob.extend(raw)
+            ch_meta.append((off, len(raw), loff))
+        z6_descs.append((tr["enum"], ch_meta))
+    assert len(z6_blob) < 65536, f"z6_audio_bank blob {len(z6_blob)} >= 65536!"
 
     GEN_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -925,10 +941,66 @@ extern const SnBgmSongDesc g_imz_bgm_songs[SN_IMZ_BGM_COUNT];
     aiz_c.write_text("\n".join(aiz_c_lines), encoding="utf-8", newline="\n")
     provenance.stamp(aiz_c, sources, generator="tools/extract_sa1_audio.py", notes=aiz_notes)
 
+    # Emit z6_audio_bank.{h,c} (placed in Chip 1 f_const2)
+    z6_h = GEN_DIR / "z6_audio_bank.h"
+    z6_c = GEN_DIR / "z6_audio_bank.c"
+    z6_notes = prov_notes + ["rom_placement=chip1:f_const2"]
+    z6_h_lines = [
+        "#ifndef Z6_AUDIO_BANK_H",
+        "#define Z6_AUDIO_BANK_H",
+        "",
+        '#include "aiz_audio_bank.h"',
+        "",
+    ]
+    for i, tr in enumerate(z6_tracks, start=1):
+        z6_h_lines.append(
+            f"#define {tr['enum']:19s}(SN_BGM_COUNT + SN_IMZ_BGM_COUNT + SN_AIZ_BGM_COUNT + {i}u)"
+        )
+    z6_h_lines += [
+        f"#define SN_Z6_BGM_COUNT    {len(z6_tracks)}u",
+        f"#define SN_Z6_BGM_BLOB_LEN {len(z6_blob)}u",
+        "",
+        "extern const sn_u8 g_z6_bgm_blob[SN_Z6_BGM_BLOB_LEN];",
+        "extern const SnBgmSongDesc g_z6_bgm_songs[SN_Z6_BGM_COUNT];",
+        "",
+        "#endif /* Z6_AUDIO_BANK_H */",
+        "",
+    ]
+    z6_h.write_text("\n".join(z6_h_lines), encoding="utf-8", newline="\n")
+    provenance.stamp(z6_h, sources, generator="tools/extract_sa1_audio.py", notes=z6_notes)
+
+    z6_c_lines = [
+        '#include "z6_audio_bank.h"',
+        "",
+        "#if !defined(__GNUC__) && !defined(_MSC_VER) && !defined(SN_HOST_BUILD) && !defined(SN_HOST_TEST)",
+        "#pragma section const f_const2",
+        "#endif",
+        "",
+        _fmt_u8_array("g_z6_bgm_blob", "SN_Z6_BGM_BLOB_LEN", bytes(z6_blob)),
+        "",
+        "const SnBgmSongDesc g_z6_bgm_songs[SN_Z6_BGM_COUNT] = {",
+    ]
+    for ename, ch_meta in z6_descs:
+        z6_c_lines.append(f"    {{ /* {ename} */ {{")
+        for off, ln, loff in ch_meta:
+            z6_c_lines.append(f"        {{ {off}u, {ln}u, 0x{loff:04X}u }},")
+        z6_c_lines.append("    } },")
+    z6_c_lines += [
+        "};",
+        "",
+        "#if !defined(__GNUC__) && !defined(_MSC_VER) && !defined(SN_HOST_BUILD) && !defined(SN_HOST_TEST)",
+        "#pragma section const f_const",
+        "#endif",
+        "",
+    ]
+    z6_c.write_text("\n".join(z6_c_lines), encoding="utf-8", newline="\n")
+    provenance.stamp(z6_c, sources, generator="tools/extract_sa1_audio.py", notes=z6_notes)
+
     print(
         f"\n[sa1_audio] Exported zone1_audio_bank ({len(z1_blob)} B, {len(z1_tracks)} songs), "
         f"imz_audio_bank ({len(imz_blob)} B, {len(imz_tracks)} songs), "
         f"aiz_audio_bank ({len(aiz_blob)} B, {len(aiz_tracks)} songs, chip1:f_const2), "
+        f"z6_audio_bank ({len(z6_blob)} B, {len(z6_tracks)} songs, chip1:f_const2), "
         f"Z80 SFX ({len(sfx_blob)}/512 B: {seq_conv_count} m4a_seq + {pcm_conv_count} m4a_pcm_to_psg, 0 hand-written)"
     )
     return 0

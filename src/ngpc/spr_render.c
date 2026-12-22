@@ -539,9 +539,9 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
         sn_s8 look_dir = 0;
         if (!p->in_air && !p->cutscene_lock && !p->ia_override && !p->dead_timer) {
             if (p->looking_up) {
-                look_dir = -1;
+                look_dir = (p->stage_flags & SN_STG_GRAVITY_INV) ? 1 : -1;
             } else if (p->crouching) {
-                look_dir = 1;
+                look_dir = (p->stage_flags & SN_STG_GRAVITY_INV) ? -1 : 1;
             }
         }
         sn_camera_set_look_dir(look_dir);
@@ -624,6 +624,10 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
         } else {
             hf = p->facing_left ? 0u : 1u;
             vf = 0u;
+        }
+
+        if (p->stage_flags & SN_STG_GRAVITY_INV) {
+            vf = (sn_u8)(vf ^ 1u);
         }
 
         fl1 = p->hidden ? (sn_u8)(SPR_BEHIND | 1u) : (sn_u8)(SPR_FRONT | 1u);

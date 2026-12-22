@@ -2,10 +2,10 @@
 """
 diff_sonicn_vs_sa1_levels.py - Compare SonicN etcdata.bin collision, metatiles,
 tilemaps, and entity layouts against SA1 Europe ROM / sa2-main map data across
-Zones 1-5 (all 10 acts).
+Zones 1-6 (all 12 acts).
 
 Outputs:
-  build/level_diff/<act>.json   (e.g. z1_a1.json .. z5_a2.json)
+  build/level_diff/<act>.json   (e.g. z1_a1.json .. z6_a2.json)
   build/level_diff/summary.json
 
 Each JSON records SHA-256 digests for both sources (SonicN etcdata.bin and
@@ -193,6 +193,38 @@ ACTS = [
         "off_items": 0x143CB0,
         "off_ias": 0x143D30,
         "off_rings": 0x144250,
+    },
+    {
+        "id": "z6_a1",
+        "sa1_dir": "sa2-main/data/sa1/maps/zone_6/act_1",
+        "w_meta": 44,
+        "h_meta": 83,
+        "off_hmap": 0x104270,
+        "off_rot": 0x1046D0,
+        "off_meta": 0x104810,
+        "off_front": 0x10AD30,
+        "off_back": 0x10AEE0,
+        "off_flags": 0x10B5E0,
+        "off_enemies": 0x1444C0,
+        "off_items": 0x144680,
+        "off_ias": 0x1447A0,
+        "off_rings": 0x145500,
+    },
+    {
+        "id": "z6_a2",
+        "sa1_dir": "sa2-main/data/sa1/maps/zone_6/act_2",
+        "w_meta": 110,
+        "h_meta": 26,
+        "off_hmap": 0x1137F0,
+        "off_rot": 0x113E50,
+        "off_meta": 0x114010,
+        "off_front": 0x118D20,
+        "off_back": 0x118E00,
+        "off_flags": 0x119220,
+        "off_enemies": 0x145B10,
+        "off_items": 0x145DD0,
+        "off_ias": 0x145EC0,
+        "off_rings": 0x146FB0,
     },
 ]
 

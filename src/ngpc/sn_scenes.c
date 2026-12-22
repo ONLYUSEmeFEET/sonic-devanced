@@ -29,6 +29,8 @@ SnSceneId sn_scene_for_act_clear(sn_u8 act_index) {
     if (act_index == SN_ACT_IMZ_2)  return SN_SCENE_Z4_BOSS_CLEAR;
     if (act_index == SN_ACT_AIZ_1)  return SN_SCENE_Z5_A1_TO_A2;
     if (act_index == SN_ACT_AIZ_2)  return SN_SCENE_Z5_BOSS_CLEAR;
+    if (act_index == SN_ACT_Z6_1)   return SN_SCENE_Z6_A1_TO_A2;
+    if (act_index == SN_ACT_Z6_2)   return SN_SCENE_Z6_BOSS_CLEAR;
     return SN_SCENE_NONE;
 }
 

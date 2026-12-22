@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """
-extract_parallax_bg.py - Extract GBA Sonic Advance (Europe ASOP) Zone 1-5 BG layers
+extract_parallax_bg.py - Extract GBA Sonic Advance (Europe ASOP) Zone 1-6 BG layers
 directly from the hash-verified ROM into K2GE 2bpp VRAM tiles (slots 256..319, max 64
 tiles/zone) and 32x16 scrolling SCR2 tilemaps using SCR2 palettes 4..11.
 
-All procedural programmer art has been removed; all five zones extract GBA SA1 BG layers.
-Zone 5 (Angel Island Zone) arrays are placed in Chip 1 (f_const2).
+All procedural programmer art has been removed; all zones extract GBA SA1 BG layers.
+Zone 5 (Angel Island Zone) and Zone 6 (Egg Rocket / Cosmic Angel) arrays are placed
+in Chip 1 (f_const2).
 Downsampling and tile pruning (to <= 64 VRAM tiles/zone) are logged in docs/divergences.md.
 """
 
@@ -34,7 +35,7 @@ SCR2_PAL_BASE = 4  # Palettes 4..11 (8 palettes); 0..2 reserved for ui_overlay
 BG_MAP_W = 32
 BG_MAP_H = 16      # 256x128 px (covers 160x120 LetterBox cleanly)
 
-# Verified SA1 Europe (ASOP) ROM offsets for Zone 1-5 Act 1 BG layers:
+# Verified SA1 Europe (ASOP) ROM offsets for Zone 1-6 BG layers:
 # (name, zone_key, tiles_off, tiles_bytes, tm_off, tm_w, tm_h, pal_off, row_start, tile_period_cols, sky_key_dist2, mirror_half, col_start, chip1)
 # tile_period_cols=16 tiles the 128px slice of the GBA BG across 256px so dense scenes prune
 # cleanly into NGPC's 64-tile SCR2 VRAM cap without patchwork artifacts (logged in DV-007/BG).
@@ -42,12 +43,15 @@ BG_MAP_H = 16      # 256x128 px (covers 160x120 LetterBox cleanly)
 # (col 15 -> 16) and wrap (col 31 -> 0) seams are mathematically zero while halving VRAM tile demand.
 # sky_key_dist2 keys near-backdrop GBA sky-gradient shades cleanly to transparent SCR2 backdrop
 # so clouds and mountains do not fragment into mismatched 8x8 sky-band boxes under 64-tile pruning.
+# Zone 6 has two distinct parallax BGs in SA1 Europe: Egg Rocket (Act 1) and Cosmic Angel (Act 2).
 ZONE_ROM_SPECS = [
-    ("z1_nghz", "nghz", 0x634378,  6656, 0x635D78, 32, 32, 0x4AE574,  0, 16, 40000, True,   0, False),
-    ("z2_sbz",  "sbz",  0x636594,  5120, 0x637994, 32, 64, 0x4DD5D4,  0, 32,     0, False,  0, False),
-    ("z3_cpz",  "cpz",  0x6389B0,  4608, 0x639BB0, 32, 32, 0x50E08C,  0, 32,  4000, False,  0, False),
-    ("z4_imz",  "imz",  0x63A3CC, 16384, 0x63E3CC, 32, 64, 0x544840, 12,  8, 16000, False,  0, False),
-    ("z5_aiz",  "aiz",  0x63F3E8,  9216, 0x6417E8, 30, 20, 0x57EF0C,  1, 16, 12000, True,  14, True),
+    ("z1_nghz", "nghz", 0x634378,  6656, 0x635D78, 32, 32,  0x4AE574,  0, 16, 40000, True,   0, False),
+    ("z2_sbz",  "sbz",  0x636594,  5120, 0x637994, 32, 64,  0x4DD5D4,  0, 32,     0, False,  0, False),
+    ("z3_cpz",  "cpz",  0x6389B0,  4608, 0x639BB0, 32, 32,  0x50E08C,  0, 32,  4000, False,  0, False),
+    ("z4_imz",  "imz",  0x63A3CC, 16384, 0x63E3CC, 32, 64,  0x544840, 12,  8, 16000, False,  0, False),
+    ("z5_aiz",  "aiz",  0x63F3E8,  9216, 0x6417E8, 30, 20,  0x57EF0C,  1, 16, 12000, True,  14, True),
+    ("z6_erz",  "erz",  0x641CB4, 20480, 0x646CB4, 32, 128, 0x5B8D24,  0, 32,     0, False,  0, True),
+    ("z6_caz",  "caz",  0x648CD0, 10240, 0x64B4D0, 64, 29,  0x5D7114, 12, 32,     0, False,  0, True),
 ]
 
 CHIP1_PRAGMA_BEGIN = """#if !defined(__GNUC__) && !defined(_MSC_VER) && !defined(SN_HOST_BUILD) && !defined(SN_HOST_TEST)
@@ -213,10 +217,37 @@ def extract_zone_bg_from_rom(
     pal256_k2ge = [kpal.bgr555_to_k2ge(c) for c in pal256_raw]
     pal256_rgb = [kpal.k2ge_to_rgb8(k) for k in pal256_k2ge]
     bd_k = kpal.derive_backdrop_k2ge(pal256_k2ge, zone_key)
-    backdrop_rgb = kpal.k2ge_to_rgb8(bd_k)
 
     n_src_tiles = tiles_bytes // 32
     tm = struct.unpack_from(f"<{tm_w * tm_h}H", rom, tm_off)
+
+    # For fully opaque GBA BG layers without an explicit DV-007 backdrop override (e.g., Cosmic Angel),
+    # pal256[0] is completely hidden behind GBA BG3; derive the hardware backdrop algorithmically from
+    # the modal opaque K2GE color of the BG so cavity wall pixels key cleanly to HW_PAL_BG[0].
+    if zone_key == "caz" and not kpal.get_override_map(zone_key, "backdrop"):
+        opaque_counts: Dict[int, int] = {}
+        has_trans = False
+        tmp_cache: Dict[int, List[int]] = {}
+        for e in tm:
+            tid = e & 0x3FF
+            sp = (e >> 12) & 0xF
+            if tid >= n_src_tiles:
+                has_trans = True
+                break
+            tpx = tmp_cache.get(tid)
+            if tpx is None:
+                tpx = decode_4bpp_tile(rom, tiles_off + tid * 32)
+                tmp_cache[tid] = tpx
+            for ci in tpx:
+                if ci == 0:
+                    has_trans = True
+                else:
+                    kc = pal256_k2ge[sp * 16 + ci]
+                    opaque_counts[kc] = opaque_counts.get(kc, 0) + 1
+        if not has_trans and opaque_counts:
+            bd_k = max(opaque_counts.items(), key=lambda kv: (kv[1], -kv[0]))[0]
+
+    backdrop_rgb = kpal.k2ge_to_rgb8(bd_k)
 
     # Decode 32x16 cell grid into RGB lists from native GBA 4bpp tiles
     cell_rgbs: List[List[Tuple[int, int, int]]] = []
@@ -522,6 +553,8 @@ def main() -> int:
         f"#define SN_BG_MAP_W       {BG_MAP_W}u",
         f"#define SN_BG_MAP_H       {BG_MAP_H}u",
         f"#define SN_BG_ZONE_COUNT  {len(results)}u",
+        "#define SN_BG_Z6_ERZ      5u",
+        "#define SN_BG_Z6_CAZ      6u",
         "",
         "typedef struct SnParallaxBgDesc {",
         "    const sn_u16 *pals;       /* 8 palettes x 4 BGR444 = 32 u16 */",

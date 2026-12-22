@@ -1,0 +1,7 @@
+# act=10
+# frames=600
+# warp_x=1410
+# warp_y=5533
+# rings=10
+# Scenario: Egg Rocket stage 1 separation (CHECKPOINT d0=2 at (1280, 5536)), camera shiftY pan, debris/shake, gCamera.maxY=5568 (58*96), timer reset to 5:00, input unlock (f=527)
+0-599:RIGHT

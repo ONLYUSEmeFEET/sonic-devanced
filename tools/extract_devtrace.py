@@ -3,11 +3,11 @@
 extract_devtrace.py - Extract SNTR v1 device traces (.devtrace) from a 4 MB
 NGPC emulator flash save (.sav / .ngf / .fla) written by SN_TRACE_BUILD.
 
-Chip 1 trace buffer starts at file offset 0x280000 (mapped at 0x880000 on NGPC,
-above Zone 5 f_const2 data at 0x800000..0x87FFFF).
+Chip 1 trace buffer starts at file offset 0x2E0000 (mapped at 0x8E0000 on NGPC,
+above Zone 6 f_const2 data at 0x800000..0x8BFFFF).
 Header at TRACE_CHIP1_BASE + 0x00:
   0x00..0x03 : "SNTD"
-  0x04..0x05 : version (u16 LE, 1)
+  0x04..0x05 : version (u16 LE, 1=fixed 120B records, 2=compact variable-slot records)
   0x06..0x07 : case_count (u16 LE)
   0x08..0x0B : total_bytes (u32 LE)
   0x0C..0x0F : "DONE"
@@ -28,8 +28,10 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "tools" / "gba_oracle"))
 import trace_format as tf  # noqa: E402
 
-CHIP1_FILE_OFF = 0x280000
+CHIP1_FILE_OFF = 0x2E0000
 HDR_SIZE = 24
+FIXED_BYTES = 46
+MAX_OBJ_SLOTS = 8
 REC_SIZE = tf.RECORD_SIZE
 HASH_OFF = tf.HASH_OFFSET
 
@@ -69,7 +71,7 @@ def main() -> int:
 
     ver, case_count, total_bytes = struct.unpack_from("<HHI", c1, 4)
     marker = c1[12:16]
-    if ver != 1 or marker != b"DONE":
+    if ver not in (1, 2) or marker != b"DONE":
         print(f"[FAIL] SNTD incomplete/bad header: ver={ver}, cases={case_count}, marker={marker!r}", file=sys.stderr)
         return 3
 
@@ -89,32 +91,80 @@ def main() -> int:
         if not name or off < 4096 or off + length > len(c1):
             print(f"[FAIL] Invalid dir entry {i}: name={name!r} off=0x{off:X} len={length}", file=sys.stderr)
             return 1
-        blob = bytearray(c1[off : off + length])
-        if len(blob) < HDR_SIZE or (len(blob) - HDR_SIZE) % REC_SIZE != 0:
-            print(f"[FAIL] Invalid trace size for {name}: {len(blob)} B", file=sys.stderr)
+        raw_blob = c1[off : off + length]
+        if len(raw_blob) < HDR_SIZE:
+            print(f"[FAIL] Invalid trace size for {name}: {len(raw_blob)} B", file=sys.stderr)
             return 1
 
-        frame_count = (len(blob) - HDR_SIZE) // REC_SIZE
-        for fi in range(frame_count):
-            ro = HDR_SIZE + fi * REC_SIZE
-            payload = bytes(blob[ro : ro + HASH_OFF])
-            tag = bytes(blob[ro + HASH_OFF : ro + REC_SIZE])
-            rec_frame = struct.unpack_from("<I", payload, 0)[0] & 0xFFFF
-            exp_crc = crc16_ccitt(payload)
-            got_m0 = tag[0:2]
-            got_crc, got_frame = struct.unpack_from("<HH", tag, 2)
-            got_m1 = tag[6:8]
-            if got_m0 != b"DV" or got_m1 != b"OK" or got_crc != exp_crc or got_frame != rec_frame:
+        if ver == 1:
+            if (len(raw_blob) - HDR_SIZE) % REC_SIZE != 0:
+                print(f"[FAIL] Invalid SNTD v1 trace size for {name}: {len(raw_blob)} B", file=sys.stderr)
+                return 1
+            blob = bytearray(raw_blob)
+            frame_count = (len(blob) - HDR_SIZE) // REC_SIZE
+            for fi in range(frame_count):
+                ro = HDR_SIZE + fi * REC_SIZE
+                payload = bytes(blob[ro : ro + HASH_OFF])
+                tag = bytes(blob[ro + HASH_OFF : ro + REC_SIZE])
+                rec_frame = struct.unpack_from("<I", payload, 0)[0] & 0xFFFF
+                exp_crc = crc16_ccitt(payload)
+                got_m0 = tag[0:2]
+                got_crc, got_frame = struct.unpack_from("<HH", tag, 2)
+                got_m1 = tag[6:8]
+                if got_m0 != b"DV" or got_m1 != b"OK" or got_crc != exp_crc or got_frame != rec_frame:
+                    print(
+                        f"[FAIL] Device integrity tag mismatch in {name} frame {fi}: "
+                        f"m0={got_m0!r} m1={got_m1!r} crc=0x{got_crc:04X}(exp 0x{exp_crc:04X}) "
+                        f"fr={got_frame}(exp {rec_frame})",
+                        file=sys.stderr,
+                    )
+                    bad_tags += 1
+                else:
+                    struct.pack_into("<Q", blob, ro + HASH_OFF, tf.fnv1a_64(payload))
+        else:
+            # SNTD v2: compact variable-slot records expanded to canonical 120B SNTR v1
+            frame_count = struct.unpack_from("<I", raw_blob, 12)[0]
+            blob = bytearray(raw_blob[:HDR_SIZE])
+            pos = HDR_SIZE
+            for fi in range(frame_count):
+                if pos + FIXED_BYTES + 8 > len(raw_blob):
+                    print(f"[FAIL] Truncated SNTD v2 record in {name} frame {fi}", file=sys.stderr)
+                    return 1
+                fixed = raw_blob[pos : pos + FIXED_BYTES]
+                active_objs = struct.unpack_from("<H", fixed, 38)[0]
+                stored = min(active_objs, MAX_OBJ_SLOTS)
+                slot_bytes = stored * 8
+                if pos + FIXED_BYTES + slot_bytes + 8 > len(raw_blob):
+                    print(f"[FAIL] Truncated SNTD v2 slots in {name} frame {fi}", file=sys.stderr)
+                    return 1
+                slots = raw_blob[pos + FIXED_BYTES : pos + FIXED_BYTES + slot_bytes]
+                tag = raw_blob[pos + FIXED_BYTES + slot_bytes : pos + FIXED_BYTES + slot_bytes + 8]
+                pos += FIXED_BYTES + slot_bytes + 8
+                payload = fixed + slots + (b"\x00" * (HASH_OFF - FIXED_BYTES - slot_bytes))
+                rec_frame = struct.unpack_from("<I", payload, 0)[0] & 0xFFFF
+                exp_crc = crc16_ccitt(payload)
+                got_m0 = tag[0:2]
+                got_crc, got_frame = struct.unpack_from("<HH", tag, 2)
+                got_m1 = tag[6:8]
+                if got_m0 != b"DV" or got_m1 != b"OK" or got_crc != exp_crc or got_frame != rec_frame:
+                    print(
+                        f"[FAIL] Device integrity tag mismatch in {name} frame {fi}: "
+                        f"m0={got_m0!r} m1={got_m1!r} crc=0x{got_crc:04X}(exp 0x{exp_crc:04X}) "
+                        f"fr={got_frame}(exp {rec_frame})",
+                        file=sys.stderr,
+                    )
+                    bad_tags += 1
+                    blob.extend(payload)
+                    blob.extend(b"\x00" * 8)
+                else:
+                    blob.extend(payload)
+                    blob.extend(struct.pack("<Q", tf.fnv1a_64(payload)))
+            if pos != len(raw_blob):
                 print(
-                    f"[FAIL] Device integrity tag mismatch in {name} frame {fi}: "
-                    f"m0={got_m0!r} m1={got_m1!r} crc=0x{got_crc:04X}(exp 0x{exp_crc:04X}) "
-                    f"fr={got_frame}(exp {rec_frame})",
+                    f"[FAIL] Trailing bytes in SNTD v2 trace {name}: consumed {pos}, len {len(raw_blob)}",
                     file=sys.stderr,
                 )
-                bad_tags += 1
-            else:
-                # Stamp canonical 64-bit FNV-1a state_hash into [112..119]
-                struct.pack_into("<Q", blob, ro + HASH_OFF, tf.fnv1a_64(payload))
+                return 1
 
         out_path = args.out / f"{name}.devtrace"
         out_path.write_bytes(blob)

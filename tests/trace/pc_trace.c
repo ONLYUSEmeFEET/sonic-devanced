@@ -23,6 +23,7 @@
 #include "sn_boss_z3.h"
 #include "sn_boss_z4.h"
 #include "sn_boss_z5.h"
+#include "sn_boss_z6.h"
 
 #define SNTR_MAX_OBJ_SLOTS 8u
 #define SNTR_HASH_OFFSET   112u
@@ -256,6 +257,7 @@ int main(int argc, char **argv) {
     SnBossZ3 b3;
     SnBossZ4 b4;
     SnBossZ5 b5;
+    SnBossZ6 b6;
 
     memset(&tctx, 0, sizeof(tctx));
     memset(&p, 0, sizeof(p));
@@ -284,6 +286,7 @@ int main(int argc, char **argv) {
     else if (act->zone_id == SN_ZONE_CPZ) sn_boss_z3_init(&b3, act);
     else if (act->zone_id == SN_ZONE_IMZ) sn_boss_z4_init(&b4, act);
     else if (act->zone_id == SN_ZONE_AIZ) sn_boss_z5_init(&b5, act);
+    else if (act->zone_id == SN_ZONE_Z6) sn_boss_z6_init(&b6, act);
 
     FILE *out = fopen(out_path, "wb");
     if (!out) {
@@ -352,7 +355,13 @@ int main(int argc, char **argv) {
             } else if (act->zone_id == SN_ZONE_AIZ) {
                 sn_boss_z5_step(&b5, &p, &w, act);
                 /* GBA SA1 keeps gBossIndex=0 throughout Boss 5; trace boss_* fields stay 0. */
+            } else if (act->zone_id == SN_ZONE_Z6) {
+                sn_boss_z6_step(&b6, &p, &w, act);
+                /* GBA SA1 keeps gBossIndex=0 throughout Boss 6; trace boss_* fields stay 0. */
             }
+        } else if (act->act_index == SN_ACT_Z6_1) {
+            /* Egg Rocket Zone records gBossIndex (0..3) in trace boss_state */
+            boss_state = p.boss_index;
         }
 
         sn_player_step_after_cam(&p, &tctx, pad_held, pad_pressed,
@@ -380,6 +389,13 @@ int main(int argc, char **argv) {
         uint8_t rec[SNTR_RECORD_SIZE];
         memset(rec, 0, sizeof(rec));
         uint32_t timer_val = (uint32_t)p.timer_secs * 60u + (uint32_t)p.timer_sub;
+        if ((p.stage_flags & SN_STG_TIMER_REVERSED) != 0u) {
+            /* Mirror run_trace.py ct - ct0 (ct0=2 warmup frames in GBA _enter_act(10)) */
+            timer_val = (timer_val >= 2u) ? (timer_val - 2u) : 0u;
+        }
+        if (act->act_index == SN_ACT_Z6_1) {
+            boss_state = p.boss_index;
+        }
 
         wr_u32_le(rec + 0,  frame);
         wr_u32_le(rec + 4,  sntr_mask);

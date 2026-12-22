@@ -32,9 +32,10 @@ BTN_MAP = {
 }
 
 CHIP1_DIR_BYTES = 4096
-CHIP1_TRACE_MAX = 0x170000  # 0x880000..0x9EFFFF (above Chip 1 ROM data, leave top 64 KB for save + margin)
+CHIP1_TRACE_MAX = 0x110000  # 0x8E0000..0x9EFFFF (above Z6 Chip 1 ROM data, leave top 64 KB for save + margin)
 SNTR_HDR_SIZE = 24
-SNTR_REC_SIZE = 120
+SNTD_V2_REC_BASE = 54       # 46B fixed payload + 8B DV tag (compact SNTD v2; +8B per active obj slot)
+SNTD_V2_SLOT_RESERVE = 65536  # conservative reserve for scattered-ring frames across corpus
 
 
 def parse_btns(tok: str) -> int:
@@ -122,9 +123,9 @@ def main() -> int:
         print(f"[FAIL] Too many trace cases ({len(cases)} > 64)", file=sys.stderr)
         return 1
 
-    total_flash = CHIP1_DIR_BYTES
+    total_flash = CHIP1_DIR_BYTES + SNTD_V2_SLOT_RESERVE
     for c in cases:
-        total_flash += SNTR_HDR_SIZE + c["frames"] * SNTR_REC_SIZE
+        total_flash += SNTR_HDR_SIZE + c["frames"] * SNTD_V2_REC_BASE
     if total_flash > CHIP1_TRACE_MAX:
         print(
             f"[FAIL] Trace output {total_flash:,d} B exceeds Chip 1 limit {CHIP1_TRACE_MAX:,d} B",

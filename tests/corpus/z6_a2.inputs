@@ -1,0 +1,6 @@
+# act=11
+# frames=300
+# Zone 6 Act 2 (Cosmic Angel Zone) baseline run + jumps from spawn (104, 1716)
+0-140:RIGHT
+141-155:RIGHT+A
+156-299:RIGHT

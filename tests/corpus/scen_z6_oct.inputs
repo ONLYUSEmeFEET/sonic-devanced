@@ -1,0 +1,9 @@
+# act=11
+# frames=140
+# warp_x=3620
+# warp_y=550
+# rings=10
+# Scenario: Cosmic Angel OCT badnik (id=14) activates, drops falling OCT_PROJ, and Sonic jumps to defeat Oct at f=51
+0-35:RIGHT
+36-52:RIGHT+A
+53-120:RIGHT

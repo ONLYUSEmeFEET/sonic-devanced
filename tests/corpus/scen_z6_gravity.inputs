@@ -1,0 +1,11 @@
+# act=11
+# frames=280
+# warp_x=3540
+# warp_y=680
+# rings=10
+# Scenario: Cosmic Angel TOGGLE_GRAVITY (IA 109) roundtrip: invert at f=48 (d0=2), fall up to ceiling y=638, walk & jump inverted, land on ceiling, cross normal trigger at f=224 (d0=1), land on floor y=709 (zero damage)
+0-94:RIGHT
+96-99:LEFT+A
+100-115:LEFT
+155-222:LEFT
+223-250:RIGHT

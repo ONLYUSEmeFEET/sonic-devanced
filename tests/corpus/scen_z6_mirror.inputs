@@ -1,0 +1,9 @@
+# act=11
+# frames=120
+# warp_x=2120
+# warp_y=1220
+# rings=10
+# Scenario: Cosmic Angel MIRROR badnik (id=12) fires horizontal MIRROR_PROJ at f=20; Sonic jumps over laser and defeats vulnerable var=1 Mirror at f=57
+15-34:RIGHT
+35-48:RIGHT+A
+49-100:RIGHT

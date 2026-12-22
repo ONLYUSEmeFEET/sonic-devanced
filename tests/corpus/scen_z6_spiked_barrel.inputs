@@ -1,0 +1,7 @@
+# act=10
+# frames=180
+# warp_x=2904
+# warp_y=4050
+# rings=10
+# Scenario: Egg Rocket SPIKED_BARREL (IA 93) landing on safe rotation var=1, oscillating vertical ride through var=1/2/3, and top spikes hurtbox hit on var=0 (f=128)
+120-170:RIGHT

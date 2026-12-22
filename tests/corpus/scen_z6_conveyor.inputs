@@ -1,0 +1,8 @@
+# act=10
+# frames=200
+# warp_x=2880
+# warp_y=4350
+# rings=10
+# Scenario: Egg Rocket CONVEYOR_BELT (IA 69) + ConveyorBeltObject (IA 99, anim 508) platform landing, -0.625 px/f push, walking right against belt, and jump off
+80-140:RIGHT
+141-155:RIGHT+A

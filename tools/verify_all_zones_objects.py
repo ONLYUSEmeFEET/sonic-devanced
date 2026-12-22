@@ -45,6 +45,8 @@ ACT_MAP = [
     ("z4_a2", "imz_act2",  "imz_act2", "sa2-main/data/sa1/maps/zone_4/act_2"),
     ("z5_a1", "aiz_act1",  "aiz_act1", "sa2-main/data/sa1/maps/zone_5/act_1"),
     ("z5_a2", "aiz_act2",  "aiz_act2", "sa2-main/data/sa1/maps/zone_5/act_2"),
+    ("z6_a1", "z6_act1",   "z6_act1",  "sa2-main/data/sa1/maps/zone_6/act_1"),
+    ("z6_a2", "z6_act2",   "z6_act2",  "sa2-main/data/sa1/maps/zone_6/act_2"),
 ]
 
 # DV-001: Special-stage spring (IA 102) is intentionally removed from NGPC acts
@@ -86,6 +88,10 @@ def main() -> int:
     ph = (REPO_ROOT / "src" / "core" / "sn_player.h").read_text(errors="ignore")
 
     ring_cap = int(re.search(r"#define\s+SN_RING_BITS_BYTES\s+(\d+)u?", ph).group(1)) * 8
+    m_ia_cap = re.search(r"#define\s+SN_BITS_IA_BYTES\s+(\d+)u?", eh)
+    ia_cap = int(m_ia_cap.group(1)) * 8 if m_ia_cap else 512
+    m_en_cap = re.search(r"#define\s+SN_ENEMY_BITS_BYTES\s+(\d+)u?", eh)
+    enemy_cap = int(m_en_cap.group(1)) * 8 if m_en_cap else 48
     enum_map = {int(m.group(2)): m.group(1) for m in re.finditer(r"#define\s+(SN_IA_\w+)\s+(\d+)u?", eh)}
     handled = set(re.findall(r"case\s+(SN_IA_\w+):", ec))
 
@@ -146,12 +152,12 @@ def main() -> int:
             # Runtime cap & handler checks
             if len(ext_rings) > ring_cap:
                 act_errs.append(f"ring_count {len(ext_rings)} > {ring_cap}")
-            if len(ext_ias) > 512:
-                act_errs.append(f"ia_count {len(ext_ias)} > 512")
+            if len(ext_ias) > ia_cap:
+                act_errs.append(f"ia_count {len(ext_ias)} > {ia_cap}")
             if len(ext_items) > 32:
                 act_errs.append(f"item_count {len(ext_items)} > 32")
-            if len(ext_enemies) > 48:
-                act_errs.append(f"enemy_count {len(ext_enemies)} > 48")
+            if len(ext_enemies) > enemy_cap:
+                act_errs.append(f"enemy_count {len(ext_enemies)} > {enemy_cap}")
 
             unhandled = sorted({t for t in ia_t if enum_map.get(t, "") not in handled})
             if unhandled:
@@ -184,9 +190,9 @@ def main() -> int:
                 )
 
     if total_errs:
-        print(f"\nOBJECT VERIFY FAILED: {total_errs} issue(s) across Z1-Z5.")
+        print(f"\nOBJECT VERIFY FAILED: {total_errs} issue(s) across Z1-Z6.")
         return 1
-    print(f"\nOBJECT VERIFY PASSED: All {len(ACT_MAP)} acts (Z1-Z5) match SA1 object tables with 0 cap/cull issues.")
+    print(f"\nOBJECT VERIFY PASSED: All {len(ACT_MAP)} acts (Z1-Z6) match SA1 object tables with 0 cap/cull issues.")
     return 0
 
 

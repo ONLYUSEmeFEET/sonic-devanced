@@ -32,6 +32,7 @@ IA_F_CPZ = 0x04
 IA_F_SBZ = 0x08
 IA_F_IMZ = 0x10
 IA_F_AIZ = 0x20
+IA_F_Z6 = 0x40
 
 
 def sha256_bytes(b: bytes) -> str:
@@ -83,8 +84,8 @@ def compute_ia_flags(sa2_zip: pathlib.Path) -> list[int]:
     definitions and entity dispatch groupings.
     """
     flags = [0] * 120
-    # Wide X and/or Wide Y interactables (loops, ramps, rails, platforms, pipes, ropes, waterfalls)
-    wx_wy_common = [17, 18, 19, 20, 21, 26, 27, 28, 29, 30, 34, 35, 36, 37, 38, 40, 46]
+    # Wide X and/or Wide Y interactables (checkpoints, loops, ramps, rails, platforms, pipes, ropes, waterfalls)
+    wx_wy_common = [7, 17, 18, 19, 20, 21, 26, 27, 28, 29, 30, 34, 35, 36, 37, 38, 40, 46]
     wy_common = [22, 24]
     for i in wx_wy_common:
         flags[i] |= IA_F_WX | IA_F_WY
@@ -105,10 +106,10 @@ def compute_ia_flags(sa2_zip: pathlib.Path) -> list[int]:
     for i in cpz_wx_wy:
         flags[i] |= IA_F_CPZ | IA_F_WX | IA_F_WY
 
-    # Zone 2 (SBZ) interactables
-    sbz_base = [96, 102, 110]
-    sbz_wy = [66, 75, 76, 79, 106, 111]
-    sbz_wx_wy = [69, 70, 77, 78, 80, 105]
+    # Zone 2 (SBZ) interactables (106/110/111 also used in Zone 6 high-speed pipes where camera lags)
+    sbz_base = [96, 102]
+    sbz_wy = [66, 75, 76, 79]
+    sbz_wx_wy = [69, 70, 77, 78, 80, 105, 106, 110, 111]
     for i in sbz_base:
         flags[i] |= IA_F_SBZ
     for i in sbz_wy:
@@ -137,6 +138,14 @@ def compute_ia_flags(sa2_zip: pathlib.Path) -> list[int]:
         flags[i] |= IA_F_AIZ | IA_F_WY
     for i in aiz_wx_wy:
         flags[i] |= IA_F_AIZ | IA_F_WX | IA_F_WY
+
+    # Zone 6 (ERZ / CAZ) interactables
+    z6_base = [47, 103, 112]
+    z6_wx_wy = [93, 99, 109]
+    for i in z6_base:
+        flags[i] |= IA_F_Z6
+    for i in z6_wx_wy:
+        flags[i] |= IA_F_Z6 | IA_F_WX | IA_F_WY
 
     # Sanity check against sa2-main.zip archive presence
     with zipfile.ZipFile(sa2_zip) as z:
@@ -260,6 +269,7 @@ def main() -> int:
 #define IA_F_SBZ 0x08u
 #define IA_F_IMZ 0x10u
 #define IA_F_AIZ 0x20u
+#define IA_F_Z6  0x40u
 
 #define SN_SCATTER_LIFETIME_SA1 256u
 #define SN_SCATTER_MAX_SP_SA1   48u

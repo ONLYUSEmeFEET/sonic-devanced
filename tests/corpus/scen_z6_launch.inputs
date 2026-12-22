@@ -1,0 +1,7 @@
+# act=10
+# frames=460
+# warp_x=1110
+# warp_y=6970
+# rings=10
+# Scenario: Egg Rocket launch trigger (CHECKPOINT d0=1 at x=1176), gBossIndex 0->1, gCamera.minX=0x422, 1s+5s launch shake, STAGE_FLAG__TIMER_REVERSED + 5:00 countdown
+0-459:RIGHT

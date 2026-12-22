@@ -18,14 +18,17 @@ extern "C" {
 #define SN_ACT_IMZ_2  7u
 #define SN_ACT_AIZ_1  8u
 #define SN_ACT_AIZ_2  9u
-#define SN_ACT_COUNT  10u
+#define SN_ACT_Z6_1   10u
+#define SN_ACT_Z6_2   11u
+#define SN_ACT_COUNT  12u
 
 #define SN_ZONE_NGHZ  0u
 #define SN_ZONE_SBZ   1u
 #define SN_ZONE_CPZ   2u
 #define SN_ZONE_IMZ   3u
 #define SN_ZONE_AIZ   4u
-#define SN_ZONE_COUNT 5u
+#define SN_ZONE_Z6    5u
+#define SN_ZONE_COUNT 6u
 
 typedef struct SnActDesc {
     sn_u8  act_index;

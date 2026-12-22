@@ -300,7 +300,9 @@ int main(void) {
             sn_entities_begin_frame(&w);
             sn_entities_step(&w, &p, &tctx, 1u);
             cd_after_hurt = w.ride_cooldown;
-            for (f = 0; f < 180; ++f) {
+            /* Run 450 frames: Sonic flies off hurt arc without re-grabbing, recovers on IA 18 spring,
+             * rides Swing Rope past right exit (x > 3448), and lands cleanly with ride_kind == 0. */
+            for (f = 0; f < 450; ++f) {
                 sn_player_step(&p, &tctx, 0u, 0u, act->ring_x, act->ring_y, act->ring_count);
                 sn_entities_begin_frame(&w);
                 sn_entities_step(&w, &p, &tctx, (sn_u8)(f + 2));

@@ -1,0 +1,7 @@
+# act=11
+# frames=220
+# warp_x=4080
+# warp_y=795
+# rings=10
+# Scenario: Cosmic Angel PIPE_ENTRANCE (IA 110) + TRACK (IA 106) + PIPE_EXIT (IA 111) scripted-ride entry, ring pickup, exit, and landing
+0-180:LEFT

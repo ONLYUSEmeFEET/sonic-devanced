@@ -81,6 +81,16 @@ extern "C" {
 #define SN_EMERALD_RING_REQ 50u
 #define SN_EMERALD_ALL_MASK 0x7Fu
 
+/* SA1 gStageFlags bitmasks */
+#define SN_STG_ACT_START      0x0001u /* Timer paused (act clear, Egg Rocket sep, boss clear) */
+#define SN_STG_TIMER_REVERSED 0x0040u /* Egg Rocket 5:00 countdown timer */
+#define SN_STG_GRAVITY_INV    0x0080u /* Cosmic Angel inverted gravity */
+
+/* SA1 ScreenShake flag bitmasks (screen_shake.h) */
+#define SN_SHAKE_RANDOM       0x10u
+#define SN_SHAKE_HORIZ        0x40u
+#define SN_SHAKE_VERT         0x80u
+
 /* Virtual 240x160 camera & derived 160x120 NGPC LetterBox view (DV-002).
  * SN_VIEW_W / SN_VIEW_H come from sn_camera.h. */
 #define SN_CAM_ANCHOR_RIGHT  SN_VIRT_CENTER_X
@@ -166,17 +176,34 @@ typedef struct SnPlayerState {
     sn_s16 cam_lock_x;
     sn_s16 cam_lock_y;
 
-/* Ring bitset capacity: 64 bytes = 512 rings (covers all Z1-Z4 acts, max 398 in CPZ2, and Z5+). */
-#define SN_RING_BITS_BYTES 64u
+/* Ring bitset capacity: 72 bytes = 576 rings (covers all Z1-Z6 acts, max 549 in Z6A2). */
+#define SN_RING_BITS_BYTES 72u
 
     /* Ring collection state */
     sn_u16 ring_count;
     sn_u16 next_1up_rings;  /* 100, 200, ... */
-    sn_u8  ring_bits[SN_RING_BITS_BYTES];   /* 1 bit per canonical ring (up to 512 rings) */
+    sn_u8  ring_bits[SN_RING_BITS_BYTES];   /* 1 bit per canonical ring (up to 576 rings) */
     sn_s16 water_level;     /* 0 = no water, else world Y of water surface (IMZ1=1546, IMZ2=1664) */
     sn_u8  underwater;      /* 1 while Sonic center is below water_level */
     sn_u16 air_timer;       /* underwater breath frames (0..1800 = 30s; resets on surface or air bubble) */
+
+    /* Zone 6 stage flags, Egg Rocket progression/countdown, ScreenShake & SA1 PRNG */
+    sn_u16 stage_flags;      /* SN_STG_* bitmask */
+    sn_u16 prev_stage_flags; /* previous-frame stage_flags (edge detection for gravity flip) */
+    sn_u8  boss_index;       /* SA1 gBossIndex (Egg Rocket launch/sep phase 0..3) */
+    sn_u32 rng_state;        /* SA1 gPseudoRandom LCG state */
+    sn_u8  shake_active;
+    sn_u8  shake_flags;      /* SN_SHAKE_* */
+    sn_s16 shake_p0;         /* amplitude (Q8.8) */
+    sn_s16 shake_p1;         /* decay per frame */
+    sn_s16 shake_p2;         /* angle increment */
+    sn_s16 shake_p3;         /* remaining frames (-1 = infinite) */
+    sn_u16 shake_ang;        /* sine table phase (0..1023) */
 } SnPlayerState;
+
+sn_u32 sn_player_pseudo_random(SnPlayerState *p);
+void   sn_player_start_shake(SnPlayerState *p, sn_s16 p0, sn_s16 p1, sn_s16 p2, sn_s16 p3, sn_u8 flags);
+void   sn_player_stop_shake(SnPlayerState *p);
 
 void sn_player_init(SnPlayerState *p, SnTerrainCtx *tctx, sn_s16 spawn_x, sn_s16 spawn_y);
 void sn_player_respawn(SnPlayerState *p, SnTerrainCtx *tctx);

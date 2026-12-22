@@ -1,0 +1,10 @@
+# act=11
+# frames=130
+# warp_x=5965
+# warp_y=370
+# rings=10
+# Scenario: Cosmic Angel MOLE badnik (id=15) pops up var=1 at f=59; Sonic spin-dashes through Mole at f=69 leaving permanent closed hatch var=0
+45-50:DOWN
+51-53:DOWN+A
+54-62:DOWN
+65-120:RIGHT

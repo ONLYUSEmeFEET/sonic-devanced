@@ -678,7 +678,7 @@ sn_s32 sn_player_sensor_floor(SnTerrainCtx *ctx, const SnPlayerProbeBox *p, sn_u
 sn_s32 sn_player_probe_left(SnTerrainCtx *ctx, const SnPlayerProbeBox *p, int grav_inv, sn_u8 *out_rot, sn_s32 *out_other) {
     sn_s16 x = (sn_s16)((p->qWorldX >> 8) - 2 - (sn_s32)p->offX);
     sn_s16 y = (sn_s16)(p->qWorldY >> 8);
-    sn_u8  flags = (sn_u8)(p->layer | ((p->qSpeedAirY <= 0x2FF) ? 0x80u : 0u));
+    sn_u8  flags = (sn_u8)(p->layer | ((!grav_inv && p->qSpeedAirY <= 0x2FF) ? 0x80u : 0u));
     sn_u8 rots[2];
     sn_u8 v1, v2;
     sn_s16 d1, d2;
@@ -704,7 +704,7 @@ sn_s32 sn_player_probe_left(SnTerrainCtx *ctx, const SnPlayerProbeBox *p, int gr
 sn_s32 sn_player_probe_right(SnTerrainCtx *ctx, const SnPlayerProbeBox *p, int grav_inv, sn_u8 *out_rot, sn_s32 *out_other) {
     sn_s16 x = (sn_s16)((p->qWorldX >> 8) + 2 + (sn_s32)p->offX);
     sn_s16 y = (sn_s16)(p->qWorldY >> 8);
-    sn_u8  flags = (sn_u8)(p->layer | ((p->qSpeedAirY <= 0x2FF) ? 0x80u : 0u));
+    sn_u8  flags = (sn_u8)(p->layer | ((!grav_inv && p->qSpeedAirY <= 0x2FF) ? 0x80u : 0u));
     sn_u8 rots[2];
     sn_u8 v1, v2;
     sn_s16 d1, d2;

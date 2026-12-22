@@ -1,0 +1,6 @@
+# act=10
+# frames=300
+# Zone 6 Act 1 (Egg Rocket Zone) baseline run + jumps from spawn (104, 6972)
+0-140:RIGHT
+141-155:RIGHT+A
+156-299:RIGHT

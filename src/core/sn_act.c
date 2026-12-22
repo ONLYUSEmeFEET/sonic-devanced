@@ -30,6 +30,12 @@
 #include "../../build/gen_assets/aiz_act2_coll.h"
 #include "../../build/gen_assets/aiz_act2_gfx.h"
 #include "../../build/gen_assets/aiz_act2_entities.h"
+#include "../../build/gen_assets/z6_act1_coll.h"
+#include "../../build/gen_assets/z6_act1_gfx.h"
+#include "../../build/gen_assets/z6_act1_entities.h"
+#include "../../build/gen_assets/z6_act2_coll.h"
+#include "../../build/gen_assets/z6_act2_gfx.h"
+#include "../../build/gen_assets/z6_act2_entities.h"
 
 const SnActDesc g_sn_acts[SN_ACT_COUNT] = {
     /* Neo Green Hill Zone Act 1 */
@@ -471,6 +477,94 @@ const SnActDesc g_sn_acts[SN_ACT_COUNT] = {
         g_aiz_act2_enemy_d2,
         g_aiz_act2_enemy_d3,
         AIZ2_ENEMY_COUNT
+    },
+    /* Zone 6 Act 1: Egg Rocket Zone (retail spawn 104, 6972, no boss) */
+    {
+        SN_ACT_Z6_1,
+        SN_ZONE_Z6,
+        0x00u,
+        0u,
+        SN_BGM_Z6_1,
+        Z6_ACT1_BG_BACKDROP_COLOR,
+        g_z6_act1_scr1_pals,
+        g_z6_spr_pals,
+        104, 6972,
+        0, 0, 0, 0, 0, 0,
+        &g_z6_act1_coll_map,
+        g_z6_act1_rom_fg_tiles,
+        Z6_ACT1_ROM_FG_TILE_COUNT,
+        g_z6_act1_fg_meta_tid,
+        g_z6_act1_rom_to_slot,
+        g_z6_act1_comp_map,
+        Z6_ACT1_MAP_W_META,
+        Z6_ACT1_MAP_H_META,
+        g_z6_act1_ring_spawn_x,
+        g_z6_act1_ring_spawn_y,
+        Z6_ACT1_RING_SPAWN_COUNT,
+        g_z6_act1_ia_x,
+        g_z6_act1_ia_y,
+        g_z6_act1_ia_type,
+        g_z6_act1_ia_d0,
+        g_z6_act1_ia_d1,
+        g_z6_act1_ia_d2,
+        g_z6_act1_ia_d3,
+        Z6_ACT1_IA_COUNT,
+        g_z6_act1_item_x,
+        g_z6_act1_item_y,
+        g_z6_act1_item_type,
+        Z6_ACT1_ITEMBOX_COUNT,
+        g_z6_act1_enemy_x,
+        g_z6_act1_enemy_y,
+        g_z6_act1_enemy_type,
+        g_z6_act1_enemy_d0,
+        g_z6_act1_enemy_d1,
+        g_z6_act1_enemy_d2,
+        g_z6_act1_enemy_d3,
+        Z6_ACT1_ENEMY_COUNT
+    },
+    /* Zone 6 Act 2: Cosmic Angel Zone (retail spawn 104, 1716; Boss 6 Egg Snake at (10112, 1920), arena 9968..10288, y 1792..1952) */
+    {
+        SN_ACT_Z6_2,
+        SN_ZONE_Z6,
+        0x00u,
+        1u,
+        SN_BGM_Z6_2,
+        Z6_ACT2_BG_BACKDROP_COLOR,
+        g_z6_act2_scr1_pals,
+        g_z6_spr_pals,
+        104, 1716,
+        9744, 9968, 1792, 10112, 2356, 0,
+        &g_z6_act2_coll_map,
+        g_z6_act2_rom_fg_tiles,
+        Z6_ACT2_ROM_FG_TILE_COUNT,
+        g_z6_act2_fg_meta_tid,
+        g_z6_act2_rom_to_slot,
+        g_z6_act2_comp_map,
+        Z6_ACT2_MAP_W_META,
+        Z6_ACT2_MAP_H_META,
+        g_z6_act2_ring_spawn_x,
+        g_z6_act2_ring_spawn_y,
+        Z6_ACT2_RING_SPAWN_COUNT,
+        g_z6_act2_ia_x,
+        g_z6_act2_ia_y,
+        g_z6_act2_ia_type,
+        g_z6_act2_ia_d0,
+        g_z6_act2_ia_d1,
+        g_z6_act2_ia_d2,
+        g_z6_act2_ia_d3,
+        Z6_ACT2_IA_COUNT,
+        g_z6_act2_item_x,
+        g_z6_act2_item_y,
+        g_z6_act2_item_type,
+        Z6_ACT2_ITEMBOX_COUNT,
+        g_z6_act2_enemy_x,
+        g_z6_act2_enemy_y,
+        g_z6_act2_enemy_type,
+        g_z6_act2_enemy_d0,
+        g_z6_act2_enemy_d1,
+        g_z6_act2_enemy_d2,
+        g_z6_act2_enemy_d3,
+        Z6_ACT2_ENEMY_COUNT
     }
 };
 

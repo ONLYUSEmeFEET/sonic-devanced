@@ -13,13 +13,15 @@ sn_u8 sn_trace_runner_unused(void) {
 
 extern void ngpc_flash_program_bytes_asm(u32 abs_addr, const void *src, u16 len);
 
-#define TRACE_CHIP1_BASE   0x880000UL
-#define TRACE_DATA_START   0x881000UL
+#define TRACE_CHIP1_BASE   0x8E0000UL
+#define TRACE_DATA_START   0x8E1000UL
 #define TRACE_DIR_ENTRY_SZ 32u
 #define SNTR_MAX_OBJ_SLOTS 8u
+#define SNTR_FIXED_BYTES   46u
 #define SNTR_HASH_OFFSET   112u
 #define SNTR_RECORD_SIZE   120u
 #define SNTR_VERSION       1u
+#define SNTD_VERSION       2u
 
 /* Canonical SNTR input bitmask (matches tests/trace/pc_trace.c) */
 #define SNTR_BTN_A       (1u << 0)
@@ -145,7 +147,8 @@ sn_u8 sn_trace_run_all(
     SnBossZ2 *b2,
     SnBossZ3 *b3,
     SnBossZ4 *b4,
-    SnBossZ5 *b5
+    SnBossZ5 *b5,
+    SnBossZ6 *b6
 ) {
     u32 flash_pos = TRACE_DATA_START;
     sn_u16 ci;
@@ -192,6 +195,7 @@ sn_u8 sn_trace_run_all(
         else if (act->zone_id == SN_ZONE_CPZ) sn_boss_z3_init(b3, act);
         else if (act->zone_id == SN_ZONE_IMZ) sn_boss_z4_init(b4, act);
         else if (act->zone_id == SN_ZONE_AIZ) sn_boss_z5_init(b5, act);
+        else if (act->zone_id == SN_ZONE_Z6) sn_boss_z6_init(b6, act);
 
         /* Write 24-byte SNTR v1 header */
         zero_buf(s_rec, 24u);
@@ -265,6 +269,9 @@ sn_u8 sn_trace_run_all(
                 } else if (act->zone_id == SN_ZONE_AIZ) {
                     sn_boss_z5_step(b5, p, w, act);
                     /* GBA SA1 keeps gBossIndex=0 throughout Boss 5; trace boss_* fields stay 0. */
+                } else if (act->zone_id == SN_ZONE_Z6) {
+                    sn_boss_z6_step(b6, p, w, act);
+                    /* GBA SA1 keeps gBossIndex=0 throughout Boss 6; trace boss_* fields stay 0. */
                 }
             }
 
@@ -273,6 +280,12 @@ sn_u8 sn_trace_run_all(
 
             zero_buf(s_rec, SNTR_RECORD_SIZE);
             timer_val = (sn_u32)p->timer_secs * 60UL + (sn_u32)p->timer_sub;
+            if ((p->stage_flags & SN_STG_TIMER_REVERSED) != 0u) {
+                timer_val = (timer_val >= 2UL) ? (timer_val - 2UL) : 0UL;
+            }
+            if (act->act_index == SN_ACT_Z6_1) {
+                boss_state = p->boss_index;
+            }
 
             wr_u32_le(s_rec + 0u,  (sn_u32)frame);
             wr_u32_le(s_rec + 4u,  (sn_u32)sntr_mask);
@@ -306,10 +319,19 @@ sn_u8 sn_trace_run_all(
                 }
             }
             wr_u16_le(s_rec + 38u, active_objs);
-            write_dev_tag(s_rec, SNTR_HASH_OFFSET, frame, s_rec + SNTR_HASH_OFFSET);
-
-            ngpc_flash_program_bytes_asm(flash_pos, s_rec, SNTR_RECORD_SIZE);
-            flash_pos += (u32)SNTR_RECORD_SIZE;
+            {
+                sn_u8  tag8[8];
+                sn_u16 stored = (active_objs < SNTR_MAX_OBJ_SLOTS) ? active_objs : SNTR_MAX_OBJ_SLOTS;
+                sn_u16 compact_off = (sn_u16)(SNTR_FIXED_BYTES + (sn_u16)(stored << 3));
+                sn_u16 compact_len = (sn_u16)(compact_off + 8u);
+                sn_u8  ti;
+                write_dev_tag(s_rec, SNTR_HASH_OFFSET, frame, tag8);
+                for (ti = 0u; ti < 8u; ++ti) {
+                    s_rec[compact_off + ti] = tag8[ti];
+                }
+                ngpc_flash_program_bytes_asm(flash_pos, s_rec, compact_len);
+                flash_pos += (u32)compact_len;
+            }
         }
 
         /* Program 32-byte directory entry */
@@ -322,13 +344,13 @@ sn_u8 sn_trace_run_all(
         ngpc_flash_program_bytes_asm(TRACE_CHIP1_BASE + 16UL + (u32)ci * 32UL, s_dir, TRACE_DIR_ENTRY_SZ);
     }
 
-    /* Program 16-byte SNTD DONE header at TRACE_CHIP1_BASE (0x880000) */
+    /* Program 16-byte SNTD v2 DONE header at TRACE_CHIP1_BASE (0x8E0000) */
     zero_buf(s_dir, 16u);
     s_dir[0] = (sn_u8)'S';
     s_dir[1] = (sn_u8)'N';
     s_dir[2] = (sn_u8)'T';
     s_dir[3] = (sn_u8)'D';
-    wr_u16_le(s_dir + 4u, 1u);
+    wr_u16_le(s_dir + 4u, SNTD_VERSION);
     wr_u16_le(s_dir + 6u, SN_TRACE_CASE_COUNT);
     wr_u32_le(s_dir + 8u, flash_pos - TRACE_CHIP1_BASE);
     s_dir[12] = (sn_u8)'D';

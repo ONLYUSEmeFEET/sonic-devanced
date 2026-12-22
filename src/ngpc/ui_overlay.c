@@ -306,8 +306,10 @@ void ui_overlay_draw_menu(const SnMenuFlow *menu, sn_u8 emeralds_mask, sn_u8 bli
             else if (menu->continue_act == 5u) clab = (menu->main_cursor == SN_MAIN_ITEM_CONTINUE) ? "> CONTINUE Z3-2" : "  CONTINUE Z3-2";
             else if (menu->continue_act == 6u) clab = (menu->main_cursor == SN_MAIN_ITEM_CONTINUE) ? "> CONTINUE Z4-1" : "  CONTINUE Z4-1";
             else if (menu->continue_act == 7u) clab = (menu->main_cursor == SN_MAIN_ITEM_CONTINUE) ? "> CONTINUE Z4-2" : "  CONTINUE Z4-2";
-            else if (menu->continue_act == 8u) clab = (menu->main_cursor == SN_MAIN_ITEM_CONTINUE) ? "> CONTINUE Z5-1" : "  CONTINUE Z5-1";
-            else                               clab = (menu->main_cursor == SN_MAIN_ITEM_CONTINUE) ? "> CONTINUE Z5-2" : "  CONTINUE Z5-2";
+            else if (menu->continue_act == 8u)  clab = (menu->main_cursor == SN_MAIN_ITEM_CONTINUE) ? "> CONTINUE Z5-1" : "  CONTINUE Z5-1";
+            else if (menu->continue_act == 9u)  clab = (menu->main_cursor == SN_MAIN_ITEM_CONTINUE) ? "> CONTINUE Z5-2" : "  CONTINUE Z5-2";
+            else if (menu->continue_act == 10u) clab = (menu->main_cursor == SN_MAIN_ITEM_CONTINUE) ? "> CONTINUE Z6-1" : "  CONTINUE Z6-1";
+            else                                clab = (menu->main_cursor == SN_MAIN_ITEM_CONTINUE) ? "> CONTINUE Z6-2" : "  CONTINUE Z6-2";
 #if SN_DEBUG_BUILD
             draw_box(1u, 9u, 18u, 9u, 0u);
             draw_text(2u, 10u, clab);
@@ -396,8 +398,10 @@ void ui_overlay_draw_menu(const SnMenuFlow *menu, sn_u8 emeralds_mask, sn_u8 bli
             draw_text_pal(2u, 3u, "Z3 CASINO PRDS", 0u);
         } else if (zone_id == 3u) {
             draw_text_pal(2u, 3u, "Z4 ICE MOUNTN", 0u);
-        } else {
+        } else if (zone_id == 4u) {
             draw_text_pal(2u, 3u, "Z5 ANGEL ISLND", 0u);
+        } else {
+            draw_text_pal(3u, 3u, "Z6 EGG ROCKET", 0u);
         }
 
         draw_box(1u, 9u, 18u, 9u, 0u);
@@ -409,8 +413,10 @@ void ui_overlay_draw_menu(const SnMenuFlow *menu, sn_u8 emeralds_mask, sn_u8 bli
             draw_text_pal(2u, 10u, (menu->debug_cursor == SN_DBG_ITEM_ZONE) ? "> ZONE: Z3 CPZ" : "  ZONE: Z3 CPZ", 2u);
         } else if (zone_id == 3u) {
             draw_text_pal(2u, 10u, (menu->debug_cursor == SN_DBG_ITEM_ZONE) ? "> ZONE: Z4 IMZ" : "  ZONE: Z4 IMZ", 2u);
-        } else {
+        } else if (zone_id == 4u) {
             draw_text_pal(2u, 10u, (menu->debug_cursor == SN_DBG_ITEM_ZONE) ? "> ZONE: Z5 AIZ" : "  ZONE: Z5 AIZ", 2u);
+        } else {
+            draw_text_pal(2u, 10u, (menu->debug_cursor == SN_DBG_ITEM_ZONE) ? "> ZONE: Z6 ERZ" : "  ZONE: Z6 ERZ", 2u);
         }
         draw_text(2u, 11u, (menu->debug_cursor == SN_DBG_ITEM_ACT1) ? "> PLAY ACT 1" : "  PLAY ACT 1");
         draw_text(2u, 12u, (menu->debug_cursor == SN_DBG_ITEM_ACT2) ? "> PLAY ACT 2" : "  PLAY ACT 2");
@@ -422,8 +428,10 @@ void ui_overlay_draw_menu(const SnMenuFlow *menu, sn_u8 emeralds_mask, sn_u8 bli
             draw_text(2u, 13u, (menu->debug_cursor == SN_DBG_ITEM_BOSS) ? "> BOSS: BALL" : "  BOSS: BALL");
         } else if (zone_id == 3u) {
             draw_text(2u, 13u, (menu->debug_cursor == SN_DBG_ITEM_BOSS) ? "> BOSS: SPIDER" : "  BOSS: SPIDER");
-        } else {
+        } else if (zone_id == 4u) {
             draw_text(2u, 13u, (menu->debug_cursor == SN_DBG_ITEM_BOSS) ? "> BOSS: M-KNUX" : "  BOSS: M-KNUX");
+        } else {
+            draw_text(2u, 13u, (menu->debug_cursor == SN_DBG_ITEM_BOSS) ? "> BOSS: SNAKE" : "  BOSS: SNAKE");
         }
         draw_text(2u, 15u, (menu->debug_cursor == SN_DBG_ITEM_BACK) ? "> BACK" : "  BACK");
 #endif
@@ -452,8 +460,10 @@ void ui_overlay_draw_pause(sn_u8 cursor, sn_u8 control_swap, sn_u8 bgm_enabled,
     else if (act_index == 5u) draw_text_pal(3u, 4u, "PAUSED - Z3-2", 1u);
     else if (act_index == 6u) draw_text_pal(3u, 4u, "PAUSED - Z4-1", 1u);
     else if (act_index == 7u) draw_text_pal(3u, 4u, "PAUSED - Z4-2", 1u);
-    else if (act_index == 8u) draw_text_pal(3u, 4u, "PAUSED - Z5-1", 1u);
-    else                      draw_text_pal(3u, 4u, "PAUSED - Z5-2", 1u);
+    else if (act_index == 8u)  draw_text_pal(3u, 4u, "PAUSED - Z5-1", 1u);
+    else if (act_index == 9u)  draw_text_pal(3u, 4u, "PAUSED - Z5-2", 1u);
+    else if (act_index == 10u) draw_text_pal(3u, 4u, "PAUSED - Z6-1", 1u);
+    else                       draw_text_pal(3u, 4u, "PAUSED - Z6-2", 1u);
     draw_text_pal(3u, 5u, "SCORE:", 2u);
     draw_u32(10u, 5u, score, 2u);
     draw_text(4u, 7u, (cursor == 0u) ? "> RESUME" : "  RESUME");
@@ -485,8 +495,10 @@ void ui_overlay_draw_pause(sn_u8 cursor, sn_u8 control_swap, sn_u8 bgm_enabled,
     else if (act_index == 5u) draw_text_pal(3u, 3u, "PAUSED - Z3-2", 1u);
     else if (act_index == 6u) draw_text_pal(3u, 3u, "PAUSED - Z4-1", 1u);
     else if (act_index == 7u) draw_text_pal(3u, 3u, "PAUSED - Z4-2", 1u);
-    else if (act_index == 8u) draw_text_pal(3u, 3u, "PAUSED - Z5-1", 1u);
-    else                      draw_text_pal(3u, 3u, "PAUSED - Z5-2", 1u);
+    else if (act_index == 8u)  draw_text_pal(3u, 3u, "PAUSED - Z5-1", 1u);
+    else if (act_index == 9u)  draw_text_pal(3u, 3u, "PAUSED - Z5-2", 1u);
+    else if (act_index == 10u) draw_text_pal(3u, 3u, "PAUSED - Z6-1", 1u);
+    else                       draw_text_pal(3u, 3u, "PAUSED - Z6-2", 1u);
     draw_text_pal(3u, 4u, "SCORE:", 2u);
     draw_u32(10u, 4u, score, 2u);
     draw_text(4u, 6u,  (cursor == 0u) ? "> RESUME" : "  RESUME");
@@ -535,8 +547,12 @@ void ui_overlay_draw_act_clear(sn_u8 act_index, sn_u16 ring_count, sn_u16 timer_
         draw_text_pal(4u, 3u, "ZONE 4 CLEAR", 1u);
     } else if (act_index == 8u) {
         draw_text_pal(3u, 3u, "Z5 ACT 1 CLEAR", 1u);
-    } else {
+    } else if (act_index == 9u) {
         draw_text_pal(4u, 3u, "ZONE 5 CLEAR", 1u);
+    } else if (act_index == 10u) {
+        draw_text_pal(3u, 3u, "Z6 ACT 1 CLEAR", 1u);
+    } else {
+        draw_text_pal(4u, 3u, "ZONE 6 CLEAR", 1u);
     }
 
     draw_text(3u, 6u, "TIME:");
@@ -560,7 +576,7 @@ void ui_overlay_draw_act_clear(sn_u8 act_index, sn_u16 ring_count, sn_u16 timer_
         draw_text_pal(3u, 12u, "BOSS DEFEATED", 1u);
     }
 
-    if (act_index == 0u || act_index == 2u || act_index == 4u || act_index == 6u || act_index == 8u) {
+    if (act_index == 0u || act_index == 2u || act_index == 4u || act_index == 6u || act_index == 8u || act_index == 10u) {
         draw_text_pal(5u, 15u, "B: NEXT ACT", 1u);
     } else if (act_index == 1u) {
         draw_text_pal(5u, 15u, "B: ZONE 2", 1u);
@@ -570,6 +586,8 @@ void ui_overlay_draw_act_clear(sn_u8 act_index, sn_u16 ring_count, sn_u16 timer_
         draw_text_pal(5u, 15u, "B: ZONE 4", 1u);
     } else if (act_index == 7u) {
         draw_text_pal(5u, 15u, "B: ZONE 5", 1u);
+    } else if (act_index == 9u) {
+        draw_text_pal(5u, 15u, "B: ZONE 6", 1u);
     } else if (moon_unlocked) {
         draw_text_pal(4u, 15u, "B: MOON ZONE", 2u);
     } else {

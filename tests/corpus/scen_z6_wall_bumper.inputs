@@ -1,0 +1,9 @@
+# act=10
+# frames=200
+# warp_x=1380
+# warp_y=3850
+# rings=10
+# Scenario: Egg Rocket WALL_BUMPER (IA 71) shaft left/right ping-pong wall bounces
+0-40:LEFT
+41-120:RIGHT
+121-180:LEFT

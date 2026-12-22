@@ -1624,6 +1624,67 @@ def main() -> int:
         ("boss5_part",         658, 0, 0, 10, "center", 16, 16, False),  # 203: SA1_ANIM_BOSS_5_PHASE2_PARTS
     ]
 
+    # Zone 6 (Egg Rocket / Cosmic Angel) badniks, projectiles, interactables, and Boss 6 (Egg Snake).
+    # Mole reuses OBJ_SPR_SBZ_MOLE_HATCH (69) / OBJ_SPR_SBZ_MOLE_UP (70) with Z6 PAL 9 synced to Mole.
+    # Trampoline reuses OBJ_SPR_SBZ_TRAMPOLINE (74, PAL 14); Steep Booster reuses OBJ_SPR_AIZ_BOOST_STEEP (183, PAL 4).
+    # Mirror/Oct plasma projectile (435/436) is pixel-identical across both frames; Oct (433) and Boss 6 Laser (663)
+    # are retail half-sprites composited via mirror_half_grid_h ("h").
+    # Antigrav double unit (512) is pixel-identical to two 511 units side-by-side (drawn twice at x-8/+8).
+    # Boss 6 Body v3 (spikes up) is exact V-flip of v2 (cockpit up); Eggman v3..v5 are pixel-identical to v0..v2.
+    z6_specs = [
+        ("z6_mirror_0",        432, 0, 0,  9, "bottom", 24, 24, False),  # 204: SA1_ANIM_MIRROR closed 0
+        ("z6_mirror_1",        432, 0, 1,  9, "bottom", 16, 24, False),  # 205: SA1_ANIM_MIRROR rotating 1
+        ("z6_mirror_atk",      432, 1, 0,  4, "bottom", 24, 24, False),  # 206: SA1_ANIM_MIRROR open laser (PAL 4 silver+red)
+        ("z6_oct_0",           433, 0, 0,  6, "bottom", 16, 24, "h"),    # 207: SA1_ANIM_OCT float (half-mirrored)
+        ("z6_oct_atk",         433, 1, 1,  6, "bottom", 16, 24, "h"),    # 208: SA1_ANIM_OCT shoot (half-mirrored)
+        ("z6_plasma_0",        435, 0, 0,  6, "center",  0,  0, False),  # 209: SA1_ANIM_MIRROR_PROJ / OCT_PROJ f0 (10x10)
+        ("z6_plasma_1",        435, 0, 1,  6, "center",  0,  0, False),  # 210: SA1_ANIM_MIRROR_PROJ / OCT_PROJ f1 (10x10)
+        ("z6_boost_vert",      472, 0, 0,  4, "center",  0,  0, False),  # 211: SA1_ANIM_BOOSTER_VERT (IA 47, 14x32)
+        ("z6_plat_h_a1",       517, 0, 0, 13, "center", 32, 16, False),  # 212: SA1_ANIM_PLATFORM_HORZ_6_1
+        ("z6_plat_sq_a1",      518, 0, 0, 13, "center", 24, 24, False),  # 213: SA1_ANIM_PLATFORM_SQU_6_1
+        ("z6_plat_lg_a1",      519, 0, 0, 13, "center", 40, 16, False),  # 214: SA1_ANIM_PLATFORM_LONG_6_1
+        ("z6_bounce_a1",       507, 0, 0, 13, "center", 24, 16, False),  # 215: SA1_ANIM_BOUNCE_BLOCK_6_1 (0x1FB)
+        ("z6_plat_h_a2",       598, 0, 0, 15, "center", 32, 16, False),  # 216: SA1_ANIM_PLATFORM_HORZ_6_2
+        ("z6_plat_sq_a2",      599, 0, 0, 15, "center", 24, 24, False),  # 217: SA1_ANIM_PLATFORM_SQU_6_2
+        ("z6_plat_lg_a2",      600, 0, 0, 15, "center", 40, 16, False),  # 218: SA1_ANIM_PLATFORM_LONG_6_2
+        ("z6_bounce_a2",       601, 0, 0, 15, "center", 24, 16, False),  # 219: SA1_ANIM_BOUNCE_BLOCK_6_2
+        ("z6_crumble_a2",      602, 0, 0, 15, "center", 32, 16, False),  # 220: SA1_ANIM_CRUMBLE_PLATFORM_6_2
+        ("z6_spr_plat",        582, 0, 0,  4, "bottom", 16, 24, False),  # 221: SA1_ANIM_SPRING_PLATFORM_6 idle
+        ("z6_spr_plat_ex",     582, 0, 2,  4, "bottom", 16, 32, False),  # 222: SA1_ANIM_SPRING_PLATFORM_6 extended
+        ("z6_iron_ball",       510, 0, 0,  7, "center", 24, 24, False),  # 223: SA1_ANIM_IRON_BALL (Egg Rocket)
+        ("z6_antigrav",        511, 0, 0,  5, "bottom",  0,  0, False),  # 224: SA1_ANIM_TORCH6_1 (16x13; x2 for 512)
+        ("z6_ferris_hub",      530, 0, 0, 12, "center",  0,  0, False),  # 225: SA1_ANIM_FERRIS_WHEEL_HOOK (16x16)
+        ("z6_ferris_seg",      531, 0, 0,  7, "center",  8,  8, False),  # 226: SA1_ANIM_FERRIS_WHEEL_SEGMENT (8x8)
+        ("z6_spkbar_up",       516, 0, 0, 12, "center", 24, 20, False),  # 227: SA1_ANIM_SPIKED_BARREL v0 (V-flip for v2)
+        ("z6_spkbar_mid",      516, 1, 0, 12, "center", 24, 16, False),  # 228: SA1_ANIM_SPIKED_BARREL v1 retracted
+        ("z6_conv_w",          508, 0, 0, 13, "center", 48, 12, False),  # 229: SA1_ANIM_CONVEYOR_BELT_2_WIDE (IA 99)
+        ("z6_conv_s",          509, 0, 0, 13, "center", 32, 12, False),  # 230: SA1_ANIM_CONVEYOR_BELT_2_SLIM (IA 99)
+        ("z6_propeller_0",     515, 0, 0,  7, "center", 48, 12, False),  # 231: SA1_ANIM_PROPELLER wide (IA 103, PAL 7 gold+silver)
+        ("z6_propeller_1",     515, 0, 2,  7, "center", 32, 12, False),  # 232: SA1_ANIM_PROPELLER angled (IA 103, PAL 7 gold+silver)
+        ("z6_pipe_a1_env",     584, 0, 0,  4, "center", 24, 32, False),  # 233: SA1_ANIM_PIPE_ENTER_6_1_V
+        ("z6_pipe_a1_exv",     585, 0, 0,  4, "center", 24, 32, False),  # 234: SA1_ANIM_PIPE_EXIT_6_1_V
+        ("z6_pipe_a1_enh",     586, 0, 0,  4, "center", 32, 24, False),  # 235: SA1_ANIM_PIPE_ENTER_6_1_H
+        ("z6_pipe_a1_exh",     587, 0, 0,  4, "center", 32, 24, False),  # 236: SA1_ANIM_PIPE_EXIT_6_1_H
+        ("z6_pipe_a2_enh",     590, 0, 0, 15, "center", 32, 20, False),  # 237: SA1_ANIM_PIPE_ENTER_6_2_H
+        ("z6_pipe_a2_exh",     590, 1, 0,  5, "center", 32, 20, False),  # 238: SA1_ANIM_PIPE_EXIT_6_2_H
+        ("z6_pipe_a2_env",     591, 0, 0, 15, "center", 24, 32, False),  # 239: SA1_ANIM_PIPE_ENTER_6_2_V
+        ("z6_pipe_a2_exv",     591, 1, 0,  5, "center", 24, 32, False),  # 240: SA1_ANIM_PIPE_EXIT_6_2_V
+        ("z6_air_corner",      592, 0, 0, 12, "center", 16, 16, False),  # 241: SA1_ANIM_MAZE_AIR_CORNER (IA 112)
+        ("z6_break_wall",      596, 0, 0, 13, "center", 24, 48, False),  # 242: SA1_ANIM_BREAKABLE_WALL_6 (0x254)
+        ("z6_debris",          696, 0, 0, 12, "center", 16, 16, False),  # 243: Egg Rocket / Boss 6 metal strut debris
+        ("boss6_body",         662, 2, 0, 10, "center", 20, 24, False),  # 244: SA1_ANIM_BOSS_6_BODY v2 (V-flip for v3)
+        ("boss6_flip_arm",     662, 0, 0, 10, "center", 24, 24, False),  # 245: SA1_ANIM_BOSS_6_BODY v0 mid-flip armor
+        ("boss6_flip_cock",    662, 1, 0, 10, "center", 24, 24, False),  # 246: SA1_ANIM_BOSS_6_BODY v1 mid-flip dome
+        ("boss6_eggman",       660, 0, 0, 11, "center", 16, 14, False),  # 247: SA1_ANIM_BOSS_6_EGGMAN normal (v0/v3)
+        ("boss6_egg_laugh",    660, 1, 0, 11, "center", 16, 14, False),  # 248: SA1_ANIM_BOSS_6_EGGMAN laugh (v1/v4)
+        ("boss6_egg_hurt",     660, 2, 0, 11, "center", 16, 14, False),  # 249: SA1_ANIM_BOSS_6_EGGMAN hurt (v2/v5)
+        ("boss6_seg",          659, 0, 0, 10, "center", 16, 16, False),  # 250: SA1_ANIM_BOSS_6_SEGMENT (4 cells)
+        ("boss6_spike",        661, 0, 0,  7, "center",  8,  8, False),  # 251: SA1_ANIM_BOSS_6_SPIKE defeat debris
+        ("boss6_laser",        663, 0, 0,  7, "center", 24,  8, "h"),    # 252: SA1_ANIM_BOSS_6_LASER (half-mirrored)
+        ("boss6_proj_0",       664, 0, 0,  5, "center",  8,  8, False),  # 253: SA1_ANIM_BOSS_6_PROJ f0 blue orb
+        ("boss6_proj_1",       664, 0, 1,  4, "center",  8,  8, False),  # 254: SA1_ANIM_BOSS_6_PROJ f1 red-ring orb (PAL 4)
+    ]
+
     item_shell_grid, item_shell_pal = decode_sonicn_oam_sprite(app, app_code_off, chr4, 705, 0, 0)
 
     # Pass 1: Decode all retail OAM sprites and collect per-slot K2GE color histograms
@@ -1633,6 +1694,7 @@ def main() -> int:
     cpz_hists: Dict[int, Dict[int, int]] = {s: {} for s in range(16)}
     imz_hists: Dict[int, Dict[int, int]] = {s: {} for s in range(16)}
     aiz_hists: Dict[int, Dict[int, int]] = {s: {} for s in range(16)}
+    z6_hists: Dict[int, Dict[int, int]] = {s: {} for s in range(16)}
     SHARED_SLOTS = (4, 5, 8, 12, 14)
 
     def key_out_gba_alpha_fill(grid: List[List[int]]) -> List[List[int]]:
@@ -1670,7 +1732,7 @@ def main() -> int:
                 "zone": zone_tag, "name": oname, "pal_slot": pal_slot, "anchor": anchor,
                 "kind": "itembox", "ic_grid": ic_grid, "ic_pal": ic_pal,
             })
-            target_hists = [nghz_hists, sbz_hists, cpz_hists, imz_hists, aiz_hists] if pal_slot in SHARED_SLOTS else [nghz_hists]
+            target_hists = [nghz_hists, sbz_hists, cpz_hists, imz_hists, aiz_hists, z6_hists] if pal_slot in SHARED_SLOTS else [nghz_hists]
             for hmap in target_hists:
                 kpal.collect_sprite_color_hist(ic_grid, ic_pal, hmap[pal_slot], weight=1)
             return
@@ -1697,9 +1759,13 @@ def main() -> int:
                 kpal.collect_sprite_color_hist(ogrid, opal16, cpz_hists[pal_slot])
                 kpal.collect_sprite_color_hist(ogrid, opal16, imz_hists[pal_slot])
                 kpal.collect_sprite_color_hist(ogrid, opal16, aiz_hists[pal_slot])
+                kpal.collect_sprite_color_hist(ogrid, opal16, z6_hists[pal_slot])
             elif oname in ("buzzer", "buzzer_1", "proj_sting", "rhinotank", "rhinotank_1", "eggmobile", "capsule", "capsule_open", "capsule_btn"):
                 # Z5 reuses Z1 Buzzer (PAL 7), Rhinotank (PAL 15), and post-boss Eggmobile/Capsule (PAL 10)
                 kpal.collect_sprite_color_hist(ogrid, opal16, aiz_hists[pal_slot])
+                if oname in ("buzzer", "buzzer_1", "proj_sting"):
+                    # Preserve Z1 slot 7 (dark/gold/white) in Z6 as well
+                    kpal.collect_sprite_color_hist(ogrid, opal16, z6_hists[pal_slot])
         elif zone_tag == "sbz":
             kpal.collect_sprite_color_hist(ogrid, opal16, sbz_hists[pal_slot])
             if oname == "mag_shield":
@@ -1707,6 +1773,10 @@ def main() -> int:
                 kpal.collect_sprite_color_hist(ogrid, opal16, cpz_hists[pal_slot])
                 kpal.collect_sprite_color_hist(ogrid, opal16, imz_hists[pal_slot])
                 kpal.collect_sprite_color_hist(ogrid, opal16, aiz_hists[pal_slot])
+                kpal.collect_sprite_color_hist(ogrid, opal16, z6_hists[pal_slot])
+            elif oname in ("sbz_mole_hatch", "sbz_mole_up"):
+                # Z6 reuses Mole (OBJ_SPR 69/70, PAL 9)
+                kpal.collect_sprite_color_hist(ogrid, opal16, z6_hists[pal_slot])
         elif zone_tag == "cpz":
             kpal.collect_sprite_color_hist(ogrid, opal16, cpz_hists[pal_slot])
         elif zone_tag == "imz":
@@ -1715,6 +1785,10 @@ def main() -> int:
             # Keep SHARED_SLOTS (especially PAL 8 explosions) and Z1 Buzzer slot 7 untouched by Z5 histograms
             if pal_slot not in SHARED_SLOTS and pal_slot != 7:
                 kpal.collect_sprite_color_hist(ogrid, opal16, aiz_hists[pal_slot])
+        elif zone_tag == "z6":
+            # Keep SHARED_SLOTS (especially PAL 8 explosions) and Z1 slot 7 untouched by Z6 histograms
+            if pal_slot not in SHARED_SLOTS and pal_slot != 7:
+                kpal.collect_sprite_color_hist(ogrid, opal16, z6_hists[pal_slot])
 
     for oname, aid, var, fi, pal_slot, anchor, dw, dh in obj_sprite_specs:
         if oname == "itembox":
@@ -1746,22 +1820,30 @@ def main() -> int:
     for oname, aid, var, fi, pal_slot, anchor, dw, dh, do_mirror in z5_specs:
         decode_and_record("aiz", oname, aid, var, fi, pal_slot, anchor, dw, dh, do_mirror=do_mirror)
 
-    # Derive 16-entry K2GE sprite palettes for NGHZ, SBZ, CPZ, IMZ, AIZ algorithmically from retail OAM samples
+    for oname, aid, var, fi, pal_slot, anchor, dw, dh, do_mirror in z6_specs:
+        decode_and_record("z6", oname, aid, var, fi, pal_slot, anchor, dw, dh, do_mirror=do_mirror)
+
+    # Derive 16-entry K2GE sprite palettes for NGHZ, SBZ, CPZ, IMZ, AIZ, Z6 algorithmically from retail OAM samples
     spr_pals, nghz_spr_meta = kpal.build_spr_palettes_from_samples("nghz", fixed_spr_slots, nghz_hists)
     sbz_spr_pals, sbz_spr_meta = kpal.build_spr_palettes_from_samples("sbz", fixed_spr_slots, sbz_hists)
     cpz_spr_pals, cpz_spr_meta = kpal.build_spr_palettes_from_samples("cpz", fixed_spr_slots, cpz_hists)
     imz_spr_pals, imz_spr_meta = kpal.build_spr_palettes_from_samples("imz", fixed_spr_slots, imz_hists)
     aiz_spr_pals, aiz_spr_meta = kpal.build_spr_palettes_from_samples("aiz", fixed_spr_slots, aiz_hists)
+    z6_spr_pals, z6_spr_meta = kpal.build_spr_palettes_from_samples("z6", fixed_spr_slots, z6_hists)
     print(
         f"[extract] Sprite palettes derived: "
         f"NGHZ={nghz_spr_meta['palette_hash16']} ({nghz_spr_meta['algo_slots']} algo), "
         f"SBZ={sbz_spr_meta['palette_hash16']} ({sbz_spr_meta['algo_slots']} algo), "
         f"CPZ={cpz_spr_meta['palette_hash16']} ({cpz_spr_meta['algo_slots']} algo), "
         f"IMZ={imz_spr_meta['palette_hash16']} ({imz_spr_meta['algo_slots']} algo), "
-        f"AIZ={aiz_spr_meta['palette_hash16']} ({aiz_spr_meta['algo_slots']} algo)"
+        f"AIZ={aiz_spr_meta['palette_hash16']} ({aiz_spr_meta['algo_slots']} algo), "
+        f"Z6={z6_spr_meta['palette_hash16']} ({z6_spr_meta['algo_slots']} algo)"
     )
 
-    zone_spr_pal_map = {"nghz": spr_pals, "sbz": sbz_spr_pals, "cpz": cpz_spr_pals, "imz": imz_spr_pals, "aiz": aiz_spr_pals}
+    zone_spr_pal_map = {
+        "nghz": spr_pals, "sbz": sbz_spr_pals, "cpz": cpz_spr_pals,
+        "imz": imz_spr_pals, "aiz": aiz_spr_pals, "z6": z6_spr_pals,
+    }
 
     # Pass 2: Quantize all decoded retail sprites onto their zone's derived K2GE sprite palettes
     obj_frames = []
@@ -1870,6 +1952,47 @@ def main() -> int:
                         z5_px[bx + lx, by + ly] = (r, g, b, 255)
     z5_sheet.resize((z5_sheet.width * 3, z5_sheet.height * 3), Image.NEAREST).save(out_prev / "aiz_sprites_3x.png")
 
+    boss6_body_max = max(len(obj_frames[i]["cells"]) for i in range(244, 247))
+    boss6_egg_cells = max(len(obj_frames[i]["cells"]) for i in range(247, 250))
+    boss6_seg_cells = len(obj_frames[250]["cells"])
+    boss6_laser_cells = len(obj_frames[252]["cells"])
+    # On 160px wide NGPC screen, 32px-spaced 16px segments span at most 5 full visible segments (20 cells)
+    boss6_cells = boss6_body_max + boss6_egg_cells + boss6_laser_cells + 5 * boss6_seg_cells
+    assert boss6_cells <= 36, f"Boss 6 simultaneous cells {boss6_cells} exceeds K2GE zero-flicker budget (36)!"
+    print(
+        f"[extract] Boss 6 (Egg Snake): peak_body={boss6_body_max} + eggman={boss6_egg_cells} + "
+        f"laser={boss6_laser_cells} + 5*seg={5 * boss6_seg_cells} = {boss6_cells} cells (budget 36)"
+    )
+
+    # Render 3x contact sheet preview of extracted Zone 6 badniks, IAs, and Boss 6 sprites
+    z6_cols = 8
+    z6_rows = (len(z6_specs) + z6_cols - 1) // z6_cols
+    z6_cell_w, z6_cell_h = 56, 56
+    z6_sheet = Image.new("RGBA", (z6_cols * z6_cell_w, z6_rows * z6_cell_h), (24, 36, 56, 255))
+    z6_px = z6_sheet.load()
+    for idx_off in range(len(z6_specs)):
+        ofr = obj_frames[204 + idx_off]
+        x0 = (idx_off % z6_cols) * z6_cell_w
+        y0 = (idx_off // z6_cols) * z6_cell_h
+        for gx in range(x0, x0 + z6_cell_w):
+            z6_px[gx, y0] = (44, 62, 90, 255)
+        for gy in range(y0, y0 + z6_cell_h):
+            z6_px[x0, gy] = (44, 62, 90, 255)
+        cx = x0 + z6_cell_w // 2
+        anchor = z6_specs[idx_off][5]
+        cy = y0 + (z6_cell_h - 4) if anchor == "bottom" else (y0 + z6_cell_h // 2)
+        for cell in ofr["cells"]:
+            cpal = z6_spr_pals[cell["pal"]]
+            bx = cx + cell["dx"]
+            by = cy + cell["dy"]
+            for ly in range(8):
+                for lx in range(8):
+                    ci = (cell["words"][ly] >> (14 - lx * 2)) & 3
+                    if ci != 0 and 0 <= bx + lx < z6_sheet.width and 0 <= by + ly < z6_sheet.height:
+                        r, g, b = k2ge_to_rgb8(cpal[ci])
+                        z6_px[bx + lx, by + ly] = (r, g, b, 255)
+    z6_sheet.resize((z6_sheet.width * 3, z6_sheet.height * 3), Image.NEAREST).save(out_prev / "z6_sprites_3x.png")
+
     # Render quick preview of extracted retail shields (OBJ_SPR_SHIELD & OBJ_SPR_MAG_SHIELD)
     for sh_idx, sh_fn in ((17, "shield_normal_k2ge_3x.png"), (91, "shield_magnetic_k2ge_3x.png")):
         sh_img = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
@@ -1961,6 +2084,7 @@ extern const SnCollisionMap g_nghz1_coll_map;
     flat_cpz_spr_pals = [c for p in cpz_spr_pals for c in p]
     flat_imz_spr_pals = [c for p in imz_spr_pals for c in p]
     flat_aiz_spr_pals = [c for p in aiz_spr_pals for c in p]
+    flat_z6_spr_pals  = [c for p in z6_spr_pals for c in p]
 
     sonic_cell_dx: List[int] = []
     sonic_cell_dy: List[int] = []
@@ -2010,6 +2134,7 @@ extern const sn_u16 g_sbz_spr_pals[{len(flat_sbz_spr_pals)}];
 extern const sn_u16 g_cpz_spr_pals[{len(flat_cpz_spr_pals)}];
 extern const sn_u16 g_imz_spr_pals[{len(flat_imz_spr_pals)}];
 extern const sn_u16 g_aiz_spr_pals[{len(flat_aiz_spr_pals)}];
+extern const sn_u16 g_z6_spr_pals[{len(flat_z6_spr_pals)}];
 extern const sn_u16 g_nghz1_fg_meta_tid[{len(fg_meta_tid_u16)}];
 extern const sn_u8  g_nghz1_rom_to_slot[{len(nghz1_rom_to_slot)}];
 extern const sn_u16 g_nghz1_comp_map[{len(comp_map)}];
@@ -2037,6 +2162,7 @@ extern const sn_u16 g_nghz1_ring_spawn_y[{len(ring_y_u16)}];
             format_c_array_u16("g_cpz_spr_pals", flat_cpz_spr_pals, 4),
             format_c_array_u16("g_imz_spr_pals", flat_imz_spr_pals, 4),
             format_c_array_u16("g_aiz_spr_pals", flat_aiz_spr_pals, 4),
+            format_c_array_u16("g_z6_spr_pals", flat_z6_spr_pals, 4),
             format_c_array_u16("g_nghz1_fg_meta_tid", fg_meta_tid_u16),
             format_c_array_u8("g_nghz1_rom_to_slot", nghz1_rom_to_slot),
             format_c_array_u16("g_nghz1_comp_map", comp_map),
@@ -2294,6 +2420,57 @@ extern const sn_u16 g_nghz1_ring_spawn_y[{len(ring_y_u16)}];
 #define OBJ_SPR_BOSS5_P2_DEF1   201u
 #define OBJ_SPR_BOSS5_ROCKET    202u
 #define OBJ_SPR_BOSS5_PART      203u
+#define OBJ_SPR_Z6_MIRROR_0     204u
+#define OBJ_SPR_Z6_MIRROR_1     205u
+#define OBJ_SPR_Z6_MIRROR_ATK   206u
+#define OBJ_SPR_Z6_OCT_0        207u
+#define OBJ_SPR_Z6_OCT_ATK      208u
+#define OBJ_SPR_Z6_PLASMA_0     209u
+#define OBJ_SPR_Z6_PLASMA_1     210u
+#define OBJ_SPR_Z6_BOOST_VERT   211u
+#define OBJ_SPR_Z6_PLAT_H_A1    212u
+#define OBJ_SPR_Z6_PLAT_SQ_A1   213u
+#define OBJ_SPR_Z6_PLAT_LG_A1   214u
+#define OBJ_SPR_Z6_BOUNCE_A1    215u
+#define OBJ_SPR_Z6_PLAT_H_A2    216u
+#define OBJ_SPR_Z6_PLAT_SQ_A2   217u
+#define OBJ_SPR_Z6_PLAT_LG_A2   218u
+#define OBJ_SPR_Z6_BOUNCE_A2    219u
+#define OBJ_SPR_Z6_CRUMBLE_A2   220u
+#define OBJ_SPR_Z6_SPR_PLAT     221u
+#define OBJ_SPR_Z6_SPR_PLAT_EX  222u
+#define OBJ_SPR_Z6_IRON_BALL    223u
+#define OBJ_SPR_Z6_ANTIGRAV     224u
+#define OBJ_SPR_Z6_FERRIS_HUB   225u
+#define OBJ_SPR_Z6_FERRIS_SEG   226u
+#define OBJ_SPR_Z6_SPKBAR_UP    227u
+#define OBJ_SPR_Z6_SPKBAR_MID   228u
+#define OBJ_SPR_Z6_CONV_W       229u
+#define OBJ_SPR_Z6_CONV_S       230u
+#define OBJ_SPR_Z6_PROPELLER_0  231u
+#define OBJ_SPR_Z6_PROPELLER_1  232u
+#define OBJ_SPR_Z6_PIPE_A1_ENV  233u
+#define OBJ_SPR_Z6_PIPE_A1_EXV  234u
+#define OBJ_SPR_Z6_PIPE_A1_ENH  235u
+#define OBJ_SPR_Z6_PIPE_A1_EXH  236u
+#define OBJ_SPR_Z6_PIPE_A2_ENH  237u
+#define OBJ_SPR_Z6_PIPE_A2_EXH  238u
+#define OBJ_SPR_Z6_PIPE_A2_ENV  239u
+#define OBJ_SPR_Z6_PIPE_A2_EXV  240u
+#define OBJ_SPR_Z6_AIR_CORNER   241u
+#define OBJ_SPR_Z6_BREAK_WALL   242u
+#define OBJ_SPR_Z6_DEBRIS       243u
+#define OBJ_SPR_BOSS6_BODY      244u
+#define OBJ_SPR_BOSS6_FLIP_ARM  245u
+#define OBJ_SPR_BOSS6_FLIP_COCK 246u
+#define OBJ_SPR_BOSS6_EGGMAN    247u
+#define OBJ_SPR_BOSS6_EGG_LAUGH 248u
+#define OBJ_SPR_BOSS6_EGG_HURT  249u
+#define OBJ_SPR_BOSS6_SEG       250u
+#define OBJ_SPR_BOSS6_SPIKE     251u
+#define OBJ_SPR_BOSS6_LASER     252u
+#define OBJ_SPR_BOSS6_PROJ_0    253u
+#define OBJ_SPR_BOSS6_PROJ_1    254u
 
 extern const sn_u16 g_nghz1_ia_x[{len(ia_x_u16)}];
 extern const sn_u16 g_nghz1_ia_y[{len(ia_y_u16)}];

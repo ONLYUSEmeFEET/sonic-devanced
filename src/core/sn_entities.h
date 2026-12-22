@@ -55,6 +55,7 @@ extern "C" {
 #define SN_IA_WALL_POLE_LEFT        44u
 #define SN_IA_WALL_POLE_RIGHT       45u
 #define SN_IA_FORCED_SLIDE          46u
+#define SN_IA_BOOSTER_WALL          47u
 /* Verified retail Zone 3 (Casino Paradise Zone) Interactable IDs */
 #define SN_IA_BUMPER_HEX            48u
 #define SN_IA_BUMPER_ROUND_LIN      49u
@@ -102,19 +103,24 @@ extern "C" {
 #define SN_IA_PLAYER_FLOAT          90u
 #define SN_IA_FERRIS_WHEEL          91u
 #define SN_IA_BOULDER_SPAWNER       92u
+#define SN_IA_SPIKED_BARREL         93u
 #define SN_IA_AIR_BUBBLES           94u
 #define SN_IA_ICE_BLOCK             95u
 #define SN_IA_SBZ_FORCE_SPIN        96u
 #define SN_IA_UPDRAFT_DEBRIS        97u
 #define SN_IA_UNDERWATER_LAVA_PLAT  98u
+#define SN_IA_CONVEYOR_BELT_OBJ     99u
 #define SN_IA_BOOSTER_STEEP         100u
 #define SN_IA_SPECIAL_SPRING        102u
+#define SN_IA_PROPELLER             103u
 #define SN_IA_LAVA                  105u
 #define SN_IA_TRACK                 106u
 #define SN_IA_LAUNCHER_107          107u
 #define SN_IA_SPRING_HIDING         108u
+#define SN_IA_TOGGLE_GRAVITY        109u
 #define SN_IA_PIPE_ENTRANCE         110u
 #define SN_IA_PIPE_EXIT             111u
+#define SN_IA_TRACK_AIR_CORNER      112u
 #define SN_IA_BREAKABLE_WALL        114u
 
 /* Verified retail Item Box IDs */
@@ -140,7 +146,9 @@ extern "C" {
 #define SN_ENEMY_SLOT               9u
 #define SN_ENEMY_PIERROT            10u
 #define SN_ENEMY_LEON               11u
+#define SN_ENEMY_MIRROR             12u
 #define SN_ENEMY_WAMU               13u
+#define SN_ENEMY_OCT                14u
 #define SN_ENEMY_MOLE               15u
 #define SN_ENEMY_YUKIMARU           16u
 #define SN_ENEMY_YUKIMARU_SIDEWAYS  17u
@@ -153,6 +161,12 @@ extern "C" {
 #define SN_ENEMY_EGG_BALL           24u
 #define SN_ENEMY_EGG_SPIDER         25u
 #define SN_ENEMY_MECHA_KNUCKLES     26u
+#define SN_ENEMY_EGG_SNAKE          27u
+
+/* Runtime bitset capacities (covers Z6A2: 523 IAs, 63 enemies, 30 itemboxes) */
+#define SN_ITEM_BITS_BYTES          4u
+#define SN_ENEMY_BITS_BYTES         8u
+#define SN_BITS_IA_BYTES            72u
 
 /* Fixed-RAM pool limits (compact for 11 KiB NGPC user RAM) */
 #define SN_MAX_ACTIVE_ENEMIES       8u
@@ -237,9 +251,9 @@ typedef struct SnEntityWorld {
     sn_u8         draw_count;
     sn_u8         prio_draw_count;    /* high-priority prefix (Boss) that never flickers */
 
-    sn_u8         item_broken[4];     /* up to 32 itemboxes (CPZ2 has 27) */
-    sn_u8         enemy_dead[6];      /* up to 48 enemies */
-    sn_u8         checkpoint_hit[64]; /* up to 512 interactables (CPZ2 has 452) */
+    sn_u8         item_broken[SN_ITEM_BITS_BYTES];    /* up to 32 itemboxes (Z6A2 has 30) */
+    sn_u8         enemy_dead[SN_ENEMY_BITS_BYTES];    /* up to 64 enemies (Z6A2 has 63) */
+    sn_u8         checkpoint_hit[SN_BITS_IA_BYTES];   /* up to 576 interactables (Z6A2 has 523) */
     sn_u16        anim_ia_idx;        /* last triggered spring/trampoline/bounce block IA index */
     sn_u8         anim_ia_timer;      /* remaining boing/recoil animation frames */
     sn_u8         goal_spin_timer;    /* remaining signpost spin frames after act clear */
@@ -291,6 +305,16 @@ typedef struct SnEntityWorld {
     sn_u16        hspring_ia_idx;     /* active IA 108 hiding spring idx or 0xFFFF */
     sn_u8         hspring_frame;      /* 0=v0 hitbox, 1..5=v1 anim steps */
     sn_u8         hspring_timer;      /* remaining frames in current v1 step */
+    /* Compact Zone 6 (ERZ/CAZ) Egg Rocket cutscene & stage separation state */
+    sn_u8         erz_state;          /* 0=idle, 1=launch_wait60, 2=launch_wait300, 3=sep_pan_down, 4=sep_wait4, 5=sep_wait40, 6=sep_fall, 7=sep_pan_up */
+    sn_u8         erz_stage;          /* 1=launch(d0=1), 2=sep1(d0=2), 3=sep2(d0=3) */
+    sn_u16        erz_timer;          /* frame counter within current ERZ phase */
+    sn_s16        erz_sep_y;          /* worldY split line (58*96-1 or 34*96-1) */
+    sn_u16        erz_q6;             /* SA1 shake->qUnk6 (u16 Q8.8) */
+    sn_u16        erz_q8;             /* SA1 shake->qUnk8 (u16 Q8.8) */
+    sn_s32        prev_px_q;          /* previous-frame player qWorldX for IA 109 ToggleGravity */
+    sn_s32        prev_py_q;          /* previous-frame player qWorldY for IA 109 ToggleGravity */
+    sn_u8         prev_pos_valid;     /* 1 once prev_px_q/prev_py_q initialized */
 } SnEntityWorld;
 
 void sn_entities_init(SnEntityWorld *w, const SnActDesc *act);
