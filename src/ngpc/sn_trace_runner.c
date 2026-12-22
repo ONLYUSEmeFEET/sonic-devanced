@@ -13,8 +13,8 @@ sn_u8 sn_trace_runner_unused(void) {
 
 extern void ngpc_flash_program_bytes_asm(u32 abs_addr, const void *src, u16 len);
 
-#define TRACE_CHIP1_BASE   0x8E0000UL
-#define TRACE_DATA_START   0x8E1000UL
+#define TRACE_CHIP1_BASE   0x8F0000UL
+#define TRACE_DATA_START   0x8F1000UL
 #define TRACE_DIR_ENTRY_SZ 32u
 #define SNTR_MAX_OBJ_SLOTS 8u
 #define SNTR_FIXED_BYTES   46u
@@ -148,7 +148,9 @@ sn_u8 sn_trace_run_all(
     SnBossZ3 *b3,
     SnBossZ4 *b4,
     SnBossZ5 *b5,
-    SnBossZ6 *b6
+    SnBossZ6 *b6,
+    SnBossZ7 *b7,
+    SnBossXtra *bx
 ) {
     u32 flash_pos = TRACE_DATA_START;
     sn_u16 ci;
@@ -196,6 +198,11 @@ sn_u8 sn_trace_run_all(
         else if (act->zone_id == SN_ZONE_IMZ) sn_boss_z4_init(b4, act);
         else if (act->zone_id == SN_ZONE_AIZ) sn_boss_z5_init(b5, act);
         else if (act->zone_id == SN_ZONE_Z6) sn_boss_z6_init(b6, act);
+        else if (act->act_index == SN_ACT_Z7_1) sn_boss_z7_init(b7, act);
+        else if (act->act_index == SN_ACT_Z7_2) {
+            sn_boss_xtra_init(bx, p, act);
+            if (tc->init_rings > 0u) p->ring_count = tc->init_rings;
+        }
 
         /* Write 24-byte SNTR v1 header */
         zero_buf(s_rec, 24u);
@@ -232,58 +239,65 @@ sn_u8 sn_trace_run_all(
             prev_pad = pad_held;
             HW_WATCHDOG = WATCHDOG_CLEAR;
 
-            sn_entities_begin_frame(w);
-            if (tc->hurt_frame >= 0 && (sn_s16)frame == tc->hurt_frame) {
-                sn_entities_hurt_player(w, p, (sn_s16)((p->qWorldX >> 8) + 8));
-            }
-            /* SA1 task priority: camera (0xF00) -> rings/entities/boss (0x2000/0x2001) -> player (0x3000) */
-            sn_player_update_camera(p, tctx->map);
-            sn_player_collect_rings(p, act->ring_x, act->ring_y, act->ring_count);
-            sn_entities_step(w, p, tctx, (sn_u8)(frame & 0xFFu));
-
-            if (act->has_boss) {
-                if (act->zone_id == SN_ZONE_NGHZ) {
-                    sn_boss_z1_step(b1, p, w, act);
-                    if (b1->state != SN_BOSS_IDLE && b1->state != SN_BOSS_DONE &&
-                        b1->state != SN_BOSS_CHASE_SHOCK && b1->state != SN_BOSS_CHASE_FLEE) {
-                        boss_hp = b1->hp; boss_state = b1->state; boss_x = b1->x; boss_y = b1->y;
-                    }
-                } else if (act->zone_id == SN_ZONE_SBZ) {
-                    sn_boss_z2_step(b2, p, w, act);
-                    if (b2->state != SN_B2_IDLE && b2->state != SN_B2_DONE) {
-                        boss_hp = b2->hp; boss_state = b2->state;
-                        boss_x = (sn_s16)(b2->qx >> 8); boss_y = (sn_s16)(b2->qy >> 8);
-                    }
-                } else if (act->zone_id == SN_ZONE_CPZ) {
-                    sn_boss_z3_step(b3, p, w, act);
-                    if (b3->state != SN_B3_IDLE && b3->state != SN_B3_DONE) {
-                        boss_hp = b3->hp; boss_state = b3->state;
-                        boss_x = (sn_s16)(b3->qx >> 8); boss_y = (sn_s16)(b3->qy >> 8);
-                    }
-                } else if (act->zone_id == SN_ZONE_IMZ) {
-                    sn_boss_z4_step(b4, p, w, act);
-                    if (b4->state != SN_B4_IDLE && b4->state != SN_B4_INTRO && b4->state != SN_B4_DONE) {
-                        boss_hp = b4->hp; boss_state = b4->state;
-                        boss_x = (sn_s16)(b4->qx >> 8); boss_y = (sn_s16)(b4->qy >> 8);
-                    }
-                } else if (act->zone_id == SN_ZONE_AIZ) {
-                    sn_boss_z5_step(b5, p, w, act);
-                    /* GBA SA1 keeps gBossIndex=0 throughout Boss 5; trace boss_* fields stay 0. */
-                } else if (act->zone_id == SN_ZONE_Z6) {
-                    sn_boss_z6_step(b6, p, w, act);
-                    /* GBA SA1 keeps gBossIndex=0 throughout Boss 6; trace boss_* fields stay 0. */
+            if (act->act_index == SN_ACT_Z7_2) {
+                sn_entities_begin_frame(w);
+                sn_boss_xtra_frame(bx, p, w, tctx, act, pad_held, pad_pressed);
+            } else {
+                sn_entities_begin_frame(w);
+                if (tc->hurt_frame >= 0 && (sn_s16)frame == tc->hurt_frame) {
+                    sn_entities_hurt_player(w, p, (sn_s16)((p->qWorldX >> 8) + 8));
                 }
-            }
+                /* SA1 task priority: camera (0xF00) -> rings/entities/boss (0x2000/0x2001) -> player (0x3000) */
+                sn_player_update_camera(p, tctx->map);
+                sn_player_collect_rings(p, act->ring_x, act->ring_y, act->ring_count);
+                sn_entities_step(w, p, tctx, (sn_u8)(frame & 0xFFu));
 
-            sn_player_step_after_cam(p, tctx, pad_held, pad_pressed, (const sn_u16 *)0, (const sn_u16 *)0, 0u);
-            sn_entities_step_post_player(w, p);
+                if (act->has_boss) {
+                    if (act->zone_id == SN_ZONE_NGHZ) {
+                        sn_boss_z1_step(b1, p, w, act);
+                        if (b1->state != SN_BOSS_IDLE && b1->state != SN_BOSS_DONE &&
+                            b1->state != SN_BOSS_CHASE_SHOCK && b1->state != SN_BOSS_CHASE_FLEE) {
+                            boss_hp = b1->hp; boss_state = b1->state; boss_x = b1->x; boss_y = b1->y;
+                        }
+                    } else if (act->zone_id == SN_ZONE_SBZ) {
+                        sn_boss_z2_step(b2, p, w, act);
+                        if (b2->state != SN_B2_IDLE && b2->state != SN_B2_DONE) {
+                            boss_hp = b2->hp; boss_state = b2->state;
+                            boss_x = (sn_s16)(b2->qx >> 8); boss_y = (sn_s16)(b2->qy >> 8);
+                        }
+                    } else if (act->zone_id == SN_ZONE_CPZ) {
+                        sn_boss_z3_step(b3, p, w, act);
+                        if (b3->state != SN_B3_IDLE && b3->state != SN_B3_DONE) {
+                            boss_hp = b3->hp; boss_state = b3->state;
+                            boss_x = (sn_s16)(b3->qx >> 8); boss_y = (sn_s16)(b3->qy >> 8);
+                        }
+                    } else if (act->zone_id == SN_ZONE_IMZ) {
+                        sn_boss_z4_step(b4, p, w, act);
+                        if (b4->state != SN_B4_IDLE && b4->state != SN_B4_INTRO && b4->state != SN_B4_DONE) {
+                            boss_hp = b4->hp; boss_state = b4->state;
+                            boss_x = (sn_s16)(b4->qx >> 8); boss_y = (sn_s16)(b4->qy >> 8);
+                        }
+                    } else if (act->zone_id == SN_ZONE_AIZ) {
+                        sn_boss_z5_step(b5, p, w, act);
+                        /* GBA SA1 keeps gBossIndex=0 throughout Boss 5; trace boss_* fields stay 0. */
+                    } else if (act->zone_id == SN_ZONE_Z6) {
+                        sn_boss_z6_step(b6, p, w, act);
+                        /* GBA SA1 keeps gBossIndex=0 throughout Boss 6; trace boss_* fields stay 0. */
+                    } else if (act->act_index == SN_ACT_Z7_1) {
+                        sn_boss_z7_step(b7, p, w, act, tctx);
+                    }
+                }
+
+                sn_player_step_after_cam(p, tctx, pad_held, pad_pressed, (const sn_u16 *)0, (const sn_u16 *)0, 0u);
+                sn_entities_step_post_player(w, p);
+            }
 
             zero_buf(s_rec, SNTR_RECORD_SIZE);
             timer_val = (sn_u32)p->timer_secs * 60UL + (sn_u32)p->timer_sub;
             if ((p->stage_flags & SN_STG_TIMER_REVERSED) != 0u) {
                 timer_val = (timer_val >= 2UL) ? (timer_val - 2UL) : 0UL;
             }
-            if (act->act_index == SN_ACT_Z6_1) {
+            if (act->act_index == SN_ACT_Z6_1 || act->act_index == SN_ACT_Z7_1) {
                 boss_state = p->boss_index;
             }
 
@@ -344,7 +358,7 @@ sn_u8 sn_trace_run_all(
         ngpc_flash_program_bytes_asm(TRACE_CHIP1_BASE + 16UL + (u32)ci * 32UL, s_dir, TRACE_DIR_ENTRY_SZ);
     }
 
-    /* Program 16-byte SNTD v2 DONE header at TRACE_CHIP1_BASE (0x8E0000) */
+    /* Program 16-byte SNTD v2 DONE header at TRACE_CHIP1_BASE (0x8F0000) */
     zero_buf(s_dir, 16u);
     s_dir[0] = (sn_u8)'S';
     s_dir[1] = (sn_u8)'N';

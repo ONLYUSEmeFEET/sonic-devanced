@@ -1,0 +1,9 @@
+# act=13
+# frames=300
+# rings=4
+# Scenario: Moon Zone Super Sonic horizontal run, jump, midair B-dash (f=110), ground B-dash (f=160), 1-ring/sec drain (4->3->2->1->0), and 0-ring MOVESTATE_DEAD death (f=238)
+10-45:RIGHT
+55-80:LEFT
+90-108:A
+110-111:B
+160-162:B

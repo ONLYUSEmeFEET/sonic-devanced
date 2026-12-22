@@ -181,7 +181,7 @@ static void test_imz_slowing_snow_and_boss4(void) {
         sn_boss_z4_step(&b4, &p, &w, act2);
         sn_player_step_after_cam(&p, &tctx, SN_IN_RIGHT, 0u, NULL, NULL, 0u);
         for (i = 0u; i < w.draw_count; ++i) {
-            sn_u8 sid = w.draw_objs[i].spr_id;
+            sn_u16 sid = w.draw_objs[i].spr_id;
             if (sid == OBJ_SPR_BOSS4_WALK0 || sid == OBJ_SPR_BOSS4_WALK1 || sid == OBJ_SPR_BOSS4_SHAKE) {
                 saw_boss4_spr = 1u;
             }

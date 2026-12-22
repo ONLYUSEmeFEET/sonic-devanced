@@ -47,12 +47,14 @@ typedef signed long    s32;
 
 static volatile u8  g_mock_spr_data[256];
 static volatile u8  g_mock_spr_pal[64];
+static volatile u16 g_mock_pal_spr[64];
 static volatile u16 g_mock_tile_data[512 * 8];
 static volatile u8  g_mock_spr_ofs_x;
 static volatile u8  g_mock_spr_ofs_y;
 
 #define HW_SPR_DATA     g_mock_spr_data
 #define HW_SPR_PAL      g_mock_spr_pal
+#define HW_PAL_SPR      g_mock_pal_spr
 #define HW_TILE_DATA    g_mock_tile_data
 #define HW_SPR_OFS_X    g_mock_spr_ofs_x
 #define HW_SPR_OFS_Y    g_mock_spr_ofs_y
@@ -166,7 +168,7 @@ static void step_full_frame(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx *tc
     sn_entities_step_post_player(w, p);
 }
 
-static sn_s16 sprite_min_dy(sn_u8 spr_id) {
+static sn_s16 sprite_min_dy(sn_u16 spr_id) {
     sn_u16 start = g_nghz1_obj_frame_start[spr_id];
     sn_u8 count = g_nghz1_obj_frame_count[spr_id];
     sn_s16 min_dy = 127;
@@ -604,7 +606,7 @@ static void test_boss6_egg_snake(void) {
                                  act->ring_x, act->ring_y, act->ring_count);
         sn_entities_step_post_player(&w, &p);
         for (di = 0u; di < w.draw_count; ++di) {
-            sn_u8 sid = w.draw_objs[di].spr_id;
+            sn_u16 sid = w.draw_objs[di].spr_id;
             if (sid >= OBJ_SPR_BOSS6_BODY && sid <= OBJ_SPR_BOSS6_PROJ_1) {
                 boss_cells = (sn_u16)(boss_cells + g_nghz1_obj_frame_count[sid]);
             }
@@ -752,7 +754,7 @@ static void test_boss6_egg_snake(void) {
         sn_entities_begin_frame(&w);
         sn_boss_z6_step(&b6, &p, &w, act);
         for (di = 0u; di < w.draw_count; ++di) {
-            sn_u8 sid = w.draw_objs[di].spr_id;
+            sn_u16 sid = w.draw_objs[di].spr_id;
             if (sid >= OBJ_SPR_BOSS6_BODY && sid <= OBJ_SPR_BOSS6_PROJ_1) {
                 peak_cells = (sn_u16)(peak_cells + g_nghz1_obj_frame_count[sid]);
             }
@@ -848,7 +850,7 @@ static void test_z6_platform_draw_y_alignment(void) {
         sn_u8  act_id;
         sn_s16 x;
         sn_s16 start_y;
-        sn_u8  spr_id;
+        sn_u16 spr_id;
         const char *label;
     } k_cases[9] = {
         { SN_ACT_Z6_1, 1512, 6548, OBJ_SPR_Z6_PLAT_H_A1,  "Z6A1 IA 21 thin platform" },

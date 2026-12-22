@@ -25,10 +25,14 @@ sn_u8         g_shadow_pal[64];
 
 static sn_u8  s_loaded_sonic_frame;
 static sn_u8  s_pending_sonic_frame;
-static sn_u8  s_pending_obj_ids[24];
+static sn_u8  s_super_mode;
+static sn_u8  s_super_pal_loaded;
+static sn_u8  s_pending_super_pal;
+static const sn_u16 *s_normal_spr_pals;
+static sn_u16 s_pending_obj_ids[24];
 static sn_u8  s_pending_obj_cnt;
 static sn_u16 s_obj_vram_base[NGHZ1_OBJ_SPR_COUNT];
-static sn_u8  s_cached_obj_ids[64];
+static sn_u16 s_cached_obj_ids[64];
 static sn_u8  s_cached_obj_cnt;
 static sn_u8  s_seen_stamp[NGHZ1_OBJ_SPR_COUNT];
 static sn_u8  s_seen_gen;
@@ -252,7 +256,7 @@ static void reset_obj_vram_cache(void) {
     s_pending_obj_cnt = 0u;
 }
 
-static sn_u16 alloc_obj_sprite_queued(sn_u8 spr_id) {
+static sn_u16 alloc_obj_sprite_queued(sn_u16 spr_id) {
     sn_u16 base;
     sn_u8  count;
 
@@ -277,7 +281,7 @@ static sn_u16 alloc_obj_sprite_queued(sn_u8 spr_id) {
 static void commit_pending_obj_tiles(void) {
     sn_u8 i;
     for (i = 0u; i < s_pending_obj_cnt; ++i) {
-        sn_u8  spr_id = s_pending_obj_ids[i];
+        sn_u16 spr_id = s_pending_obj_ids[i];
         sn_u16 base   = s_obj_vram_base[spr_id];
         sn_u16 start  = g_nghz1_obj_frame_start[spr_id];
         sn_u8  count  = g_nghz1_obj_frame_count[spr_id];
@@ -294,6 +298,7 @@ static void commit_pending_obj_tiles(void) {
 
 void spr_render_init(void) {
     sn_u8 i;
+    sn_u16 si;
     volatile u8 *oam = HW_SPR_DATA;
     HW_SPR_OFS_X = 0u;
     HW_SPR_OFS_Y = 0u;
@@ -306,13 +311,17 @@ void spr_render_init(void) {
     s_prev_spr_count = SPR_MAX;
     s_loaded_sonic_frame = 0xFFu;
     s_pending_sonic_frame = 0u;
+    s_super_mode = 0u;
+    s_super_pal_loaded = 0u;
+    s_pending_super_pal = 0u;
+    s_normal_spr_pals = g_nghz1_spr_pals;
     s_pending_obj_cnt = 0u;
     s_oam_rot = 0u;
     s_seen_gen = 0u;
     s_cached_obj_cnt = 0u;
-    for (i = 0u; i < NGHZ1_OBJ_SPR_COUNT; ++i) {
-        s_seen_stamp[i] = 0u;
-        s_obj_vram_base[i] = 0u;
+    for (si = 0u; si < NGHZ1_OBJ_SPR_COUNT; ++si) {
+        s_seen_stamp[si] = 0u;
+        s_obj_vram_base[si] = 0u;
     }
     s_hud_ring_val = 0xFFFFu;
     s_hud_sec_val = 0xFFFFu;
@@ -331,7 +340,7 @@ static sn_u8 draw_one_obj(sn_u8 idx, const SnDrawObj *obj, sn_s16 cam_x, sn_s16 
     sn_u16 vbase;
     sn_u16 ostart;
     sn_u8  ocnt;
-    sn_u8  sid = obj->spr_id;
+    sn_u16 sid = obj->spr_id;
     sn_s16 ox = obj->x - cam_x;
     sn_s16 oy = obj->y - cam_y;
     sn_u8  hf = (sn_u8)(obj->hflip & 0x01u);
@@ -422,6 +431,10 @@ void spr_render_hide_gameplay(void) {
 void spr_render_invalidate_obj_cache(void) {
     reset_obj_vram_cache();
     upload_life_icon();
+}
+
+void spr_render_set_super(sn_u8 is_super) {
+    s_super_mode = is_super ? 1u : 0u;
 }
 
 sn_u16 spr_render_vram_gen(void) {
@@ -548,6 +561,9 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
     }
     s_oam_rot++;
     s_pending_sonic_frame = sonic_frame;
+    s_normal_spr_pals = (act && act->spr_pals) ? act->spr_pals : g_nghz1_spr_pals;
+    s_pending_super_pal = (sn_u8)((s_super_mode || sonic_frame >= SN_FRAME_SUPER_FLY0 ||
+                                   (act && act->spr_pals == g_moon_spr_pals)) ? 1u : 0u);
     ring_tlo = (sn_u8)((NGHZ1_RING_VRAM_BASE & 0xFFu) + (((anim_tick >> 3) & 3u) << 2));
 
     /* 1. Compact 12..14-sprite HUD (leading zeros trimmed on rings, 5-tile life icon) */
@@ -680,8 +696,9 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
 
         s_seen_gen++;
         if (s_seen_gen == 0u) {
-            for (i = 0u; i < NGHZ1_OBJ_SPR_COUNT; ++i) {
-                s_seen_stamp[i] = 0u;
+            sn_u16 si;
+            for (si = 0u; si < NGHZ1_OBJ_SPR_COUNT; ++si) {
+                s_seen_stamp[si] = 0u;
             }
             s_seen_gen = 1u;
         }
@@ -699,7 +716,7 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
             sn_s16 ox = obj->x - cam_x;
             sn_s16 oy = obj->y - cam_y;
             sn_s16 min_oy = (obj->hflip & 0x02u) ? -40 : -24;
-            sn_u8  sid;
+            sn_u16 sid;
             sn_u8  ocnt;
             if (ox < -24 || ox > 184 || oy < min_oy || oy > 168) {
                 continue;
@@ -934,6 +951,11 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
 }
 
 void spr_render_commit(void) {
+    if (s_pending_super_pal != s_super_pal_loaded) {
+        const sn_u16 *pal0 = s_pending_super_pal ? g_supersonic_pal_a : s_normal_spr_pals;
+        ngpc_copy_words(HW_PAL_SPR, pal0, 4u);
+        s_super_pal_loaded = s_pending_super_pal;
+    }
     upload_sonic_frame(s_pending_sonic_frame);
     if (s_pending_obj_cnt > 0u) {
         commit_pending_obj_tiles();

@@ -113,6 +113,7 @@ extern "C" {
 #define SN_IA_BOOSTER_STEEP         100u
 #define SN_IA_SPECIAL_SPRING        102u
 #define SN_IA_PROPELLER             103u
+#define SN_IA_SMALL_FALL_BLOCK      104u
 #define SN_IA_LAVA                  105u
 #define SN_IA_TRACK                 106u
 #define SN_IA_LAUNCHER_107          107u
@@ -162,6 +163,10 @@ extern "C" {
 #define SN_ENEMY_EGG_SPIDER         25u
 #define SN_ENEMY_MECHA_KNUCKLES     26u
 #define SN_ENEMY_EGG_SNAKE          27u
+#define SN_ENEMY_EGG_WRECKER        28u
+#define SN_ENEMY_EGG_DRILLSTER      29u
+#define SN_ENEMY_EGG_X              30u
+#define SN_ENEMY_SUPER_EGG_ROBOT    31u
 
 /* Runtime bitset capacities (covers Z6A2: 523 IAs, 63 enemies, 30 itemboxes) */
 #define SN_ITEM_BITS_BYTES          4u
@@ -174,14 +179,17 @@ extern "C" {
 #define SN_MAX_SCATTER_RINGS        32u
 #define SN_MAX_PARTICLES            6u
 #define SN_MAX_DRAW_OBJS            20u
-#define SN_MAX_PLATS                10u
+#define SN_MAX_PLATS                16u
 
 typedef struct SnPlatState {
     sn_u8  active;
     sn_u16 ia_idx;
-    sn_u8  state;   /* 0=solid, 1=shaking/countdown, 2=falling/broken */
+    sn_u8  state;   /* 0=solid, 1=shaking/countdown, 2=falling/broken, 3=offscreen_fallen */
     sn_u8  timer;
     sn_s16 fall_y;
+    sn_s16 fall_vy;   /* Q8.8 vertical fall velocity (IA 104 SmallFallBlock) */
+    sn_u8  fall_frac; /* fractional low byte of Q24.8 drop displacement (IA 104) */
+    sn_u8  sag;       /* 0..16 visual sag phase (IA 104 unk4C >> 4) */
 } SnPlatState;
 
 typedef struct SnActiveEnemy {
@@ -206,7 +214,7 @@ typedef struct SnActiveEnemy {
 
 typedef struct SnProj {
     sn_u8  active;
-    sn_u8  spr_id;
+    sn_u16 spr_id;
     sn_u8  gravity;
     sn_u8  timer;
     sn_s16 x;
@@ -226,7 +234,7 @@ typedef struct SnScatterRing {
 
 typedef struct SnParticle {
     sn_u8  active;
-    sn_u8  spr_id;
+    sn_u16 spr_id;
     sn_u8  timer;
     sn_s16 x;
     sn_s16 y;
@@ -235,7 +243,7 @@ typedef struct SnParticle {
 typedef struct SnDrawObj {
     sn_s16 x;
     sn_s16 y;
-    sn_u8  spr_id;
+    sn_u16 spr_id;
     sn_u8  hflip;
 } SnDrawObj;
 
@@ -315,14 +323,15 @@ typedef struct SnEntityWorld {
     sn_s32        prev_px_q;          /* previous-frame player qWorldX for IA 109 ToggleGravity */
     sn_s32        prev_py_q;          /* previous-frame player qWorldY for IA 109 ToggleGravity */
     sn_u8         prev_pos_valid;     /* 1 once prev_px_q/prev_py_q initialized */
+    sn_u16        fall_block_stood;   /* IA idx of IA 104 SmallFallBlock player stands on, or 0xFFFF */
 } SnEntityWorld;
 
 void sn_entities_init(SnEntityWorld *w, const SnActDesc *act);
 void sn_entities_on_respawn(SnEntityWorld *w);
 void sn_entities_begin_frame(SnEntityWorld *w);
 void sn_entities_mark_prio_end(SnEntityWorld *w);
-void sn_entities_add_draw(SnEntityWorld *w, sn_s16 x, sn_s16 y, sn_u8 spr_id, sn_u8 hflip);
-void sn_entities_spawn_particle(SnEntityWorld *w, sn_s16 x, sn_s16 y, sn_u8 spr_id, sn_u8 life);
+void sn_entities_add_draw(SnEntityWorld *w, sn_s16 x, sn_s16 y, sn_u16 spr_id, sn_u8 hflip);
+void sn_entities_spawn_particle(SnEntityWorld *w, sn_s16 x, sn_s16 y, sn_u16 spr_id, sn_u8 life);
 void sn_entities_spawn_scatter(SnEntityWorld *w, sn_s16 wx, sn_s16 wy, sn_u8 count);
 void sn_entities_hurt_player(SnEntityWorld *w, SnPlayerState *p, sn_s16 hazard_x);
 void sn_entities_step(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 anim_tick);

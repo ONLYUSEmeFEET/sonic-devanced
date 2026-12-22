@@ -368,7 +368,7 @@ static void test_aiz_badniks(void) {
             sn_entities_begin_frame(&w);
             sn_entities_step(&w, &p, &tctx, (sn_u8)f);
             for (di = 0u; di < w.draw_count; ++di) {
-                sn_u8 sid = w.draw_objs[di].spr_id;
+                sn_u16 sid = w.draw_objs[di].spr_id;
                 if (sid == OBJ_SPR_AIZ_WAMU_HEAD) saw_head = 1;
                 if (sid == OBJ_SPR_AIZ_WAMU_BODY) saw_body = 1;
                 if (sid == OBJ_SPR_AIZ_WAMU_TAIL) saw_tail = 1;
@@ -439,7 +439,7 @@ static void test_boss5_mecha_knuckles(void) {
             intro_unlocked = 1;
         }
         for (di = 0u; di < w.draw_count; ++di) {
-            sn_u8 sid = w.draw_objs[di].spr_id;
+            sn_u16 sid = w.draw_objs[di].spr_id;
             if (sid >= OBJ_SPR_BOSS5_P1_ACT && sid <= OBJ_SPR_BOSS5_PART) {
                 boss_cells = (sn_u16)(boss_cells + g_nghz1_obj_frame_count[sid]);
                 if (sid >= OBJ_SPR_BOSS5_P1_ACT && sid <= OBJ_SPR_BOSS5_P1_GROUND) {
@@ -505,7 +505,7 @@ static void test_boss5_mecha_knuckles(void) {
         sn_boss_z5_step(&b5, &p, &w, act);
         if (b5.phase == 1u) saw_p2_reveal = 1;
         for (di = 0u; di < w.draw_count; ++di) {
-            sn_u8 sid = w.draw_objs[di].spr_id;
+            sn_u16 sid = w.draw_objs[di].spr_id;
             if (sid >= OBJ_SPR_BOSS5_P2_IDLE && sid <= OBJ_SPR_BOSS5_P2_DEF1) saw_p2_spr = 1;
         }
         if (saw_p2_reveal && saw_p2_spr) break;
@@ -525,7 +525,7 @@ static void test_boss5_mecha_knuckles(void) {
         sn_entities_begin_frame(&w);
         sn_boss_z5_step(&b5, &p, &w, act);
         for (di = 0u; di < w.draw_count; ++di) {
-            sn_u8 sid = w.draw_objs[di].spr_id;
+            sn_u16 sid = w.draw_objs[di].spr_id;
             if (sid == OBJ_SPR_BOSS5_ROCKET) saw_rocket_spr = 1;
             if (sid >= OBJ_SPR_BOSS5_P1_ACT && sid <= OBJ_SPR_BOSS5_PART) {
                 boss_cells = (sn_u16)(boss_cells + g_nghz1_obj_frame_count[sid]);
@@ -592,7 +592,7 @@ static void test_boss5_mecha_knuckles(void) {
           "Boss 5 capsule break clears AIZ2 with 0 emeralds awarded (DV-001)");
 }
 
-static sn_s16 sprite_min_dy(sn_u8 spr_id) {
+static sn_s16 sprite_min_dy(sn_u16 spr_id) {
     sn_u16 start = g_nghz1_obj_frame_start[spr_id];
     sn_u8 count = g_nghz1_obj_frame_count[spr_id];
     sn_s16 min_dy = 127;
@@ -625,7 +625,7 @@ static void test_aiz_playtest_bugfixes(void) {
         for (c = 0; c < 4; ++c) {
             sn_s16 tx = k_cases[c][0];
             sn_s16 ty = k_cases[c][1];
-            sn_u8 exp_spr = (sn_u8)k_cases[c][2];
+            sn_u16 exp_spr = (sn_u16)k_cases[c][2];
             int checked = 0;
             sn_s16 max_gap = 99;
             setup_act(SN_ACT_AIZ_1, &act, &tctx, &p, &w, tx, ty);

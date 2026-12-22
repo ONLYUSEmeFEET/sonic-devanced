@@ -1,0 +1,9 @@
+# act=13
+# frames=300
+# Zone 7 Act 2 (The Moon Zone) baseline from spawn (56, 224) with 50 rings: Super Sonic lunar run, jump, midair B-dash, ground B-dash, 1-ring/sec drain (50->45), and Super Egg Robot fly-in
+20-55:RIGHT
+65-90:LEFT
+100-118:A
+120-121:B
+165-166:B
+200-260:RIGHT

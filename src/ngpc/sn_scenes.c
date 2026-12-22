@@ -31,6 +31,8 @@ SnSceneId sn_scene_for_act_clear(sn_u8 act_index) {
     if (act_index == SN_ACT_AIZ_2)  return SN_SCENE_Z5_BOSS_CLEAR;
     if (act_index == SN_ACT_Z6_1)   return SN_SCENE_Z6_A1_TO_A2;
     if (act_index == SN_ACT_Z6_2)   return SN_SCENE_Z6_BOSS_CLEAR;
+    if (act_index == SN_ACT_Z7_1)   return SN_SCENE_FINAL_ZONE_CLEAR;
+    if (act_index == SN_ACT_Z7_2)   return SN_SCENE_TRUE_ENDING;
     return SN_SCENE_NONE;
 }
 
@@ -109,7 +111,6 @@ sn_u8 sn_moon_zone_try_enter(sn_u8 emeralds_mask, sn_u8 zones_cleared_hi) {
     if (!sn_moon_zone_is_unlocked(emeralds_mask, zones_cleared_hi)) {
         return 0u;
     }
-    /* PROTOTYPE_STUB */
     sn_scene_play(SN_SCENE_MOON_ZONE_ENTER);
     return 1u;
 }

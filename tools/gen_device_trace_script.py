@@ -32,10 +32,12 @@ BTN_MAP = {
 }
 
 CHIP1_DIR_BYTES = 4096
-CHIP1_TRACE_MAX = 0x110000  # 0x8E0000..0x9EFFFF (above Z6 Chip 1 ROM data, leave top 64 KB for save + margin)
+CHIP1_TRACE_MAX = 0x100000       # 0x8F0000..0x9EFFFF (above Z7 Chip 1 ROM data, leave top 64 KB for save + margin)
+CHIP1_BATCH_TARGET = 0x98000     # ~608 KB target per batch so each ares-v131 run finishes well within 120s timeout
 SNTR_HDR_SIZE = 24
-SNTD_V2_REC_BASE = 54       # 46B fixed payload + 8B DV tag (compact SNTD v2; +8B per active obj slot)
-SNTD_V2_SLOT_RESERVE = 65536  # conservative reserve for scattered-ring frames across corpus
+SNTD_V2_REC_BASE = 54            # 46B fixed payload + 8B DV tag (compact SNTD v2; +8B per active obj slot)
+SNTD_V2_SLOT_RESERVE = 65536     # conservative reserve for scattered-ring frames across corpus
+MAX_CASES_PER_BATCH = 64
 
 
 def parse_btns(tok: str) -> int:
@@ -102,11 +104,39 @@ def parse_inputs(path: pathlib.Path, max_frames: int | None = None) -> dict:
     return cfg
 
 
+def est_batch_flash(cases: List[dict]) -> int:
+    total = CHIP1_DIR_BYTES + SNTD_V2_SLOT_RESERVE
+    for c in cases:
+        total += SNTR_HDR_SIZE + c["frames"] * SNTD_V2_REC_BASE
+    return total
+
+
+def partition_batches(all_cases: List[dict]) -> List[List[dict]]:
+    if len(all_cases) <= MAX_CASES_PER_BATCH and est_batch_flash(all_cases) <= CHIP1_BATCH_TARGET:
+        return [all_cases]
+    batches: List[List[dict]] = []
+    cur: List[dict] = []
+    for c in all_cases:
+        single_sz = est_batch_flash([c])
+        if single_sz > CHIP1_TRACE_MAX:
+            raise ValueError(f"Single case {c['name']} ({single_sz:,d} B) exceeds Chip 1 limit {CHIP1_TRACE_MAX:,d} B")
+        if cur and (len(cur) >= MAX_CASES_PER_BATCH or est_batch_flash(cur + [c]) > CHIP1_BATCH_TARGET):
+            batches.append(cur)
+            cur = [c]
+        else:
+            cur.append(c)
+    if cur:
+        batches.append(cur)
+    return batches
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Generate build/gen_trace_corpus.h for SN_TRACE_BUILD.")
     ap.add_argument("--corpus", type=pathlib.Path, default=REPO_ROOT / "tests" / "corpus")
     ap.add_argument("--script", type=pathlib.Path, default=None, help="Embed a single .inputs script instead of corpus")
     ap.add_argument("--max-frames", type=int, default=None, help="Optional cap on frames per case")
+    ap.add_argument("--batch", type=int, default=None, help="0-based batch index for multi-batch device trace runs")
+    ap.add_argument("--print-batch-count", action="store_true", help="Print number of batches required and exit")
     ap.add_argument("--out", type=pathlib.Path, default=REPO_ROOT / "build" / "gen_trace_corpus.h")
     args = ap.parse_args()
 
@@ -118,20 +148,35 @@ def main() -> int:
         print(f"[FAIL] No .inputs scripts found in {args.corpus}", file=sys.stderr)
         return 1
 
-    cases = [parse_inputs(p, args.max_frames) for p in paths]
-    if len(cases) > 64:
-        print(f"[FAIL] Too many trace cases ({len(cases)} > 64)", file=sys.stderr)
+    all_cases = [parse_inputs(p, args.max_frames) for p in paths]
+    try:
+        batches = partition_batches(all_cases)
+    except ValueError as exc:
+        print(f"[FAIL] {exc}", file=sys.stderr)
         return 1
 
-    total_flash = CHIP1_DIR_BYTES + SNTD_V2_SLOT_RESERVE
-    for c in cases:
-        total_flash += SNTR_HDR_SIZE + c["frames"] * SNTD_V2_REC_BASE
-    if total_flash > CHIP1_TRACE_MAX:
-        print(
-            f"[FAIL] Trace output {total_flash:,d} B exceeds Chip 1 limit {CHIP1_TRACE_MAX:,d} B",
-            file=sys.stderr,
-        )
-        return 1
+    if args.print_batch_count:
+        print(len(batches))
+        return 0
+
+    if args.batch is not None:
+        if args.batch < 0 or args.batch >= len(batches):
+            print(f"[FAIL] Batch index {args.batch} out of range (0..{len(batches) - 1})", file=sys.stderr)
+            return 1
+        cases = batches[args.batch]
+        batch_label = f" [batch {args.batch + 1}/{len(batches)}]"
+    else:
+        if len(batches) > 1:
+            print(
+                f"[FAIL] Corpus ({len(all_cases)} cases, {est_batch_flash(all_cases):,d} B) exceeds single-batch Chip 1 limit "
+                f"{CHIP1_TRACE_MAX:,d} B; pass --batch 0..{len(batches) - 1} ({len(batches)} batches)",
+                file=sys.stderr,
+            )
+            return 1
+        cases = batches[0]
+        batch_label = ""
+
+    total_flash = est_batch_flash(cases)
 
     segs_flat: List[Tuple[int, int, int]] = []
     case_lines: List[str] = []
@@ -196,7 +241,7 @@ def main() -> int:
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text("\n".join(lines), encoding="utf-8", newline="\n")
-    print(f"[gen_device_trace] Wrote {args.out}: {len(cases)} cases, {len(segs_flat)} segs, est flash {total_flash:,d} / {CHIP1_TRACE_MAX:,d} B")
+    print(f"[gen_device_trace] Wrote {args.out}{batch_label}: {len(cases)} cases, {len(segs_flat)} segs, est flash {total_flash:,d} / {CHIP1_TRACE_MAX:,d} B")
     return 0
 
 

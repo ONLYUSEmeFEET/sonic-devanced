@@ -442,10 +442,85 @@ static void test_bug3_menu_banner_no_flicker(void) {
           "Menu banner: SONIC DEVANCED restored cleanly on return to Title");
 }
 
+static void test_u16_spr_id_and_supersonic(void) {
+    const SnActDesc *act = sn_act_get(SN_ACT_NGHZ_1);
+    SnTerrainCtx tctx;
+    SnPlayerState p;
+    SnEntityWorld w;
+    sn_u16 base_invinc;
+    sn_u16 base_xtra;
+    sn_u8  i;
+
+    memset((void *)g_mock_tile_data, 0, sizeof(g_mock_tile_data));
+    memset((void *)g_mock_pal_spr, 0, sizeof(g_mock_pal_spr));
+    memset(&tctx, 0, sizeof(tctx));
+    memset(&p, 0, sizeof(p));
+    memset(&w, 0, sizeof(w));
+    tctx.map = act->coll_map;
+    sn_div12_caches_clear(&tctx);
+    sn_player_init(&p, &tctx, 160, 160);
+    sn_entities_init(&w, act);
+    spr_render_init();
+
+    CHECK(NGHZ1_OBJ_SPR_COUNT > 255u,
+          "u16 spr_id: NGHZ1_OBJ_SPR_COUNT widened past 255");
+    CHECK(OBJ_SPR_ITEM_MAG_SHIELD == 255u && OBJ_SPR_ITEM_INVINC == 256u && OBJ_SPR_XTRA_TORSO_0 > 256u,
+          "u16 spr_id: Zone 7 and deferred monitor sprite IDs live at >= 255");
+
+    /* Verify normal shield (PAL 7 green) and magnetic shield (PAL 5 blue) use distinct palettes */
+    CHECK(g_nghz1_obj_cell_pal[g_nghz1_obj_frame_start[OBJ_SPR_SHIELD]] == 7u &&
+          g_nghz1_obj_cell_pal[g_nghz1_obj_frame_start[OBJ_SPR_MAG_SHIELD]] == 5u,
+          "Shields: Normal Shield uses green PAL 7 distinct from blue Magnetic Shield PAL 5");
+
+    /* Queue and commit sprites with spr_id >= 255 through spr_render_prepare / spr_render_commit */
+    sn_camera_set_active_view(80, 100);
+    p.cam_x = 80;
+    p.cam_y = 100;
+    sn_entities_begin_frame(&w);
+    sn_entities_add_draw(&w, 120, 140, OBJ_SPR_ITEM_INVINC, 0u);
+    sn_entities_add_draw(&w, 180, 140, OBJ_SPR_XTRA_TORSO_0, 0u);
+    spr_render_prepare(&p, &w, act, 0u);
+    spr_render_commit();
+
+    base_invinc = s_obj_vram_base[OBJ_SPR_ITEM_INVINC];
+    base_xtra = s_obj_vram_base[OBJ_SPR_XTRA_TORSO_0];
+    CHECK(base_invinc >= NGHZ1_OBJ_VRAM_BASE && base_xtra > base_invinc,
+          "u16 spr_id: spr_id >= 255 allocates distinct VRAM bases cleanly");
+    CHECK(g_mock_tile_data[((u32)base_xtra << 3) + 0u] ==
+          g_nghz1_obj_tiles[((u32)g_nghz1_obj_frame_start[OBJ_SPR_XTRA_TORSO_0] << 3) + 0u],
+          "u16 spr_id: commit_pending_obj_tiles uploads exact tile words for spr_id >= 255");
+
+    /* Verify reset_obj_vram_cache clears high spr_id >= 255 entries cleanly */
+    spr_render_invalidate_obj_cache();
+    CHECK(s_obj_vram_base[OBJ_SPR_ITEM_INVINC] == 0u && s_obj_vram_base[OBJ_SPR_XTRA_TORSO_0] == 0u,
+          "u16 spr_id: cache reset clears cached_obj_ids >= 255");
+
+    /* Verify Super Sonic frame + golden PAL 0 switching and restore */
+    p.anim_frame = SN_FRAME_SUPER_FLY0;
+    spr_render_prepare(&p, &w, act, 1u);
+    spr_render_commit();
+    for (i = 0u; i < 4u; ++i) {
+        CHECK(g_mock_pal_spr[i] == g_supersonic_pal_a[i],
+              "Super Sonic: golden PAL 0 uploaded on Super Sonic frame");
+    }
+    CHECK(s_loaded_sonic_frame == SN_FRAME_SUPER_FLY0,
+          "Super Sonic: Super Sonic frame uploaded to Sonic VRAM slot");
+
+    p.anim_frame = SN_FRAME_IDLE;
+    spr_render_set_super(0u);
+    spr_render_prepare(&p, &w, act, 2u);
+    spr_render_commit();
+    for (i = 0u; i < 4u; ++i) {
+        CHECK(g_mock_pal_spr[i] == g_nghz1_spr_pals[i],
+              "Super Sonic: normal Sonic PAL 0 restored when leaving Super Sonic mode");
+    }
+}
+
 int main(void) {
     test_bug1_boot_menu_vram_font_integrity();
     test_bug2_ring_collection_disappearance();
     test_bug3_menu_banner_no_flicker();
+    test_u16_spr_id_and_supersonic();
     if (g_fail > 0) {
         fprintf(stderr, "test_ngpc_render_vram: %d failure(s)\n", g_fail);
         return 1;

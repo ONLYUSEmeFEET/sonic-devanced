@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 verify_all_zones_objects.py - Exhaustive SA1-to-NGPC object & runtime-cap verifier
-across ALL extracted acts (Zones 1-5, and future Zones 6-7).
+across ALL extracted acts (Zones 1-7).
 
 Verifies:
   1. 100% object parity between canonical GBA SA1 map CSVs (sa2-main.zip) and
@@ -47,17 +47,27 @@ ACT_MAP = [
     ("z5_a2", "aiz_act2",  "aiz_act2", "sa2-main/data/sa1/maps/zone_5/act_2"),
     ("z6_a1", "z6_act1",   "z6_act1",  "sa2-main/data/sa1/maps/zone_6/act_1"),
     ("z6_a2", "z6_act2",   "z6_act2",  "sa2-main/data/sa1/maps/zone_6/act_2"),
+    ("z7_a1", "z7_act1",   "z7_act1",  "sa2-main/data/sa1/maps/zone_7/act_1"),
+    ("z7_a2", "z7_act2",   "z7_act2",  "sa2-main/data/sa1/maps/zone_7/act_2"),
 ]
 
 # DV-001: Special-stage spring (IA 102) is intentionally removed from NGPC acts
 DV001_EXCLUDED_IAS = {102}
 
 
-def parse_c_array(txt: str, suffix: str) -> List[int]:
+def parse_c_array(txt: str, suffix: str, count_limit: int | None = None) -> List[int]:
+    if count_limit is not None and count_limit == 0:
+        return []
     m = re.search(rf"_{suffix}\[\d+\]\s*=\s*\{{([^}}]+)\}}", txt)
     if not m:
         return []
-    return [int(v.strip().rstrip("uU"), 0) for v in m.group(1).split(",") if v.strip()]
+    vals = [int(v.strip().rstrip("uU"), 0) for v in m.group(1).split(",") if v.strip()]
+    return vals[:count_limit] if count_limit is not None else vals
+
+
+def parse_header_count(hdr_txt: str, suffix: str) -> int | None:
+    m = re.search(rf"#define\s+\w+_{suffix}\s+(\d+)u?", hdr_txt)
+    return int(m.group(1)) if m else None
 
 
 def parse_sa1_csv_coords(zf: zipfile.ZipFile, member: str, exclude_labels: set[str] | None = None) -> List[Tuple[int, int]]:
@@ -103,29 +113,36 @@ def main() -> int:
     total_errs = 0
     with zipfile.ZipFile(SA2_ZIP) as zf:
         for act_id, file_stem, _sym, sa1_dir in ACT_MAP:
+            ent_h_txt = (GEN_DIR / f"{file_stem}_entities.h").read_text(errors="ignore")
+            gfx_h_txt = (GEN_DIR / f"{file_stem}_gfx.h").read_text(errors="ignore")
             ent_txt = (GEN_DIR / f"{file_stem}_entities.c").read_text(errors="ignore")
             gfx_txt = (GEN_DIR / f"{file_stem}_gfx.c").read_text(errors="ignore")
 
-            # Extracted arrays
-            ia_x = parse_c_array(ent_txt, "ia_x")
-            ia_y = parse_c_array(ent_txt, "ia_y")
-            ia_t = parse_c_array(ent_txt, "ia_type")
-            ia_d0 = parse_c_array(ent_txt, "ia_d0")
-            ia_d1 = parse_c_array(ent_txt, "ia_d1")
-            ia_d2 = parse_c_array(ent_txt, "ia_d2")
-            ia_d3 = parse_c_array(ent_txt, "ia_d3")
+            ia_cnt = parse_header_count(ent_h_txt, "IA_COUNT")
+            it_cnt = parse_header_count(ent_h_txt, "ITEMBOX_COUNT")
+            en_cnt = parse_header_count(ent_h_txt, "ENEMY_COUNT")
+            rn_cnt = parse_header_count(gfx_h_txt, "RING_SPAWN_COUNT")
+
+            # Extracted arrays (sliced by header *_COUNT to handle C89 0-count dummy 1-element arrays)
+            ia_x = parse_c_array(ent_txt, "ia_x", ia_cnt)
+            ia_y = parse_c_array(ent_txt, "ia_y", ia_cnt)
+            ia_t = parse_c_array(ent_txt, "ia_type", ia_cnt)
+            ia_d0 = parse_c_array(ent_txt, "ia_d0", ia_cnt)
+            ia_d1 = parse_c_array(ent_txt, "ia_d1", ia_cnt)
+            ia_d2 = parse_c_array(ent_txt, "ia_d2", ia_cnt)
+            ia_d3 = parse_c_array(ent_txt, "ia_d3", ia_cnt)
             ext_ias = sorted(zip(ia_x, ia_y))
 
-            it_x = parse_c_array(ent_txt, "item_x")
-            it_y = parse_c_array(ent_txt, "item_y")
+            it_x = parse_c_array(ent_txt, "item_x", it_cnt)
+            it_y = parse_c_array(ent_txt, "item_y", it_cnt)
             ext_items = sorted(zip(it_x, it_y))
 
-            en_x = parse_c_array(ent_txt, "enemy_x")
-            en_y = parse_c_array(ent_txt, "enemy_y")
+            en_x = parse_c_array(ent_txt, "enemy_x", en_cnt)
+            en_y = parse_c_array(ent_txt, "enemy_y", en_cnt)
             ext_enemies = sorted(zip(en_x, en_y))
 
-            rn_x = parse_c_array(gfx_txt, "ring_spawn_x")
-            rn_y = parse_c_array(gfx_txt, "ring_spawn_y")
+            rn_x = parse_c_array(gfx_txt, "ring_spawn_x", rn_cnt)
+            rn_y = parse_c_array(gfx_txt, "ring_spawn_y", rn_cnt)
             ext_rings = sorted(zip(rn_x, rn_y))
 
             # Canonical SA1 CSVs (hard-fail if missing; exclude only DV-001 SPECIAL_SPRING)
@@ -190,9 +207,9 @@ def main() -> int:
                 )
 
     if total_errs:
-        print(f"\nOBJECT VERIFY FAILED: {total_errs} issue(s) across Z1-Z6.")
+        print(f"\nOBJECT VERIFY FAILED: {total_errs} issue(s) across Z1-Z7.")
         return 1
-    print(f"\nOBJECT VERIFY PASSED: All {len(ACT_MAP)} acts (Z1-Z6) match SA1 object tables with 0 cap/cull issues.")
+    print(f"\nOBJECT VERIFY PASSED: All {len(ACT_MAP)} acts (Z1-Z7) match SA1 object tables with 0 cap/cull issues.")
     return 0
 
 

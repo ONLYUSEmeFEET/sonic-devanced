@@ -1,0 +1,12 @@
+# act=12
+# frames=460
+# warp_x=864
+# warp_y=756
+# rings=20
+# Scenario: X-Zone Boss X1 Egg Wrecker arena lock [744..984], platform climb, intro & pendulum deploy (f=65..325), active pendulum swing, and cockpit jump-attack hit #1 + rebound (f=387)
+0-45:LEFT
+46-62:LEFT+A
+63-70:LEFT
+290-316:RIGHT
+338-362:RIGHT+A
+363-385:RIGHT

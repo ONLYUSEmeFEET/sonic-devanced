@@ -43,7 +43,7 @@ DEFAULT_LIMITS = {
     "tcg_code_chip1_max": 64 * 1024,
 }
 
-ZONE_KEYS = ("nghz", "sbz", "cpz", "imz", "aiz", "z6", "tcg", "engine/shared")
+ZONE_KEYS = ("nghz", "sbz", "cpz", "imz", "aiz", "z6", "z7", "tcg", "engine/shared")
 
 PLACED_SEC_RE = re.compile(
     r"^(\S+)\s+ROM\s+0x([0-9A-Fa-f]+)\s+(\d+)\s+bytes\s+\[([^\]]+)\](?:\s+\(RAM\s+0x([0-9A-Fa-f]+)\))?$"
@@ -114,6 +114,8 @@ def classify_zone(source: str) -> str:
         return "aiz"
     if "z6" in norm or "erz" in norm or "caz" in norm or "boss_z6" in norm:
         return "z6"
+    if "z7" in norm or "xzone" in norm or "moon" in norm or "boss_z7" in norm:
+        return "z7"
     if "tcg_" in norm or "/tcg/" in norm:
         return "tcg"
     return "engine/shared"

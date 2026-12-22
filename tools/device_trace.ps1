@@ -32,28 +32,22 @@ if (-not (Test-Path $BiosPath)) {
 
 Write-Host "=== Device Trace Gate (NoAsmTerrain=$NoAsmTerrain) ==="
 
-# 1. Generate embedded ROM corpus header
-$GenArgs = @("tools\gen_device_trace_script.py")
+# 1. Determine batch count required to fit Chip 1 flash buffer (0x8F0000..0x9EFFFF)
+$BaseGenArgs = @("tools\gen_device_trace_script.py")
 if ($Script -ne "") {
-    $GenArgs += @("--script", $Script)
+    $BaseGenArgs += @("--script", $Script)
 } else {
-    $GenArgs += @("--corpus", $Corpus)
+    $BaseGenArgs += @("--corpus", $Corpus)
 }
 if ($MaxFrames -gt 0) {
-    $GenArgs += @("--max-frames", "$MaxFrames")
+    $BaseGenArgs += @("--max-frames", "$MaxFrames")
 }
-& python @GenArgs
+$BatchCountRaw = & python @BaseGenArgs --print-batch-count
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+$BatchCount = [int](($BatchCountRaw | Select-Object -Last 1).Trim())
+Write-Host "[device_trace] Corpus requires $BatchCount batch(es) in Chip 1 trace buffer."
 
-# 2. Build SN_TRACE_BUILD 4 MB ROM
-$BuildArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tools\build.ps1", "-Size", "4M", "-Trace")
-if ($NoAsmTerrain) {
-    $BuildArgs += "-NoAsmTerrain"
-}
-& powershell @BuildArgs
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-# 3. Build pc_trace.exe and generate .pctrace baseline
+# 2. Build pc_trace.exe and generate .pctrace baseline for all input scripts
 & powershell -NoProfile -ExecutionPolicy Bypass -File "tests\trace\build_pc_trace.ps1"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
@@ -161,7 +155,7 @@ if (-not ("AresWinProbe" -as [type])) {
     Add-Type -TypeDefinition $ProbeSrc -ReferencedAssemblies System.Drawing
 }
 
-# 4. Run SN_TRACE_BUILD ROM in ares-v131 (backing up settings.bml cleanly)
+# 4. Run SN_TRACE_BUILD ROM in ares-v131 across all batches (backing up settings.bml cleanly)
 Copy-Item -Path $SettingsPath -Destination $SettingsBak -Force
 try {
     $txt = Get-Content -Path $SettingsPath -Raw
@@ -180,74 +174,92 @@ try {
     }
     Set-Content -Path $SettingsPath -Value $txt -Encoding Ascii
 
-    if (Test-Path $TraceSav) { Remove-Item -Path $TraceSav -Force }
-    Get-Process -Name "ares" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Milliseconds 500
+    for ($b = 0; $b -lt $BatchCount; $b++) {
+        Write-Host "[device_trace] === Batch $($b + 1)/$BatchCount ==="
+        $GenArgs = $BaseGenArgs + @("--batch", "$b")
+        & python @GenArgs
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-    Write-Host "[device_trace] Launching ares-v131 (Fast=true, Audio.Blocking=false, timeout=${TimeoutSec}s)..."
-    $proc = Start-Process -FilePath $AresExe -ArgumentList @("--system", "`"Neo Geo Pocket Color`"", "`"$TraceRom`"") -WorkingDirectory $AresDir -PassThru
-
-    $status = "TIMEOUT"
-    $redStreak = 0
-    for ($t = 1; $t -le $TimeoutSec; $t++) {
-        Start-Sleep -Seconds 1
-        if ($proc.HasExited) {
-            $status = "EXITED"
-            break
+        $BuildArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tools\build.ps1", "-Size", "4M", "-Trace")
+        if ($NoAsmTerrain) {
+            $BuildArgs += "-NoAsmTerrain"
         }
-        $pr = [AresWinProbe]::Sample([uint32]$proc.Id)
-        if ($pr.Found) {
-            $r = $pr.R; $g = $pr.G; $b = $pr.B
-            if (($t % 5) -eq 0 -or ($g -gt 140 -and $g -gt ($r + 60) -and $g -gt ($b + 60)) -or ($r -gt 140 -and $r -gt ($g + 60) -and $r -gt ($b + 60))) {
-                Write-Host ("[device_trace] t=${t}s [{0}] {1}x{2} RGB=({3},{4},{5}) title='{6}'" -f $pr.Mode, $pr.Width, $pr.Height, $r, $g, $b, $pr.Title)
-            }
-            if ($g -gt 140 -and $g -gt ($r + 60) -and $g -gt ($b + 60)) {
-                $status = "DONE"
+        & powershell @BuildArgs
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+        if (Test-Path $TraceSav) { Remove-Item -Path $TraceSav -Force }
+        Get-Process -Name "ares" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 500
+
+        Write-Host "[device_trace] Launching ares-v131 batch $($b + 1)/$BatchCount (Fast=true, Audio.Blocking=false, timeout=${TimeoutSec}s)..."
+        $proc = Start-Process -FilePath $AresExe -ArgumentList @("--system", "`"Neo Geo Pocket Color`"", "`"$TraceRom`"") -WorkingDirectory $AresDir -PassThru
+
+        $status = "TIMEOUT"
+        $redStreak = 0
+        for ($t = 1; $t -le $TimeoutSec; $t++) {
+            Start-Sleep -Seconds 1
+            if ($proc.HasExited) {
+                $status = "EXITED"
                 break
             }
-            if ($r -gt 140 -and $r -gt ($g + 60) -and $r -gt ($b + 60)) {
-                $redStreak++
-                if ($redStreak -ge 2) {
-                    $status = "RED_FAIL"
+            $pr = [AresWinProbe]::Sample([uint32]$proc.Id)
+            if ($pr.Found) {
+                $r = $pr.R; $g = $pr.G; $bcol = $pr.B
+                if (($t % 5) -eq 0 -or ($g -gt 140 -and $g -gt ($r + 60) -and $g -gt ($bcol + 60)) -or ($r -gt 140 -and $r -gt ($g + 60) -and $r -gt ($bcol + 60))) {
+                    Write-Host ("[device_trace] t=${t}s [{0}] {1}x{2} RGB=({3},{4},{5}) title='{6}'" -f $pr.Mode, $pr.Width, $pr.Height, $r, $g, $bcol, $pr.Title)
+                }
+                if ($g -gt 140 -and $g -gt ($r + 60) -and $g -gt ($bcol + 60)) {
+                    $status = "DONE"
                     break
                 }
-            } else {
-                $redStreak = 0
+                if ($r -gt 140 -and $r -gt ($g + 60) -and $r -gt ($bcol + 60)) {
+                    $redStreak++
+                    if ($redStreak -ge 2) {
+                        $status = "RED_FAIL"
+                        break
+                    }
+                } else {
+                    $redStreak = 0
+                }
+            } elseif (($t % 5) -eq 0) {
+                Write-Host "[device_trace] t=${t}s waiting for game window..."
             }
-        } elseif (($t % 5) -eq 0) {
-            Write-Host "[device_trace] t=${t}s waiting for game window..."
         }
-    }
 
-    if (-not $proc.HasExited) {
-        [void]$proc.CloseMainWindow()
-        if (-not $proc.WaitForExit(8000)) {
-            $proc | Stop-Process -Force -ErrorAction SilentlyContinue
-            Start-Sleep -Milliseconds 500
+        if (-not $proc.HasExited) {
+            [void]$proc.CloseMainWindow()
+            if (-not $proc.WaitForExit(8000)) {
+                $proc | Stop-Process -Force -ErrorAction SilentlyContinue
+                Start-Sleep -Milliseconds 500
+            }
         }
-    }
-    Start-Sleep -Milliseconds 500
+        Start-Sleep -Milliseconds 500
 
-    if ($status -eq "RED_FAIL") {
-        Write-Host "[FAIL] Trace ROM signaled RED failure status." -ForegroundColor Red
-        exit 1
-    }
-    if ($status -eq "TIMEOUT") {
-        Write-Host "[FAIL] Trace ROM did not reach GREEN completion within ${TimeoutSec}s." -ForegroundColor Red
-    }
+        if ($status -eq "RED_FAIL") {
+            Write-Host "[FAIL] Trace ROM batch $($b + 1)/$BatchCount signaled RED failure status." -ForegroundColor Red
+            exit 1
+        }
+        if ($status -eq "TIMEOUT") {
+            Write-Host "[FAIL] Trace ROM batch $($b + 1)/$BatchCount did not reach GREEN completion within ${TimeoutSec}s." -ForegroundColor Red
+        }
 
-    if (-not (Test-Path $TraceSav)) {
-        Write-Host "[FAIL] Save file not written: $TraceSav (status=$status)" -ForegroundColor Red
-        exit 2
-    }
-    $ErrorActionPreference = "Continue"
-    & python "tools\extract_devtrace.py" --sav $TraceSav --out $DevDir
-    $extractRc = $LASTEXITCODE
-    $ErrorActionPreference = "Stop"
+        if (-not (Test-Path $TraceSav)) {
+            Write-Host "[FAIL] Save file not written: $TraceSav (status=$status)" -ForegroundColor Red
+            exit 2
+        }
+        $ExtArgs = @("tools\extract_devtrace.py", "--sav", $TraceSav, "--out", $DevDir)
+        if ($b -gt 0) {
+            $ExtArgs += "--keep-existing"
+        }
+        $ErrorActionPreference = "Continue"
+        & python @ExtArgs
+        $extractRc = $LASTEXITCODE
+        $ErrorActionPreference = "Stop"
 
-    if ($extractRc -ne 0) {
-        Write-Host "[FAIL] Failed to extract completed SNTD/DONE device trace from $TraceSav (status=$status, rc=$extractRc)" -ForegroundColor Red
-        exit $extractRc
+        if ($extractRc -ne 0) {
+            Write-Host "[FAIL] Failed to extract completed SNTD/DONE device trace from $TraceSav (batch $($b + 1)/$BatchCount, status=$status, rc=$extractRc)" -ForegroundColor Red
+            exit $extractRc
+        }
     }
 } finally {
     if (Test-Path $SettingsBak) {

@@ -19,6 +19,7 @@ void spr_render_init(void);
 void spr_render_hide_all(void);
 void spr_render_hide_gameplay(void);
 void spr_render_invalidate_obj_cache(void);
+void spr_render_set_super(sn_u8 is_super);
 sn_u16 spr_render_vram_gen(void);
 void spr_render_title_sonic(sn_s16 sx, sn_s16 sy, sn_u8 frame_idx, sn_u8 anim_tick);
 #if SN_DEBUG_BUILD

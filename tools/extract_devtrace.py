@@ -3,8 +3,8 @@
 extract_devtrace.py - Extract SNTR v1 device traces (.devtrace) from a 4 MB
 NGPC emulator flash save (.sav / .ngf / .fla) written by SN_TRACE_BUILD.
 
-Chip 1 trace buffer starts at file offset 0x2E0000 (mapped at 0x8E0000 on NGPC,
-above Zone 6 f_const2 data at 0x800000..0x8BFFFF).
+Chip 1 trace buffer starts at file offset 0x2F0000 (mapped at 0x8F0000 on NGPC,
+above Zone 7 f_const2 data at 0x800000..0x8CA700).
 Header at TRACE_CHIP1_BASE + 0x00:
   0x00..0x03 : "SNTD"
   0x04..0x05 : version (u16 LE, 1=fixed 120B records, 2=compact variable-slot records)
@@ -28,7 +28,7 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "tools" / "gba_oracle"))
 import trace_format as tf  # noqa: E402
 
-CHIP1_FILE_OFF = 0x2E0000
+CHIP1_FILE_OFF = 0x2F0000
 HDR_SIZE = 24
 FIXED_BYTES = 46
 MAX_OBJ_SLOTS = 8
@@ -52,6 +52,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Extract .devtrace SNTR v1 files from a 4 MB NGPC flash save.")
     ap.add_argument("--sav", required=True, type=pathlib.Path, help="Path to 4 MB emulator .sav / .ngf / .fla file")
     ap.add_argument("--out", required=True, type=pathlib.Path, help="Output directory for .devtrace files")
+    ap.add_argument("--keep-existing", action="store_true", help="Keep existing .devtrace files (used by multi-batch runs)")
     args = ap.parse_args()
 
     if not args.sav.is_file():
@@ -76,9 +77,10 @@ def main() -> int:
         return 3
 
     args.out.mkdir(parents=True, exist_ok=True)
-    # Remove stale .devtrace files so corpus counts stay honest
-    for stale in args.out.glob("*.devtrace"):
-        stale.unlink()
+    # Remove stale .devtrace files on batch 0 / single-batch runs so corpus counts stay honest
+    if not args.keep_existing:
+        for stale in args.out.glob("*.devtrace"):
+            stale.unlink()
 
     extracted = 0
     bad_tags = 0

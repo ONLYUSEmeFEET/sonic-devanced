@@ -32,9 +32,16 @@ extern "C" {
 #define SN_BGM_AIZ_1         16u
 #define SN_BGM_AIZ_2         17u
 #define SN_BGM_BOSS_5        18u
-#define SN_BGM_Z6_1          19u
-#define SN_BGM_Z6_2          20u
-#define SN_BGM_BOSS_6        21u
+#define SN_BGM_Z6_1           19u
+#define SN_BGM_Z6_2           20u
+#define SN_BGM_BOSS_6         21u
+#define SN_BGM_Z7_1           22u
+#define SN_BGM_BOSS_7         23u
+#define SN_BGM_Z7_2           24u
+#define SN_BGM_FINAL_CLEAR    25u
+#define SN_BGM_EXTRA_CLEAR    26u
+#define SN_BGM_BOSS_WRECKER   27u
+#define SN_BGM_BOSS_DRILLSTER 28u
 
 /* Resident Z80 T6W28 PSG Sound Effects (1..18) */
 #define SN_SFX_NONE          0u

@@ -349,7 +349,7 @@ int main(void) {
                 if (w.particles[i].active) active_after_16++;
             }
             for (i = 0; i < w.draw_count; ++i) {
-                sn_u8 s = w.draw_objs[i].spr_id;
+                sn_u16 s = w.draw_objs[i].spr_id;
                 if (s == OBJ_SPR_EXPLOSION || s == OBJ_SPR_EXPLOSION_1 ||
                     s == OBJ_SPR_EXPLOSION_2 || s == OBJ_SPR_EXPLOSION_3) {
                     expl_draws_after_16++;

@@ -31,6 +31,12 @@ int main(void) {
     check(sn_scene_for_act_clear(SN_ACT_CPZ_2)  == SN_SCENE_Z3_BOSS_CLEAR, "Z3-2 -> Z3_BOSS_CLEAR");
     check(sn_scene_for_act_clear(SN_ACT_IMZ_1)  == SN_SCENE_Z4_A1_TO_A2, "Z4-1 -> Z4_A1_TO_A2");
     check(sn_scene_for_act_clear(SN_ACT_IMZ_2)  == SN_SCENE_Z4_BOSS_CLEAR, "Z4-2 -> Z4_BOSS_CLEAR");
+    check(sn_scene_for_act_clear(SN_ACT_AIZ_1)  == SN_SCENE_Z5_A1_TO_A2, "Z5-1 -> Z5_A1_TO_A2");
+    check(sn_scene_for_act_clear(SN_ACT_AIZ_2)  == SN_SCENE_Z5_BOSS_CLEAR, "Z5-2 -> Z5_BOSS_CLEAR");
+    check(sn_scene_for_act_clear(SN_ACT_Z6_1)   == SN_SCENE_Z6_A1_TO_A2, "Z6-1 -> Z6_A1_TO_A2");
+    check(sn_scene_for_act_clear(SN_ACT_Z6_2)   == SN_SCENE_Z6_BOSS_CLEAR, "Z6-2 -> Z6_BOSS_CLEAR");
+    check(sn_scene_for_act_clear(SN_ACT_Z7_1)   == SN_SCENE_FINAL_ZONE_CLEAR, "Z7-1 -> FINAL_ZONE_CLEAR");
+    check(sn_scene_for_act_clear(SN_ACT_Z7_2)   == SN_SCENE_TRUE_ENDING, "Z7-2 -> TRUE_ENDING");
     check(sn_scene_for_act_clear(99u) == SN_SCENE_NONE, "out-of-range act -> SN_SCENE_NONE");
 
     /* 2. sn_scene_play tracks invocations and ignores SN_SCENE_NONE / out-of-range */
@@ -63,7 +69,7 @@ int main(void) {
 
     sn_scene_reset_stats();
     check(sn_moon_zone_try_enter(0x7Fu, 0x08u) == 0u && sn_scene_play_count() == 0u,
-          "sn_moon_zone_try_enter does not fire stub when locked");
+          "sn_moon_zone_try_enter rejects entry when locked");
 
     /* All 7 emeralds + final zone cleared -> unlocked and invokes SN_SCENE_MOON_ZONE_ENTER */
     check(sn_moon_zone_is_unlocked(0x7Fu, SN_FINAL_ZONE_CLEAR_BIT) == 1u,
@@ -75,7 +81,7 @@ int main(void) {
     check(sn_moon_zone_try_enter(0x7Fu, SN_FINAL_ZONE_CLEAR_BIT) == 1u &&
           sn_scene_play_count() == 1u &&
           sn_scene_last_played() == SN_SCENE_MOON_ZONE_ENTER,
-          "sn_moon_zone_try_enter triggers SN_SCENE_MOON_ZONE_ENTER stub hook");
+          "sn_moon_zone_try_enter authorizes Moon Zone (SN_ACT_Z7_2) and fires SN_SCENE_MOON_ZONE_ENTER");
 
     printf("Result: %d/%d passed\n", g_pass, g_pass + g_fail);
     return (g_fail == 0) ? 0 : 1;

@@ -42,7 +42,7 @@ static void init_act(sn_u8 act_id, const SnActDesc **out_act, SnTerrainCtx *tctx
     sn_entities_init(w, *out_act);
 }
 
-static int find_draw_idx(const SnEntityWorld *w, sn_u8 spr_id, sn_s16 near_x, sn_s16 near_y) {
+static int find_draw_idx(const SnEntityWorld *w, sn_u16 spr_id, sn_s16 near_x, sn_s16 near_y) {
     sn_u8 i;
     for (i = 0u; i < w->draw_count; ++i) {
         sn_s16 dx = (sn_s16)(w->draw_objs[i].x - near_x);

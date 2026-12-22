@@ -23,6 +23,8 @@
 #include "core/sn_boss_z4.h"
 #include "core/sn_boss_z5.h"
 #include "core/sn_boss_z6.h"
+#include "core/sn_boss_z7.h"
+#include "core/sn_boss_xtra.h"
 #include "ngpc/k2ge_stream.h"
 #include "ngpc/spr_render.h"
 #include "ngpc/ui_overlay.h"
@@ -72,6 +74,8 @@ static SnBossZ3        g_boss3;
 static SnBossZ4        g_boss4;
 static SnBossZ5        g_boss5;
 static SnBossZ6        g_boss6;
+static SnBossZ7        g_boss7;
+static SnBossXtra      g_boss_xtra;
 static SnSaveData      g_save;
 static SnMenuFlow      g_menu;
 static const SnActDesc *g_cur_act;
@@ -179,6 +183,8 @@ static void enter_menu(SnMenuScreen screen)
 {
     sn_u16 bg_col = TITLE_BACKDROP_COLOR;
     g_state = STATE_MENU;
+    g_player.is_super = 0u;
+    spr_render_set_super(0u);
     sn_menu_flow_set_continue(&g_menu, g_save.valid ? g_save.unlocked_act : 0u);
     sn_menu_flow_enter_screen(&g_menu, screen);
 #if SN_DEBUG_BUILD
@@ -206,7 +212,9 @@ static void enter_menu(SnMenuScreen screen)
 
 static void step_active_boss(void)
 {
-    if (g_cur_act->zone_id == SN_ZONE_Z6) {
+    if (g_cur_act->act_index == SN_ACT_Z7_1) {
+        sn_boss_z7_step(&g_boss7, &g_player, &g_world, g_cur_act, &g_terrain);
+    } else if (g_cur_act->zone_id == SN_ZONE_Z6) {
         sn_boss_z6_step(&g_boss6, &g_player, &g_world, g_cur_act);
     } else if (g_cur_act->zone_id == SN_ZONE_AIZ) {
         sn_boss_z5_step(&g_boss5, &g_player, &g_world, g_cur_act);
@@ -223,6 +231,8 @@ static void step_active_boss(void)
 
 static sn_u8 parallax_id_for_act(const SnActDesc *act)
 {
+    if (act->act_index == SN_ACT_Z7_1) return SN_BG_Z7_XZONE;
+    if (act->act_index == SN_ACT_Z7_2) return SN_BG_Z7_MOON;
     if (act->act_index == SN_ACT_Z6_1) return SN_BG_Z6_ERZ;
     if (act->act_index == SN_ACT_Z6_2) return SN_BG_Z6_CAZ;
     return act->zone_id;
@@ -257,11 +267,25 @@ static void start_act_at(sn_u8 act_index, sn_s16 spawn_x, sn_s16 spawn_y, sn_u16
     sn_boss_z4_init(&g_boss4, g_cur_act);
     sn_boss_z5_init(&g_boss5, g_cur_act);
     sn_boss_z6_init(&g_boss6, g_cur_act);
-    sn_entities_begin_frame(&g_world);
-    step_active_boss();
-    sn_entities_mark_prio_end(&g_world);
-    sn_entities_step(&g_world, &g_player, &g_terrain, 0u);
-    sn_entities_step_post_player(&g_world, &g_player);
+    sn_boss_z7_init(&g_boss7, g_cur_act);
+    if (g_cur_act->act_index == SN_ACT_Z7_2) {
+        sn_boss_xtra_init(&g_boss_xtra, &g_player, g_cur_act);
+        if (start_rings > 0u) {
+            g_player.ring_count = start_rings;
+        }
+        g_respawn_rings = g_player.ring_count;
+        spr_render_set_super(1u);
+        sn_entities_begin_frame(&g_world);
+        sn_boss_xtra_frame(&g_boss_xtra, &g_player, &g_world, &g_terrain, g_cur_act, 0u, 0u);
+    } else {
+        g_player.is_super = 0u;
+        spr_render_set_super(0u);
+        sn_entities_begin_frame(&g_world);
+        step_active_boss();
+        sn_entities_mark_prio_end(&g_world);
+        sn_entities_step(&g_world, &g_player, &g_terrain, 0u);
+        sn_entities_step_post_player(&g_world, &g_player);
+    }
     /* Always unpause and restart stage BGM from the beginning on act start/restart */
     sn_bgm_restart(g_cur_act->bgm_id);
 
@@ -329,6 +353,12 @@ static void start_boss_z6(void)
     /* Boss 6 Egg Snake bridge spans x=10000..10256, y=1920; match scen_boss_z6 warp */
     start_act_at(SN_ACT_Z6_2, 9980, 1840, 50u);
 }
+
+static void start_boss_z7(void)
+{
+    /* Approach Boss X3 Egg X arena in X-Zone with 50 rings */
+    start_act_at(SN_ACT_Z7_1, 2320, 400, 50u);
+}
 #endif
 
 static void save_progress_on_clear(void)
@@ -370,9 +400,19 @@ static void save_progress_on_clear(void)
         g_save.zones_cleared_hi |= 0x10u; /* Zone 5 cleared */
     } else if (g_act_idx == SN_ACT_Z6_1) {
         if (g_save.unlocked_act < SN_ACT_Z6_2) g_save.unlocked_act = SN_ACT_Z6_2;
-    } else {
-        if (g_save.unlocked_act < SN_ACT_Z6_2) g_save.unlocked_act = SN_ACT_Z6_2;
+    } else if (g_act_idx == SN_ACT_Z6_2) {
+        if (g_save.unlocked_act < SN_ACT_Z7_1) g_save.unlocked_act = SN_ACT_Z7_1;
         g_save.zones_cleared_hi |= 0x20u; /* Zone 6 cleared */
+    } else if (g_act_idx == SN_ACT_Z7_1) {
+        g_save.zones_cleared_hi |= SN_FINAL_ZONE_CLEAR_BIT; /* X-Zone cleared */
+        if (sn_moon_zone_is_unlocked(g_save.emeralds_mask, g_save.zones_cleared_hi)) {
+            if (g_save.unlocked_act < SN_ACT_Z7_2) g_save.unlocked_act = SN_ACT_Z7_2;
+        } else {
+            if (g_save.unlocked_act < SN_ACT_Z7_1) g_save.unlocked_act = SN_ACT_Z7_1;
+        }
+    } else {
+        g_save.zones_cleared_hi |= (sn_u8)(SN_FINAL_ZONE_CLEAR_BIT | 0x80u); /* Moon Zone cleared */
+        if (g_save.unlocked_act < SN_ACT_Z7_2) g_save.unlocked_act = SN_ACT_Z7_2;
     }
     sn_save_v2_write(&g_save);
 }
@@ -417,7 +457,7 @@ void main(void)
     HW_PAL_BG[0] = 0x0F00u; /* BGR444 blue = trace running */
     spr_render_hide_all();
     {
-        sn_u8 ok = sn_trace_run_all(&g_terrain, &g_player, &g_world, &g_boss1, &g_boss2, &g_boss3, &g_boss4, &g_boss5, &g_boss6);
+        sn_u8 ok = sn_trace_run_all(&g_terrain, &g_player, &g_world, &g_boss1, &g_boss2, &g_boss3, &g_boss4, &g_boss5, &g_boss6, &g_boss7, &g_boss_xtra);
         HW_PAL_BG[0] = ok ? 0x00F0u : 0x000Fu; /* BGR444 green = DONE, red = FAIL */
     }
     for (;;) {
@@ -527,8 +567,10 @@ void main(void)
                     start_boss_z4();
                 } else if (g_menu.debug_zone == SN_ZONE_AIZ) {
                     start_boss_z5();
-                } else {
+                } else if (g_menu.debug_zone == SN_ZONE_Z6) {
                     start_boss_z6();
+                } else {
+                    start_boss_z7();
                 }
 #endif
             } else {
@@ -617,8 +659,21 @@ void main(void)
                     g_player.score = keep_score;
                     g_player.next_1up_score = keep_next1up;
                     g_player.lives = keep_lives;
+                } else if (g_act_idx == SN_ACT_Z6_2) {
+                    start_act(SN_ACT_Z7_1);
+                    g_player.score = keep_score;
+                    g_player.next_1up_score = keep_next1up;
+                    g_player.lives = keep_lives;
+                } else if (g_act_idx == SN_ACT_Z7_1) {
+                    if (sn_moon_zone_try_enter(g_save.emeralds_mask, g_save.zones_cleared_hi)) {
+                        start_act(SN_ACT_Z7_2);
+                        g_player.score = keep_score;
+                        g_player.next_1up_score = keep_next1up;
+                        g_player.lives = keep_lives;
+                    } else {
+                        enter_menu(SN_MENU_TITLE);
+                    }
                 } else {
-                    sn_moon_zone_try_enter(g_save.emeralds_mask, g_save.zones_cleared_hi);
                     enter_menu(SN_MENU_TITLE);
                 }
             }
@@ -758,34 +813,50 @@ void main(void)
             sn_u16 t1 = 0u;
             sn_u16 t2 = 0u;
 #endif
-            sn_player_step(
-                &g_player, &g_terrain, pad, pressed,
-                g_cur_act->ring_x, g_cur_act->ring_y, g_cur_act->ring_count
-            );
+            if (g_cur_act->act_index == SN_ACT_Z7_2) {
+                sn_entities_begin_frame(&g_world);
+                sn_boss_xtra_frame(&g_boss_xtra, &g_player, &g_world, &g_terrain, g_cur_act, pad, pressed);
 #if SN_DEBUG_BUILD
-            if (g_perf_hud) t1 = ras_now();
+                if (g_perf_hud) t1 = ras_now();
 #endif
-            /* Always reset stage rings/entities & active boss HP/intro cleanly whenever Sonic respawns from death */
-            if (was_dead > 0u && g_player.dead_timer == 0u && !g_player.game_over) {
-                g_player.ring_count = g_respawn_rings;
-                g_player.water_level = g_cur_act->water_level;
-                sn_view_cam_reset(&g_view_cam);
-                sn_entities_on_respawn(&g_world);
-                sn_boss_z1_init(&g_boss1, g_cur_act);
-                sn_boss_z2_init(&g_boss2, g_cur_act);
-                sn_boss_z3_init(&g_boss3, g_cur_act);
-                sn_boss_z4_init(&g_boss4, g_cur_act);
-                sn_boss_z5_init(&g_boss5, g_cur_act);
-    sn_boss_z6_init(&g_boss6, g_cur_act);
-                g_invinc_bgm_active = 0u;
-                sn_bgm_restart(g_cur_act->bgm_id);
+                if (was_dead > 0u && g_player.dead_timer == 0u && !g_player.game_over) {
+                    sn_view_cam_reset(&g_view_cam);
+                    sn_entities_on_respawn(&g_world);
+                    sn_boss_xtra_init(&g_boss_xtra, &g_player, g_cur_act);
+                    g_invinc_bgm_active = 0u;
+                    sn_bgm_restart(g_cur_act->bgm_id);
+                }
+            } else {
+                sn_player_step(
+                    &g_player, &g_terrain, pad, pressed,
+                    g_cur_act->ring_x, g_cur_act->ring_y, g_cur_act->ring_count
+                );
+#if SN_DEBUG_BUILD
+                if (g_perf_hud) t1 = ras_now();
+#endif
+                /* Always reset stage rings/entities & active boss HP/intro cleanly whenever Sonic respawns from death */
+                if (was_dead > 0u && g_player.dead_timer == 0u && !g_player.game_over) {
+                    g_player.ring_count = g_respawn_rings;
+                    g_player.water_level = g_cur_act->water_level;
+                    sn_view_cam_reset(&g_view_cam);
+                    sn_entities_on_respawn(&g_world);
+                    sn_boss_z1_init(&g_boss1, g_cur_act);
+                    sn_boss_z2_init(&g_boss2, g_cur_act);
+                    sn_boss_z3_init(&g_boss3, g_cur_act);
+                    sn_boss_z4_init(&g_boss4, g_cur_act);
+                    sn_boss_z5_init(&g_boss5, g_cur_act);
+                    sn_boss_z6_init(&g_boss6, g_cur_act);
+                    sn_boss_z7_on_respawn(&g_boss7, g_cur_act);
+                    g_invinc_bgm_active = 0u;
+                    sn_bgm_restart(g_cur_act->bgm_id);
+                }
+                /* Queue Boss ahead of particles/shields so Boss sprites never flicker or lose OAM slots */
+                sn_entities_begin_frame(&g_world);
+                step_active_boss();
+                sn_entities_mark_prio_end(&g_world);
+                sn_entities_step(&g_world, &g_player, &g_terrain, anim_tick);
+                sn_entities_step_post_player(&g_world, &g_player);
             }
-            /* Queue Boss ahead of particles/shields so Boss sprites never flicker or lose OAM slots */
-            sn_entities_begin_frame(&g_world);
-            step_active_boss();
-            sn_entities_mark_prio_end(&g_world);
-            sn_entities_step(&g_world, &g_player, &g_terrain, anim_tick);
-            sn_entities_step_post_player(&g_world, &g_player);
             sn_view_cam_update(&g_view_cam, &g_player.cam, (sn_s16)(g_player.qWorldX >> 8), (sn_s16)(g_player.qWorldY >> 8), g_player.facing_left, g_player.in_air);
             sn_camera_set_active_view(g_view_cam.vx, g_view_cam.vy);
 #if SN_DEBUG_BUILD
@@ -868,10 +939,13 @@ void main(void)
                 entered_overlay = 1u;
             } else if (g_player.act_cleared) {
                 if (!g_clear_started) {
+                    sn_u8 clr_bgm = g_cur_act->has_boss ? SN_BGM_BOSS_CLEAR : SN_BGM_ACT_CLEAR;
+                    if (g_act_idx == SN_ACT_Z7_1) clr_bgm = SN_BGM_FINAL_CLEAR;
+                    else if (g_act_idx == SN_ACT_Z7_2) clr_bgm = SN_BGM_EXTRA_CLEAR;
                     g_clear_started = 1u;
                     g_clear_delay = g_cur_act->has_boss ? 110u : 135u;
                     g_invinc_bgm_active = 0u;
-                    play_bgm_checked(g_cur_act->has_boss ? SN_BGM_BOSS_CLEAR : SN_BGM_ACT_CLEAR);
+                    play_bgm_checked(clr_bgm);
                 } else if (g_clear_delay > 0u) {
                     g_clear_delay--;
                 } else {
@@ -931,6 +1005,13 @@ void main(void)
                 {
                     sn_s16 vx = g_view_cam.vx;
                     sn_s16 vy = g_view_cam.vy;
+                    sn_s16 fg_vx = vx;
+                    if (g_cur_act->act_index == SN_ACT_Z7_2) {
+                        fg_vx = (sn_s16)(vx + sn_boss_xtra_scroll_x(&g_boss_xtra));
+                        if (fg_vx >= 2760) {
+                            fg_vx = (sn_s16)(fg_vx - 2688);
+                        }
+                    }
                     if (g_cur_act->water_level > 0) {
                         HW_PAL_BG[0] = (g_player.water_level > 0 &&
                                         (g_player.underwater || (vy + 60 > g_player.water_level)))
@@ -944,17 +1025,17 @@ void main(void)
                         sn_u16 tr2;
                         spr_render_commit();
                         tr1 = ras_now();
-                        k2ge_stream_update(vx, vy);
+                        k2ge_stream_update(fg_vx, vy);
                         tr2 = ras_now();
                         if (tr1 >= tr0 && (sn_u16)(tr1 - tr0) > g_perf_ds) g_perf_ds = (sn_u16)(tr1 - tr0);
                         if (tr2 >= tr1 && (sn_u16)(tr2 - tr1) > g_perf_dk) g_perf_dk = (sn_u16)(tr2 - tr1);
                     } else {
                         spr_render_commit();
-                        k2ge_stream_update(vx, vy);
+                        k2ge_stream_update(fg_vx, vy);
                     }
 #else
                     spr_render_commit();
-                    k2ge_stream_update(vx, vy);
+                    k2ge_stream_update(fg_vx, vy);
 #endif
                 }
                 sn_sfx_update();

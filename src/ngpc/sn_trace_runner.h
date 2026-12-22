@@ -12,6 +12,8 @@
 #include "../core/sn_boss_z4.h"
 #include "../core/sn_boss_z5.h"
 #include "../core/sn_boss_z6.h"
+#include "../core/sn_boss_z7.h"
+#include "../core/sn_boss_xtra.h"
 
 #if SN_TRACE_BUILD
 sn_u8 sn_trace_run_all(
@@ -23,7 +25,9 @@ sn_u8 sn_trace_run_all(
     SnBossZ3 *b3,
     SnBossZ4 *b4,
     SnBossZ5 *b5,
-    SnBossZ6 *b6
+    SnBossZ6 *b6,
+    SnBossZ7 *b7,
+    SnBossXtra *bx
 );
 #else
 sn_u8 sn_trace_runner_unused(void);

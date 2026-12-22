@@ -89,6 +89,8 @@ $CoreSources = @(
     "src/core/sn_boss_z4.c",
     "src/core/sn_boss_z5.c",
     "src/core/sn_boss_z6.c",
+    "src/core/sn_boss_z7.c",
+    "src/core/sn_boss_xtra.c",
     "src/ngpc/sn_save_v2.c",
     "src/ngpc/sn_menu_flow.c",
     "src/ngpc/sn_scenes.c",
@@ -127,7 +129,13 @@ $CoreSources = @(
     "build/gen_assets/z6_act1_entities.c",
     "build/gen_assets/z6_act2_coll.c",
     "build/gen_assets/z6_act2_gfx.c",
-    "build/gen_assets/z6_act2_entities.c"
+    "build/gen_assets/z6_act2_entities.c",
+    "build/gen_assets/z7_act1_coll.c",
+    "build/gen_assets/z7_act1_gfx.c",
+    "build/gen_assets/z7_act1_entities.c",
+    "build/gen_assets/z7_act2_coll.c",
+    "build/gen_assets/z7_act2_gfx.c",
+    "build/gen_assets/z7_act2_entities.c"
 )
 
 $IncFlags = @("-I.", "-Isrc", "-Isrc/core", "-Isrc/audio", "-Isrc/ngpc", "-Ibuild", "-Ibuild/gen_assets")

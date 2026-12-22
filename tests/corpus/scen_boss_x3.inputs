@@ -1,0 +1,10 @@
+# act=12
+# frames=720
+# warp_x=2504
+# warp_y=412
+# rings=20
+# Scenario: X-Zone Boss X3 Egg X arena lock [2360..2648], rise intro (f=106..444), active combat, shield-ring drop for Attack 1 bomb (f=659), cockpit hit #1 + rebound (f=665), and bomb dodge
+0-30:LEFT
+570-622:RIGHT
+623-650:RIGHT+A
+651-676:RIGHT

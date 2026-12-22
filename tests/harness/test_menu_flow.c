@@ -156,6 +156,22 @@ int main(void) {
     check(act == SN_MENU_ACT_START_BOSS && m.debug_zone == SN_ZONE_SBZ,
           "Debug Select BOSS triggers Boss Z2 launch");
 
+    /* Verify SN_ZONE_COUNT == 7 and SN_ACT_COUNT == 14 wrap & Zone 7 (X-Zone / Moon Zone) launch */
+    check(SN_ZONE_COUNT == 7u && SN_ACT_COUNT == 14u, "Zone/Act counts reflect 7 zones / 14 acts");
+    sn_menu_flow_step(&m, SN_IN_LEFT);       /* SBZ (1) -> NGHZ (0) */
+    sn_menu_flow_step(&m, SN_IN_LEFT);       /* Wrap NGHZ (0) -> Z7 (6) */
+    check(m.debug_zone == SN_ZONE_Z7, "Debug Select LEFT wraps Zone 0 -> Zone 7 (SN_ZONE_Z7)");
+    sn_menu_flow_step(&m, SN_IN_UP);         /* BOSS -> ACT 2 */
+    act = sn_menu_flow_step(&m, SN_IN_B);
+    check(act == SN_MENU_ACT_START_ACT && m.launch_act == SN_ACT_Z7_2,
+          "Debug Select Z7 ACT 2 launches The Moon Zone (SN_ACT_Z7_2)");
+    sn_menu_flow_step(&m, SN_IN_UP);         /* ACT 2 -> ACT 1 */
+    act = sn_menu_flow_step(&m, SN_IN_B);
+    check(act == SN_MENU_ACT_START_ACT && m.launch_act == SN_ACT_Z7_1,
+          "Debug Select Z7 ACT 1 launches X-Zone (SN_ACT_Z7_1)");
+    sn_menu_flow_step(&m, SN_IN_RIGHT);      /* Wrap Z7 (6) -> NGHZ (0) */
+    check(m.debug_zone == SN_ZONE_NGHZ, "Debug Select RIGHT wraps Zone 7 -> Zone 0 (SN_ZONE_NGHZ)");
+
     /* 5. Continue item: release & debug modes, clamping, and START independence */
     sn_menu_flow_init(&m, 0u, 0u);
     sn_menu_flow_set_continue(&m, (sn_u8)(SN_ACT_COUNT + 5u));

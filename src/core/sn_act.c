@@ -36,6 +36,12 @@
 #include "../../build/gen_assets/z6_act2_coll.h"
 #include "../../build/gen_assets/z6_act2_gfx.h"
 #include "../../build/gen_assets/z6_act2_entities.h"
+#include "../../build/gen_assets/z7_act1_coll.h"
+#include "../../build/gen_assets/z7_act1_gfx.h"
+#include "../../build/gen_assets/z7_act1_entities.h"
+#include "../../build/gen_assets/z7_act2_coll.h"
+#include "../../build/gen_assets/z7_act2_gfx.h"
+#include "../../build/gen_assets/z7_act2_entities.h"
 
 const SnActDesc g_sn_acts[SN_ACT_COUNT] = {
     /* Neo Green Hill Zone Act 1 */
@@ -565,6 +571,94 @@ const SnActDesc g_sn_acts[SN_ACT_COUNT] = {
         g_z6_act2_enemy_d2,
         g_z6_act2_enemy_d3,
         Z6_ACT2_ENEMY_COUNT
+    },
+    /* Zone 7 Act 1: X-Zone (retail spawn 104, 756; 3-boss gauntlet X1/X2/X3) */
+    {
+        SN_ACT_Z7_1,
+        SN_ZONE_Z7,
+        0x00u,
+        1u,
+        SN_BGM_Z7_1,
+        Z7_ACT1_BG_BACKDROP_COLOR,
+        g_z7_act1_scr1_pals,
+        g_z7_spr_pals,
+        104, 756,
+        744, 744, 624, 864, 784, 0,
+        &g_z7_act1_coll_map,
+        g_z7_act1_rom_fg_tiles,
+        Z7_ACT1_ROM_FG_TILE_COUNT,
+        g_z7_act1_fg_meta_tid,
+        g_z7_act1_rom_to_slot,
+        g_z7_act1_comp_map,
+        Z7_ACT1_MAP_W_META,
+        Z7_ACT1_MAP_H_META,
+        g_z7_act1_ring_spawn_x,
+        g_z7_act1_ring_spawn_y,
+        Z7_ACT1_RING_SPAWN_COUNT,
+        g_z7_act1_ia_x,
+        g_z7_act1_ia_y,
+        g_z7_act1_ia_type,
+        g_z7_act1_ia_d0,
+        g_z7_act1_ia_d1,
+        g_z7_act1_ia_d2,
+        g_z7_act1_ia_d3,
+        Z7_ACT1_IA_COUNT,
+        g_z7_act1_item_x,
+        g_z7_act1_item_y,
+        g_z7_act1_item_type,
+        Z7_ACT1_ITEMBOX_COUNT,
+        g_z7_act1_enemy_x,
+        g_z7_act1_enemy_y,
+        g_z7_act1_enemy_type,
+        g_z7_act1_enemy_d0,
+        g_z7_act1_enemy_d1,
+        g_z7_act1_enemy_d2,
+        g_z7_act1_enemy_d3,
+        Z7_ACT1_ENEMY_COUNT
+    },
+    /* Zone 7 Act 2: The Moon Zone (retail spawn 56, 224; Super Sonic vs Super Egg Robo) */
+    {
+        SN_ACT_Z7_2,
+        SN_ZONE_Z7,
+        0x00u,
+        1u,
+        SN_BGM_Z7_2,
+        Z7_ACT2_BG_BACKDROP_COLOR,
+        g_z7_act2_scr1_pals,
+        g_moon_spr_pals,
+        56, 224,
+        0, 0, 88, 288, 248, 0,
+        &g_z7_act2_coll_map,
+        g_z7_act2_rom_fg_tiles,
+        Z7_ACT2_ROM_FG_TILE_COUNT,
+        g_z7_act2_fg_meta_tid,
+        g_z7_act2_rom_to_slot,
+        g_z7_act2_comp_map,
+        Z7_ACT2_MAP_W_META,
+        Z7_ACT2_MAP_H_META,
+        g_z7_act2_ring_spawn_x,
+        g_z7_act2_ring_spawn_y,
+        Z7_ACT2_RING_SPAWN_COUNT,
+        g_z7_act2_ia_x,
+        g_z7_act2_ia_y,
+        g_z7_act2_ia_type,
+        g_z7_act2_ia_d0,
+        g_z7_act2_ia_d1,
+        g_z7_act2_ia_d2,
+        g_z7_act2_ia_d3,
+        Z7_ACT2_IA_COUNT,
+        g_z7_act2_item_x,
+        g_z7_act2_item_y,
+        g_z7_act2_item_type,
+        Z7_ACT2_ITEMBOX_COUNT,
+        g_z7_act2_enemy_x,
+        g_z7_act2_enemy_y,
+        g_z7_act2_enemy_type,
+        g_z7_act2_enemy_d0,
+        g_z7_act2_enemy_d1,
+        g_z7_act2_enemy_d2,
+        g_z7_act2_enemy_d3,
+        Z7_ACT2_ENEMY_COUNT
     }
 };
 

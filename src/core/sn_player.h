@@ -63,6 +63,11 @@ extern "C" {
 #define SN_FRAME_DEATH         66u
 #define SN_FRAME_HANG0         67u  /* retail CHARSTATE_38 arms-up hang (Hook Rail/Swing/Crane) */
 #define SN_FRAME_HANG1         68u  /* retail arms-up hang sway */
+#define SN_FRAME_SUPER_FLY0    69u  /* 69..72: 4-frame Super Sonic space flight idle */
+#define SN_FRAME_SUPER_FAST0   73u  /* 73..76: 4-frame Super Sonic boost/forward flight */
+#define SN_FRAME_SUPER_HURT    77u  /* Super Sonic hurt knockback */
+#define SN_FRAME_SUPER_TRANS0  78u  /* Super Sonic transform/victory pose 0 */
+#define SN_FRAME_SUPER_TRANS1  79u  /* Super Sonic transform/victory pose 1 */
 
 /* Shield types */
 #define SN_SHIELD_NONE      0u
@@ -199,6 +204,7 @@ typedef struct SnPlayerState {
     sn_s16 shake_p2;         /* angle increment */
     sn_s16 shake_p3;         /* remaining frames (-1 = infinite) */
     sn_u16 shake_ang;        /* sine table phase (0..1023) */
+    sn_u8  is_super;         /* 1 in The Moon Zone (Super Sonic) */
 } SnPlayerState;
 
 sn_u32 sn_player_pseudo_random(SnPlayerState *p);

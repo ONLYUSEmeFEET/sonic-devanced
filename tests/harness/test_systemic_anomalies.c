@@ -434,7 +434,7 @@ static void test_boss4_draw_and_breathing(void) {
     sn_entities_begin_frame(&w);
     sn_boss_z4_step(&b4, &p, &w, act);
     for (di = 0u; di < w.draw_count; ++di) {
-        sn_u8 sid = w.draw_objs[di].spr_id;
+        sn_u16 sid = w.draw_objs[di].spr_id;
         if (face_idx < 0 && (sid == OBJ_SPR_BOSS4_EGGMAN || sid == OBJ_SPR_BOSS4_EGG_LAUGH || sid == OBJ_SPR_BOSS4_EGG_HURT)) {
             face_idx = (int)di;
         }
@@ -1342,7 +1342,7 @@ static void test_cpz_ferris_wheel_perf_and_oam_budget(void) {
         }
         memset(seen, 0, sizeof(seen));
         for (di = 0u; di < w.draw_count; ++di) {
-            sn_u8 sid = w.draw_objs[di].spr_id;
+            sn_u16 sid = w.draw_objs[di].spr_id;
             sn_s16 ox = (sn_s16)(w.draw_objs[di].x - vx);
             sn_s16 oy = (sn_s16)(w.draw_objs[di].y - vy);
             if (sid == OBJ_SPR_CPZ_PLAT_HORZ) {
@@ -1394,7 +1394,7 @@ static void test_cpz_ferris_wheel_perf_and_oam_budget(void) {
         sn_entities_step(&w, &p, &tctx, 0u);
         memset(seen, 0, sizeof(seen));
         for (di = 0u; di < w.draw_count; ++di) {
-            sn_u8 sid = w.draw_objs[di].spr_id;
+            sn_u16 sid = w.draw_objs[di].spr_id;
             sn_s16 ox = (sn_s16)(w.draw_objs[di].x - vx);
             sn_s16 oy = (sn_s16)(w.draw_objs[di].y - vy);
             if (sid < NGHZ1_OBJ_SPR_COUNT &&
@@ -1524,7 +1524,7 @@ static void test_aiz_late_act_gimmicks_and_boss5_oam(void) {
 
         memset(seen, 0, sizeof(seen));
         for (di = 0u; di < w.draw_count; ++di) {
-            sn_u8 sid = w.draw_objs[di].spr_id;
+            sn_u16 sid = w.draw_objs[di].spr_id;
             if (sid < NGHZ1_OBJ_SPR_COUNT) {
                 sn_u8 cells = g_nghz1_obj_frame_count[sid];
                 boss_cells = (sn_u16)(boss_cells + cells);

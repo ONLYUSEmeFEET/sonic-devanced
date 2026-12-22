@@ -7,7 +7,7 @@ Primary simulation oracle (re-baselined 2026-12-20): GBA Sonic Advance (Europe `
 - **Registered `sonicnhost` functions:** 29
 - **Directly A/B-exercised (0 mismatches):** 9 (3,910 per-call A/B checks, 0 mismatches)
 - **Registered, not hit in current replay corpus:** 20
-- **`src/core/` modules with NO oracle gate:** 0/12
+- **`src/core/` modules with NO oracle gate:** 0/14
 
 ## `sonicnhost.exe` Per-Call A/B Cross-Check
 
@@ -48,12 +48,14 @@ Primary simulation oracle (re-baselined 2026-12-20): GBA Sonic Advance (Europe `
 | Core Module | `sonicnhost` A/B | GBA Trace Gate | NGPC Device Gate |
 |---|---|---|---|
 | `src/core/sn_act.c` | NONE | PRESENT (check trace run) | PRESENT (check device run) |
+| `src/core/sn_boss_xtra.c` | NONE | PRESENT (check trace run) | PRESENT (check device run) |
 | `src/core/sn_boss_z1.c` | NONE | PRESENT (check trace run) | PRESENT (check device run) |
 | `src/core/sn_boss_z2.c` | NONE | PRESENT (check trace run) | PRESENT (check device run) |
 | `src/core/sn_boss_z3.c` | NONE | PRESENT (check trace run) | PRESENT (check device run) |
 | `src/core/sn_boss_z4.c` | NONE | PRESENT (check trace run) | PRESENT (check device run) |
 | `src/core/sn_boss_z5.c` | NONE | PRESENT (check trace run) | PRESENT (check device run) |
 | `src/core/sn_boss_z6.c` | NONE | PRESENT (check trace run) | PRESENT (check device run) |
+| `src/core/sn_boss_z7.c` | NONE | PRESENT (check trace run) | PRESENT (check device run) |
 | `src/core/sn_camera.c` | PARTIAL (1/5 exercised via src/reimpl/reimpl_player.c) | PRESENT (check trace run) | PRESENT (check device run) |
 | `src/core/sn_entities.c` | NONE | PRESENT (check trace run) | PRESENT (check device run) |
 | `src/core/sn_math.c` | NONE | PRESENT (check trace run) | PRESENT (check device run) |

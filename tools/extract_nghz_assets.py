@@ -413,6 +413,106 @@ def extract_dual_layer_sonic_grid(
     }
 
 
+def extract_dual_layer_supersonic_grid(
+    grid: List[List[int]],
+    ss_pal12: Sequence[int],
+    anchor_mode: str = "center",
+    use_normal_sonic_map: bool = False,
+) -> Dict:
+    """
+    Split a decoded 4bpp Super Sonic pixel grid into K2GE Dual-Layer 6-Color sprites:
+      - Layer A (PAL_SPR 0): Dark Amber outline (idx 1), Super Sonic Gold (idx 2), White/Light Gold (idx 3)
+      - Layer B (PAL_SPR 1): Dark brown/shadow (idx 1), Peach skin (idx 2), Red shoe (idx 3)
+    Super Sonic's retail OAM palette (pal_id=11) maps 2/3/7 to gold, 6 to bright pale gold,
+    4/12/14 to dark amber/grey outline, and 8/9/10/11 identically to normal Sonic's Layer B.
+    """
+    pal_a = (0, ss_pal12[12], ss_pal12[3], ss_pal12[13])
+    pal_b = (0, ss_pal12[8], ss_pal12[9], ss_pal12[11])
+
+    if use_normal_sonic_map:
+        layer_a_map = {
+            1: 3, 2: 1, 3: 2, 4: 1, 5: 2, 12: 1, 13: 3, 14: 1, 15: 2,
+        }
+        layer_b_map = {
+            6: 2, 7: 2, 8: 1, 9: 2, 10: 1, 11: 3,
+        }
+    else:
+        layer_a_map = {
+            1: 3, 2: 2, 3: 2, 4: 1, 5: 1, 6: 3, 7: 2, 12: 1, 13: 3, 14: 1, 15: 2,
+        }
+        layer_b_map = {
+            8: 1, 9: 2, 10: 1, 11: 3,
+        }
+
+    h = len(grid)
+    w = len(grid[0])
+    specks_pruned = prune_detached_specks(grid, max_speck_px=3)
+
+    min_x, max_x, min_y, max_y = w, -1, h, -1
+    for y in range(h):
+        for x in range(w):
+            if grid[y][x] != 0:
+                if x < min_x: min_x = x
+                if x > max_x: max_x = x
+                if y < min_y: min_y = y
+                if y > max_y: max_y = y
+
+    cx0 = min_x
+    cy0 = min_y
+    cx1 = max_x + 1
+    cy1 = max_y + 1
+    if anchor_mode == "floor":
+        anchor_x = (min_x + max_x + 1) // 2
+        anchor_y = (max_y + 1) - 15
+    else:
+        anchor_x = (min_x + max_x + 1) // 2
+        anchor_y = (min_y + max_y + 1) // 2
+
+    cells = []
+    for ty in range(cy0, cy1, 8):
+        for tx in range(cx0, cx1, 8):
+            idx_a = [0] * 64
+            idx_b = [0] * 64
+            has_a = False
+            has_b = False
+            for r in range(8):
+                gy = ty + r
+                if gy >= h:
+                    continue
+                for c in range(8):
+                    gx = tx + c
+                    if gx >= w:
+                        continue
+                    p = grid[gy][gx]
+                    if p in layer_a_map:
+                        idx_a[r * 8 + c] = layer_a_map[p]
+                        has_a = True
+                    elif p in layer_b_map:
+                        idx_b[r * 8 + c] = layer_b_map[p]
+                        has_b = True
+            if has_a:
+                cells.append({
+                    "dx": tx - anchor_x,
+                    "dy": ty - anchor_y,
+                    "pal": 0,
+                    "words": encode_k2ge_tile(idx_a),
+                })
+            if has_b:
+                cells.append({
+                    "dx": tx - anchor_x,
+                    "dy": ty - anchor_y,
+                    "pal": 1,
+                    "words": encode_k2ge_tile(idx_b),
+                })
+    return {
+        "pal_a": pal_a,
+        "pal_b": pal_b,
+        "cells": cells,
+        "specks_pruned": specks_pruned,
+        "bbox": (cx0 - anchor_x, cy0 - anchor_y, cx1 - cx0, cy1 - cy0),
+    }
+
+
 def extract_dual_layer_sonic_frame(
     chr4: bytes,
     off: int,
@@ -507,6 +607,86 @@ def decode_sonicn_oam_sprite(
                             gx, gy = ox + lx, oy + ly
                             if 0 <= gx < w and 0 <= gy < h:
                                 grid[gy][gx] = ci
+
+    pal_raw = rd_va(VA_SPR_PALS + p_id * 32, "<16H")
+    pal16_k2ge = [bgr555_to_k2ge(c) for c in pal_raw]
+    return grid, pal16_k2ge
+
+
+def decode_sonicn_oam_sprite_8bpp(
+    app: bytes,
+    code_off: int,
+    chr8: bytes,
+    aid: int,
+    variant: int = 0,
+    frame_idx: int = 0,
+) -> Tuple[List[List[int]], List[int]]:
+    """
+    Assemble a retail SonicN 8bpp GBA OAM/BG sprite frame (e.g. aid 666 Super Egg Robo torso)
+    directly from canonical sonicn.app and action_char8.bin. Pixel low-nibble maps into the
+    16-color sprite palette referenced by the animation command stream.
+    """
+    def rd_va(va: int, fmt: str):
+        return struct.unpack_from(fmt, app, code_off + (va - 0x10000000))
+
+    vtab_va = rd_va(VA_SPR_ANIMS + aid * 4, "<I")[0]
+    scr_va = rd_va(vtab_va + variant * 4, "<I")[0]
+    cmds = rd_va(scr_va, "<48I")
+    tile_idx = 0
+    pal_id = 0
+    frames = []
+    i = 0
+    while i < 44:
+        c = cmds[i]
+        if c == 0xFFFFFFFF:
+            tile_idx = cmds[i + 1] & 0x7FFFFFFF
+            i += 3
+        elif c == 0xFFFFFFFE:
+            pal_id = cmds[i + 1]
+            i += 3
+        elif c == 0xFFFFFFFA:
+            i += 3
+        elif c == 0xFFFFFFFB:
+            i += 2
+        elif c >= 0xFFFFFFF0:
+            break
+        else:
+            frames.append((tile_idx, pal_id, cmds[i + 1]))
+            i += 2
+    t_idx, p_id, oam_fi = frames[min(frame_idx, len(frames) - 1)]
+
+    dim_tab_va = rd_va(VA_SPR_DIMS + aid * 4, "<I")[0]
+    oam_idx_f, num_sub, w, h = rd_va(dim_tab_va + oam_fi * 12, "<4H")
+    oam_idx = (oam_idx_f >> 8) & 0xFF
+    oam_tab_va = rd_va(VA_SPR_OAM + aid * 4, "<I")[0]
+
+    grid = [[0] * w for _ in range(h)]
+    for s in range(num_sub):
+        a0, a1, a2 = rd_va(oam_tab_va + (oam_idx + s) * 6, "<3H")
+        sw, sh = OAM_DIMS_TABLE[((a0 >> 14) & 3, (a1 >> 14) & 3)]
+        oy = a0 & 0xFF
+        ox = a1 & 0x1FF
+        hflip = (a1 >> 12) & 1
+        vflip = (a1 >> 13) & 1
+        rel_tile = a2 & 0x3FF
+        tx_n, ty_n = sw // 8, sh // 8
+        for ty in range(ty_n):
+            for tx in range(tx_n):
+                ti = t_idx + rel_tile + ty * tx_n + tx
+                toff = ti * 64
+                for r in range(8):
+                    for c in range(8):
+                        ci = chr8[toff + r * 8 + c]
+                        if ci != 0 and (ci & 0xF) != 0:
+                            lx = tx * 8 + c
+                            ly = ty * 8 + r
+                            if hflip:
+                                lx = sw - 1 - lx
+                            if vflip:
+                                ly = sh - 1 - ly
+                            gx, gy = ox + lx, oy + ly
+                            if 0 <= gx < w and 0 <= gy < h:
+                                grid[gy][gx] = ci & 0xF
 
     pal_raw = rd_va(VA_SPR_PALS + p_id * 32, "<16H")
     pal16_k2ge = [bgr555_to_k2ge(c) for c in pal_raw]
@@ -905,8 +1085,9 @@ def main() -> int:
     app, sha_app = verify_and_load(retail_root, "system/apps/sonicn/sonicn.app", canon)
     etc, sha_etc = verify_and_load(retail_root, "system/apps/sonicn/etcdata.bin", canon)
     chr4, sha_chr4 = verify_and_load(retail_root, "system/apps/sonicn/action_char4.bin", canon)
+    chr8, sha_chr8 = verify_and_load(retail_root, "system/apps/sonicn/action_char8.bin", canon)
     app_code_off = struct.unpack_from("<I", app, 25 * 4)[0]
-    print("[extract] Canonical SHA-256 verified (sonicn.app, etcdata.bin, action_char4.bin)")
+    print("[extract] Canonical SHA-256 verified (sonicn.app, etcdata.bin, action_char4.bin, action_char8.bin)")
 
     # 2. Decompress exact NGHZ Act 1 collision & map structures from etcdata.bin
     coll_hmap = sn_etc_decomp(etc, OFF_COLL_HMAP)
@@ -1339,6 +1520,43 @@ def main() -> int:
             if cnt > max_sonic_per_scanline:
                 max_sonic_per_scanline = cnt
 
+    # Super Sonic dual-layer golden frames (indices 69..79) from canonical sonicn.app OAM tables.
+    # Retail SA1_ANIM_SUPER_SONIC_MOVE (399 v0/v1/v2) uses pal_id=11; SA1_ANIM_SUPER_SONIC_TRANSFORM (398 v0)
+    # uses normal Sonic index layout mapped onto Super Sonic's golden PAL 0 + PAL 1.
+    _ss_ref_grid, ss_pal12 = decode_sonicn_oam_sprite(app, app_code_off, chr4, 399, 0, 0)
+    supersonic_spec = [
+        ("super_fly_0",   399, 0, 0, "center", False,  0,  0),  # 69: Super Sonic fly idle 0
+        ("super_fly_1",   399, 0, 1, "center", False,  0,  0),  # 70: Super Sonic fly idle 1
+        ("super_fly_2",   399, 0, 2, "center", False,  0,  0),  # 71: Super Sonic fly idle 2
+        ("super_fly_3",   399, 0, 3, "center", False,  0,  0),  # 72: Super Sonic fly idle 3
+        ("super_fast_0",  399, 1, 0, "center", False,  0,  0),  # 73: Super Sonic boost/fast 0
+        ("super_fast_1",  399, 1, 1, "center", False,  0,  0),  # 74: Super Sonic boost/fast 1
+        ("super_fast_2",  399, 1, 2, "center", False,  0,  0),  # 75: Super Sonic boost/fast 2
+        ("super_fast_3",  399, 1, 3, "center", False,  0,  0),  # 76: Super Sonic boost/fast 3
+        ("super_hurt",    399, 2, 0, "center", False, 30, 32),  # 77: Super Sonic hurt recoil (36x38 -> 30x32, <= 31 cells)
+        ("super_trans_0", 398, 0, 6, "center", True,   0,  0),  # 78: Super Sonic transform/victory 0
+        ("super_trans_1", 398, 0, 7, "center", True,   0,  0),  # 79: Super Sonic transform/victory 1
+    ]
+    supersonic_frames = []
+    for name, aid, var, fi, anchor, use_norm_map, dw, dh in supersonic_spec:
+        sgrid, _spal = decode_sonicn_oam_sprite(app, app_code_off, chr4, aid, var, fi)
+        if dw > 0 and dh > 0:
+            sgrid = downsample_grid_nearest(sgrid, dw, dh)
+        fr = extract_dual_layer_supersonic_grid(sgrid, ss_pal12, anchor_mode=anchor, use_normal_sonic_map=use_norm_map)
+        fr["name"] = name
+        sonic_frames.append(fr)
+        supersonic_frames.append(fr)
+        total_specks_pruned += fr["specks_pruned"]
+        if len(fr["cells"]) > max_sonic_cells:
+            max_sonic_cells = len(fr["cells"])
+        for scan_y in range(-64, 64):
+            cnt = sum(1 for c in fr["cells"] if c["dy"] <= scan_y < c["dy"] + 8)
+            if cnt > max_sonic_per_scanline:
+                max_sonic_per_scanline = cnt
+
+    supersonic_pal_a = supersonic_frames[0]["pal_a"]
+    supersonic_pal_b = supersonic_frames[0]["pal_b"]
+
     ring_frames = []
     for name, off, rw, rh in RING_FRAMES_SPEC:
         fr = extract_ring_frame(chr4, off, ring_pal12)
@@ -1349,6 +1567,11 @@ def main() -> int:
     fixed_spr_slots: Dict[int, Tuple[int, int, int, int]] = {
         0: sonic_frames[0]["pal_a"],  # PAL_SPR 0: Sonic Navy / Blue / White
         1: sonic_frames[0]["pal_b"],  # PAL_SPR 1: Sonic Brown / Peach / Red
+        2: ring_frames[0]["pal"],     # PAL_SPR 2: Gold Rings
+    }
+    moon_fixed_spr_slots: Dict[int, Tuple[int, int, int, int]] = {
+        0: supersonic_pal_a,          # PAL_SPR 0: Super Sonic Dark Amber / Gold / White
+        1: supersonic_pal_b,          # PAL_SPR 1: Super Sonic Brown / Peach / Red
         2: ring_frames[0]["pal"],     # PAL_SPR 2: Gold Rings
     }
 
@@ -1400,14 +1623,14 @@ def main() -> int:
         ("itembox",      705, 0, 0,  4, "bottom", 24, 24),  #  7: composited with 706 v10 (10-Ring)
         ("goal",         453, 0, 0, 12, "bottom", 32, 32),  #  8: retail Eggman signpost
         ("kiki",         401, 0, 0,  6, "bottom",  0,  0),  #  9: unscaled 23x33 monkey
-        ("buzzer",       403, 0, 0,  7, "center", 25, 32),  # 10: wasp badnik
+        ("buzzer",       403, 0, 0,  2, "center", 25, 32),  # 10: wasp badnik (PAL 2 gold/bronze)
         ("gamigami",     404, 0, 0,  6, "bottom", 32, 24),  # 11: crab badnik
         ("rhinotank",    405, 0, 0, 15, "bottom", 32, 28),  # 12: rhino tank badnik
         ("kerokero",     406, 0, 0,  9, "bottom",  0,  0),  # 13: unscaled 25x26 frog badnik
         ("proj_bomb",    408, 0, 0,  8, "center",  0,  0),  # 14: unscaled 8x11
-        ("proj_sting",   409, 0, 0,  7, "center",  0,  0),  # 15: unscaled 6x6
+        ("proj_sting",   409, 0, 0,  2, "center",  0,  0),  # 15: unscaled 6x6 (PAL 2 gold)
         ("explosion",    402, 0, 0,  8, "center",  0,  0),  # 16: unscaled 25x22
-        ("shield",       750, 0, 0,  5, "center", 24, 24),  # 17: SA1_ANIM_SHIELD_NORMAL (retail 48x48 -> 24x24)
+        ("shield",       750, 0, 0,  7, "center", 24, 24),  # 17: SA1_ANIM_SHIELD_NORMAL (PAL 7 green)
     ]
 
     boss_sprite_specs = [
@@ -1418,7 +1641,7 @@ def main() -> int:
     ]
 
     extra_obj_specs = [
-        ("buzzer_1",         403, 0, 1,  7, "center", 25, 32),  # 22
+        ("buzzer_1",         403, 0, 1,  2, "center", 25, 32),  # 22
         ("gamigami_1",       404, 0, 2,  6, "bottom", 32, 24),  # 23
         ("rhinotank_1",      405, 0, 1, 15, "bottom", 32, 28),  # 24
         ("kerokero_1",       406, 0, 2,  9, "bottom", 27, 32),  # 25
@@ -1444,9 +1667,9 @@ def main() -> int:
     ]
 
     itembox_specs = [
-        ("itembox_shield", 4, 5),  # 45
-        ("itembox_shoes",  7, 4),  # 46
-        ("itembox_1up",    0, 5),  # 47
+        ("itembox_shield", 4, 7),  # 45: Normal Shield monitor (PAL 7 green)
+        ("itembox_shoes",  7, 4),  # 46: Speed Shoes monitor (PAL 4 red)
+        ("itembox_1up",    0, 5),  # 47: 1-UP monitor (PAL 5 blue)
     ]
 
     z1_level_specs = [
@@ -1469,8 +1692,8 @@ def main() -> int:
         ("sbz_senbon_0",       411, 0, 0,  6, "bottom",  0,  0, False),  # 61
         ("sbz_senbon_1",       411, 0, 1,  6, "bottom",  0,  0, False),  # 62
         ("sbz_senbon_spike",   411, 1, 0,  6, "bottom",  0,  0, False),  # 63
-        ("sbz_tentou_0",       412, 0, 0,  7, "center",  0,  0, True),   # 64
-        ("sbz_tentou_1",       412, 1, 0,  7, "center",  0,  0, True),   # 65
+        ("sbz_tentou_0",       412, 0, 0,  6, "center",  0,  0, True),   # 64
+        ("sbz_tentou_1",       412, 1, 0,  6, "center",  0,  0, True),   # 65
         ("sbz_fireball_0",     413, 0, 0,  8, "center",  0,  0, True),   # 66
         ("sbz_fireball_1",     413, 0, 1,  8, "center",  0,  0, True),   # 67
         ("sbz_fireball_spark", 414, 0, 0,  8, "center",  0,  0, False),  # 68
@@ -1503,8 +1726,8 @@ def main() -> int:
         ("cpz_hanabii_0",      415, 0, 0,  6, "bottom", 24, 24, False),  #  92
         ("cpz_hanabii_1",      415, 1, 0,  6, "bottom", 24, 30, False),  #  93
         ("cpz_hanabii_proj",   419, 0, 0,  8, "center",  0,  0, False),  #  94
-        ("cpz_slot_0",         417, 0, 0,  7, "bottom", 32, 22, True),   #  95
-        ("cpz_slot_1",         417, 1, 0,  7, "bottom", 32, 16, True),   #  96
+        ("cpz_slot_0",         417, 0, 0, 12, "bottom", 32, 22, True),   #  95
+        ("cpz_slot_1",         417, 1, 0, 12, "bottom", 32, 16, True),   #  96
         ("cpz_slot_proj",      420, 0, 0,  2, "center",  0,  0, False),  #  97
         ("cpz_pierrot_0",      418, 0, 0,  9, "bottom", 28, 28, False),  #  98
         ("cpz_pierrot_1",      418, 0, 2,  9, "bottom", 24, 32, False),  #  99
@@ -1545,8 +1768,8 @@ def main() -> int:
         ("imz_yukimaru_1",     422, 0, 2,  6, "bottom", 18, 24, "h"),    # 129: SA1_ANIM_YUKIMARU shoot
         ("imz_yukimaru_w",     423, 1, 0,  6, "center", 24, 18, "v"),    # 130: SA1_ANIM_YUKIMARU_SIDEWAYS
         ("imz_snowball",       427, 0, 0,  5, "center",  0,  0, False),  # 131: SA1_ANIM_PEN_PROJ_1 (Yukimaru snowball)
-        ("imz_drisame_0",      424, 0, 0,  7, "center", 32, 16, False),  # 132: SA1_ANIM_DRISAME swim 0
-        ("imz_drisame_1",      424, 0, 2,  7, "center", 32, 16, False),  # 133: SA1_ANIM_DRISAME swim 1
+        ("imz_drisame_0",      424, 0, 0, 15, "center", 32, 16, False),  # 132: SA1_ANIM_DRISAME swim 0
+        ("imz_drisame_1",      424, 0, 2, 15, "center", 32, 16, False),  # 133: SA1_ANIM_DRISAME swim 1
         ("imz_drisame_ice",    573, 0, 0, 13, "center", 32, 20, False),  # 134: SA1_ANIM_DRISAME_ICEBLOCK
         ("imz_kuraa_0",        425, 0, 0,  9, "center", 18, 22, "h"),    # 135: SA1_ANIM_KURAA swim 0
         ("imz_kuraa_1",        425, 0, 1,  9, "center", 20, 24, "h"),    # 136: SA1_ANIM_KURAA swim 1
@@ -1586,8 +1809,8 @@ def main() -> int:
         ("aiz_spr_plat",       540, 0, 0,  4, "bottom", 16, 28, False),  # 165: SA1_ANIM_SPRING_PLATFORM_5 idle
         ("aiz_spr_plat_ext",   540, 1, 2,  4, "bottom", 16, 34, False),  # 166: SA1_ANIM_SPRING_PLATFORM_5 ext
         ("aiz_iron_ball",      541, 0, 0, 12, "center", 24, 24, False),  # 167: SA1_ANIM_IRON_BALL_5
-        ("aiz_run_wheel_0",    542, 0, 0,  7, "center", 24, 24, False),  # 168: SA1_ANIM_RUN_WHEEL frame 0
-        ("aiz_run_wheel_1",    542, 0, 1,  7, "center", 24, 24, False),  # 169: SA1_ANIM_RUN_WHEEL frame 1
+        ("aiz_run_wheel_0",    542, 0, 0,  2, "center", 24, 24, False),  # 168: SA1_ANIM_RUN_WHEEL frame 0
+        ("aiz_run_wheel_1",    542, 0, 1,  2, "center", 24, 24, False),  # 169: SA1_ANIM_RUN_WHEEL frame 1
         ("aiz_bounce_blk",     543, 0, 0, 13, "center", 24, 16, False),  # 170: SA1_ANIM_BOUNCE_BLOCK_5
         ("aiz_plat_arrow",     544, 0, 0, 13, "center", 24, 24, False),  # 171: SA1_ANIM_PLATFORM_SQU_ARROW (IA 85)
         ("aiz_lift_rope",      545, 0, 0, 13, "center",  0,  0, False),  # 172: SA1_ANIM_LIFT rope (4x32)
@@ -1651,16 +1874,16 @@ def main() -> int:
         ("z6_crumble_a2",      602, 0, 0, 15, "center", 32, 16, False),  # 220: SA1_ANIM_CRUMBLE_PLATFORM_6_2
         ("z6_spr_plat",        582, 0, 0,  4, "bottom", 16, 24, False),  # 221: SA1_ANIM_SPRING_PLATFORM_6 idle
         ("z6_spr_plat_ex",     582, 0, 2,  4, "bottom", 16, 32, False),  # 222: SA1_ANIM_SPRING_PLATFORM_6 extended
-        ("z6_iron_ball",       510, 0, 0,  7, "center", 24, 24, False),  # 223: SA1_ANIM_IRON_BALL (Egg Rocket)
+        ("z6_iron_ball",       510, 0, 0, 10, "center", 24, 24, False),  # 223: SA1_ANIM_IRON_BALL (Egg Rocket)
         ("z6_antigrav",        511, 0, 0,  5, "bottom",  0,  0, False),  # 224: SA1_ANIM_TORCH6_1 (16x13; x2 for 512)
         ("z6_ferris_hub",      530, 0, 0, 12, "center",  0,  0, False),  # 225: SA1_ANIM_FERRIS_WHEEL_HOOK (16x16)
-        ("z6_ferris_seg",      531, 0, 0,  7, "center",  8,  8, False),  # 226: SA1_ANIM_FERRIS_WHEEL_SEGMENT (8x8)
+        ("z6_ferris_seg",      531, 0, 0, 10, "center",  8,  8, False),  # 226: SA1_ANIM_FERRIS_WHEEL_SEGMENT (8x8)
         ("z6_spkbar_up",       516, 0, 0, 12, "center", 24, 20, False),  # 227: SA1_ANIM_SPIKED_BARREL v0 (V-flip for v2)
         ("z6_spkbar_mid",      516, 1, 0, 12, "center", 24, 16, False),  # 228: SA1_ANIM_SPIKED_BARREL v1 retracted
         ("z6_conv_w",          508, 0, 0, 13, "center", 48, 12, False),  # 229: SA1_ANIM_CONVEYOR_BELT_2_WIDE (IA 99)
         ("z6_conv_s",          509, 0, 0, 13, "center", 32, 12, False),  # 230: SA1_ANIM_CONVEYOR_BELT_2_SLIM (IA 99)
-        ("z6_propeller_0",     515, 0, 0,  7, "center", 48, 12, False),  # 231: SA1_ANIM_PROPELLER wide (IA 103, PAL 7 gold+silver)
-        ("z6_propeller_1",     515, 0, 2,  7, "center", 32, 12, False),  # 232: SA1_ANIM_PROPELLER angled (IA 103, PAL 7 gold+silver)
+        ("z6_propeller_0",     515, 0, 0, 10, "center", 48, 12, False),  # 231: SA1_ANIM_PROPELLER wide (IA 103, PAL 10 gold+silver)
+        ("z6_propeller_1",     515, 0, 2, 10, "center", 32, 12, False),  # 232: SA1_ANIM_PROPELLER angled (IA 103, PAL 10 gold+silver)
         ("z6_pipe_a1_env",     584, 0, 0,  4, "center", 24, 32, False),  # 233: SA1_ANIM_PIPE_ENTER_6_1_V
         ("z6_pipe_a1_exv",     585, 0, 0,  4, "center", 24, 32, False),  # 234: SA1_ANIM_PIPE_EXIT_6_1_V
         ("z6_pipe_a1_enh",     586, 0, 0,  4, "center", 32, 24, False),  # 235: SA1_ANIM_PIPE_ENTER_6_1_H
@@ -1679,10 +1902,82 @@ def main() -> int:
         ("boss6_egg_laugh",    660, 1, 0, 11, "center", 16, 14, False),  # 248: SA1_ANIM_BOSS_6_EGGMAN laugh (v1/v4)
         ("boss6_egg_hurt",     660, 2, 0, 11, "center", 16, 14, False),  # 249: SA1_ANIM_BOSS_6_EGGMAN hurt (v2/v5)
         ("boss6_seg",          659, 0, 0, 10, "center", 16, 16, False),  # 250: SA1_ANIM_BOSS_6_SEGMENT (4 cells)
-        ("boss6_spike",        661, 0, 0,  7, "center",  8,  8, False),  # 251: SA1_ANIM_BOSS_6_SPIKE defeat debris
-        ("boss6_laser",        663, 0, 0,  7, "center", 24,  8, "h"),    # 252: SA1_ANIM_BOSS_6_LASER (half-mirrored)
+        ("boss6_spike",        661, 0, 0, 10, "center",  8,  8, False),  # 251: SA1_ANIM_BOSS_6_SPIKE defeat debris
+        ("boss6_laser",        663, 0, 0, 10, "center", 24,  8, "h"),    # 252: SA1_ANIM_BOSS_6_LASER (half-mirrored)
         ("boss6_proj_0",       664, 0, 0,  5, "center",  8,  8, False),  # 253: SA1_ANIM_BOSS_6_PROJ f0 blue orb
         ("boss6_proj_1",       664, 0, 1,  4, "center",  8,  8, False),  # 254: SA1_ANIM_BOSS_6_PROJ f1 red-ring orb (PAL 4)
+    ]
+
+    # Deferred power-up monitor icons enabled by spr_id u8 -> u16 widening (indices 255..256)
+    extra_itembox_specs = [
+        ("item_mag_shield", 5, 5),  # 255: Magnetic Shield monitor (706 v5, PAL 5 blue)
+        ("item_invinc",     6, 3),  # 256: Invincibility starburst monitor (706 v6, PAL 3 dark-grey/gold/white)
+    ]
+
+    # Zone 7 Act 1 (X-Zone): Small Fall Block + Boss X1 (Egg Wrecker) + Boss X2 (Egg Drillster) + Boss X3 (Egg X)
+    # Indices 257..289 (33 sprites). All bosses fit strictly within the 36-cell simultaneous K2GE OAM cap.
+    z7_specs = [
+        ("z7_fall_block",      574, 0, 0, 13, "center",  0,  0, False),  # 257: SA1_ANIM_FALLING_BRICK_XZONE (16x24, 6 cells)
+        # Boss X1: Egg Wrecker (peak: body 12 + eggman 6 + mount 2 + 4*chain 4 + ball 9 + thrust 1 = 34/36 cells)
+        ("bossx1_body",        684, 0, 0, 10, "center", 32, 24, False),  # 258: SA1_ANIM_BOSS_X1_EGGMOBILE (12 cells)
+        ("bossx1_eggman",      686, 0, 0, 11, "bottom", 24, 14, False),  # 259: SA1_ANIM_BOSS_X1_EGGMAN normal (6 cells)
+        ("bossx1_egg_laugh",   686, 1, 0, 11, "bottom", 24, 14, False),  # 260: SA1_ANIM_BOSS_X1_EGGMAN laugh (6 cells)
+        ("bossx1_egg_hurt",    686, 2, 0, 11, "bottom", 24, 14, False),  # 261: SA1_ANIM_BOSS_X1_EGGMAN hurt (6 cells)
+        ("bossx1_thrust",      683, 0, 0,  8, "center",  8,  8, False),  # 262: SA1_ANIM_BOSS_X1_EGGMOBILE_DECO v0 flame (1 cell)
+        ("bossx1_mount",       683, 1, 0, 12, "center", 12,  8, False),  # 263: SA1_ANIM_BOSS_X1_EGGMOBILE_DECO v1 hinge (2 cells)
+        ("bossx1_chain",       683, 2, 0, 12, "center",  8,  8, False),  # 264: SA1_ANIM_BOSS_X1_EGGMOBILE_DECO v2 chain link (1 cell)
+        ("bossx1_ball_0",      685, 0, 0,  6, "center", 24, 24, False),  # 265: SA1_ANIM_BOSS_X1_BALL f0 checkered ball (9 cells)
+        ("bossx1_ball_1",      685, 0, 1,  6, "center", 24, 24, False),  # 266: SA1_ANIM_BOSS_X1_BALL f1 solid orange ball (9 cells)
+        # Boss X2: Egg Drillster (peak: body 12 + eggman 4 + drill 4 + 4*wheel 16 = 36/36 cells)
+        ("bossx2_body",        682, 0, 0, 15, "bottom", 32, 24, False),  # 267: SA1_ANIM_BOSS_X2_EGGDRILLSTER (12 cells)
+        ("bossx2_eggman",      680, 0, 0, 11, "bottom", 16, 14, False),  # 268: SA1_ANIM_BOSS_X2_EGGMAN normal (4 cells)
+        ("bossx2_egg_laugh",   680, 1, 0, 11, "bottom", 16, 14, False),  # 269: SA1_ANIM_BOSS_X2_EGGMAN laugh (4 cells)
+        ("bossx2_egg_hurt",    680, 2, 0, 11, "bottom", 16, 14, False),  # 270: SA1_ANIM_BOSS_X2_EGGMAN hurt (4 cells)
+        ("bossx2_drill_0",     679, 0, 0, 12, "center", 16, 16, False),  # 271: SA1_ANIM_BOSS_X2_DRILL f0 (4 cells)
+        ("bossx2_drill_1",     679, 0, 1, 12, "center", 16, 16, False),  # 272: SA1_ANIM_BOSS_X2_DRILL f1 (4 cells)
+        ("bossx2_wheel_0",     681, 0, 0, 12, "center", 16, 16, False),  # 273: SA1_ANIM_BOSS_X2_WHEEL f0 (4 cells)
+        ("bossx2_wheel_1",     681, 0, 1, 12, "center", 16, 16, False),  # 274: SA1_ANIM_BOSS_X2_WHEEL f1 (4 cells)
+        # Boss X3: Egg X (peak: body 12 + eggman 4 + 2*rotary 8 + hand 6 + 4*ring/orb 4 = 34/36 cells)
+        ("bossx3_body_0",      687, 0, 0,  9, "center", 24, 32, False),  # 275: SA1_ANIM_EGGX_BODY f0 (12 cells)
+        ("bossx3_body_1",      687, 0, 1,  9, "center", 24, 32, False),  # 276: SA1_ANIM_EGGX_BODY f1 (12 cells)
+        ("bossx3_eggman",      691, 0, 0, 11, "bottom", 16, 14, False),  # 277: SA1_ANIM_EGGX_EGGMAN v0 normal (4 cells)
+        ("bossx3_egg_grin",    691, 1, 0, 11, "bottom", 16, 14, False),  # 278: SA1_ANIM_EGGX_EGGMAN v1 grin (4 cells)
+        ("bossx3_egg_hurt",    691, 2, 0, 11, "bottom", 16, 14, False),  # 279: SA1_ANIM_EGGX_EGGMAN v2 hurt (4 cells)
+        ("bossx3_egg_laugh",   691, 3, 0, 11, "bottom", 16, 14, False),  # 280: SA1_ANIM_EGGX_EGGMAN v3 laugh (4 cells)
+        ("bossx3_rot_idle",    688, 8, 0,  4, "center", 16, 16, False),  # 281: SA1_ANIM_EGGX_ROTARY v8 idle drum (H-flip for right)
+        ("bossx3_rot_laser",   688, 2, 0,  4, "center", 16, 16, False),  # 282: SA1_ANIM_EGGX_ROTARY v2 laser port
+        ("bossx3_rot_port",    688, 3, 0,  4, "center", 16, 16, False),  # 283: SA1_ANIM_EGGX_ROTARY v3 cannon port
+        ("bossx3_rot_spike",   688, 4, 0,  4, "center", 16, 16, False),  # 284: SA1_ANIM_EGGX_ROTARY v4 claw/spike port
+        ("bossx3_rot_orb",     688, 6, 0,  4, "center", 16, 16, False),  # 285: SA1_ANIM_EGGX_ROTARY v6 orb port
+        ("bossx3_hand_0",      689, 0, 0, 12, "center", 24, 16, False),  # 286: SA1_ANIM_EGGX_HAND v0 open claw (6 cells)
+        ("bossx3_hand_1",      689, 1, 0, 12, "center", 24, 16, False),  # 287: SA1_ANIM_EGGX_HAND v1 closed claw (6 cells)
+        ("bossx3_ring",        690, 0, 0, 12, "center",  8,  8, False),  # 288: SA1_ANIM_EGGX_BALL v0 arm link/ring (1 cell)
+        ("bossx3_orb",         690, 1, 0,  8, "center",  8,  8, False),  # 289: SA1_ANIM_EGGX_BALL v1 energy orb (1 cell)
+    ]
+
+    # Zone 7 Act 2 (The Moon Zone): Super Sonic VFX + Extra Boss Super Egg Robo
+    # Indices 290..308 (19 sprites). Peak Boss Xtra simultaneous OAM <= 36 cells.
+    # aid 666 (SA1_ANIM_BOSS_XTRA_PALETTE torso) is 8bpp in action_char8.bin (flagged via is_8bpp="8bpp").
+    moon_specs = [
+        ("super_dash_0",       400, 0, 0,  2, "center", 32, 20, False),  # 290: SA1_ANIM_SUPER_SONIC_DASH v0 boost aura
+        ("super_dash_1",       400, 1, 0,  2, "center", 32, 20, False),  # 291: SA1_ANIM_SUPER_SONIC_DASH v1 boost trail
+        ("super_sparkle",      775, 0, 3,  5, "center",  0,  0, False),  # 292: SA1_ANIM_SUPER_SONIC_SPARKLE (8x8, 1 cell)
+        ("xtra_torso_0",       666, 0, 0, 10, "center", 24, 28, "8bpp"), # 293: SA1_ANIM_BOSS_XTRA_PALETTE f0 8bpp torso+thruster (12 cells, true 0.86 ratio)
+        ("xtra_torso_1",       666, 0, 1, 10, "center", 24, 28, "8bpp"), # 294: SA1_ANIM_BOSS_XTRA_PALETTE f1 8bpp torso chest pulse (12 cells)
+        ("xtra_head_0",        665, 0, 0,  9, "center", 24, 16, False),  # 295: SA1_ANIM_BOSS_XTRA_HEAD v0 normal (6 cells, PAL 9)
+        ("xtra_head_1",        665, 1, 0,  9, "center", 24, 16, False),  # 296: SA1_ANIM_BOSS_XTRA_HEAD v1 glowing attack (6 cells, PAL 9)
+        ("xtra_arm_0",         673, 0, 0,  6, "center", 24, 16, False),  # 297: SA1_ANIM_BOSS_XTRA_ARM f0 claw arm (6 cells, PAL 6)
+        ("xtra_arm_1",         673, 0, 2,  6, "center", 24, 16, False),  # 298: SA1_ANIM_BOSS_XTRA_ARM f2 claw open (6 cells, PAL 6)
+        ("xtra_arm_joint",     674, 0, 0,  6, "center",  8,  8, False),  # 299: SA1_ANIM_BOSS_XTRA_ARM_BEARING (1 cell, PAL 6)
+        ("xtra_leg",           668, 0, 0, 15, "center", 16, 16, False),  # 300: SA1_ANIM_BOSS_XTRA_PROPULSION leg/thruster (4 cells, PAL 15)
+        ("xtra_capsule",       670, 0, 0, 10, "center", 16,  8, False),  # 301: SA1_ANIM_BOSS_XTRA_CAPSULE v0 missile (2 cells)
+        ("xtra_cap_open",      670, 1, 0,  8, "center", 16, 12, False),  # 302: SA1_ANIM_BOSS_XTRA_CAPSULE v1 open energy pod (4 cells)
+        ("xtra_cap_part",      671, 0, 0,  8, "center",  8,  8, False),  # 303: SA1_ANIM_BOSS_XTRA_CAPSULE_PART debris (1 cell)
+        ("xtra_laser",         672, 0, 1,  5, "center",  8, 24, False),  # 304: SA1_ANIM_BOSS_XTRA_LASER cyan beam (3 cells)
+        ("xtra_charge",        675, 0, 1,  5, "center",  8,  8, False),  # 305: SA1_ANIM_BOSS_XTRA_LIGHT_CHARGE orb (1 cell)
+        ("xtra_rock_lg",       676, 0, 0, 13, "center", 16, 16, False),  # 306: SA1_ANIM_BOSS_XTRA_ROCK0 asteroid lg (4 cells)
+        ("xtra_rock_md",       677, 0, 0, 13, "center",  8,  8, False),  # 307: SA1_ANIM_BOSS_XTRA_ROCK1 asteroid md (1 cell)
+        ("xtra_rock_sm",       678, 0, 0, 13, "center",  8,  8, False),  # 308: SA1_ANIM_BOSS_XTRA_ROCK2 asteroid sm (1 cell)
     ]
 
     item_shell_grid, item_shell_pal = decode_sonicn_oam_sprite(app, app_code_off, chr4, 705, 0, 0)
@@ -1695,7 +1990,11 @@ def main() -> int:
     imz_hists: Dict[int, Dict[int, int]] = {s: {} for s in range(16)}
     aiz_hists: Dict[int, Dict[int, int]] = {s: {} for s in range(16)}
     z6_hists: Dict[int, Dict[int, int]] = {s: {} for s in range(16)}
-    SHARED_SLOTS = (4, 5, 8, 12, 14)
+    z7_hists: Dict[int, Dict[int, int]] = {s: {} for s in range(16)}
+    moon_hists: Dict[int, Dict[int, int]] = {s: {} for s in range(16)}
+    all_zone_hists = [nghz_hists, sbz_hists, cpz_hists, imz_hists, aiz_hists, z6_hists, z7_hists, moon_hists]
+    # Preserve shared slots (4, 5, 8, 12, 14) and dedicate PAL 7 to green Normal Shield across all zones
+    SHARED_SLOTS = (4, 5, 7, 8, 12, 14)
 
     def key_out_gba_alpha_fill(grid: List[List[int]]) -> List[List[int]]:
         """
@@ -1723,7 +2022,7 @@ def main() -> int:
         anchor: str,
         dw: int,
         dh: int,
-        do_mirror: bool = False,
+        do_mirror: object = False,
         is_itembox_icon_var: int = -1,
     ) -> None:
         if is_itembox_icon_var >= 0:
@@ -1732,19 +2031,22 @@ def main() -> int:
                 "zone": zone_tag, "name": oname, "pal_slot": pal_slot, "anchor": anchor,
                 "kind": "itembox", "ic_grid": ic_grid, "ic_pal": ic_pal,
             })
-            target_hists = [nghz_hists, sbz_hists, cpz_hists, imz_hists, aiz_hists, z6_hists] if pal_slot in SHARED_SLOTS else [nghz_hists]
+            target_hists = all_zone_hists if pal_slot in SHARED_SLOTS else [nghz_hists]
             for hmap in target_hists:
                 kpal.collect_sprite_color_hist(ic_grid, ic_pal, hmap[pal_slot], weight=1)
             return
 
-        ogrid, opal16 = decode_sonicn_oam_sprite(app, app_code_off, chr4, aid, var, fi)
+        if do_mirror == "8bpp":
+            ogrid, opal16 = decode_sonicn_oam_sprite_8bpp(app, app_code_off, chr8, aid, var, fi)
+        else:
+            ogrid, opal16 = decode_sonicn_oam_sprite(app, app_code_off, chr4, aid, var, fi)
         if oname == "spikes_left":
             ogrid = [row[::-1] for row in ogrid]
         if oname in ("shield", "mag_shield"):
             ogrid = key_out_gba_alpha_fill(ogrid)
         if do_mirror == "v":
             ogrid = mirror_half_grid_v(ogrid)
-        elif do_mirror:
+        elif do_mirror and do_mirror != "8bpp":
             ogrid = mirror_half_grid_h(ogrid)
         if dw > 0 and dh > 0:
             ogrid = downsample_grid_nearest(ogrid, dw, dh)
@@ -1755,40 +2057,41 @@ def main() -> int:
         if zone_tag == "nghz":
             kpal.collect_sprite_color_hist(ogrid, opal16, nghz_hists[pal_slot])
             if pal_slot in SHARED_SLOTS:
-                kpal.collect_sprite_color_hist(ogrid, opal16, sbz_hists[pal_slot])
-                kpal.collect_sprite_color_hist(ogrid, opal16, cpz_hists[pal_slot])
-                kpal.collect_sprite_color_hist(ogrid, opal16, imz_hists[pal_slot])
+                for hmap in all_zone_hists[1:]:
+                    kpal.collect_sprite_color_hist(ogrid, opal16, hmap[pal_slot])
+            elif oname in ("rhinotank", "rhinotank_1", "eggmobile", "capsule", "capsule_open", "capsule_btn"):
+                # Z5 reuses Z1 Rhinotank (PAL 15) and post-boss Eggmobile/Capsule (PAL 10)
                 kpal.collect_sprite_color_hist(ogrid, opal16, aiz_hists[pal_slot])
-                kpal.collect_sprite_color_hist(ogrid, opal16, z6_hists[pal_slot])
-            elif oname in ("buzzer", "buzzer_1", "proj_sting", "rhinotank", "rhinotank_1", "eggmobile", "capsule", "capsule_open", "capsule_btn"):
-                # Z5 reuses Z1 Buzzer (PAL 7), Rhinotank (PAL 15), and post-boss Eggmobile/Capsule (PAL 10)
-                kpal.collect_sprite_color_hist(ogrid, opal16, aiz_hists[pal_slot])
-                if oname in ("buzzer", "buzzer_1", "proj_sting"):
-                    # Preserve Z1 slot 7 (dark/gold/white) in Z6 as well
-                    kpal.collect_sprite_color_hist(ogrid, opal16, z6_hists[pal_slot])
         elif zone_tag == "sbz":
-            kpal.collect_sprite_color_hist(ogrid, opal16, sbz_hists[pal_slot])
+            if pal_slot != 7:
+                kpal.collect_sprite_color_hist(ogrid, opal16, sbz_hists[pal_slot])
             if oname == "mag_shield":
-                kpal.collect_sprite_color_hist(ogrid, opal16, nghz_hists[pal_slot])
-                kpal.collect_sprite_color_hist(ogrid, opal16, cpz_hists[pal_slot])
-                kpal.collect_sprite_color_hist(ogrid, opal16, imz_hists[pal_slot])
-                kpal.collect_sprite_color_hist(ogrid, opal16, aiz_hists[pal_slot])
-                kpal.collect_sprite_color_hist(ogrid, opal16, z6_hists[pal_slot])
+                for hmap in all_zone_hists:
+                    if hmap is not sbz_hists:
+                        kpal.collect_sprite_color_hist(ogrid, opal16, hmap[pal_slot])
             elif oname in ("sbz_mole_hatch", "sbz_mole_up"):
                 # Z6 reuses Mole (OBJ_SPR 69/70, PAL 9)
                 kpal.collect_sprite_color_hist(ogrid, opal16, z6_hists[pal_slot])
         elif zone_tag == "cpz":
-            kpal.collect_sprite_color_hist(ogrid, opal16, cpz_hists[pal_slot])
+            if pal_slot != 7:
+                kpal.collect_sprite_color_hist(ogrid, opal16, cpz_hists[pal_slot])
         elif zone_tag == "imz":
-            kpal.collect_sprite_color_hist(ogrid, opal16, imz_hists[pal_slot])
+            if pal_slot != 7:
+                kpal.collect_sprite_color_hist(ogrid, opal16, imz_hists[pal_slot])
         elif zone_tag == "aiz":
-            # Keep SHARED_SLOTS (especially PAL 8 explosions) and Z1 Buzzer slot 7 untouched by Z5 histograms
-            if pal_slot not in SHARED_SLOTS and pal_slot != 7:
+            # Keep SHARED_SLOTS (especially PAL 7 green shield and PAL 8 explosions) untouched by Z5 histograms
+            if pal_slot not in SHARED_SLOTS:
                 kpal.collect_sprite_color_hist(ogrid, opal16, aiz_hists[pal_slot])
         elif zone_tag == "z6":
-            # Keep SHARED_SLOTS (especially PAL 8 explosions) and Z1 slot 7 untouched by Z6 histograms
-            if pal_slot not in SHARED_SLOTS and pal_slot != 7:
+            # Keep SHARED_SLOTS untouched by Z6 histograms
+            if pal_slot not in SHARED_SLOTS:
                 kpal.collect_sprite_color_hist(ogrid, opal16, z6_hists[pal_slot])
+        elif zone_tag == "z7":
+            if pal_slot not in SHARED_SLOTS:
+                kpal.collect_sprite_color_hist(ogrid, opal16, z7_hists[pal_slot])
+        elif zone_tag == "moon":
+            if pal_slot not in SHARED_SLOTS:
+                kpal.collect_sprite_color_hist(ogrid, opal16, moon_hists[pal_slot])
 
     for oname, aid, var, fi, pal_slot, anchor, dw, dh in obj_sprite_specs:
         if oname == "itembox":
@@ -1823,13 +2126,24 @@ def main() -> int:
     for oname, aid, var, fi, pal_slot, anchor, dw, dh, do_mirror in z6_specs:
         decode_and_record("z6", oname, aid, var, fi, pal_slot, anchor, dw, dh, do_mirror=do_mirror)
 
-    # Derive 16-entry K2GE sprite palettes for NGHZ, SBZ, CPZ, IMZ, AIZ, Z6 algorithmically from retail OAM samples
+    for iname, icon_var, pal_slot in extra_itembox_specs:
+        decode_and_record("nghz", iname, 705, 0, 0, pal_slot, "bottom", 24, 24, is_itembox_icon_var=icon_var)
+
+    for oname, aid, var, fi, pal_slot, anchor, dw, dh, do_mirror in z7_specs:
+        decode_and_record("z7", oname, aid, var, fi, pal_slot, anchor, dw, dh, do_mirror=do_mirror)
+
+    for oname, aid, var, fi, pal_slot, anchor, dw, dh, do_mirror in moon_specs:
+        decode_and_record("moon", oname, aid, var, fi, pal_slot, anchor, dw, dh, do_mirror=do_mirror)
+
+    # Derive 16-entry K2GE sprite palettes for NGHZ..Z7 + Moon Zone algorithmically from retail OAM samples
     spr_pals, nghz_spr_meta = kpal.build_spr_palettes_from_samples("nghz", fixed_spr_slots, nghz_hists)
     sbz_spr_pals, sbz_spr_meta = kpal.build_spr_palettes_from_samples("sbz", fixed_spr_slots, sbz_hists)
     cpz_spr_pals, cpz_spr_meta = kpal.build_spr_palettes_from_samples("cpz", fixed_spr_slots, cpz_hists)
     imz_spr_pals, imz_spr_meta = kpal.build_spr_palettes_from_samples("imz", fixed_spr_slots, imz_hists)
     aiz_spr_pals, aiz_spr_meta = kpal.build_spr_palettes_from_samples("aiz", fixed_spr_slots, aiz_hists)
     z6_spr_pals, z6_spr_meta = kpal.build_spr_palettes_from_samples("z6", fixed_spr_slots, z6_hists)
+    z7_spr_pals, z7_spr_meta = kpal.build_spr_palettes_from_samples("z7", fixed_spr_slots, z7_hists)
+    moon_spr_pals, moon_spr_meta = kpal.build_spr_palettes_from_samples("moon", moon_fixed_spr_slots, moon_hists)
     print(
         f"[extract] Sprite palettes derived: "
         f"NGHZ={nghz_spr_meta['palette_hash16']} ({nghz_spr_meta['algo_slots']} algo), "
@@ -1837,12 +2151,15 @@ def main() -> int:
         f"CPZ={cpz_spr_meta['palette_hash16']} ({cpz_spr_meta['algo_slots']} algo), "
         f"IMZ={imz_spr_meta['palette_hash16']} ({imz_spr_meta['algo_slots']} algo), "
         f"AIZ={aiz_spr_meta['palette_hash16']} ({aiz_spr_meta['algo_slots']} algo), "
-        f"Z6={z6_spr_meta['palette_hash16']} ({z6_spr_meta['algo_slots']} algo)"
+        f"Z6={z6_spr_meta['palette_hash16']} ({z6_spr_meta['algo_slots']} algo), "
+        f"Z7={z7_spr_meta['palette_hash16']} ({z7_spr_meta['algo_slots']} algo), "
+        f"MOON={moon_spr_meta['palette_hash16']} ({moon_spr_meta['algo_slots']} algo)"
     )
 
     zone_spr_pal_map = {
         "nghz": spr_pals, "sbz": sbz_spr_pals, "cpz": cpz_spr_pals,
         "imz": imz_spr_pals, "aiz": aiz_spr_pals, "z6": z6_spr_pals,
+        "z7": z7_spr_pals, "moon": moon_spr_pals,
     }
 
     # Pass 2: Quantize all decoded retail sprites onto their zone's derived K2GE sprite palettes
@@ -1993,6 +2310,154 @@ def main() -> int:
                         z6_px[bx + lx, by + ly] = (r, g, b, 255)
     z6_sheet.resize((z6_sheet.width * 3, z6_sheet.height * 3), Image.NEAREST).save(out_prev / "z6_sprites_3x.png")
 
+    # Verify peak simultaneous OAM budgets (<= 36 cells) for all Zone 7 & Moon Zone bosses
+    z7_base = 257
+    moon_base = 290
+    bossx1_cells = (
+        len(obj_frames[258]["cells"])
+        + max(len(obj_frames[i]["cells"]) for i in range(259, 262))
+        + len(obj_frames[262]["cells"])
+        + len(obj_frames[263]["cells"])
+        + 4 * len(obj_frames[264]["cells"])
+        + max(len(obj_frames[265]["cells"]), len(obj_frames[266]["cells"]))
+    )
+    assert bossx1_cells <= 36, f"Boss X1 simultaneous cells {bossx1_cells} exceeds 36!"
+    print(f"[extract] Boss X1 (Egg Wrecker): peak simultaneous = {bossx1_cells}/36 cells")
+
+    bossx2_cells = (
+        len(obj_frames[267]["cells"])
+        + max(len(obj_frames[i]["cells"]) for i in range(268, 271))
+        + max(len(obj_frames[271]["cells"]), len(obj_frames[272]["cells"]))
+        + 4 * max(len(obj_frames[273]["cells"]), len(obj_frames[274]["cells"]))
+    )
+    assert bossx2_cells <= 36, f"Boss X2 simultaneous cells {bossx2_cells} exceeds 36!"
+    print(f"[extract] Boss X2 (Egg Drillster): peak simultaneous (4 wheels) = {bossx2_cells}/36 cells")
+
+    bossx3_cells = (
+        max(len(obj_frames[275]["cells"]), len(obj_frames[276]["cells"]))
+        + max(len(obj_frames[i]["cells"]) for i in range(277, 281))
+        + 2 * max(len(obj_frames[i]["cells"]) for i in range(281, 286))
+        + max(len(obj_frames[286]["cells"]), len(obj_frames[287]["cells"]))
+        + 4 * max(len(obj_frames[288]["cells"]), len(obj_frames[289]["cells"]))
+    )
+    assert bossx3_cells <= 36, f"Boss X3 simultaneous cells {bossx3_cells} exceeds 36!"
+    print(f"[extract] Boss X3 (Egg X): peak simultaneous = {bossx3_cells}/36 cells")
+
+    bossxtra_cells = (
+        max(len(obj_frames[293]["cells"]), len(obj_frames[294]["cells"]))
+        + max(len(obj_frames[295]["cells"]), len(obj_frames[296]["cells"]))
+        + max(len(obj_frames[297]["cells"]), len(obj_frames[298]["cells"]))
+        + 2 * len(obj_frames[299]["cells"])
+        + len(obj_frames[300]["cells"])
+        + max(len(obj_frames[302]["cells"]), len(obj_frames[304]["cells"]) + len(obj_frames[305]["cells"]), len(obj_frames[306]["cells"]))
+    )
+    assert bossxtra_cells <= 36, f"Extra Boss Super Egg Robo simultaneous cells {bossxtra_cells} exceeds 36!"
+    print(f"[extract] Extra Boss (Super Egg Robo): peak simultaneous = {bossxtra_cells}/36 cells")
+
+    # Render 3x contact sheet preview of extracted Zone 7 X-Zone sprites (257..289)
+    z7_cols = 8
+    z7_rows = (len(z7_specs) + z7_cols - 1) // z7_cols
+    z7_cw, z7_ch = 48, 48
+    z7_sheet = Image.new("RGBA", (z7_cols * z7_cw, z7_rows * z7_ch), (24, 36, 56, 255))
+    z7_px = z7_sheet.load()
+    for idx_off in range(len(z7_specs)):
+        ofr = obj_frames[z7_base + idx_off]
+        x0 = (idx_off % z7_cols) * z7_cw
+        y0 = (idx_off // z7_cols) * z7_ch
+        for gx in range(x0, x0 + z7_cw):
+            z7_px[gx, y0] = (44, 62, 90, 255)
+        for gy in range(y0, y0 + z7_ch):
+            z7_px[x0, gy] = (44, 62, 90, 255)
+        cx = x0 + z7_cw // 2
+        anchor = z7_specs[idx_off][5]
+        cy = y0 + (z7_ch - 6) if anchor == "bottom" else (y0 + z7_ch // 2)
+        for cell in ofr["cells"]:
+            cpal = z7_spr_pals[cell["pal"]]
+            bx = cx + cell["dx"]
+            by = cy + cell["dy"]
+            for ly in range(8):
+                for lx in range(8):
+                    ci = (cell["words"][ly] >> (14 - lx * 2)) & 3
+                    if ci != 0 and 0 <= bx + lx < z7_sheet.width and 0 <= by + ly < z7_sheet.height:
+                        r, g, b = k2ge_to_rgb8(cpal[ci])
+                        z7_px[bx + lx, by + ly] = (r, g, b, 255)
+    z7_sheet.resize((z7_sheet.width * 3, z7_sheet.height * 3), Image.NEAREST).save(out_prev / "z7_sprites_3x.png")
+
+    # Render 3x contact sheet preview of Moon Zone sprites (290..308) + Super Sonic frames (69..79)
+    moon_entries = [(obj_frames[moon_base + i], moon_specs[i][5]) for i in range(len(moon_specs))]
+    moon_entries += [(fr, "center") for fr in supersonic_frames]
+    m_cols = 8
+    m_rows = (len(moon_entries) + m_cols - 1) // m_cols
+    m_cw, m_ch = 56, 56
+    m_sheet = Image.new("RGBA", (m_cols * m_cw, m_rows * m_ch), (16, 20, 38, 255))
+    m_px = m_sheet.load()
+    for idx_off, (ofr, anchor) in enumerate(moon_entries):
+        x0 = (idx_off % m_cols) * m_cw
+        y0 = (idx_off // m_cols) * m_ch
+        for gx in range(x0, x0 + m_cw):
+            m_px[gx, y0] = (40, 48, 82, 255)
+        for gy in range(y0, y0 + m_ch):
+            m_px[x0, gy] = (40, 48, 82, 255)
+        cx = x0 + m_cw // 2
+        cy = y0 + (m_ch - 6) if anchor == "bottom" else (y0 + m_ch // 2)
+        for cell in ofr["cells"]:
+            cpal = moon_spr_pals[cell["pal"]]
+            bx = cx + cell["dx"]
+            by = cy + cell["dy"]
+            for ly in range(8):
+                for lx in range(8):
+                    ci = (cell["words"][ly] >> (14 - lx * 2)) & 3
+                    if ci != 0 and 0 <= bx + lx < m_sheet.width and 0 <= by + ly < m_sheet.height:
+                        r, g, b = k2ge_to_rgb8(cpal[ci])
+                        m_px[bx + lx, by + ly] = (r, g, b, 255)
+    m_sheet.resize((m_sheet.width * 3, m_sheet.height * 3), Image.NEAREST).save(out_prev / "moon_sprites_3x.png")
+
+    # Render 3x contact sheet of all 6 power-up monitors, both shields, and reassigned former-PAL-7 sprites
+    pw_items = [
+        (7, spr_pals, "bottom"),       # itembox 10-ring
+        (45, spr_pals, "bottom"),      # itembox normal shield (green)
+        (255, spr_pals, "bottom"),     # itembox magnetic shield (blue)
+        (256, spr_pals, "bottom"),     # itembox invincibility (gold)
+        (46, spr_pals, "bottom"),      # itembox speed shoes (red)
+        (47, spr_pals, "bottom"),      # itembox 1-up (blue)
+        (17, spr_pals, "center"),      # normal shield aura (PAL 7 green)
+        (91, spr_pals, "center"),      # magnetic shield aura (PAL 5 blue)
+        (10, spr_pals, "center"),      # buzzer (PAL 2)
+        (64, sbz_spr_pals, "center"),  # sbz_tentou (PAL 6)
+        (95, cpz_spr_pals, "bottom"),  # cpz_slot (PAL 12)
+        (132, imz_spr_pals, "center"), # imz_drisame (PAL 15)
+        (168, aiz_spr_pals, "center"), # aiz_run_wheel (PAL 2)
+        (231, z6_spr_pals, "center"),  # z6_propeller (PAL 10)
+        (252, z6_spr_pals, "center"),  # boss6_laser (PAL 10)
+        (16, spr_pals, "center"),      # explosion (PAL 8 intact check)
+    ]
+    pw_cols = 8
+    pw_rows = (len(pw_items) + pw_cols - 1) // pw_cols
+    pw_cw, pw_ch = 52, 48
+    pw_sheet = Image.new("RGBA", (pw_cols * pw_cw, pw_rows * pw_ch), (24, 36, 56, 255))
+    pw_px = pw_sheet.load()
+    for idx_off, (sidx, zpals, anchor) in enumerate(pw_items):
+        ofr = obj_frames[sidx]
+        x0 = (idx_off % pw_cols) * pw_cw
+        y0 = (idx_off // pw_cols) * pw_ch
+        for gx in range(x0, x0 + pw_cw):
+            pw_px[gx, y0] = (44, 62, 90, 255)
+        for gy in range(y0, y0 + pw_ch):
+            pw_px[x0, gy] = (44, 62, 90, 255)
+        cx = x0 + pw_cw // 2
+        cy = y0 + (pw_ch - 6) if anchor == "bottom" else (y0 + pw_ch // 2)
+        for cell in ofr["cells"]:
+            cpal = zpals[cell["pal"]]
+            bx = cx + cell["dx"]
+            by = cy + cell["dy"]
+            for ly in range(8):
+                for lx in range(8):
+                    ci = (cell["words"][ly] >> (14 - lx * 2)) & 3
+                    if ci != 0 and 0 <= bx + lx < pw_sheet.width and 0 <= by + ly < pw_sheet.height:
+                        r, g, b = k2ge_to_rgb8(cpal[ci])
+                        pw_px[bx + lx, by + ly] = (r, g, b, 255)
+    pw_sheet.resize((pw_sheet.width * 3, pw_sheet.height * 3), Image.NEAREST).save(out_prev / "powerup_monitors_shields_3x.png")
+
     # Render quick preview of extracted retail shields (OBJ_SPR_SHIELD & OBJ_SPR_MAG_SHIELD)
     for sh_idx, sh_fn in ((17, "shield_normal_k2ge_3x.png"), (91, "shield_magnetic_k2ge_3x.png")):
         sh_img = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
@@ -2009,7 +2474,7 @@ def main() -> int:
                         spx[bx + lx, by + ly] = (r, g, b, 255)
         sh_img.resize((96, 96), Image.NEAREST).save(out_prev / sh_fn)
 
-    assert len(obj_frames) <= 255, f"Object sprite count {len(obj_frames)} exceeds 255 (sn_u8 spr_id cap)!"
+    assert len(obj_frames) <= 1024, f"Object sprite count {len(obj_frames)} exceeds 1024 (sn_u16 spr_id sanity cap)!"
 
     assert max_sonic_cells <= 32, f"Sonic dual-layer sprite count {max_sonic_cells} exceeds 32-tile slot!"
     assert max_sonic_per_scanline <= 16, f"Sonic per-scanline sprites {max_sonic_per_scanline} exceeds 16!"
@@ -2085,6 +2550,10 @@ extern const SnCollisionMap g_nghz1_coll_map;
     flat_imz_spr_pals = [c for p in imz_spr_pals for c in p]
     flat_aiz_spr_pals = [c for p in aiz_spr_pals for c in p]
     flat_z6_spr_pals  = [c for p in z6_spr_pals for c in p]
+    flat_z7_spr_pals  = [c for p in z7_spr_pals for c in p]
+    flat_moon_spr_pals = [c for p in moon_spr_pals for c in p]
+    flat_supersonic_pal_a = list(supersonic_pal_a)
+    flat_supersonic_pal_b = list(supersonic_pal_b)
 
     sonic_cell_dx: List[int] = []
     sonic_cell_dy: List[int] = []
@@ -2135,6 +2604,10 @@ extern const sn_u16 g_cpz_spr_pals[{len(flat_cpz_spr_pals)}];
 extern const sn_u16 g_imz_spr_pals[{len(flat_imz_spr_pals)}];
 extern const sn_u16 g_aiz_spr_pals[{len(flat_aiz_spr_pals)}];
 extern const sn_u16 g_z6_spr_pals[{len(flat_z6_spr_pals)}];
+extern const sn_u16 g_z7_spr_pals[{len(flat_z7_spr_pals)}];
+extern const sn_u16 g_moon_spr_pals[{len(flat_moon_spr_pals)}];
+extern const sn_u16 g_supersonic_pal_a[{len(flat_supersonic_pal_a)}];
+extern const sn_u16 g_supersonic_pal_b[{len(flat_supersonic_pal_b)}];
 extern const sn_u16 g_nghz1_fg_meta_tid[{len(fg_meta_tid_u16)}];
 extern const sn_u8  g_nghz1_rom_to_slot[{len(nghz1_rom_to_slot)}];
 extern const sn_u16 g_nghz1_comp_map[{len(comp_map)}];
@@ -2163,6 +2636,10 @@ extern const sn_u16 g_nghz1_ring_spawn_y[{len(ring_y_u16)}];
             format_c_array_u16("g_imz_spr_pals", flat_imz_spr_pals, 4),
             format_c_array_u16("g_aiz_spr_pals", flat_aiz_spr_pals, 4),
             format_c_array_u16("g_z6_spr_pals", flat_z6_spr_pals, 4),
+            format_c_array_u16("g_z7_spr_pals", flat_z7_spr_pals, 4),
+            format_c_array_u16("g_moon_spr_pals", flat_moon_spr_pals, 4),
+            format_c_array_u16("g_supersonic_pal_a", flat_supersonic_pal_a, 4),
+            format_c_array_u16("g_supersonic_pal_b", flat_supersonic_pal_b, 4),
             format_c_array_u16("g_nghz1_fg_meta_tid", fg_meta_tid_u16),
             format_c_array_u8("g_nghz1_rom_to_slot", nghz1_rom_to_slot),
             format_c_array_u16("g_nghz1_comp_map", comp_map),
@@ -2471,6 +2948,60 @@ extern const sn_u16 g_nghz1_ring_spawn_y[{len(ring_y_u16)}];
 #define OBJ_SPR_BOSS6_LASER     252u
 #define OBJ_SPR_BOSS6_PROJ_0    253u
 #define OBJ_SPR_BOSS6_PROJ_1    254u
+#define OBJ_SPR_ITEM_MAG_SHIELD 255u
+#define OBJ_SPR_ITEM_INVINC     256u
+#define OBJ_SPR_Z7_FALL_BLOCK   257u
+#define OBJ_SPR_BOSSX1_BODY     258u
+#define OBJ_SPR_BOSSX1_EGGMAN   259u
+#define OBJ_SPR_BOSSX1_EGG_LAUGH 260u
+#define OBJ_SPR_BOSSX1_EGG_HURT 261u
+#define OBJ_SPR_BOSSX1_THRUST   262u
+#define OBJ_SPR_BOSSX1_MOUNT    263u
+#define OBJ_SPR_BOSSX1_CHAIN    264u
+#define OBJ_SPR_BOSSX1_BALL_0   265u
+#define OBJ_SPR_BOSSX1_BALL_1   266u
+#define OBJ_SPR_BOSSX2_BODY     267u
+#define OBJ_SPR_BOSSX2_EGGMAN   268u
+#define OBJ_SPR_BOSSX2_EGG_LAUGH 269u
+#define OBJ_SPR_BOSSX2_EGG_HURT 270u
+#define OBJ_SPR_BOSSX2_DRILL_0  271u
+#define OBJ_SPR_BOSSX2_DRILL_1  272u
+#define OBJ_SPR_BOSSX2_WHEEL_0  273u
+#define OBJ_SPR_BOSSX2_WHEEL_1  274u
+#define OBJ_SPR_BOSSX3_BODY_0   275u
+#define OBJ_SPR_BOSSX3_BODY_1   276u
+#define OBJ_SPR_BOSSX3_EGGMAN   277u
+#define OBJ_SPR_BOSSX3_EGG_GRIN 278u
+#define OBJ_SPR_BOSSX3_EGG_HURT 279u
+#define OBJ_SPR_BOSSX3_EGG_LAUGH 280u
+#define OBJ_SPR_BOSSX3_ROT_IDLE 281u
+#define OBJ_SPR_BOSSX3_ROT_LASER 282u
+#define OBJ_SPR_BOSSX3_ROT_PORT 283u
+#define OBJ_SPR_BOSSX3_ROT_SPIKE 284u
+#define OBJ_SPR_BOSSX3_ROT_ORB  285u
+#define OBJ_SPR_BOSSX3_HAND_0   286u
+#define OBJ_SPR_BOSSX3_HAND_1   287u
+#define OBJ_SPR_BOSSX3_RING     288u
+#define OBJ_SPR_BOSSX3_ORB      289u
+#define OBJ_SPR_SUPER_DASH_0    290u
+#define OBJ_SPR_SUPER_DASH_1    291u
+#define OBJ_SPR_SUPER_SPARKLE   292u
+#define OBJ_SPR_XTRA_TORSO_0    293u
+#define OBJ_SPR_XTRA_TORSO_1    294u
+#define OBJ_SPR_XTRA_HEAD_0     295u
+#define OBJ_SPR_XTRA_HEAD_1     296u
+#define OBJ_SPR_XTRA_ARM_0      297u
+#define OBJ_SPR_XTRA_ARM_1      298u
+#define OBJ_SPR_XTRA_ARM_JOINT  299u
+#define OBJ_SPR_XTRA_LEG        300u
+#define OBJ_SPR_XTRA_CAPSULE    301u
+#define OBJ_SPR_XTRA_CAP_OPEN   302u
+#define OBJ_SPR_XTRA_CAP_PART   303u
+#define OBJ_SPR_XTRA_LASER      304u
+#define OBJ_SPR_XTRA_CHARGE     305u
+#define OBJ_SPR_XTRA_ROCK_LG    306u
+#define OBJ_SPR_XTRA_ROCK_MD    307u
+#define OBJ_SPR_XTRA_ROCK_SM    308u
 
 extern const sn_u16 g_nghz1_ia_x[{len(ia_x_u16)}];
 extern const sn_u16 g_nghz1_ia_y[{len(ia_y_u16)}];
@@ -2772,9 +3303,10 @@ extern const sn_u8  g_nghz2_enemy_d3[{len(a2_en_d3_u8)}];
     app_path = retail_root / "system/apps/sonicn/sonicn.app"
     etc_path = retail_root / "system/apps/sonicn/etcdata.bin"
     chr4_path = retail_root / "system/apps/sonicn/action_char4.bin"
+    chr8_path = retail_root / "system/apps/sonicn/action_char8.bin"
     coll_srcs = [(etc_path, sha_etc), (app_path, sha_app)]
-    gfx_srcs = [(etc_path, sha_etc), (chr4_path, sha_chr4), (app_path, sha_app), kpal.DEFAULT_OVERRIDES_PATH]
-    ent_srcs = [(etc_path, sha_etc), (chr4_path, sha_chr4), (app_path, sha_app), kpal.DEFAULT_OVERRIDES_PATH]
+    gfx_srcs = [(etc_path, sha_etc), (chr4_path, sha_chr4), (chr8_path, sha_chr8), (app_path, sha_app), kpal.DEFAULT_OVERRIDES_PATH]
+    ent_srcs = [(etc_path, sha_etc), (chr4_path, sha_chr4), (chr8_path, sha_chr8), (app_path, sha_app), kpal.DEFAULT_OVERRIDES_PATH]
     for fn, srcs, notes in [
         ("nghz_act1_coll.h", coll_srcs, None),
         ("nghz_act1_coll.c", coll_srcs, None),

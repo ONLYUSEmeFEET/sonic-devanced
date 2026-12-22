@@ -86,7 +86,7 @@ def compute_ia_flags(sa2_zip: pathlib.Path) -> list[int]:
     flags = [0] * 120
     # Wide X and/or Wide Y interactables (checkpoints, loops, ramps, rails, platforms, pipes, ropes, waterfalls)
     wx_wy_common = [7, 17, 18, 19, 20, 21, 26, 27, 28, 29, 30, 34, 35, 36, 37, 38, 40, 46]
-    wy_common = [22, 24]
+    wy_common = [22, 24, 104]
     for i in wx_wy_common:
         flags[i] |= IA_F_WX | IA_F_WY
     for i in wy_common:

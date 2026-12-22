@@ -1,0 +1,7 @@
+# act=13
+# frames=620
+# Scenario: Moon Zone Extra Boss Super Egg Robot WARNING unlock, fly-in (st=0->1), lunar landing (f=442, st=2->3), front-arm windup & punch (st=4->5), and Super Sonic high-jump B-dash head hit (f=509, hp 8->7)
+420-484:RIGHT
+485-498:RIGHT+A
+499-504:RIGHT
+505-506:B

@@ -1,0 +1,11 @@
+# act=12
+# frames=300
+# warp_x=365
+# warp_y=756
+# rings=5
+# Scenario: X-Zone SMALL_FALL_BLOCK landing (f=50), 30f delay trigger, downward fall ride (y=757->785), jump-off (f=124), second fall-block bridge landing, and solid-ground exit
+0-35:RIGHT
+124-146:RIGHT+A
+147-170:RIGHT
+240-262:RIGHT+A
+263-299:RIGHT

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-extract_parallax_bg.py - Extract GBA Sonic Advance (Europe ASOP) Zone 1-6 BG layers
+extract_parallax_bg.py - Extract GBA Sonic Advance (Europe ASOP) Zone 1-7 BG layers
 directly from the hash-verified ROM into K2GE 2bpp VRAM tiles (slots 256..319, max 64
 tiles/zone) and 32x16 scrolling SCR2 tilemaps using SCR2 palettes 4..11.
 
 All procedural programmer art has been removed; all zones extract GBA SA1 BG layers.
-Zone 5 (Angel Island Zone) and Zone 6 (Egg Rocket / Cosmic Angel) arrays are placed
-in Chip 1 (f_const2).
+Zone 5 (Angel Island Zone), Zone 6 (Egg Rocket / Cosmic Angel), and Zone 7 (X-Zone /
+The Moon Zone) arrays are placed in Chip 1 (f_const2).
 Downsampling and tile pruning (to <= 64 VRAM tiles/zone) are logged in docs/divergences.md.
 """
 
@@ -44,14 +44,17 @@ BG_MAP_H = 16      # 256x128 px (covers 160x120 LetterBox cleanly)
 # sky_key_dist2 keys near-backdrop GBA sky-gradient shades cleanly to transparent SCR2 backdrop
 # so clouds and mountains do not fragment into mismatched 8x8 sky-band boxes under 64-tile pruning.
 # Zone 6 has two distinct parallax BGs in SA1 Europe: Egg Rocket (Act 1) and Cosmic Angel (Act 2).
+# Zone 7 has two distinct parallax BGs in SA1 Europe: X-Zone (Act 1) and The Moon Zone (Act 2).
 ZONE_ROM_SPECS = [
-    ("z1_nghz", "nghz", 0x634378,  6656, 0x635D78, 32, 32,  0x4AE574,  0, 16, 40000, True,   0, False),
-    ("z2_sbz",  "sbz",  0x636594,  5120, 0x637994, 32, 64,  0x4DD5D4,  0, 32,     0, False,  0, False),
-    ("z3_cpz",  "cpz",  0x6389B0,  4608, 0x639BB0, 32, 32,  0x50E08C,  0, 32,  4000, False,  0, False),
-    ("z4_imz",  "imz",  0x63A3CC, 16384, 0x63E3CC, 32, 64,  0x544840, 12,  8, 16000, False,  0, False),
-    ("z5_aiz",  "aiz",  0x63F3E8,  9216, 0x6417E8, 30, 20,  0x57EF0C,  1, 16, 12000, True,  14, True),
-    ("z6_erz",  "erz",  0x641CB4, 20480, 0x646CB4, 32, 128, 0x5B8D24,  0, 32,     0, False,  0, True),
-    ("z6_caz",  "caz",  0x648CD0, 10240, 0x64B4D0, 64, 29,  0x5D7114, 12, 32,     0, False,  0, True),
+    ("z1_nghz",  "nghz",  0x634378,  6656, 0x635D78, 32, 32,  0x4AE574,  0, 16, 40000, True,   0, False),
+    ("z2_sbz",   "sbz",   0x636594,  5120, 0x637994, 32, 64,  0x4DD5D4,  0, 32,     0, False,  0, False),
+    ("z3_cpz",   "cpz",   0x6389B0,  4608, 0x639BB0, 32, 32,  0x50E08C,  0, 32,  4000, False,  0, False),
+    ("z4_imz",   "imz",   0x63A3CC, 16384, 0x63E3CC, 32, 64,  0x544840, 12,  8, 16000, False,  0, False),
+    ("z5_aiz",   "aiz",   0x63F3E8,  9216, 0x6417E8, 30, 20,  0x57EF0C,  1, 16, 12000, True,  14, True),
+    ("z6_erz",   "erz",   0x641CB4, 20480, 0x646CB4, 32, 128, 0x5B8D24,  0, 32,     0, False,  0, True),
+    ("z6_caz",   "caz",   0x648CD0, 10240, 0x64B4D0, 64, 29,  0x5D7114, 12, 32,     0, False,  0, True),
+    ("z7_xzone", "xzone", 0x64C36C, 20480, 0x65136C, 37, 23,  0x5F1574,  0, 16,     0, True,  19, True),
+    ("z7_moon",  "moon",  0x651A30,  6656, 0x653430, 32, 20,  0x5F905C,  2, 32,     0, False,  0, True),
 ]
 
 CHIP1_PRAGMA_BEGIN = """#if !defined(__GNUC__) && !defined(_MSC_VER) && !defined(SN_HOST_BUILD) && !defined(SN_HOST_TEST)
@@ -221,10 +224,10 @@ def extract_zone_bg_from_rom(
     n_src_tiles = tiles_bytes // 32
     tm = struct.unpack_from(f"<{tm_w * tm_h}H", rom, tm_off)
 
-    # For fully opaque GBA BG layers without an explicit DV-007 backdrop override (e.g., Cosmic Angel),
-    # pal256[0] is completely hidden behind GBA BG3; derive the hardware backdrop algorithmically from
-    # the modal opaque K2GE color of the BG so cavity wall pixels key cleanly to HW_PAL_BG[0].
-    if zone_key == "caz" and not kpal.get_override_map(zone_key, "backdrop"):
+    # For fully opaque GBA BG layers without an explicit DV-007 backdrop override (e.g., Cosmic Angel,
+    # X-Zone, The Moon Zone), pal256[0] is completely hidden behind GBA BG3; derive the hardware backdrop
+    # algorithmically from the modal opaque K2GE color of the BG so space/cavity pixels key cleanly.
+    if zone_key in ("caz", "xzone", "moon") and not kpal.get_override_map(zone_key, "backdrop"):
         opaque_counts: Dict[int, int] = {}
         has_trans = False
         tmp_cache: Dict[int, List[int]] = {}
@@ -451,8 +454,8 @@ def extract_zone_bg_from_rom(
                 best_entry = (0, 0, 0, 0)
                 found_same_pal = False
                 for new_i, kp, khf, kvf, dst_rgb in kept_variants:
-                    # Prefer same palette family so cloud cells never remap to island/ocean/jungle palettes
-                    if name in ("z1_nghz", "z5_aiz") and kp != p:
+                    # Prefer same palette family so sky/moon/earth cells never remap to unrelated palettes
+                    if name in ("z1_nghz", "z5_aiz", "z7_xzone", "z7_moon") and kp != p:
                         continue
                     d = sum(rgb_dist2(a, b) for a, b in zip(src_rgb, dst_rgb))
                     if d < best_d:
@@ -555,6 +558,8 @@ def main() -> int:
         f"#define SN_BG_ZONE_COUNT  {len(results)}u",
         "#define SN_BG_Z6_ERZ      5u",
         "#define SN_BG_Z6_CAZ      6u",
+        "#define SN_BG_Z7_XZONE    7u",
+        "#define SN_BG_Z7_MOON     8u",
         "",
         "typedef struct SnParallaxBgDesc {",
         "    const sn_u16 *pals;       /* 8 palettes x 4 BGR444 = 32 u16 */",
