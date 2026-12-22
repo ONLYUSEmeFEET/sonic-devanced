@@ -38,7 +38,7 @@ static const sn_u8 k_xtra_parent[SN_XTRA_PARTS] = {
     0u, 0u, 0u, 2u, 3u, 4u, 5u, 0u, 7u, 8u, 9u, 10u, 0u, 12u, 13u, 0u, 15u, 16u
 };
 
-/* Exact sub_80504DC local part offsets in pixels (exact multiples of Q(1)) */
+/* sub_80504DC local part offsets in pixels (multiples of Q(1)) */
 static const sn_s8 k_xtra_ox[SN_XTRA_PARTS] = {
      0,   4,  11,   0,   0,   0,   0,  -5,   0,   0,   0,   0,   2,  -9,   3,  -6,  -9,   3
 };
@@ -185,41 +185,42 @@ static int xtra_hit_player_atk(const SnBossXtra *b, const SnPlayerState *p,
     return xtra_hb_overlap(hx, hy, hl, ht, hr, hb, px, py, -13, -10, 14, 6);
 }
 
-/* SA1 sub_804A8A8 rock spawner */
+/* SA1 sub_804A8A8 rock spawner: always consumes PRNG calls even if pool is full */
 static void xtra_spawn_rock(SnBossXtra *b, SnPlayerState *p, sn_s32 qx, sn_s32 qy, sn_u8 param2) {
     sn_u8 i;
     sn_u32 r;
     sn_s16 vx;
     sn_s16 vy;
 
+    if (qx == SN_Q(512)) {
+        r = sn_player_pseudo_random(p);
+        vx = (sn_s16)(0 - (sn_s16)((r << 14) >> 22));
+        r = sn_player_pseudo_random(p);
+        vy = (sn_s16)((r & 0xFF00uL) >> 8);
+    } else {
+        r = sn_player_pseudo_random(p);
+        vx = (sn_s16)((sn_s32)((r & 0x3FF00uL) >> 8) - 0x300L);
+        r = sn_player_pseudo_random(p);
+        vy = (sn_s16)(0 - (sn_s32)((r & 0x3FF00uL) >> 8) - 0x80L);
+    }
+    if (param2 == 2u) {
+        vx = (sn_s16)(vx >> 2);
+        vy = (sn_s16)(vy >> 2);
+    }
+    /* Consume same PRNG calls as SA1 sub_804A8A8 for angular/scale parity */
+    (void)sn_player_pseudo_random(p);
+    (void)sn_player_pseudo_random(p);
+    if (param2 == 0u) {
+        (void)sn_player_pseudo_random(p);
+        (void)sn_player_pseudo_random(p);
+    }
+    (void)sn_player_pseudo_random(p);
+
     for (i = 0u; i < SN_XTRA_ROCKS; ++i) {
         sn_u32 ui = (sn_u32)i;
         if (b->rocks[ui].kind == 0u) {
-            if (qx == SN_Q(512)) {
-                r = sn_player_pseudo_random(p);
-                vx = (sn_s16)(0 - (sn_s16)((r << 14) >> 22));
-                r = sn_player_pseudo_random(p);
-                vy = (sn_s16)((r & 0xFF00uL) >> 8);
-            } else {
-                r = sn_player_pseudo_random(p);
-                vx = (sn_s16)((sn_s32)((r & 0x3FF00uL) >> 8) - 0x300L);
-                r = sn_player_pseudo_random(p);
-                vy = (sn_s16)(0 - (sn_s32)((r & 0x3FF00uL) >> 8) - 0x80L);
-            }
-            if (param2 == 2u) {
-                vx = (sn_s16)(vx >> 2);
-                vy = (sn_s16)(vy >> 2);
-            }
-            /* Consume same PRNG calls as SA1 sub_804A8A8 for angular/scale parity */
-            (void)sn_player_pseudo_random(p);
-            (void)sn_player_pseudo_random(p);
-            if (param2 == 0u) {
-                (void)sn_player_pseudo_random(p);
-                (void)sn_player_pseudo_random(p);
-            }
-            (void)sn_player_pseudo_random(p);
-
             b->rocks[ui].kind = (sn_u8)(param2 + 1u);
+            b->rocks[ui].ready = 0u;
             b->rocks[ui].qx = qx;
             b->rocks[ui].qy = qy;
             b->rocks[ui].qvx = vx;
@@ -227,6 +228,46 @@ static void xtra_spawn_rock(SnBossXtra *b, SnPlayerState *p, sn_s32 qx, sn_s32 q
             return;
         }
     }
+}
+
+/* SA1 player_super_sonic.c sub_804AFCC: 2 capsule debris halves consuming 2 * 3 = 6 PRNG calls */
+static void xtra_spawn_capsule_debris(SnEntityWorld *w, SnPlayerState *p, sn_s16 cx, sn_s16 cy) {
+    sn_u8 i;
+    for (i = 0u; i < 2u; ++i) {
+        (void)sn_player_pseudo_random(p);
+        (void)sn_player_pseudo_random(p);
+        (void)sn_player_pseudo_random(p);
+    }
+    sn_entities_spawn_particle(w, cx, cy, OBJ_SPR_XTRA_CAP_PART, 16u);
+}
+
+/* Insert sprite into priority prefix so Super Sonic dash aura is not dropped behind debris/rocks */
+static void xtra_insert_prio_draw(SnEntityWorld *w, sn_s16 x, sn_s16 y, sn_u16 spr_id, sn_u8 hflip) {
+    sn_u8 pcnt = w->prio_draw_count;
+    sn_u8 dcnt = w->draw_count;
+    sn_u8 k;
+    if (pcnt >= SN_MAX_DRAW_OBJS) {
+        return;
+    }
+    if (dcnt >= SN_MAX_DRAW_OBJS) {
+        dcnt = (sn_u8)(SN_MAX_DRAW_OBJS - 1u);
+    }
+    k = dcnt;
+    while (k > pcnt) {
+        sn_u32 dst = (sn_u32)k;
+        sn_u32 src = (sn_u32)(k - 1u);
+        w->draw_objs[dst].x = w->draw_objs[src].x;
+        w->draw_objs[dst].y = w->draw_objs[src].y;
+        w->draw_objs[dst].spr_id = w->draw_objs[src].spr_id;
+        w->draw_objs[dst].hflip = w->draw_objs[src].hflip;
+        k = (sn_u8)(k - 1u);
+    }
+    w->draw_objs[(sn_u32)pcnt].x = x;
+    w->draw_objs[(sn_u32)pcnt].y = y;
+    w->draw_objs[(sn_u32)pcnt].spr_id = spr_id;
+    w->draw_objs[(sn_u32)pcnt].hflip = hflip;
+    w->prio_draw_count = (sn_u8)(pcnt + 1u);
+    w->draw_count = (sn_u8)(dcnt + 1u);
 }
 
 /* SA1 sub_804B2BC capsule spawner */
@@ -334,7 +375,9 @@ static sn_s32 xtra_boss_terrain_probe(SnBossXtra *b, SnPlayerState *p, SnTerrain
     d1 = sn_coll_probe_1tile(tctx, (sn_s32)py1, (sn_s32)(rx + 21), 1uL, 8L, SN_PROBE_HEIGHT_Y);
     d_front = (d1 > d0) ? d0 : d1;
     if (d_front <= 0L && b->state != 1u && (b->stage_time & 1uL) != 0uL) {
-        (void)sn_player_pseudo_random(p);
+        if ((sn_player_pseudo_random(p) & 0x30000uL) == 0uL) {
+            (void)sn_player_pseudo_random(p); /* CreateBrakingDustEffect flip RNG */
+        }
     }
 
     /* Back foot part[17] (index 2 in probe_qx/qy) & shin part[16] */
@@ -352,7 +395,9 @@ static sn_s32 xtra_boss_terrain_probe(SnBossXtra *b, SnPlayerState *p, SnTerrain
     d1 = sn_coll_probe_1tile(tctx, (sn_s32)py1, (sn_s32)(rx + 21), 1uL, 8L, SN_PROBE_HEIGHT_Y);
     d_back = (d1 > d0) ? d0 : d1;
     if (d_back <= 0L && b->state != 1u && (b->stage_time & 1uL) == 0uL) {
-        (void)sn_player_pseudo_random(p);
+        if ((sn_player_pseudo_random(p) & 0x30000uL) == 0uL) {
+            (void)sn_player_pseudo_random(p); /* CreateBrakingDustEffect flip RNG */
+        }
     }
 
     /* Torso part[0] (index 0 in probe_qx/qy) */
@@ -679,13 +724,13 @@ static void xtra_step_boss_main(SnBossXtra *b, SnPlayerState *p, SnEntityWorld *
             }
             return;
         }
-        /* Defeat explosions (sub_80520B8) */
+        /* Defeat explosions (sub_80520B8 -> sub_8017540) */
         if ((b->stage_time & 0x0FuL) == 0uL || (b->state == 14u && (b->stage_time & 7uL) == 0uL)) {
             sn_s32 rx = (sn_s32)((sn_player_pseudo_random(p) << 10) >> 18) - SN_Q(32);
             sn_s32 ry = (sn_s32)((sn_player_pseudo_random(p) << 9) >> 17) - SN_Q(64);
             sn_s16 ex = (sn_s16)((b->qx + rx) >> 8);
             sn_s16 ey = (sn_s16)((b->qy + SN_Q(b->base_y) + ry) >> 8);
-            sn_entities_spawn_particle(w, ex, ey, OBJ_SPR_EXPLOSION_1, 12u);
+            sn_entities_spawn_boss_explosion(w, p, ex, ey);
             sn_sfx_play(SN_SFX_BOSS_EXPLODE);
         }
         if (b->state_timer < 32766) {
@@ -729,6 +774,10 @@ static void xtra_step_boss_parts(SnBossXtra *b, SnPlayerState *p, SnEntityWorld 
     sn_s32 base_qy = SN_Q(b->base_y);
     sn_s32 qx0 = b->qx;
     sn_s32 qy0 = b->qy + base_qy;
+    sn_s16 front_fx = 0;
+    sn_s16 front_fy = 0;
+    sn_s16 back_fx = 0;
+    sn_s16 back_fy = 0;
 
     /* Part 0: Torso (sub_8050888) */
     s_xtra_pqx[0] = qx0;
@@ -957,13 +1006,20 @@ static void xtra_step_boss_parts(SnBossXtra *b, SnPlayerState *p, SnEntityWorld 
             }
         } else if (i == 6u || i == 11u) {
             /* Fists [6] front, [11] back (sub_8051604 + ALL 3 boss_xtra__sub_8051604.inc fixes!) */
+            sn_u16 fa10 = (sn_u16)(((sn_u16)(b->part_u70[ui] - 0x4000u) >> 6) & 0x03FFu);
+            sn_s16 fc = XTRA_COS_24_8(fa10);
+            sn_s16 fs = XTRA_SIN_24_8(fa10);
+            sn_s16 fx = (sn_s16)((nx >> 8) + ((sn_s16)((0 - fc) * 23) >> 8));
+            sn_s16 fy = (sn_s16)((ny >> 8) + ((sn_s16)((0 - fs) * 23) >> 8));
+            if (i == 6u) {
+                front_fx = fx;
+                front_fy = fy;
+            } else {
+                back_fx = fx;
+                back_fy = fy;
+            }
             if (p->invuln_timer == 0u && dead == 0u) {
                 /* NONMATCH Fix #1: integer pixel coordinates I(qUnk50/54) + 23 px along arm */
-                sn_u16 fa10 = (sn_u16)(((sn_u16)(b->part_u70[ui] - 0x4000u) >> 6) & 0x03FFu);
-                sn_s16 fc = XTRA_COS_24_8(fa10);
-                sn_s16 fs = XTRA_SIN_24_8(fa10);
-                sn_s16 fx = (sn_s16)((nx >> 8) + ((sn_s16)((0 - fc) * 23) >> 8));
-                sn_s16 fy = (sn_s16)((ny >> 8) + ((sn_s16)((0 - fs) * 23) >> 8));
                 (void)xtra_hit_player_hurt(b, p, fx, fy, -7, -7, 7, 7);
             }
             /* NONMATCH Fix #2: rotation stays separate from y (no overwrite of screenY) */
@@ -1076,10 +1132,10 @@ static void xtra_step_boss_parts(SnBossXtra *b, SnPlayerState *p, SnEntityWorld 
             if (flash_hide == 0u) {
                 sn_entities_add_draw(w, (sn_s16)(s_xtra_pqx[1] >> 8), (sn_s16)(s_xtra_pqy[1] >> 8), head_spr, 0u);
             }
-            sn_entities_add_draw(w, (sn_s16)(s_xtra_pqx[6] >> 8), (sn_s16)(s_xtra_pqy[6] >> 8), arm_spr, 0u);
+            sn_entities_add_draw(w, front_fx, front_fy, arm_spr, 0u);
             sn_entities_add_draw(w, (sn_s16)(s_xtra_pqx[13] >> 8), (sn_s16)(s_xtra_pqy[13] >> 8), OBJ_SPR_XTRA_LEG, 0u);
             if (st == 6u || st == 7u || st == 8u || st == 9u) {
-                sn_entities_add_draw(w, (sn_s16)(s_xtra_pqx[11] >> 8), (sn_s16)(s_xtra_pqy[11] >> 8), arm_spr, 0u);
+                sn_entities_add_draw(w, back_fx, back_fy, arm_spr, 0u);
             } else {
                 sn_entities_add_draw(w, (sn_s16)(s_xtra_pqx[16] >> 8), (sn_s16)(s_xtra_pqy[16] >> 8), OBJ_SPR_XTRA_LEG, 0u);
                 sn_entities_add_draw(w, (sn_s16)(s_xtra_pqx[4] >> 8), (sn_s16)(s_xtra_pqy[4] >> 8), OBJ_SPR_XTRA_ARM_JOINT, 0u);
@@ -1095,7 +1151,8 @@ static void xtra_step_boss_parts(SnBossXtra *b, SnPlayerState *p, SnEntityWorld 
     }
 }
 
-/* Step active capsules, rocks, ground lasers, and scattered capsule rings */
+/* Step active scattered rings (priority 0x2001, created on stage init before capsules),
+ * then capsules, rocks, and ground lasers */
 static void xtra_step_hazards(SnBossXtra *b, SnPlayerState *p, SnEntityWorld *w,
                               SnTerrainCtx *tctx, sn_u8 pad_pressed) {
     sn_u8 i;
@@ -1103,6 +1160,57 @@ static void xtra_step_hazards(SnBossXtra *b, SnPlayerState *p, SnEntityWorld *w,
     sn_s16 cam_x = p->cam.x;
     sn_s16 scroll_x = xtra_scroll_coord(b, cam_x);
     sn_s16 x_off = (sn_s16)(scroll_x - cam_x);
+
+    /* RingsScatterSingleplayer_NormalGravity (rings_scatter.c:131-132, 525-660):
+     * runs before newly spawned capsules so rings born this frame stay at timer=256 until next frame */
+    if (w->scatter_active > 0u) {
+        sn_s16 px = (sn_s16)(p->qWorldX >> 8);
+        sn_s16 py = (sn_s16)(p->qWorldY >> 8);
+        sn_u8 rem = 0u;
+        for (i = 0u; i < SN_MAX_SCATTER_RINGS; ++i) {
+            sn_u32 ui = (sn_u32)i;
+            sn_s16 rx;
+            sn_s16 ry;
+            sn_u16 rt;
+            sn_s16 rvy;
+            if (w->scatter[ui].active == 0u) {
+                continue;
+            }
+            w->scatter[ui].qx = w->scatter[ui].qx + (sn_s32)w->scatter[ui].vx;
+            w->scatter[ui].qy = w->scatter[ui].qy + (sn_s32)w->scatter[ui].vy;
+            rx = (sn_s16)(w->scatter[ui].qx >> 8);
+            ry = (sn_s16)(w->scatter[ui].qy >> 8);
+            rt = w->scatter[ui].timer;
+            if (p->dead_timer == 0u && rt <= 224u) {
+                if (xtra_hb_overlap(rx, ry, -8, -16, 8, 0, px, py, -13, -10, 14, 6)) {
+                    w->scatter[ui].active = 0u;
+                    w->scatter[ui].timer = 0u;
+                    sn_player_add_rings(p, 1u);
+                    sn_sfx_play(SN_SFX_RING);
+                    continue;
+                }
+            }
+            rvy = w->scatter[ui].vy;
+            if (rvy > 0) {
+                sn_s16 adj_x = xtra_scroll_coord(b, rx);
+                sn_s32 res = sn_coll_probe_1tile(tctx, (sn_s32)ry, (sn_s32)adj_x,
+                                                 (sn_u32)p->layer, 8L, SN_PROBE_HEIGHT_Y);
+                if (res <= 0L) {
+                    w->scatter[ui].qy = w->scatter[ui].qy + (res << 8);
+                    rvy = (sn_s16)((rvy >> 2) - rvy);
+                }
+            }
+            w->scatter[ui].vy = (sn_s16)(rvy + 7);
+            if (rt <= 1u) {
+                w->scatter[ui].active = 0u;
+                w->scatter[ui].timer = 0u;
+            } else {
+                w->scatter[ui].timer = (sn_u16)(rt - 1u);
+                rem = (sn_u8)(rem + 1u);
+            }
+        }
+        w->scatter_active = rem;
+    }
 
     /* Capsules (Task_804AC4C -> Task_804AD0C -> Task_804B370 -> Task_804AE14 -> Task_804AF00) */
     for (i = 0u; i < SN_XTRA_CAPSULES; ++i) {
@@ -1123,7 +1231,7 @@ static void xtra_step_hazards(SnBossXtra *b, SnPlayerState *p, SnEntityWorld *w,
                     if (b->dash_active != 0u) {
                         sn_sfx_play(SN_SFX_POP);
                         xtra_scatter_capsule_rings(w, p, cx, cy, 8u);
-                        sn_entities_spawn_particle(w, cx, cy, OBJ_SPR_XTRA_CAP_PART, 16u);
+                        xtra_spawn_capsule_debris(w, p, cx, cy);
                         b->caps[ui].state = 0u;
                         continue;
                     } else if (p->invuln_timer == 0u && dead == 0u) {
@@ -1161,7 +1269,10 @@ static void xtra_step_hazards(SnBossXtra *b, SnPlayerState *p, SnEntityWorld *w,
         } else if (cst == 4u) {
             /* Task_804AE14 capture closing animation */
             if (p->invuln_timer != 0u) {
+                sn_s16 cx = (sn_s16)(b->caps[ui].qx >> 8);
+                sn_s16 cy = (sn_s16)(b->caps[ui].qy >> 8);
                 b->captured = 0u;
+                xtra_spawn_capsule_debris(w, p, cx, cy);
                 b->caps[ui].state = 0u;
                 continue;
             }
@@ -1184,11 +1295,12 @@ static void xtra_step_hazards(SnBossXtra *b, SnPlayerState *p, SnEntityWorld *w,
             /* Task_804AF00 trapped mash Left/Right (-20f per press) */
             b->caps[ui].timer = (sn_s16)(b->caps[ui].timer - 1);
             if (p->invuln_timer != 0u || b->caps[ui].timer < 0) {
+                sn_s16 cx = (sn_s16)(b->caps[ui].qx >> 8);
+                sn_s16 cy = (sn_s16)(b->caps[ui].qy >> 8);
                 b->captured = 0u;
                 p->ia_override = 0u;
                 p->hidden = 0u;
-                sn_entities_spawn_particle(w, (sn_s16)(b->caps[ui].qx >> 8), (sn_s16)(b->caps[ui].qy >> 8),
-                                           OBJ_SPR_XTRA_CAP_PART, 16u);
+                xtra_spawn_capsule_debris(w, p, cx, cy);
                 b->caps[ui].state = 0u;
                 continue;
             }
@@ -1209,58 +1321,67 @@ static void xtra_step_hazards(SnBossXtra *b, SnPlayerState *p, SnEntityWorld *w,
         }
     }
 
-    /* Rocks (Task_804AAC4) */
-    for (i = 0u; i < SN_XTRA_ROCKS; ++i) {
-        sn_u32 ui = (sn_u32)i;
-        sn_u8 rkind = b->rocks[ui].kind;
-        sn_s16 rx;
-        sn_s16 ry;
-        sn_u16 spr;
-        if (rkind == 0u) {
-            continue;
-        }
-        if (b->rocks[ui].qx < -SN_Q(32) || b->rocks[ui].qx > SN_Q(512) ||
-            b->rocks[ui].qy < -SN_Q(32) || b->rocks[ui].qy > SN_Q(320)) {
-            b->rocks[ui].kind = 0u;
-            continue;
-        }
-        rx = (sn_s16)(b->rocks[ui].qx >> 8);
-        ry = (sn_s16)(b->rocks[ui].qy >> 8);
-        if (rkind <= 2u) {
-            sn_s8 hl = (rkind == 1u) ? -10 : -6;
-            sn_s8 hr = (rkind == 1u) ?  10 :  6;
-            sn_s8 dl = (rkind == 1u) ? -12 : -6;
-            sn_s8 dr = (rkind == 1u) ?  12 :  6;
-            if (b->dash_active != 0u) {
-                if (xtra_hit_player_atk(b, p, rx, ry, hl, hl, hr, hr)) {
-                    sn_s32 sqx = b->rocks[ui].qx;
-                    sn_s32 sqy = b->rocks[ui].qy;
-                    sn_u8 shards = (sn_u8)(4u - rkind);
-                    sn_u8 k;
-                    b->rocks[ui].kind = 0u;
-                    for (k = 0u; k < shards; ++k) {
-                        xtra_spawn_rock(b, p, sqx, sqy, 2u);
-                    }
-                    sn_sfx_play(SN_SFX_POP);
-                    continue;
-                }
-            } else if (p->invuln_timer == 0u && dead == 0u) {
-                (void)xtra_hit_player_hurt(b, p, rx, ry, dl, dl, dr, dr);
+    /* Rocks (Task_804AAC4): simulate all 16 slots, cap drawn sprites for OAM budget */
+    {
+        sn_u8 rocks_drawn = 0u;
+        for (i = 0u; i < SN_XTRA_ROCKS; ++i) {
+            sn_u32 ui = (sn_u32)i;
+            sn_u8 rkind = b->rocks[ui].kind;
+            sn_s16 rx;
+            sn_s16 ry;
+            sn_u16 spr;
+            if (rkind == 0u) {
+                continue;
             }
+            if (b->rocks[ui].qx < -SN_Q(32) || b->rocks[ui].qx > SN_Q(512) ||
+                b->rocks[ui].qy < -SN_Q(32) || b->rocks[ui].qy > SN_Q(320)) {
+                b->rocks[ui].kind = 0u;
+                b->rocks[ui].ready = 0u;
+                continue;
+            }
+            rx = (sn_s16)(b->rocks[ui].qx >> 8);
+            ry = (sn_s16)(b->rocks[ui].qy >> 8);
+            /* CreateSomeTaskManager_7C_Task leaves hitboxes inactive until first UpdateSpriteAnimation */
+            if (b->rocks[ui].ready != 0u && rkind <= 2u) {
+                sn_s8 hl = (rkind == 1u) ? -10 : -6;
+                sn_s8 hr = (rkind == 1u) ?  10 :  6;
+                sn_s8 dl = (rkind == 1u) ? -12 : -6;
+                sn_s8 dr = (rkind == 1u) ?  12 :  6;
+                if (b->dash_active != 0u) {
+                    if (xtra_hit_player_atk(b, p, rx, ry, hl, hl, hr, hr)) {
+                        sn_s32 sqx = b->rocks[ui].qx;
+                        sn_s32 sqy = b->rocks[ui].qy;
+                        sn_u8 shards = (sn_u8)(4u - rkind);
+                        sn_u8 k;
+                        b->rocks[ui].kind = 0u;
+                        b->rocks[ui].ready = 0u;
+                        for (k = 0u; k < shards; ++k) {
+                            xtra_spawn_rock(b, p, sqx, sqy, 2u);
+                        }
+                        sn_sfx_play(SN_SFX_POP);
+                        continue;
+                    }
+                } else if (p->invuln_timer == 0u && dead == 0u) {
+                    (void)xtra_hit_player_hurt(b, p, rx, ry, dl, dl, dr, dr);
+                }
+            }
+            b->rocks[ui].ready = 1u;
+            if (rocks_drawn < 6u) {
+                spr = (rkind == 1u) ? OBJ_SPR_XTRA_ROCK_LG :
+                      ((rkind == 2u) ? OBJ_SPR_XTRA_ROCK_MD : OBJ_SPR_XTRA_ROCK_SM);
+                sn_entities_add_draw(w, rx, ry, spr, 0u);
+                rocks_drawn = (sn_u8)(rocks_drawn + 1u);
+            }
+            b->rocks[ui].qx = b->rocks[ui].qx + (sn_s32)b->rocks[ui].qvx;
+            b->rocks[ui].qy = b->rocks[ui].qy + (sn_s32)b->rocks[ui].qvy;
+            b->rocks[ui].qvy = (sn_s16)(b->rocks[ui].qvy + 7);
         }
-        spr = (rkind == 1u) ? OBJ_SPR_XTRA_ROCK_LG :
-              ((rkind == 2u) ? OBJ_SPR_XTRA_ROCK_MD : OBJ_SPR_XTRA_ROCK_SM);
-        sn_entities_add_draw(w, rx, ry, spr, 0u);
-        b->rocks[ui].qx = b->rocks[ui].qx + (sn_s32)b->rocks[ui].qvx;
-        b->rocks[ui].qy = b->rocks[ui].qy + (sn_s32)b->rocks[ui].qvy;
-        b->rocks[ui].qvy = (sn_s16)(b->rocks[ui].qvy + 7);
     }
 
-    /* Ground Lasers (Task_804B420) */
+    /* Ground Lasers (Task_804B420): frame 0 has inactive hitboxes, steps 0..4 span lt=1..15 */
     for (i = 0u; i < SN_XTRA_LASERS; ++i) {
         sn_u32 ui = (sn_u32)i;
         sn_u8 lt;
-        sn_u8 frame_idx;
         sn_s32 res;
         sn_s16 lx;
         sn_s16 ly;
@@ -1268,7 +1389,7 @@ static void xtra_step_hazards(SnBossXtra *b, SnPlayerState *p, SnEntityWorld *w,
             continue;
         }
         lt = b->lasers[ui].timer;
-        if (lt >= 15u || b->lasers[ui].qx < -SN_Q(32) || b->lasers[ui].qx > SN_Q(512)) {
+        if (lt >= 16u || b->lasers[ui].qx < -SN_Q(32) || b->lasers[ui].qx > SN_Q(512)) {
             b->lasers[ui].active = 0u;
             continue;
         }
@@ -1278,56 +1399,29 @@ static void xtra_step_hazards(SnBossXtra *b, SnPlayerState *p, SnEntityWorld *w,
         b->lasers[ui].qy = b->lasers[ui].qy + (res << 8);
         ly = (sn_s16)(b->lasers[ui].qy >> 8);
 
-        frame_idx = (sn_u8)((lt < 3u) ? 0u : ((lt < 6u) ? 1u : ((lt < 9u) ? 2u : ((lt < 12u) ? 3u : 4u))));
-        if (b->dash_active == 0u && p->invuln_timer == 0u && dead == 0u) {
+        if (lt >= 1u && b->dash_active == 0u && p->invuln_timer == 0u && dead == 0u) {
+            sn_u8 lstep = (sn_u8)(lt - 1u);
+            sn_u8 frame_idx = (sn_u8)((lstep < 3u) ? 0u : ((lstep < 6u) ? 1u : ((lstep < 9u) ? 2u : ((lstep < 12u) ? 3u : 4u))));
             sn_u32 fi = (sn_u32)frame_idx;
             (void)xtra_hit_player_hurt(b, p, lx, ly,
                                        k_xtra_laser_l[fi], k_xtra_laser_t[fi],
                                        k_xtra_laser_r[fi], k_xtra_laser_b[fi]);
         }
-        sn_entities_add_draw(w, lx, ly, OBJ_SPR_XTRA_LASER, 0u);
-        b->lasers[ui].timer = (sn_u8)(lt + 1u);
-    }
-
-    /* Update any active scattered rings from destroyed capsules */
-    if (w->scatter_active > 0u) {
-        sn_s16 px = (sn_s16)(p->qWorldX >> 8);
-        sn_s16 py = (sn_s16)(p->qWorldY >> 8);
-        sn_u8 rem = 0u;
-        for (i = 0u; i < SN_MAX_SCATTER_RINGS; ++i) {
-            sn_u32 ui = (sn_u32)i;
-            sn_s16 rx;
-            sn_s16 ry;
-            sn_s16 dx;
-            sn_s16 dy;
-            if (w->scatter[ui].active == 0u) {
-                continue;
-            }
-            if (w->scatter[ui].timer <= 1u) {
-                w->scatter[ui].active = 0u;
-                continue;
-            }
-            w->scatter[ui].timer = (sn_u16)(w->scatter[ui].timer - 1u);
-            w->scatter[ui].qx = w->scatter[ui].qx + (sn_s32)w->scatter[ui].vx;
-            w->scatter[ui].qy = w->scatter[ui].qy + (sn_s32)w->scatter[ui].vy;
-            w->scatter[ui].vy = (sn_s16)(w->scatter[ui].vy + 24);
-            rx = (sn_s16)(w->scatter[ui].qx >> 8);
-            ry = (sn_s16)(w->scatter[ui].qy >> 8);
-            if (p->dead_timer == 0u && w->scatter[ui].timer < 240u) {
-                dx = (sn_s16)(rx - px);
-                dy = (sn_s16)(ry - py);
-                if (dx < 0) dx = (sn_s16)(0 - dx);
-                if (dy < 0) dy = (sn_s16)(0 - dy);
-                if (dx <= 16 && dy <= 16) {
-                    w->scatter[ui].active = 0u;
-                    sn_player_add_rings(p, 1u);
-                    sn_sfx_play(SN_SFX_RING);
-                    continue;
-                }
-            }
-            rem = (sn_u8)(rem + 1u);
+        /* Draw laser rising upward from floor ly so visible beam tracks upward hitbox */
+        if (lt < 3u) {
+            sn_entities_add_draw(w, lx, (sn_s16)(ly - 10), OBJ_SPR_XTRA_LASER, 0u);
+        } else if (lt < 6u) {
+            sn_entities_add_draw(w, lx, (sn_s16)(ly - 10), OBJ_SPR_XTRA_LASER, 0u);
+            sn_entities_add_draw(w, lx, (sn_s16)(ly - 34), OBJ_SPR_XTRA_LASER, 0u);
+        } else if (lt < 9u) {
+            sn_entities_add_draw(w, lx, (sn_s16)(ly - 12), OBJ_SPR_XTRA_LASER, 0u);
+            sn_entities_add_draw(w, lx, (sn_s16)(ly - 44), OBJ_SPR_XTRA_LASER, 0u);
+            sn_entities_add_draw(w, lx, (sn_s16)(ly - 76), OBJ_SPR_XTRA_LASER, 0u);
+        } else {
+            sn_entities_add_draw(w, lx, (sn_s16)(ly - 44), OBJ_SPR_XTRA_LASER, 0u);
+            sn_entities_add_draw(w, lx, (sn_s16)(ly - 76), OBJ_SPR_XTRA_LASER, 0u);
         }
-        w->scatter_active = rem;
+        b->lasers[ui].timer = (sn_u8)(lt + 1u);
     }
 }
 
@@ -1351,13 +1445,18 @@ static void xtra_step_player(SnBossXtra *b, SnPlayerState *p, SnEntityWorld *w,
     p->last_pad_held = pad_held;
     p->last_pad_pressed = pad_pressed;
 
+    if (p->game_over != 0u) {
+        p->anim_frame = SN_FRAME_DEATH;
+        return;
+    }
+
     /* Task_PlayerDied active */
     if (b->dead_phase == 1u) {
         sn_s32 qy = p->qWorldY;
         sn_s32 lim = SN_Q(p->cam.y) + SN_Q(SN_VIRT_H + 80) - 1L;
         if (qy >= lim) {
             b->dead_phase = 2u;
-            p->dead_timer = 60u;
+            p->dead_timer = 61u; /* SA1 Task_PlayerHandleDeath: 60 decrements + 1 fire frame */
             return;
         }
         p->qWorldX = xtra_add_s32_s16(p->qWorldX, p->qSpeedAirX);
@@ -1366,11 +1465,28 @@ static void xtra_step_player(SnBossXtra *b, SnPlayerState *p, SnEntityWorld *w,
         p->anim_frame = SN_FRAME_DEATH;
         return;
     } else if (b->dead_phase == 2u) {
-        if (p->dead_timer > 1u) {
+        if (p->dead_timer > 0u) {
             sn_u8 dt = (sn_u8)(p->dead_timer - 1u);
             p->dead_timer = dt;
         }
         p->anim_frame = SN_FRAME_DEATH;
+        if (p->dead_timer == 0u) {
+            if (p->lives > 1u) {
+                p->lives = (sn_u8)(p->lives - 1u);
+                if (p->time_over != 0u) {
+                    p->time_over = 0u;
+                    p->timer_sub = 0u;
+                    p->timer_secs = 0u;
+                }
+                sn_player_respawn(p, tctx);
+                b->dead_phase = 0u;
+                p->invuln_timer = 0u;
+                p->cam.flags &= (sn_u8)(~3u);
+            } else {
+                p->lives = 0u;
+                p->game_over = 1u;
+            }
+        }
         return;
     }
 
@@ -1513,8 +1629,8 @@ static void xtra_step_player(SnBossXtra *b, SnPlayerState *p, SnEntityWorld *w,
             p->anim_frame = SN_FRAME_SUPER_HURT;
         } else if (b->dash_active != 0u) {
             p->anim_frame = (sn_u8)(SN_FRAME_SUPER_FAST0 + ((tick >> 1) & 3u));
-            sn_entities_add_draw(w, (sn_s16)(p->qWorldX >> 8), (sn_s16)(p->qWorldY >> 8),
-                                 ((tick & 2u) != 0u) ? OBJ_SPR_SUPER_DASH_1 : OBJ_SPR_SUPER_DASH_0, 0u);
+            xtra_insert_prio_draw(w, (sn_s16)(p->qWorldX >> 8), (sn_s16)(p->qWorldY >> 8),
+                                  ((tick & 2u) != 0u) ? OBJ_SPR_SUPER_DASH_1 : OBJ_SPR_SUPER_DASH_0, 0u);
         } else {
             p->anim_frame = (sn_u8)(SN_FRAME_SUPER_FLY0 + ((tick >> 1) & 3u));
         }
@@ -1529,7 +1645,7 @@ static void xtra_step_player(SnBossXtra *b, SnPlayerState *p, SnEntityWorld *w,
         p->invuln_timer = iv;
     }
 
-    /* Exact 1-ring-per-60f drain (Player_SuperSonic_80499CC) */
+    /* 1-ring-per-60f drain (Player_SuperSonic_80499CC) */
     if ((p->stage_flags & SN_STG_ACT_START) == 0u && (b->flags58 & SER_FLAG_DEAD) == 0uL) {
         sn_u8 rt = (sn_u8)(b->ring_timer + 1u);
         if (rt >= 60u) {
@@ -1608,6 +1724,7 @@ void sn_boss_xtra_init(SnBossXtra *b, SnPlayerState *p, const SnActDesc *act) {
     for (i = 0u; i < SN_XTRA_ROCKS; ++i) {
         sn_u32 ui = (sn_u32)i;
         b->rocks[ui].kind = 0u;
+        b->rocks[ui].ready = 0u;
         b->rocks[ui].qx = 0L;
         b->rocks[ui].qy = 0L;
         b->rocks[ui].qvx = 0;
@@ -1632,6 +1749,7 @@ void sn_boss_xtra_init(SnBossXtra *b, SnPlayerState *p, const SnActDesc *act) {
     if (p->qWorldX == SN_Q(56)) {
         p->qWorldY = 55168L; /* 215.5 px: SA1 post-title-card lunar elevation */
     }
+    p->cam.flags &= (sn_u8)(~3u);
     p->cam.min_y = 88;
     p->cam.max_x = 480;
     p->cam.shift_x = 64;

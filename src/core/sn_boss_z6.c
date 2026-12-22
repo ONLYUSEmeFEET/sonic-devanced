@@ -45,7 +45,7 @@ static const sn_u16 k_b6_vuln_win[4] = {
     480u, 300u, 180u, 90u
 };
 
-/* Exact 16-bit reciprocal table ceil(1024/d) for d=2..9 (zero C9H_divls in bridge loop) */
+/* 16-bit reciprocal table ceil(1024/d) for d=2..9 (avoids C9H_divls in bridge loop) */
 static const sn_u16 k_b6_recip10[10] = {
     0u, 0u, 512u, 342u, 256u, 205u, 171u, 147u, 128u, 114u
 };
@@ -70,19 +70,7 @@ static const sn_u8 k_b6_egg_dur[6]  = { 1u, 36u, 24u, 1u, 36u, 24u };
 static sn_s16 s_b6_view_x;
 static sn_s16 s_b6_view_y;
 
-static sn_u16 b6_next_rng(SnBossZ6 *b) {
-    sn_u16 x = b->rng;
-    if (x == 0u) {
-        x = 0xACE1u;
-    }
-    x = (sn_u16)(x ^ (sn_u16)(x << 7));
-    x = (sn_u16)(x ^ (sn_u16)(x >> 9));
-    x = (sn_u16)(x ^ (sn_u16)(x << 8));
-    b->rng = x;
-    return x;
-}
-
-/* Exact C truncating division num / den for |num| <= 256 and den in 1..9 (zero C9H_divls) */
+/* Truncating division num / den for |num| <= 256 and den in 1..9 (zero C9H_divls) */
 static sn_s16 b6_div_bridge(sn_s16 num, sn_u8 den) {
     sn_u16 an;
     sn_u16 q;
@@ -94,7 +82,7 @@ static sn_s16 b6_div_bridge(sn_s16 num, sn_u8 den) {
     return (num < 0) ? (sn_s16)(0 - (sn_s16)q) : (sn_s16)q;
 }
 
-/* SA1 sprite.c sub_8004418: exact 10-bit vector-to-angle (0..1023, or -1 if 0,0) */
+/* SA1 sprite.c sub_8004418: 10-bit vector-to-angle (0..1023, or -1 if 0,0) */
 static sn_s16 b6_atan2(sn_s16 x, sn_s16 y) {
     sn_u8  idx = 0u;
     sn_u8  oct;
@@ -227,6 +215,7 @@ void sn_boss_z6_init(SnBossZ6 *b, const SnActDesc *act) {
     b->combat_ready = 0u;
     b->hide_eggman = 0u;
     b->body_var = 3u;
+    b->hb_body_var = 3u;
     b->body_anim_t = 0u;
     b->body_anim_over = 0u;
     b->egg_var = 3u;
@@ -236,7 +225,6 @@ void sn_boss_z6_init(SnBossZ6 *b, const SnActDesc *act) {
     b->anim_tick = 0u;
     b->stood_seg = 0xFFu;
     b->timer = 0x0078u;
-    b->rng = 0x5A01u;
     b->angle = 0;
     b->ang_spd = 0x0200;
     b->ang_acc = 0;
@@ -575,14 +563,19 @@ static void b6_step_bridge(SnBossZ6 *b, SnPlayerState *p, sn_s16 spawn_x, sn_s16
     b->prev_air_vy = p->qSpeedAirY;
 }
 
-/* Emit ONLY visible bridge segments on 160x120 screen (capped at 5 = 20 cells for 36-cell OAM budget) */
-static void b6_draw_bridge(const SnBossZ6 *b, SnEntityWorld *w, sn_s16 spawn_x, sn_s16 spawn_y) {
+/* Emit ONLY visible bridge segments on 160x120 screen within remaining 36-cell OAM budget */
+static void b6_draw_bridge(const SnBossZ6 *b, SnEntityWorld *w, sn_s16 spawn_x, sn_s16 spawn_y,
+                           sn_s16 focus_x, sn_u8 max_segs) {
     sn_u8 i;
+    sn_u8 vis_idx[SN_B6_NUM_SEGS];
+    sn_u8 vis_cnt = 0u;
     sn_u8 drawn = 0u;
     sn_s16 vx_lo;
     sn_s16 vx_hi;
+    sn_s16 vy_lo;
+    sn_s16 vy_hi;
 
-    if (b->mgr_active < 2u) {
+    if (b->mgr_active < 2u || max_segs == 0u) {
         return;
     }
     if (b->mgr_destroyed && (b->mgr_blink & 1u)) {
@@ -590,26 +583,69 @@ static void b6_draw_bridge(const SnBossZ6 *b, SnEntityWorld *w, sn_s16 spawn_x, 
     }
 
     if (s_b6_view_x != 0) {
-        vx_lo = (sn_s16)(s_b6_view_x + 1);
-        vx_hi = (sn_s16)(s_b6_view_x + SN_VIEW_W - 1);
+        vx_lo = (sn_s16)(s_b6_view_x - 8);
+        vx_hi = (sn_s16)(s_b6_view_x + SN_VIEW_W + 8);
+        vy_lo = (sn_s16)(s_b6_view_y - 16);
+        vy_hi = (sn_s16)(s_b6_view_y + SN_VIEW_H + 16);
     } else {
         vx_lo = (sn_s16)(spawn_x - 79);
         vx_hi = (sn_s16)(spawn_x + 79);
+        vy_lo = (sn_s16)(spawn_y - 120);
+        vy_hi = (sn_s16)(spawn_y + 120);
     }
 
     for (i = 0u; i < SN_B6_NUM_SEGS; ++i) {
         sn_s16 sx = (sn_s16)((spawn_x - 112) + (sn_s16)((sn_u16)i << 5));
-        sn_s16 sy;
-        if (sx < vx_lo || sx > vx_hi) {
+        sn_s16 sy = (sn_s16)(spawn_y + b->seg_y[i]);
+        if (sx < vx_lo || sx > vx_hi || sy < vy_lo || sy > vy_hi) {
             continue;
         }
-        if (drawn >= 5u) {
+        vis_idx[vis_cnt++] = i;
+    }
+
+    if (vis_cnt <= max_segs) {
+        for (i = 0u; i < vis_cnt; ++i) {
+            sn_u8 idx = vis_idx[i];
+            sn_s16 sx = (sn_s16)((spawn_x - 112) + (sn_s16)((sn_u16)idx << 5));
+            sn_s16 sy = (sn_s16)(spawn_y + b->seg_y[idx]);
+            /* Align 16x16 sprite top (dy=-8) with physics standing top (-13): draw at sy - 5 */
+            sn_entities_add_draw(w, sx, (sn_s16)(sy - 5), OBJ_SPR_BOSS6_SEG, 0u);
+        }
+        return;
+    }
+
+    /* When capped below visible count, prioritize segments nearest to focus_x */
+    while (drawn < max_segs) {
+        sn_u8 best_pos = 0xFFu;
+        sn_s16 best_dist = 0x7FFF;
+        for (i = 0u; i < vis_cnt; ++i) {
+            sn_u8 idx = vis_idx[i];
+            sn_s16 sx;
+            sn_s16 d;
+            if (idx == 0xFFu) {
+                continue;
+            }
+            sx = (sn_s16)((spawn_x - 112) + (sn_s16)((sn_u16)idx << 5));
+            d = (sn_s16)(sx - focus_x);
+            if (d < 0) {
+                d = (sn_s16)(-d);
+            }
+            if (d < best_dist) {
+                best_dist = d;
+                best_pos = i;
+            }
+        }
+        if (best_pos == 0xFFu) {
             break;
         }
-        sy = (sn_s16)(spawn_y + b->seg_y[i]);
-        /* Align 16x16 sprite top (dy=-8) with physics standing top (-13): draw at sy - 5 */
-        sn_entities_add_draw(w, sx, (sn_s16)(sy - 5), OBJ_SPR_BOSS6_SEG, 0u);
-        drawn++;
+        {
+            sn_u8 idx = vis_idx[best_pos];
+            sn_s16 sx = (sn_s16)((spawn_x - 112) + (sn_s16)((sn_u16)idx << 5));
+            sn_s16 sy = (sn_s16)(spawn_y + b->seg_y[idx]);
+            vis_idx[best_pos] = 0xFFu;
+            sn_entities_add_draw(w, sx, (sn_s16)(sy - 5), OBJ_SPR_BOSS6_SEG, 0u);
+            drawn++;
+        }
     }
 }
 
@@ -630,27 +666,35 @@ static void b6_check_body_collision(SnBossZ6 *b, SnPlayerState *p, SnEntityWorld
     px = (sn_s16)(p->qWorldX >> 8);
     py = (sn_s16)(p->qWorldY >> 8);
 
-    /* Weakpoint hb[0]=(-18,-32,18,-12) ACTIVE ONLY on body_var == 2 (upright) during airborne attack */
-    if (b->body_var == 2u && p->in_air && sn_player_is_attacking(p)) {
-        if (b6_hb_overlap(wx, wy, -18, -32, 18, -12, px, py, -8, -8, 8, 8)) {
+    /* Weakpoint hb[0]=(-18,-32,18,-12) ACTIVE ONLY on latched hb_body_var == 2 during airborne attack */
+    if (b->hb_body_var == 2u && p->in_air && sn_player_hb1_active(p)) {
+        sn_s8 p1_l = sn_player_hb1_l(p);
+        sn_s8 p1_t = sn_player_hb1_t(p);
+        sn_s8 p1_r = sn_player_hb1_r(p);
+        sn_s8 p1_b = sn_player_hb1_b(p);
+        if (b6_hb_overlap(wx, wy, -18, -32, 18, -12, px, py, p1_l, p1_t, p1_r, p1_b)) {
             p->qSpeedAirX = (sn_s16)(-p->qSpeedAirX);
             p->qSpeedAirY = (sn_s16)(-p->qSpeedAirY);
             b->hits++;
             b->invuln = 32u;
-            b6_set_egg_var(b, 2u);
+            if (b->body_var == 2u) {
+                b6_set_egg_var(b, 2u);
+            } else if (b->body_var == 3u) {
+                b6_set_egg_var(b, 5u);
+            }
             sn_entities_spawn_particle(w, wx, (sn_s16)(wy - 16), OBJ_SPR_EXPLOSION, 14u);
             sn_sfx_play(SN_SFX_BOSS_HIT);
             return;
         }
     }
 
-    p0_l = p->rolling ? -8 : -6;
-    p0_t = p->rolling ? -8 : -13;
-    p0_r = p->rolling ? 8 : 6;
-    p0_b = p->rolling ? 8 : 16;
+    p0_l = sn_player_hb0_l(p);
+    p0_t = sn_player_hb0_t(p);
+    p0_r = sn_player_hb0_r(p);
+    p0_b = sn_player_hb0_b(p);
 
-    /* Hurtbox: hb[0] on var 2, or hb[1]=(-24,-24,24,24) on all vars 0..3 */
-    if ((b->body_var == 2u && b6_hb_overlap(wx, wy, -18, -32, 18, -12, px, py, p0_l, p0_t, p0_r, p0_b)) ||
+    /* Hurtbox: hb[0] on latched var 2, or hb[1]=(-24,-24,24,24) on all vars 0..3 */
+    if ((b->hb_body_var == 2u && b6_hb_overlap(wx, wy, -18, -32, 18, -12, px, py, p0_l, p0_t, p0_r, p0_b)) ||
         b6_hb_overlap(wx, wy, -24, -24, 24, 24, px, py, p0_l, p0_t, p0_r, p0_b)) {
         sn_entities_hurt_player(w, p, wx);
         if (b->body_var == 2u) {
@@ -686,16 +730,17 @@ static void b6_spawn_proj(SnBossZ6 *b, const SnPlayerState *p, sn_s16 spawn_x, s
     }
 }
 
-/* SA1 Task_8033480 (laser emitter) + Task_8033730 (projectiles) */
-static void b6_step_laser_and_projs(SnBossZ6 *b, SnPlayerState *p, SnEntityWorld *w,
-                                    sn_s16 spawn_x, sn_s16 spawn_y, sn_s16 wx, sn_s16 wy) {
+/* SA1 Task_8033480 (laser emitter) + Task_8033730 (projectiles); returns OAM cells emitted */
+static sn_u8 b6_step_laser_and_projs(SnBossZ6 *b, SnPlayerState *p, SnEntityWorld *w,
+                                     sn_s16 spawn_x, sn_s16 spawn_y, sn_s16 wx, sn_s16 wy) {
     sn_u8 i;
+    sn_u8 cells = 0u;
     sn_s16 px = (sn_s16)(p->qWorldX >> 8);
     sn_s16 py = (sn_s16)(p->qWorldY >> 8);
-    sn_s8  p0_l = p->rolling ? -8 : -6;
-    sn_s8  p0_t = p->rolling ? -8 : -13;
-    sn_s8  p0_r = p->rolling ? 8 : 6;
-    sn_s8  p0_b = p->rolling ? 8 : 16;
+    sn_s8  p0_l = sn_player_hb0_l(p);
+    sn_s8  p0_t = sn_player_hb0_t(p);
+    sn_s8  p0_r = sn_player_hb0_r(p);
+    sn_s8  p0_b = sn_player_hb0_b(p);
 
     /* Task_8033480: runs whenever hits <= 7 and combat_ready != 0 */
     if (b->hits <= 7u && b->combat_ready != 0u) {
@@ -729,6 +774,7 @@ static void b6_step_laser_and_projs(SnBossZ6 *b, SnPlayerState *p, SnEntityWorld
                 }
                 /* Draw single mirrored 24x8 laser emitter (3 cells) */
                 sn_entities_add_draw(w, wx, wy, OBJ_SPR_BOSS6_LASER, b->laser_vflip);
+                cells = (sn_u8)(cells + 3u);
             }
         }
     }
@@ -787,18 +833,21 @@ static void b6_step_laser_and_projs(SnBossZ6 *b, SnPlayerState *p, SnEntityWorld
                  pwy >= (sn_s16)(s_b6_view_y - 8) && pwy <= (sn_s16)(s_b6_view_y + SN_VIEW_H + 8))) {
                 sn_u8 pspr = (b->anim_tick & 1u) ? OBJ_SPR_BOSS6_PROJ_1 : OBJ_SPR_BOSS6_PROJ_0;
                 sn_entities_add_draw(w, pwx, pwy, pspr, 0u);
+                cells++;
             }
         } else {
-            sn_entities_spawn_particle(w, pwx, pwy, OBJ_SPR_EXPLOSION, 14u);
+            sn_entities_spawn_boss_explosion(w, p, pwx, pwy);
             b->pr_active[i] = 0u;
         }
     }
+    return cells;
 }
 
-/* Step 4 flying spikes (reusing pr_* pool during DEFEAT_FALL / DEFEAT_WAIT) */
-static void b6_step_defeat_spikes(SnBossZ6 *b, SnEntityWorld *w) {
+/* Step 4 flying spikes (reusing pr_* slots 0..3 during DEFEAT_FALL / DEFEAT_WAIT); returns OAM cells emitted */
+static sn_u8 b6_step_defeat_spikes(SnBossZ6 *b, SnEntityWorld *w) {
     sn_u8 i;
-    for (i = 0u; i < SN_B6_MAX_PROJS; ++i) {
+    sn_u8 cells = 0u;
+    for (i = 0u; i < 4u; ++i) {
         sn_s16 sx;
         sn_s16 sy;
         sn_s32 qx;
@@ -822,19 +871,22 @@ static void b6_step_defeat_spikes(SnBossZ6 *b, SnEntityWorld *w) {
              sy >= (sn_s16)(s_b6_view_y - 8) && sy <= (sn_s16)(s_b6_view_y + SN_VIEW_H + 8))) {
             sn_u8 flip = (sn_u8)((i >= 2u ? 1u : 0u) | ((b->anim_tick & 4u) ? 2u : 0u));
             sn_entities_add_draw(w, sx, sy, OBJ_SPR_BOSS6_SPIKE, flip);
+            cells++;
         }
     }
+    return cells;
 }
 
-static void b6_draw_boss(const SnBossZ6 *b, SnEntityWorld *w, sn_s16 wx, sn_s16 wy) {
+static sn_u8 b6_draw_boss(const SnBossZ6 *b, SnEntityWorld *w, sn_s16 wx, sn_s16 wy) {
     sn_u8 body_spr;
     sn_u8 body_flip = 0u;
     sn_u8 flash_hide;
+    sn_u8 cells = 9u;
 
-    /* SA1 sub_8031ED0: flash blink while invuln > 16 and !(invuln & 2) */
-    flash_hide = (sn_u8)(b->invuln > 16u && ((b->invuln & 2u) == 0u));
+    /* SA1 sub_8031ED0: flash blink only during COMBAT (Task_8032AF8/sub_8032D44 never flash-hide) */
+    flash_hide = (sn_u8)(b->state == SN_B6_COMBAT && b->invuln > 16u && ((b->invuln & 2u) == 0u));
     if (flash_hide) {
-        return;
+        return 0u;
     }
 
     if (b->body_var == 0u) {
@@ -852,16 +904,19 @@ static void b6_draw_boss(const SnBossZ6 *b, SnEntityWorld *w, sn_s16 wx, sn_s16 
     /* Emit Eggman cockpit before body so lower K2GE OAM index draws Eggman in front (SA1 OAM 21 vs 22) */
     if (b->hide_eggman == 0u) {
         sn_u8 egg_spr = OBJ_SPR_BOSS6_EGGMAN;
+        sn_u8 egg_flip = (b->body_var == 3u) ? 0x02u : 0u;
         sn_s16 egg_y = (b->body_var == 2u) ? (sn_s16)(wy - 16) : (sn_s16)(wy + 16);
         if (b->egg_var == 1u || b->egg_var == 4u) {
             egg_spr = OBJ_SPR_BOSS6_EGG_LAUGH;
         } else if (b->egg_var == 2u || b->egg_var == 5u) {
             egg_spr = OBJ_SPR_BOSS6_EGG_HURT;
         }
-        sn_entities_add_draw(w, wx, egg_y, egg_spr, 0u);
+        sn_entities_add_draw(w, wx, egg_y, egg_spr, egg_flip);
+        cells = (sn_u8)(cells + 4u);
     }
 
     sn_entities_add_draw(w, wx, wy, body_spr, body_flip);
+    return cells;
 }
 
 static void b6_enter_defeat(SnBossZ6 *b, SnPlayerState *p, SnEntityWorld *w,
@@ -879,6 +934,7 @@ static void b6_enter_defeat(SnBossZ6 *b, SnPlayerState *p, SnEntityWorld *w,
     wx = (sn_s16)(spawn_x + (sn_s16)(qx >> 8));
     wy = (sn_s16)(spawn_y + (sn_s16)(qy >> 8));
 
+    b->invuln = 0u;
     b6_set_egg_var(b, 2u);
     b->hide_eggman = 0u;
     b->qvy = -0x0080;
@@ -889,8 +945,11 @@ static void b6_enter_defeat(SnBossZ6 *b, SnPlayerState *p, SnEntityWorld *w,
         if (b->pr_active[i] != 0u) {
             sn_s16 pwx = (sn_s16)(spawn_x + (sn_s16)(b->pr_qx[i] >> 8));
             sn_s16 pwy = (sn_s16)(spawn_y + (sn_s16)(b->pr_qy[i] >> 8));
-            sn_entities_spawn_particle(w, pwx, pwy, OBJ_SPR_EXPLOSION, 14u);
+            sn_entities_spawn_boss_explosion(w, p, pwx, pwy);
+            b->pr_active[i] = 0u;
         }
+    }
+    for (i = 0u; i < 4u; ++i) {
         b->pr_active[i] = 60u;
         b->pr_qx[i] = SN_Q((sn_s32)wx + (sn_s32)k_b6_spike_dx[i]);
         b->pr_qy[i] = SN_Q((sn_s32)wy + (sn_s32)k_b6_spike_dy[i]);
@@ -915,7 +974,20 @@ void sn_boss_z6_step(SnBossZ6 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
     sn_s16 oy;
     sn_s16 fy;
 
-    if (!act || !act->has_boss || act->zone_id != SN_ZONE_Z6 || b->state == SN_B6_DONE) {
+    if (!act || !act->has_boss || act->zone_id != SN_ZONE_Z6) {
+        return;
+    }
+
+    if (b->state == SN_B6_DONE) {
+        if (!p->act_cleared) {
+            if (b->timer > 0u) {
+                b->timer--;
+            }
+            if (b->timer == 0u) {
+                p->cutscene_lock = 0u;
+                p->act_cleared = 1u;
+            }
+        }
         return;
     }
 
@@ -972,17 +1044,23 @@ void sn_boss_z6_step(SnBossZ6 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
         if (sidx >= SN_B6_NUM_SEGS) {
             sidx = (sn_u8)(SN_B6_NUM_SEGS - 1u);
         }
-        wy = (sn_s16)(b->seg_y[sidx] + spawn_y + (sn_s16)(b->qy >> 8));
+        b->rel_x = off_x;
+        b->rel_y = b->seg_y[sidx];
+        wy = (sn_s16)(b->rel_y + spawn_y + (sn_s16)(b->qy >> 8));
 
         b6_tick_body_anim(b);
+        b->hb_body_var = b->body_var;
         b6_tick_egg_anim(b);
         if (b->invuln > 0u) {
             b->invuln--;
         }
 
         sn_camera_set_boss_view((sn_u8)(SN_BV_FOCUS_X | SN_BV_BIAS_Y_UP), wx, spawn_y);
-        b6_draw_boss(b, w, wx, wy);
-        b6_draw_bridge(b, w, spawn_x, spawn_y);
+        {
+            sn_u8 cells = b6_draw_boss(b, w, wx, wy);
+            sn_u8 max_segs = (cells < 36u) ? (sn_u8)((36u - cells) >> 2) : 0u;
+            b6_draw_bridge(b, w, spawn_x, spawn_y, (sn_s16)(p->qWorldX >> 8), max_segs);
+        }
 
         if (b->sub == 0u) {
             b->timer--;
@@ -1013,7 +1091,7 @@ void sn_boss_z6_step(SnBossZ6 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
                 b->sub = 0u;
                 b->state = SN_B6_COMBAT;
                 /* SA1 Task_8033480 (0x2200) runs on the same frame combat_ready becomes nonzero */
-                b6_step_laser_and_projs(b, p, w, spawn_x, spawn_y, wx, wy);
+                (void)b6_step_laser_and_projs(b, p, w, spawn_x, spawn_y, wx, wy);
             }
             return;
         }
@@ -1058,6 +1136,8 @@ void sn_boss_z6_step(SnBossZ6 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
 
         if (b->hits > 7u) {
             sn_s32 dqy;
+            sn_u8 cells;
+            sn_u8 max_segs;
             b6_enter_defeat(b, p, w, spawn_x, spawn_y);
             /* SA1 sub_80327C4 calls Task_8032AF8() immediately on the defeat frame */
             b->qvy = (sn_s16)(b->qvy + 5);
@@ -1069,9 +1149,10 @@ void sn_boss_z6_step(SnBossZ6 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
             b6_tick_body_anim(b);
             b6_tick_egg_anim(b);
             sn_camera_set_boss_view((sn_u8)(SN_BV_FOCUS_X | SN_BV_BIAS_Y_UP), wx, spawn_y);
-            b6_draw_boss(b, w, wx, wy);
-            b6_draw_bridge(b, w, spawn_x, spawn_y);
-            b6_step_defeat_spikes(b, w);
+            cells = b6_draw_boss(b, w, wx, wy);
+            cells = (sn_u8)(cells + b6_step_defeat_spikes(b, w));
+            max_segs = (cells < 36u) ? (sn_u8)((36u - cells) >> 2) : 0u;
+            b6_draw_bridge(b, w, spawn_x, spawn_y, (sn_s16)(p->qWorldX >> 8), max_segs);
             return;
         }
 
@@ -1085,6 +1166,7 @@ void sn_boss_z6_step(SnBossZ6 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
         }
 
         b6_tick_body_anim(b);
+        b->hb_body_var = b->body_var;
         if (b->hide_eggman == 0u) {
             b6_tick_egg_anim(b);
         }
@@ -1120,8 +1202,9 @@ void sn_boss_z6_step(SnBossZ6 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
                     b->hide_eggman = 1u;
                 }
             } else if (b->body_anim_over) {
-                sn_u16 r = b6_next_rng(b);
-                sn_u8 widx = (sn_u8)((r + (sn_u16)w->stage_time) & 3u);
+                sn_u32 r = sn_player_pseudo_random(p);
+                sn_u32 st = (w->stage_time > 0UL) ? (w->stage_time - 1UL) : 0UL;
+                sn_u8 widx = (sn_u8)((r + st) & 3UL);
                 b6_set_body_var(b, 2u);
                 b6_set_egg_var(b, 0u);
                 b->hide_eggman = 0u;
@@ -1175,37 +1258,50 @@ void sn_boss_z6_step(SnBossZ6 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
 
         /* Draw boss, laser/projectiles, and visible bridge segments (<= 36 OAM cells) */
         sn_camera_set_boss_view((sn_u8)(SN_BV_FOCUS_X | SN_BV_BIAS_Y_UP), wx, spawn_y);
-        b6_draw_boss(b, w, wx, wy);
-        b6_step_laser_and_projs(b, p, w, spawn_x, spawn_y, wx, wy);
-        b6_draw_bridge(b, w, spawn_x, spawn_y);
+        {
+            sn_u8 cells = b6_draw_boss(b, w, wx, wy);
+            sn_u8 max_segs;
+            cells = (sn_u8)(cells + b6_step_laser_and_projs(b, p, w, spawn_x, spawn_y, wx, wy));
+            max_segs = (cells < 36u) ? (sn_u8)((36u - cells) >> 2) : 0u;
+            b6_draw_bridge(b, w, spawn_x, spawn_y, (sn_s16)(p->qWorldX >> 8), max_segs);
+        }
         return;
     } else if (b->state == SN_B6_DEFEAT_FALL) {
         sn_s16 wx;
         sn_s16 wy;
         sn_s32 qy;
+        sn_u8  cells;
+        sn_u8  max_segs;
 
         b->qvy = (sn_s16)(b->qvy + 5);
         qy = b->qy + (sn_s32)b->qvy;
-        b->qy = qy;
 
         wx = (sn_s16)(spawn_x + (sn_s16)(b->qx >> 8));
         wy = (sn_s16)(spawn_y + (sn_s16)(qy >> 8));
 
-        /* SA1 Task_8032AF8: floor collision (Cosmic Angel lower arena floor flat at Y = 2356) */
+        /* SA1 Task_8032AF8: floor hit switches to sub_8032D44 without updating s->y on that frame */
         if (wy >= fy) {
+            b->rel_y = (sn_s16)(qy >> 8);
             b->timer = 60u;
             b->state = SN_B6_DEFEAT_WAIT;
-            b6_step_defeat_spikes(b, w);
-            b6_draw_bridge(b, w, spawn_x, spawn_y);
+            cells = b6_step_defeat_spikes(b, w);
+            max_segs = (cells < 36u) ? (sn_u8)((36u - cells) >> 2) : 0u;
+            b6_draw_bridge(b, w, spawn_x, spawn_y, (sn_s16)(p->qWorldX >> 8), max_segs);
             return;
         }
+        b->qy = qy;
 
         b->timer++;
         if ((b->timer & 7u) == 0u) {
-            sn_u16 r = b6_next_rng(b);
-            sn_s16 dx = (sn_s16)((r & 63u) - 32);
-            sn_s16 dy = (sn_s16)(32 - ((r >> 6) & 63u));
-            sn_entities_spawn_particle(w, (sn_s16)(wx + dx), (sn_s16)(wy + dy), OBJ_SPR_EXPLOSION, 14u);
+            sn_u32 r;
+            sn_s16 dx;
+            sn_s16 dy;
+            (void)sn_player_pseudo_random(p); /* SA1 rndIndex */
+            (void)sn_player_pseudo_random(p); /* SA1 rndTheta */
+            r = sn_player_pseudo_random(p);
+            dx = (sn_s16)((sn_s16)(r & 63UL) - 32);
+            dy = (sn_s16)(32 - (sn_s16)((r >> 16) & 63UL));
+            sn_entities_spawn_boss_explosion(w, p, (sn_s16)(wx + dx), (sn_s16)(wy + dy));
             sn_entities_spawn_particle(w, wx, (sn_s16)(wy + 32), OBJ_SPR_Z6_DEBRIS, 16u);
             sn_sfx_play(SN_SFX_BOSS_EXPLODE);
         }
@@ -1213,13 +1309,23 @@ void sn_boss_z6_step(SnBossZ6 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
         b6_tick_body_anim(b);
         b6_tick_egg_anim(b);
         sn_camera_set_boss_view((sn_u8)(SN_BV_FOCUS_X | SN_BV_ARENA_Y), wx, wy);
-        b6_draw_boss(b, w, wx, wy);
-        b6_draw_bridge(b, w, spawn_x, spawn_y);
-        b6_step_defeat_spikes(b, w);
+        cells = b6_draw_boss(b, w, wx, wy);
+        cells = (sn_u8)(cells + b6_step_defeat_spikes(b, w));
+        max_segs = (cells < 36u) ? (sn_u8)((36u - cells) >> 2) : 0u;
+        b6_draw_bridge(b, w, spawn_x, spawn_y, (sn_s16)(p->qWorldX >> 8), max_segs);
         return;
     } else if (b->state == SN_B6_DEFEAT_WAIT) {
-        sn_s16 wx = (sn_s16)(spawn_x + (sn_s16)(b->qx >> 8));
-        sn_s16 wy = (sn_s16)(spawn_y + (sn_s16)(b->qy >> 8));
+        sn_s16 wx;
+        sn_s16 wy;
+        sn_u8  cells;
+        sn_u8  max_segs;
+
+        /* Commit final floor Y on first DEFEAT_WAIT frame (matches SA1 sub_8032D44 s->y update) */
+        if (b->timer == 60u) {
+            b->qy = SN_Q((sn_s32)b->rel_y);
+        }
+        wx = (sn_s16)(spawn_x + (sn_s16)(b->qx >> 8));
+        wy = (sn_s16)(spawn_y + (sn_s16)(b->qy >> 8));
 
         b->timer--;
         if (b->timer == 0u) {
@@ -1249,17 +1355,26 @@ void sn_boss_z6_step(SnBossZ6 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
 
         b6_tick_body_anim(b);
         b6_tick_egg_anim(b);
-        b6_draw_boss(b, w, wx, wy);
-        b6_draw_bridge(b, w, spawn_x, spawn_y);
-        b6_step_defeat_spikes(b, w);
+        cells = b6_draw_boss(b, w, wx, wy);
+        cells = (sn_u8)(cells + b6_step_defeat_spikes(b, w));
+        max_segs = (cells < 36u) ? (sn_u8)((36u - cells) >> 2) : 0u;
+        b6_draw_bridge(b, w, spawn_x, spawn_y, (sn_s16)(p->qWorldX >> 8), max_segs);
         return;
     } else if (b->state == SN_B6_OUTRO) {
-        sn_s32 qx = b->qx + (sn_s32)b->qvx;
-        sn_s32 qy = b->qy + (sn_s32)b->qvy;
+        sn_s32 qx;
+        sn_s32 qy;
         sn_s16 wx;
         sn_s16 wy;
         sn_s16 px = (sn_s16)(p->qWorldX >> 8);
+        sn_u8  cells = 0u;
+        sn_u8  max_segs;
 
+        /* SA1 sub_8032F58 clamps qy to -Q(90) AFTER setting s->y on the transition frame */
+        if (b->sub != 0u && b->qy < -SN_Q(90)) {
+            b->qy = -SN_Q(90);
+        }
+        qx = b->qx + (sn_s32)b->qvx;
+        qy = b->qy + (sn_s32)b->qvy;
         b->qx = qx;
         b->qy = qy;
         wx = (sn_s16)((sn_s16)(qx >> 8) + b->outro_ox);
@@ -1272,9 +1387,11 @@ void sn_boss_z6_step(SnBossZ6 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
                 sn_u8 egg_spr = (b->egg_var == 7u || b->egg_var == 9u) ? OBJ_SPR_EGGMAN_SHOCK : OBJ_SPR_BOSS_EGGMAN;
                 sn_entities_add_draw(w, wx, (sn_s16)(wy - 10), egg_spr, b->egg_hflip);
                 sn_entities_add_draw(w, wx, wy, OBJ_SPR_EGGMOBILE, b->egg_hflip);
+                cells = (sn_u8)(14u + ((egg_spr == OBJ_SPR_EGGMAN_SHOCK) ? 8u : 6u));
             }
         }
-        b6_draw_bridge(b, w, spawn_x, spawn_y);
+        max_segs = (cells < 36u) ? (sn_u8)((36u - cells) >> 2) : 0u;
+        b6_draw_bridge(b, w, spawn_x, spawn_y, px, max_segs);
         sn_camera_set_boss_view((sn_u8)(SN_BV_FOCUS_X | SN_BV_ARENA_Y), wx, wy);
 
         if (b->sub == 0u) {
@@ -1291,7 +1408,6 @@ void sn_boss_z6_step(SnBossZ6 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
                 }
             }
             if (b->qy < -SN_Q(90)) {
-                b->qy = -SN_Q(90);
                 b->qvy = 0;
             }
             if (b->qvy == 0 && p->cutscene_lock != 0u) {
@@ -1348,11 +1464,14 @@ void sn_boss_z6_step(SnBossZ6 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
             if ((sn_s16)(wx - p->cam.x) > (sn_s16)(SN_VIRT_W + 120)) {
                 b->sub = 5u;
                 b->timer = 180u;
+                /* SA1 stops updating s->x once sub==5; freeze qx and track chase delta via timer */
+                b->qvx = 0;
                 sn_sfx_play(SN_SFX_GOAL_CLEAR);
             }
             return;
         } else if (b->sub == 5u) {
-            if (px < (sn_s16)(wx - 96)) {
+            sn_s16 chase_wx = (sn_s16)(wx + (sn_s16)(((sn_u16)(180u - b->timer) * 5u) >> 1));
+            if (px < (sn_s16)(chase_wx - 96)) {
                 p->cutscene_lock = (sn_u8)(1u | SN_IN_RIGHT);
             }
             if (px > (sn_s16)(p->cam.x + SN_VIRT_W + 120)) {
@@ -1363,8 +1482,8 @@ void sn_boss_z6_step(SnBossZ6 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
             }
             b->timer--;
             if (b->timer == 0u) {
-                p->cutscene_lock = 0u;
-                p->act_cleared = 1u;
+                /* SA1 TaskDestroy(gCurTask) at end of sub 5 while StageResults continues tally */
+                b->timer = 60u;
                 b->state = SN_B6_DONE;
             }
             return;

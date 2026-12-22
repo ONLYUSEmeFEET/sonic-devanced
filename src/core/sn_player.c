@@ -377,6 +377,87 @@ int sn_player_is_attacking(const SnPlayerState *p) {
     return 0;
 }
 
+sn_s8 sn_player_hb0_l(const SnPlayerState *p) {
+    if (p->rolling || p->spindashing || (p->in_air && p->jumping)) {
+        return -8;
+    }
+    return -6;
+}
+
+sn_s8 sn_player_hb0_t(const SnPlayerState *p) {
+    if (p->rolling || p->spindashing || (p->in_air && p->jumping)) {
+        return -8;
+    }
+    if (p->crouching) {
+        return -6;
+    }
+    return -13;
+}
+
+sn_s8 sn_player_hb0_r(const SnPlayerState *p) {
+    if (p->rolling || p->spindashing || (p->in_air && p->jumping)) {
+        return 8;
+    }
+    return 6;
+}
+
+sn_s8 sn_player_hb0_b(const SnPlayerState *p) {
+    if (p->rolling || p->spindashing || (p->in_air && p->jumping)) {
+        return 8;
+    }
+    return 16;
+}
+
+sn_u8 sn_player_hb1_active(const SnPlayerState *p) {
+    if (p->hurt_air || p->dead_timer > 0u) {
+        return 0u;
+    }
+    if (p->rolling || p->spindashing || p->attack_kind != SN_ATK_NONE) {
+        return 1u;
+    }
+    return 0u;
+}
+
+sn_s8 sn_player_hb1_l(const SnPlayerState *p) {
+    if (p->attack_kind == SN_ATK_INSTASHIELD) {
+        return -14;
+    }
+    if (p->attack_kind == SN_ATK_SOMERSAULT || p->attack_kind == SN_ATK_SLIDE) {
+        return p->facing_left ? -23 : -6;
+    }
+    return -8;
+}
+
+sn_s8 sn_player_hb1_t(const SnPlayerState *p) {
+    if (p->attack_kind == SN_ATK_INSTASHIELD) {
+        return -14;
+    }
+    if (p->attack_kind == SN_ATK_SOMERSAULT || p->attack_kind == SN_ATK_SLIDE) {
+        return -13;
+    }
+    return -8;
+}
+
+sn_s8 sn_player_hb1_r(const SnPlayerState *p) {
+    if (p->attack_kind == SN_ATK_INSTASHIELD) {
+        return 14;
+    }
+    if (p->attack_kind == SN_ATK_SOMERSAULT || p->attack_kind == SN_ATK_SLIDE) {
+        return p->facing_left ? 6 : 23;
+    }
+    return 8;
+}
+
+sn_s8 sn_player_hb1_b(const SnPlayerState *p) {
+    if (p->attack_kind == SN_ATK_INSTASHIELD) {
+        return 14;
+    }
+    if (p->attack_kind == SN_ATK_SOMERSAULT || p->attack_kind == SN_ATK_SLIDE) {
+        return 16;
+    }
+    return 8;
+}
+
 /*
  * Apply hazard/enemy hit to Sonic.
  * Returns number of scattered rings to spawn (0..16).
@@ -1565,6 +1646,15 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
         sn_s32 lock_max = SN_Q((sn_s32)p->cam_lock_x + SN_VIRT_W - 12);
         if (lock_min > min_x) min_x = lock_min;
         if (lock_max < max_x) max_x = lock_max;
+    } else {
+        /* SA1 player.c:3600 clamps active boss arenas to [Q(gCamera.minX) .. Q(gCamera.maxX) - 1] */
+        if (p->cam.min_x > 0) {
+            min_x = SN_Q((sn_s32)p->cam.min_x);
+        }
+        if (p->cam.max_x > 0 && p->cam.max_x < (sn_s16)tctx->map->px_width) {
+            sn_s32 cmax = SN_Q((sn_s32)p->cam.max_x);
+            max_x = cmax - 1L;
+        }
     }
     max_y = SN_Q((sn_s32)p->cam.max_y) - 1;
     /* SA1 clamps left/right AFTER movement (allows 1 frame overshoot past 0, then clamps to 0 with speed=0) */

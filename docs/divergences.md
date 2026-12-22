@@ -173,4 +173,14 @@ Simulation stays tied to the GBA SA1 oracle. Presentation may be lightened to fi
     - Super Sonic (`SN_FRAME_SUPER_FLY0..3` `69..72`, `SN_FRAME_SUPER_FAST0..3` `73..76`, `SN_FRAME_SUPER_HURT` `77`, `SN_FRAME_SUPER_TRANS0..1` `78..79`, `20..25` cells/frame, max `11/16` scanline sprites) and dash VFX (`OBJ_SPR_SUPER_DASH_0`/`1`, `OBJ_SPR_SUPER_SPARKLE`).
     - Extra Boss Super Egg Robo (`293..308`): torso (`293..294`, decoded from canonical 8bpp `action_char8.bin` `aid 666`, scaled to 24x28, 11/10c), head (6c), fists/arms (6c), arm joints (1c), legs (4c), ring/trap capsules (2/4/1c), ground laser (3c), eye charge (1c), and rocks (4/1/1c). Peak priority OAM is `33/36` cells (`torso(11) + head(6) + front arm(6) + leg(4) + back arm(6)` or `torso(11) + head(6) + front arm(6) + 2*leg(8) + 2*joint(2)`), verified by `test_z7_regression.c`.
 
+## Boss Parity Audit (Zones 1-7 + Extra Boss) Presentation Notes
+- **Simulation parity across all 10 bosses (Tier A GBA SA1 Europe oracle):** Boss 1 (`sn_boss_z1.c`), Boss 2 (`sn_boss_z2.c`), Boss 3 (`sn_boss_z3.c`), Boss 4 (`sn_boss_z4.c`), Boss 5 (`sn_boss_z5.c`), Boss 6 (`sn_boss_z6.c`), Boss X1/X2/X3 (`sn_boss_z7.c`), and Extra Boss Super Egg Robo (`sn_boss_xtra.c`) are gated against live GBA `gTasks` RAM (`boss_hp`, `boss_state`, `boss_x`, `boss_y`) across all 56 traces (`tools/gba_oracle/run_trace.py`, `tests/trace/pc_trace.c`, `src/ngpc/sn_trace_runner.c`, 0 mismatches on PC and NGPC `ares-v131`).
+- **DV-010 OAM presentation caps while preserving full SA1 simulation pools:**
+  - Boss 1: 5 arm segments (`32/36` cells).
+  - Boss 3: off-screen pipes outside the 160x120 NGPC view are culled while all 8 pipes simulate in SA1's 280x200 world chamber (`<= 33/36` cells).
+  - Boss 4: all 8 FIFO icicles simulate in physics at retail ceiling `y=1632` (with `+26` visual draw Y alignment for the centered NGPC spider sprite), while K2GE draws at most the 2 nearest on-screen icicles (`34/36` cells max).
+  - Boss 6: all 8 laser projectile slots (`SN_B6_MAX_PROJS = 8u`) simulate in physics while off-screen bridge segments are culled to keep peak combat OAM within `<= 36` cells; upside-down Eggman cockpit (`body_var == 3`) is V-flipped (`0x02u`).
+  - Extra Boss Super Egg Robo: all 16 rock slots (`SN_XTRA_ROCKS = 16u`) simulate in physics with unconditional SA1 PRNG advancement while K2GE caps drawn rocks to 6 after priority boss parts and Super Sonic's dash aura; fists draw at the `+23 px` hitbox center and ground lasers draw rising upward from the lunar floor.
+
+
 

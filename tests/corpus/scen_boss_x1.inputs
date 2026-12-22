@@ -1,12 +1,23 @@
 # act=12
-# frames=460
+# frames=1300
 # warp_x=864
 # warp_y=756
 # rings=20
-# Scenario: X-Zone Boss X1 Egg Wrecker arena lock [744..984], platform climb, intro & pendulum deploy (f=65..325), active pendulum swing, and cockpit jump-attack hit #1 + rebound (f=387)
+# Scenario: X-Zone Boss X1 Egg Wrecker full fight: arena lock, intro, pendulum deploy, full sweep, ball hazard + 20-ring scatter, 4 cockpit hits, and full defeat/camera unlock
 0-45:LEFT
 46-62:LEFT+A
 63-70:LEFT
 290-316:RIGHT
 338-362:RIGHT+A
 363-385:RIGHT
+482-505:A
+580-606:RIGHT
+620-644:RIGHT+A
+645-668:RIGHT
+700-726:RIGHT
+727-752:RIGHT+A
+753-778:RIGHT
+838-843:A
+882-904:RIGHT
+905-930:RIGHT+A
+931-955:RIGHT

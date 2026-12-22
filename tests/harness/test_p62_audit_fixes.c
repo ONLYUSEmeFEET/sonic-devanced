@@ -163,25 +163,25 @@ int main(void) {
         }
     }
 
-    /* 7. Boss 1 Swinging Hammer Arm + Boss Intro BGM -> Boss Fight BGM */
+    /* 7. Boss 1 Rotating 96px Hammer + Boss Intro BGM -> Boss Fight BGM */
     {
         const SnActDesc *act = sn_act_get(SN_ACT_NGHZ_2);
         SnBossZ1 b1;
         int f, saw_back = 0, saw_slam = 0;
         tctx.map = act->coll_map;
         sn_div12_caches_clear(&tctx);
-        sn_player_init(&p, &tctx, 10460, 730);
+        sn_player_init(&p, &tctx, 10420, 730);
         sn_entities_init(&w, act);
         sn_boss_z1_init(&b1, act);
         g_saw_boss_intro_bgm = 0;
         g_saw_boss1_bgm = 0;
-        for (f = 0; f < 600; ++f) {
-            if (!p.cutscene_lock && p.qWorldX < SN_Q(10860)) p.qWorldX += SN_Q(4);
+        for (f = 0; f < 700; ++f) {
+            if (!p.cutscene_lock && p.qWorldX < SN_Q(10800)) p.qWorldX += SN_Q(4);
             sn_player_update_camera(&p, act->coll_map);
             sn_entities_begin_frame(&w);
             sn_boss_z1_step(&b1, &p, &w, act);
-            if ((sn_s8)b1.arm_angle < -16) saw_back = 1;
-            if (b1.slam_impacted && (sn_s8)b1.arm_angle >= 0x50) saw_slam = 1;
+            if (b1.state == SN_BOSS_PHASE1 && b1.angle <= -560) saw_back = 1;
+            if (b1.state == SN_BOSS_PHASE1 && b1.angle >= 50) saw_slam = 1;
         }
         snprintf(buf, sizeof(buf), "intro_bgm=%d boss_bgm=%d back=%d slam=%d",
                  g_saw_boss_intro_bgm, g_saw_boss1_bgm, saw_back, saw_slam);
@@ -203,10 +203,15 @@ int main(void) {
         sn_entities_init(&w, act);
         sn_boss_z2_init(&b2, act);
         b2.state = SN_B2_HOP;
+        b2.qdx = SN_Q(8920 - 9008);
+        b2.qdy = SN_Q(1412 - 1440);
         b2.qx = SN_Q(8920);
-        b2.qy = SN_Q(1412); /* bottom piston at y=1398..1422; Sonic is curled directly underneath at y=1410! */
+        b2.qy = SN_Q(1412); /* hb1 underside piston at [1382..1414]; Sonic curled at 1410 */
         b2.qvy = 0x0100;
         b2.invuln = 0u;
+        b2.hb_valid = 1u;
+        b2.hb0_l = -19; b2.hb0_t = -65; b2.hb0_r = 20; b2.hb0_b = -30;
+        b2.hb1_l = -16; b2.hb1_t = -30; b2.hb1_r = 16; b2.hb1_b = 2;
         sn_entities_begin_frame(&w);
         sn_boss_z2_step(&b2, &p, &w, act);
         snprintf(buf, sizeof(buf), "boss_hp=%u hurt_air=%u rings=%u",

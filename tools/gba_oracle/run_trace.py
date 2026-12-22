@@ -222,6 +222,9 @@ class MgbaOracle:
     def ru8(self, a: int) -> int:
         return ctypes.string_at(self._ptr(a, 1), 1)[0]
 
+    def rs8(self, a: int) -> int:
+        return struct.unpack("<b", ctypes.string_at(self._ptr(a, 1), 1))[0]
+
     def ru16(self, a: int) -> int:
         return struct.unpack("<H", ctypes.string_at(self._ptr(a, 2), 2))[0]
 
@@ -329,6 +332,205 @@ class MgbaOracle:
                     slots.append(tf.ObjSlot(kind=0x0200, x=rx, y=ry, flags=timer))
         return active, slots
 
+    def _iter_active_tasks(self) -> List[Tuple[int, int, int, int]]:
+        """Return list of (data_addr, main_ptr, dtor_ptr, priority) for active GBA Tasks."""
+        gtasks_addr = self.S["gTasks"]["address_int"]
+        out: List[Tuple[int, int, int, int]] = []
+        for i in range(128):
+            ta = gtasks_addr + i * 20
+            main_ptr = self.ru32(ta + 0x08)
+            flags = self.ru16(ta + 0x12)
+            if main_ptr == 0 or (flags & 0x0003) != 0:
+                continue
+            dtor_ptr = self.ru32(ta + 0x0C)
+            data_off = self.ru16(ta + 0x06)
+            prio = self.ru16(ta + 0x10)
+            base = 0x02000000 if (flags & 0x0010) else 0x03000000
+            data_addr = (base + data_off) if data_off != 0 else 0
+            out.append((data_addr, main_ptr, dtor_ptr, prio))
+        return out
+
+    def _sample_boss(self, act_id: int, cam_x: int, cam_y: int, boss_index: int) -> Tuple[int, int, int, int]:
+        """Sample live (boss_hp, boss_state, boss_x, boss_y) from GBA SA1 Europe gTasks RAM."""
+        tasks = self._iter_active_tasks()
+
+        if act_id == 1:  # Boss 1: Egg Hammer Tank II (NGHZ Act 2)
+            b1_tank_states = {
+                0x08027869: 5,  # Wait121 (Task_EggHammerTankMain)
+                0x0802611D: 6,  # Phase 1 combat
+                0x080264C9: 7,  # Phase 2 catapult
+                0x08026C45: 8,  # Defeat bounce
+                0x08026ED1: 9,  # Defeat explode -> capsule
+            }
+            b1_intro_states = {
+                0x08025BE1: 1,  # Intro wait
+                0x08025CC5: 2,  # Intro shock
+                0x08025D81: 3,  # Intro turnaround
+                0x08025E6D: 4,  # Intro flee
+            }
+            intro_hit = None
+            for da, main_ptr, dtor_ptr, _ in tasks:
+                if dtor_ptr != 0x080278C9 or da == 0:
+                    continue
+                if main_ptr in b1_tank_states:
+                    st = b1_tank_states[main_ptr]
+                    hp = max(0, 8 - self.rs8(da + 0x9A))
+                    if main_ptr == 0x08027869:
+                        bx = 10968 + (self.rs32(da + 0x8C) >> 8)
+                        by = 752
+                    else:
+                        bx = self.rs16(da + 0x22) + cam_x
+                        by = self.rs16(da + 0x24) + cam_y
+                    return hp, st, bx, by
+                if main_ptr in b1_intro_states:
+                    st = b1_intro_states[main_ptr]
+                    bx = 10544 + (self.rs32(da + 0x8C) >> 8)
+                    by = 648
+                    intro_hit = (8, st, bx, by)
+            if intro_hit is not None:
+                return intro_hit
+            return 0, 0, 0, 0
+
+        if act_id == 3:  # Boss 2: Egg Press (SBZ Act 2)
+            b2_states = {
+                0x0802DB4D: 1,   # Wait121
+                0x0802DC3D: 2,   # Intro drop + land
+                0x0802DDCD: 3,   # Intro stand + laugh
+                0x0802DEFD: 4,   # Coil
+                0x0802E131: 5,   # Normal hop
+                0x0802E291: 6,   # Normal land
+                0x0802E3DD: 7,   # Rest
+                0x0802E501: 8,   # High jump + slam
+                0x0802E715: 9,   # High jump recovery
+                0x0802EA8D: 10,  # Defeat bounce
+                0x0802ECFD: 11,  # Defeat explode -> capsule
+            }
+            for da, main_ptr, dtor_ptr, _ in tasks:
+                if dtor_ptr == 0x0802EF09 and da != 0 and main_ptr in b2_states:
+                    hp = max(0, 8 - self.rs8(da + 0xAE))
+                    bx = 9008 + (self.rs32(da + 0x94) >> 8)
+                    by = 1440 if main_ptr == 0x0802DB4D else (1440 + (self.rs32(da + 0x98) >> 8))
+                    return hp, b2_states[main_ptr], bx, by
+            return 0, 0, 0, 0
+
+        if act_id == 5:  # Boss 3: Egg Ball (CPZ Act 2)
+            b3_states = {
+                0x0802F4A9: 1,  # Wait121
+                0x0802F56D: 2,  # Intro rise + wait
+                0x0802F645: 3,  # Intro laugh + ascend
+                0x0802F805: 4,  # Inter-volley wait
+                0x0802F9F9: 5,  # Active volley
+                0x0802FC15: 6,  # Defeat bounce
+                0x0802FE89: 7,  # Defeat explode -> capsule
+            }
+            for da, main_ptr, dtor_ptr, _ in tasks:
+                if dtor_ptr == 0x08030725 and da != 0 and main_ptr in b3_states:
+                    hp = max(0, 8 - self.rs8(da + 0x8A))
+                    bx = 7664 + (self.rs32(da + 0x70) >> 8)
+                    by = 2256 if main_ptr == 0x0802F4A9 else (2256 + (self.rs32(da + 0x74) >> 8))
+                    return hp, b3_states[main_ptr], bx, by
+            return 0, 0, 0, 0
+
+        if act_id == 7:  # Boss 4: Egg Spider (IMZ Act 2)
+            for da, main_ptr, dtor_ptr, _ in tasks:
+                if dtor_ptr != 0x08031CB5 or da == 0:
+                    continue
+                sub = self.ru8(da + 0x8C)
+                if main_ptr == 0x08030CA5:
+                    st = 1 + min(sub, 4)        # 1..5 Intro
+                elif main_ptr == 0x08030EE5:
+                    st = 6 + min(sub, 3)        # 6..9 Battle (wait/walk/pre-shake/shake)
+                elif main_ptr == 0x08031481:
+                    st = 10                     # Defeat fall
+                elif main_ptr == 0x0803170D:
+                    st = 11                     # Defeat explode
+                else:
+                    continue
+                hp = max(0, 8 - self.rs8(da + 0x86))
+                bx = 8816 + (self.rs32(da + 0x6C) >> 8)
+                by = 1616 + (self.rs32(da + 0x70) >> 8)
+                return hp, st, bx, by
+            return 0, 0, 0, 0
+
+        if act_id == 9:  # Boss 5: Mecha Knuckles (AIZ Act 2)
+            for da, main_ptr, dtor_ptr, _ in tasks:
+                if (main_ptr == 0x0804E595 or dtor_ptr == 0x0804FDB9) and da != 0:
+                    hp = max(0, self.rs8(da + 0x95))
+                    st = (self.ru8(da + 0x9A) + 1) & 0xFF
+                    bx = self.rs32(da + 0x8C) + (self.rs32(da + 0x74) >> 8)
+                    by = self.rs32(da + 0x90) + (self.rs32(da + 0x78) >> 8)
+                    return hp, st, bx, by
+            return 0, 0, 0, 0
+
+        if act_id == 10:  # ERZ (Z6 Act 1): gBossIndex stage progression
+            return 0, boss_index, 0, 0
+
+        if act_id == 11:  # Boss 6: Egg Snake (CAZ Act 2)
+            b6_macros = {
+                0x080321C1: 1,  # Init
+                0x08032371: 2,  # Combat
+                0x08032AF9: 3,  # DefeatFall
+                0x08032D45: 4,  # DefeatWait
+                0x08032F59: 5,  # Outro
+            }
+            for da, main_ptr, dtor_ptr, _ in tasks:
+                if dtor_ptr == 0x08034209 and da != 0 and main_ptr in b6_macros:
+                    macro = b6_macros[main_ptr]
+                    sub = self.ru8(da + 0xA9) & 0x0F
+                    hp = max(0, 8 - self.rs8(da + 0x9A))
+                    bx = self.rs16(da + 0x22) + cam_x
+                    by = self.rs16(da + 0x24) + cam_y
+                    return hp, ((macro << 4) | sub), bx, by
+            return 0, 0, 0, 0
+
+        if act_id == 12:  # X-Zone (Z7 Act 1): Boss X1 / X2 / X3
+            x1_phases = {0x08034645: 0, 0x08034719: 1, 0x0803491D: 2, 0x08034CA1: 3}
+            x2_phases = {0x08035D19: 0, 0x08035DD5: 1, 0x08035F71: 2, 0x0803623D: 3}
+            x3_phases = {0x080373FD: 0, 0x0803753D: 1, 0x0803775D: 2, 0x08038155: 3}
+            for da, main_ptr, dtor_ptr, _ in tasks:
+                if da == 0:
+                    continue
+                if dtor_ptr == 0x080357FD and main_ptr in x1_phases:
+                    ph = x1_phases[main_ptr]
+                    sub = self.ru8(da + 0x8D) & 0x0F
+                    hp = max(0, 4 - self.rs8(da + 0x86))
+                    bx = self.rs16(da + 0x7C) + (self.rs32(da + 0x6C) >> 8)
+                    by = self.rs16(da + 0x7E) + (self.rs32(da + 0x70) >> 8)
+                    return hp, (0x40 | (ph << 4) | sub), bx, by
+                if dtor_ptr == 0x08036CC5 and main_ptr in x2_phases:
+                    ph = x2_phases[main_ptr]
+                    sub = self.ru8(da + 0x8D) & 0x0F
+                    hp = max(0, 4 - self.rs8(da + 0x86))
+                    bx = self.rs16(da + 0x7C) + (self.rs32(da + 0x6C) >> 8)
+                    by = self.rs16(da + 0x7E) + (self.rs32(da + 0x70) >> 8)
+                    return hp, (0x80 | (ph << 4) | sub), bx, by
+                if dtor_ptr == 0x0803A531 and main_ptr in x3_phases:
+                    ph = x3_phases[main_ptr]
+                    sub = self.ru8(da + 0x99)
+                    hp = max(0, 8 - self.rs8(da + 0x94))
+                    bx = self.rs16(da + 0x88) + (self.rs32(da + 0x74) >> 8)
+                    by = self.rs16(da + 0x8A) + (self.rs32(da + 0x78) >> 8)
+                    if ph == 2:
+                        enc = 0xD0 + ((sub >> 4) * 6) + (sub & 0x07)
+                    elif ph == 3:
+                        enc = 0xC8 + (sub & 0x03)
+                    else:
+                        enc = 0xC0 + (ph << 2) + (sub & 0x03)
+                    return hp, (enc & 0xFF), bx, by
+            return 0, boss_index, 0, 0
+
+        if act_id == 13:  # Moon Zone (Z7 Act 2): Extra Boss Super Egg Robo
+            for da, main_ptr, dtor_ptr, _ in tasks:
+                if main_ptr == 0x0804FE55 and da != 0:
+                    hp = max(0, self.rs8(da + 0x68))
+                    st = self.ru8(da + 0x6E)
+                    bx = self.rs32(da + 0x60) + (self.rs32(da + 0x44) >> 8)
+                    by = self.rs32(da + 0x64) + (self.rs32(da + 0x48) >> 8)
+                    return hp, st, bx, by
+            return 0, 0, 0, 0
+
+        return 0, boss_index, 0, 0
+
     def capture_script(self, meta: ScriptMeta, frames_override: Optional[int], act_override: Optional[int], out_path: pathlib.Path) -> None:
         act_id = act_override if act_override is not None else meta.act_id
         num_frames = frames_override if frames_override is not None else meta.frames
@@ -359,9 +561,11 @@ class MgbaOracle:
         if meta.init_rings > 0:
             self.wu16(rc_addr, meta.init_rings)
 
-        # Reset gStageTime so periodic stage-time interactables (e.g. SteamExhaust)
-        # do not drift with _enter_act() reload/menu frame count.
+        # Reset gStageTime, gPseudoRandom, and gFrameCount so periodic interactables
+        # and boss RNG (Boss 3-6, X1-X3, Extra) do not drift with _enter_act() reload frames.
         self.ws32(self.S["gStageTime"]["address_int"], 0)
+        self.ws32(0x03004C58, 0)  # gPseudoRandom (verified from SA1 EU ROM pool 0x08031A90)
+        self.ws32(0x03001B24, 0)  # gFrameCount (verified from SA1 EU ROM pool 0x0802F21C)
         ct0 = self.ru32(ct_addr)
         trace_frames: List[tf.TraceFrame] = []
         for f in range(num_frames):
@@ -383,7 +587,8 @@ class MgbaOracle:
             rings = self.ru16(rc_addr)
             ct = self.ru32(ct_addr)
             timer = max(0, ct - ct0)
-            boss_state = self.ru8(bi_addr)
+            boss_index = self.ru8(bi_addr)
+            boss_hp, boss_state, boss_x, boss_y = self._sample_boss(act_id, cx, cy, boss_index)
 
             # Note: active scatter ring count/slots; enemy slot ID mapping added as corpus expands.
             active_sc, sc_slots = self._sample_scatter_rings()
@@ -405,10 +610,10 @@ class MgbaOracle:
                 rings=rings,
                 timer=timer,
                 active_obj_count=active_sc,
-                boss_hp=0,
+                boss_hp=boss_hp,
                 boss_state=boss_state,
-                boss_x=0,
-                boss_y=0,
+                boss_x=boss_x,
+                boss_y=boss_y,
                 obj_slots=slots,
             )
             trace_frames.append(fr)

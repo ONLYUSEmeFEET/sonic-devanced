@@ -1,13 +1,45 @@
 # act=9
-# frames=430
+# frames=2570
 # warp_x=9000
 # warp_y=1140
-# rings=10
-# Scenario: AIZ Act 2 Mecha Knuckles (Boss 5) spawn (cam.x=8888), Y slew (1070->1008), arena lock (p.x>=9288), X pan (->9256), intro unlock (f=340), and deterministic jump-attack hit + rebound (f=382)
+# rings=20
+# Scenario: Full Boss 5 Mecha Knuckles fight (intro, COVER, P1 attacks, PUNCH, SPIN_JUMP/GLIDE/LAND, P2 reveal, LAUNCH_ROCKET + homing rocket + dual screen shake, P2 1f HIT_2, defeat, Eggmobile camera unlock/escape, Boss Capsule landing & shake)
 0-139:RIGHT
 341-343:DOWN
 344-346:DOWN+A
 347-350:DOWN
-351-372:RIGHT
-373-375:RIGHT+A
-402-429:RIGHT
+418-447:RIGHT
+502-523:A
+524-530:LEFT+A
+531-532:A
+559-598:RIGHT
+605-625:LEFT
+640-670:LEFT+A
+671-682:LEFT
+693-767:RIGHT
+793-795:RIGHT
+802-820:LEFT
+868-898:A
+925-966:LEFT
+972-987:RIGHT
+1006-1036:RIGHT+A
+1037-1050:RIGHT
+1061-1155:LEFT
+1200-1300:RIGHT
+1350-1380:LEFT+A
+1381-1450:LEFT
+1528-1560:RIGHT+A
+1561-1595:RIGHT
+1625-1651:LEFT
+1652-1672:LEFT+A
+1673-1710:LEFT
+1711-1768:LEFT
+1769-1777:LEFT+A
+1778-1818:LEFT
+1819-1885:LEFT
+1886-1894:LEFT+A
+1895-1899:LEFT
+1900-1990:RIGHT
+1991-2007:RIGHT+A
+2008-2046:RIGHT
+2320-2375:LEFT

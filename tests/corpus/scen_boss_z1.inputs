@@ -1,10 +1,24 @@
 # act=1
-# frames=300
+# frames=1640
 # warp_x=10420
 # warp_y=700
-# Scenario: NGHZ Act 2 Egg Hammer Tank II boss arena (trigger=10544, cam=10816, floor=744)
+# rings=20
+# Scenario: NGHZ Act 2 Egg Hammer Tank II full fight (intro, Phase 1, Phase 2 catapult, defeat, capsule)
 0-60:RIGHT
-61-75:RIGHT+A
-76-150:LEFT
-151-165:LEFT+A
-166-299:RIGHT
+228-325:RIGHT
+472-507:RIGHT
+562-568:RIGHT+A
+573-590:LEFT
+591-600:RIGHT+A
+605-622:LEFT
+623-632:RIGHT+A
+637-654:LEFT
+655-664:RIGHT+A
+669-704:LEFT
+705-712:LEFT+A
+717-772:LEFT
+773-786:LEFT+A
+791-870:LEFT
+871-877:RIGHT+A
+914-931:LEFT
+986-1002:LEFT+A

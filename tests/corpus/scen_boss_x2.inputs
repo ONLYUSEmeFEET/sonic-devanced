@@ -1,11 +1,15 @@
 # act=12
-# frames=380
+# frames=1220
 # warp_x=1632
 # warp_y=660
 # rings=20
-# Scenario: X-Zone Boss X2 Egg Drillster arena lock [1480..1784], intro drive-in (f=2..198), active patrol, cockpit hits #1 (f=248) and #2 (f=292) with rebounds, and return-pass damage/scatter
+# Scenario: X-Zone Boss X2 Egg Drillster full fight: arena lock, intro, 4 cockpit hits, detached drill launch + hazard scatter, and full defeat/wheels/post-eggmobile/camera unlock
 0-65:LEFT
 195-218:RIGHT+A
 219-232:RIGHT
 265-285:LEFT+A
 286-300:LEFT
+338-342:LEFT+A
+343-370:LEFT
+652-662:LEFT+A
+663-695:LEFT

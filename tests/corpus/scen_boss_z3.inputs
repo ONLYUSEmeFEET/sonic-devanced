@@ -1,0 +1,18 @@
+# act=5
+# frames=2700
+# warp_x=7392
+# warp_y=2244
+# rings=14
+# Scenario: CPZ Act 2 Egg Ball (Boss 3) full intro, solid floor pipes, deterministic volleys, Spike Ball damage, 8 hits, defeat bounce/explode, capsule
+0-45:RIGHT
+150-210:RIGHT+A
+240-265:RIGHT+A
+590-620:RIGHT+A
+1075-1101:LEFT+A
+1345-1371:LEFT+A
+1421-1447:RIGHT+A
+1619-1645:LEFT+A
+1780-1806:LEFT+A
+1916-1946:RIGHT+A
+1990-2016:RIGHT+A
+2178-2204:A

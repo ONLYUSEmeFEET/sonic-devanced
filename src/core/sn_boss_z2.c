@@ -1,447 +1,735 @@
 #include "sn_boss_z2.h"
+#include "sn_terrain.h"
 #include "../audio/sn_sfx.h"
 #include "../../build/gen_assets/nghz_act1_entities.h"
 
 /*
- * Zone 2 Boss: Egg Press (Secret Base Zone Act 2, arena x=8848..9008, floor y=1440).
- * Faithful to retail sa1/stage/enemies/boss_2_egg_press.c and sonicn.app speed table:
- *   - Drops into arena, Eggman laughs, coils spring and hops toward Sonic
- *   - Hop speed ramps across 8 HP using ref tiers (unverified) (1.0x -> 1.2x -> 1.4x -> 1.6x)
- *   - At <= 4 HP (and every 4th hop thereafter), leaps off-screen and tracks Sonic for a
- *     High-Jump Slam whose shockwave damages Sonic if he is standing on the ground
- *   - On defeat: spring detaches, Egg Mobile pod bounces & explodes, Eggman escapes,
- *     and Boss Capsule drops for Sonic to smash open!
+ * Zone 2 Boss: Egg Press (SBZ Act 2).
+ * Implements SA1 boss_2_egg_press.c (0 NONMATCH files):
+ *   - MapEntity origin (9008, 1440), trigger cam.x >= 8640
+ *   - Bosses_SetCamBounds(1296, 1456, 8708, 9008) (300 px scrolling arena)
+ *   - 121f wait -> drop (-60, -144) + 15f land -> stand+laugh -> coil -> hop/high-jump
+ *   - Coll_Player_Bosses_2_6 airborne-only damage + dynamic anim_0620 hitboxes
+ *   - Defeat pod detach (-Q(48)), bounce (-0.75 * vy), 240f explode -> Eggmobile + Capsule
+ * OAM budget: body (22 max) + Eggman (6) = 28 cells (<= 36).
  */
 
-static sn_s16 b2_speed_scale(sn_u8 hp) {
-    /* Retail gUnknown_084ACDAC[hits]: hits=0..3 -> 10, 4..5 -> 12, 6 -> 14, 7 -> 16 */
-    sn_u8 hits = (hp < SN_BOSS_Z2_MAX_HP) ? (sn_u8)(SN_BOSS_Z2_MAX_HP - hp) : 0u;
-    if (hits >= 7u) return 16;
-    if (hits >= 6u) return 14;
-    if (hits >= 4u) return 12;
-    return 10;
+#define B2_ORIGIN_X      9008
+#define B2_ORIGIN_Y      1440
+#define B2_TRIG_CAM_X    8640   /* 9008 - (240 + 128) */
+
+#define B2_HIT_NONE      0u
+#define B2_HIT_ENEMY     1u
+#define B2_HIT_PLAYER    2u
+
+/* SA1 gUnknown_084ACDAC[9] speed tiers (10,10,10,10,12,12,14,16,16) precomputed:
+ *   qvy   = (sc * -0x0480) / 10
+ *   qgrav = (sc * (sc * 0x20)) / 100
+ *   rest  = 300 / sc */
+static const sn_u8  k_b2_sc[9]          = { 10u, 10u, 10u, 10u, 12u, 12u, 14u, 16u, 16u };
+static const sn_s16 k_b2_hop_vy[9]      = { -1152, -1152, -1152, -1152, -1382, -1382, -1612, -1843, -1843 };
+static const sn_s16 k_b2_hop_grav[9]    = { 32, 32, 32, 32, 46, 46, 62, 81, 81 };
+static const sn_u8  k_b2_rest_frames[9] = { 30u, 30u, 30u, 30u, 25u, 25u, 21u, 18u, 18u };
+
+/* Module-scope terrain context avoids &local stack pointers on NgpCraft */
+static SnTerrainCtx s_b2_tctx;
+
+static sn_u8 b2_rect_overlap(sn_s16 x0, sn_s16 y0, sn_s8 l0, sn_s8 t0, sn_s8 r0, sn_s8 b0,
+                             sn_s16 x1, sn_s16 y1, sn_s8 l1, sn_s8 t1, sn_s8 r1, sn_s8 b1) {
+    sn_s16 ax0 = (sn_s16)(x0 + (sn_s16)l0);
+    sn_s16 ax1 = (sn_s16)(x0 + (sn_s16)r0);
+    sn_s16 bx0 = (sn_s16)(x1 + (sn_s16)l1);
+    sn_s16 bx1 = (sn_s16)(x1 + (sn_s16)r1);
+    sn_s16 ay0;
+    sn_s16 ay1;
+    sn_s16 by0;
+    sn_s16 by1;
+    if (ax1 < bx0 || bx1 < ax0) {
+        return 0u;
+    }
+    ay0 = (sn_s16)(y0 + (sn_s16)t0);
+    ay1 = (sn_s16)(y0 + (sn_s16)b0);
+    by0 = (sn_s16)(y1 + (sn_s16)t1);
+    by1 = (sn_s16)(y1 + (sn_s16)b1);
+    if (ay1 < by0 || by1 < ay0) {
+        return 0u;
+    }
+    return 1u;
+}
+
+/* Signed truncating division num / den without 32-bit C9H_divls */
+static sn_s32 b2_div_s32_u16(sn_s32 num, sn_u16 den) {
+    sn_u8  neg = 0u;
+    sn_u32 n;
+    sn_u32 q = 0uL;
+    sn_u32 d;
+    sn_u32 bit = 1uL;
+
+    if (num < 0L) {
+        neg = 1u;
+        n = (sn_u32)(0L - num);
+    } else {
+        n = (sn_u32)num;
+    }
+    d = (sn_u32)den;
+    while ((d << 1) <= n && (d & 0x40000000uL) == 0uL) {
+        d <<= 1;
+        bit <<= 1;
+    }
+    while (bit != 0uL) {
+        if (n >= d) {
+            n -= d;
+            q |= bit;
+        }
+        d >>= 1;
+        bit >>= 1;
+    }
+    return neg ? (sn_s32)(0L - (sn_s32)q) : (sn_s32)q;
+}
+
+static sn_s32 b2_scale_vx(sn_s32 qvx, sn_u8 sc) {
+    sn_s32 num;
+    if (sc == 10u) {
+        return qvx;
+    }
+    if (sc == 12u) {
+        num = (qvx << 3) + (qvx << 2);
+    } else if (sc == 14u) {
+        num = (qvx << 4) - (qvx << 1);
+    } else {
+        num = (qvx << 4);
+    }
+    return b2_div_s32_u16(num, 10u);
+}
+
+static void b2_sync_world_q(SnBossZ2 *b) {
+    b->qx = SN_Q((sn_s32)B2_ORIGIN_X) + b->qdx;
+    b->qy = SN_Q((sn_s32)B2_ORIGIN_Y) + b->qdy;
+}
+
+static void b2_set_hb_pose(SnBossZ2 *b, sn_s8 h0t, sn_s8 h0b, sn_s8 h1t, sn_s8 h1b) {
+    b->hb_valid = 1u;
+    if (b->x_flip) {
+        b->hb0_l = -20;
+        b->hb0_r = 19;
+    } else {
+        b->hb0_l = -19;
+        b->hb0_r = 20;
+    }
+    b->hb0_t = h0t;
+    b->hb0_b = h0b;
+    b->hb1_l = -16;
+    b->hb1_t = h1t;
+    b->hb1_r = 16;
+    b->hb1_b = h1b;
+}
+
+/* Mirrors SA1 UpdateSpriteAnimation(s) on anim_0620 variants 0, 1, 2 */
+static void b2_update_body_anim(SnBossZ2 *b) {
+    if (b->body_prev_var != b->body_var) {
+        b->body_prev_var = b->body_var;
+        b->body_tick = 0u;
+        b->body_anim_over = 0u;
+    }
+    if (b->body_anim_over) {
+        return;
+    }
+
+    if (b->body_var == 0u) {
+        if ((b->body_tick & 3u) == 0u) {
+            b2_set_hb_pose(b, -65, -30, -30, 2);
+        }
+        b->body_tick++;
+        if (b->body_tick >= 16u) {
+            b->body_tick = 0u;
+        }
+    } else if (b->body_var == 1u) {
+        /* 5 frames x 3 ticks = 15 ticks, END() on call 16 (tick == 15) */
+        if (b->body_tick == 0u) {
+            b2_set_hb_pose(b, -68, -33, -35, 2);
+        } else if (b->body_tick == 3u) {
+            b2_set_hb_pose(b, -54, -19, -19, 3);
+        } else if (b->body_tick == 6u) {
+            b2_set_hb_pose(b, -44, -9, -9, 3);
+        } else if (b->body_tick == 9u) {
+            b2_set_hb_pose(b, -54, -19, -18, 2);
+        } else if (b->body_tick == 12u) {
+            b2_set_hb_pose(b, -68, -33, -35, 2);
+        } else if (b->body_tick >= 15u) {
+            b->body_anim_over = 1u;
+            return;
+        }
+        b->body_tick++;
+    } else if (b->body_var == 2u) {
+        /* 9 frames (3,3,6,6,5,5,4,4,3 = 39 ticks), END() on call 40 (tick == 39) */
+        if (b->body_tick == 0u || b->body_tick == 36u) {
+            b2_set_hb_pose(b, -68, -33, -35, 2);
+        } else if (b->body_tick == 3u || b->body_tick == 12u || b->body_tick == 23u || b->body_tick == 32u) {
+            b2_set_hb_pose(b, -54, -19, -19, 3);
+        } else if (b->body_tick == 6u || b->body_tick == 18u || b->body_tick == 28u) {
+            b2_set_hb_pose(b, -44, -9, -9, 3);
+        } else if (b->body_tick >= 39u) {
+            b->body_anim_over = 1u;
+            return;
+        }
+        b->body_tick++;
+    }
+}
+
+/* Mirrors SA1 UpdateSpriteAnimation(s2) on anim_0618 variants 0 (1f), 1 (36f), 2 (24f) */
+static void b2_update_egg_anim(SnBossZ2 *b) {
+    sn_u8 limit;
+    if (b->egg_prev_var != b->egg_var) {
+        b->egg_prev_var = b->egg_var;
+        b->egg_tick = 0u;
+        b->egg_anim_over = 0u;
+    }
+    if (b->egg_anim_over) {
+        return;
+    }
+    if (b->egg_var == 1u) {
+        limit = 36u;
+    } else if (b->egg_var == 2u) {
+        limit = 24u;
+    } else {
+        limit = 1u;
+    }
+    if (b->egg_tick >= limit) {
+        b->egg_anim_over = 1u;
+        return;
+    }
+    b->egg_tick++;
+}
+
+static void b2_reset_egg_if_over(SnBossZ2 *b) {
+    if (b->egg_var != 0u && b->egg_anim_over) {
+        b->egg_var = 0u;
+        b->egg_prev_var = 0xFFu;
+    }
+}
+
+static sn_u8 b2_coll_player_boss2(const SnBossZ2 *b, SnPlayerState *p, SnEntityWorld *w,
+                                  sn_s16 wx, sn_s16 wy) {
+    sn_s16 px;
+    sn_s16 py;
+    sn_s8  p0_l;
+    sn_s8  p0_t;
+    sn_s8  p0_r;
+    sn_s8  p0_b;
+
+    if (!b->hb_valid || p->dead_timer > 0u) {
+        return B2_HIT_NONE;
+    }
+
+    px = (sn_s16)(p->qWorldX >> 8);
+    py = (sn_s16)(p->qWorldY >> 8);
+
+    /* SA1 Coll_Player_Bosses_2_6: REQUIRES in_air AND hitboxes[1] active to hit Boss 2 */
+    if (p->in_air && sn_player_hb1_active(p)) {
+        sn_s8 p1_l = sn_player_hb1_l(p);
+        sn_s8 p1_t = sn_player_hb1_t(p);
+        sn_s8 p1_r = sn_player_hb1_r(p);
+        sn_s8 p1_b = sn_player_hb1_b(p);
+        if (b2_rect_overlap(wx, wy, b->hb0_l, b->hb0_t, b->hb0_r, b->hb0_b,
+                            px, py, p1_l, p1_t, p1_r, p1_b)) {
+            p->qSpeedAirX = (sn_s16)(-p->qSpeedAirX);
+            p->qSpeedAirY = (sn_s16)(-p->qSpeedAirY);
+            return B2_HIT_ENEMY;
+        }
+    }
+
+    p0_l = sn_player_hb0_l(p);
+    p0_t = sn_player_hb0_t(p);
+    p0_r = sn_player_hb0_r(p);
+    p0_b = sn_player_hb0_b(p);
+
+    if (b2_rect_overlap(wx, wy, b->hb0_l, b->hb0_t, b->hb0_r, b->hb0_b,
+                        px, py, p0_l, p0_t, p0_r, p0_b)) {
+        sn_entities_hurt_player(w, p, wx);
+        return B2_HIT_PLAYER;
+    }
+    if (b2_rect_overlap(wx, wy, b->hb1_l, b->hb1_t, b->hb1_r, b->hb1_b,
+                        px, py, p0_l, p0_t, p0_r, p0_b)) {
+        sn_entities_hurt_player(w, p, wx);
+        return B2_HIT_PLAYER;
+    }
+
+    return B2_HIT_NONE;
+}
+
+static void b2_check_coll(SnBossZ2 *b, SnPlayerState *p, SnEntityWorld *w, sn_s16 wx, sn_s16 wy) {
+    if (b->invuln == 0u) {
+        sn_u8 coll = b2_coll_player_boss2(b, p, w, wx, wy);
+        if (coll == B2_HIT_ENEMY) {
+            b->hits++;
+            b->hp = (b->hits < SN_BOSS_Z2_MAX_HP) ? (sn_u8)(SN_BOSS_Z2_MAX_HP - b->hits) : 0u;
+            b->invuln = 32u;
+            if (b->hits == 4u) {
+                b->high_cnt = 1u;
+            }
+            b->egg_var = 2u;
+            b->egg_anim_over = 0u;
+            b->egg_prev_var = 0xFFu;
+            sn_sfx_play(SN_SFX_BOSS_HIT);
+        } else if (coll == B2_HIT_PLAYER) {
+            b->egg_var = 1u;
+            b->egg_anim_over = 0u;
+            b->egg_prev_var = 0xFFu;
+        }
+    }
+}
+
+static void b2_draw(const SnBossZ2 *b, SnEntityWorld *w, sn_s16 wx, sn_s16 wy, sn_u8 no_spring) {
+    sn_u8  hflip = b->x_flip ? 1u : 0u;
+    sn_u16 body_spr = OBJ_SPR_BOSS2_STAND;
+    sn_u16 egg_spr = OBJ_SPR_BOSS2_EGGMAN;
+    sn_s16 egg_dy = -34;
+
+    if (no_spring) {
+        body_spr = OBJ_SPR_BOSS2_NOSPR;
+        egg_dy = -16;
+    } else if (b->state == SN_B2_COIL || b->state == SN_B2_LAND || b->state == SN_B2_HIGH_LAND) {
+        body_spr = OBJ_SPR_BOSS2_COIL;
+        egg_dy = -24;
+    } else if (b->state == SN_B2_HOP || b->state == SN_B2_HIGH_JUMP ||
+               (b->state == SN_B2_INTRO_DROP && b->qdy != 0L)) {
+        body_spr = OBJ_SPR_BOSS2_JUMP;
+        egg_dy = -38;
+    }
+
+    if (b->egg_var == 2u) {
+        egg_spr = OBJ_SPR_BOSS2_EGG_HURT;
+    } else if (b->egg_var == 1u) {
+        egg_spr = OBJ_SPR_BOSS2_EGG_LAUGH;
+    }
+
+    if (wy >= 1264) {
+        sn_entities_add_draw(w, wx, wy, body_spr, hflip);
+        sn_entities_add_draw(w, wx, (sn_s16)(wy + egg_dy), egg_spr, hflip);
+    }
+}
+
+static void b2_step_invuln_and_draw(SnBossZ2 *b, SnEntityWorld *w, sn_s16 wx, sn_s16 wy) {
+    if (b->invuln != 0u) {
+        b->invuln--;
+    }
+    if (b->invuln == 0u || (b->invuln & 2u) != 0u) {
+        b2_draw(b, w, wx, wy, 0u);
+    }
+}
+
+static void b2_step_defeat_bounce(SnBossZ2 *b, SnPlayerState *p, SnEntityWorld *w, const SnActDesc *act) {
+    sn_s16 wx;
+    sn_s16 wy;
+
+    b->defeat_vy = (sn_s16)(b->defeat_vy + 0x28);
+    b->qdy += (sn_s32)b->defeat_vy;
+
+    wx = (sn_s16)(B2_ORIGIN_X + (sn_s16)(b->qdx >> 8));
+    wy = (sn_s16)(B2_ORIGIN_Y + (sn_s16)(b->qdy >> 8));
+
+    if (act->coll_map) {
+        sn_s32 res;
+        s_b2_tctx.map = act->coll_map;
+        sn_div12_caches_clear(&s_b2_tctx);
+        res = sn_coll_probe_1tile(&s_b2_tctx, (sn_s32)(wy + 16), (sn_s32)wx, 1u, 8, SN_PROBE_HEIGHT_Y);
+        if (res < 0L) {
+            b->qdy += SN_Q(res);
+            b->defeat_vy = (sn_s16)((b->defeat_vy >> 2) - b->defeat_vy);
+            if (b->defeat_vy > -SN_Q(1)) {
+                b->defeat_vy = 0;
+                b->state = SN_B2_DEFEAT_EXPLODE;
+            }
+        }
+    }
+
+    b2_sync_world_q(b);
+
+    b->timer16++;
+    if ((b->timer16 & 7u) == 0u) {
+        sn_u32 r = sn_player_pseudo_random(p);
+        sn_s16 ex = (sn_s16)(wx + (sn_s16)(r & 0x3Fu) - 32);
+        sn_s16 ey = (sn_s16)(wy - (sn_s16)((r >> 16) & 0x3Fu));
+        sn_entities_spawn_boss_explosion(w, p, ex, ey);
+        sn_sfx_play(SN_SFX_BOSS_EXPLODE);
+    }
+
+    b2_update_egg_anim(b);
+    b2_draw(b, w, wx, wy, 1u);
+}
+
+static void b2_enter_defeat(SnBossZ2 *b, SnPlayerState *p, SnEntityWorld *w, const SnActDesc *act) {
+    b->qdy -= SN_Q(48L);
+    b->egg_var = 2u;
+    b->egg_prev_var = 0xFFu;
+    b->defeat_vy = -SN_Q(2);
+    b->timer16 = 0u;
+    sn_sfx_play(SN_SFX_BOSS_EXPLODE);
+
+    p->cam.min_x = p->cam.x;
+    p->cam.max_x = (sn_s16)(p->cam.x + SN_VIRT_W);
+    sn_player_add_score(p, 1000u);
+
+    b->state = SN_B2_DEFEAT_BOUNCE;
+    b2_step_defeat_bounce(b, p, w, act);
+}
+
+static void b2_step_intro_drop(SnBossZ2 *b, SnEntityWorld *w) {
+    sn_s16 wx;
+    sn_s16 wy;
+
+    if (b->qdy != 0L) {
+        b->qvy += 0x20L;
+        b->qdy += b->qvy;
+        if (b->qdy >= 0L) {
+            b->qdy = 0L;
+            b->body_var = 1u;
+            b->body_prev_var = 0xFFu;
+            b2_update_body_anim(b);
+            b2_update_egg_anim(b);
+            sn_sfx_play(SN_SFX_BOSS_SLAM);
+        }
+        b2_sync_world_q(b);
+        wx = (sn_s16)(b->qx >> 8);
+        wy = (sn_s16)(b->qy >> 8);
+        b2_draw(b, w, wx, wy, 0u);
+    } else {
+        b2_update_body_anim(b);
+        b2_update_egg_anim(b);
+        b2_sync_world_q(b);
+        wx = (sn_s16)(b->qx >> 8);
+        wy = (sn_s16)(b->qy >> 8);
+        b2_draw(b, w, wx, wy, 0u);
+        if (b->body_anim_over) {
+            b->state = SN_B2_INTRO_LAUGH;
+            b->body_var = 0u;
+            b->body_prev_var = 0xFFu;
+            b->timer16 = 120u;
+        }
+    }
 }
 
 void sn_boss_z2_init(SnBossZ2 *b, const SnActDesc *act) {
+    (void)act;
     b->state = SN_B2_IDLE;
     b->hp = SN_BOSS_Z2_MAX_HP;
+    b->hits = 0u;
     b->invuln = 0u;
-    b->timer = 0u;
-    b->facing_left = 1u;
-    b->anim_tick = 0u;
-    b->hop_count = 0u;
-    b->egg_face = 0u;
-    b->face_timer = 0u;
-    b->high_slam_flag = 0u;
-    if (act && act->has_boss && act->zone_id == SN_ZONE_SBZ) {
-        b->qx = SN_Q(act->boss_spawn_x);
-        b->qy = SN_Q(act->boss_floor_y - 128);
-    } else {
-        b->qx = 0;
-        b->qy = 0;
-    }
-    b->qvx = 0;
-    b->qvy = 0;
-    b->qgrav = 0x0020;
+    b->x_flip = 0u;
+    b->high_cnt = 0u;
+    b->done = 0u;
+    b->body_var = 1u;
+    b->body_prev_var = 0xFFu;
+    b->body_tick = 0u;
+    b->body_anim_over = 0u;
+    b->egg_var = 0u;
+    b->egg_prev_var = 0xFFu;
+    b->egg_tick = 0u;
+    b->egg_anim_over = 0u;
+    b->hb_valid = 0u;
+    b->hb0_l = 0;
+    b->hb0_t = 0;
+    b->hb0_r = 0;
+    b->hb0_b = 0;
+    b->hb1_l = 0;
+    b->hb1_t = 0;
+    b->hb1_r = 0;
+    b->hb1_b = 0;
+    b->timer16 = 0u;
+    b->defeat_vy = 0;
+    b->qdx = 0L;
+    b->qdy = 0L;
+    b->qx = 0L;
+    b->qy = 0L;
+    b->qvx = 0L;
+    b->qvy = 0L;
+    b->qgrav = 0x20L;
 }
 
 void sn_boss_z2_step(SnBossZ2 *b, SnPlayerState *p, SnEntityWorld *w, const SnActDesc *act) {
-    sn_s16 px;
-    sn_s16 py;
-    sn_s16 bx;
-    sn_s16 by;
-    sn_s16 min_bx;
-    sn_s16 max_bx;
-    sn_s16 dx;
-    sn_s16 dy;
-    sn_u8  hflip;
+    sn_s16 wx;
+    sn_s16 wy;
+    sn_u8  cur_state;
 
     if (!act || !act->has_boss || act->zone_id != SN_ZONE_SBZ || b->state == SN_B2_DONE) {
         return;
     }
 
-    b->anim_tick++;
-    px = (sn_s16)(p->qWorldX >> 8);
-    py = (sn_s16)(p->qWorldY >> 8);
-    min_bx = (sn_s16)(act->boss_cam_x + 24);
-    max_bx = (sn_s16)(act->boss_cam_x + SN_VIRT_W - 24);
-    if (act->coll_map && max_bx > (sn_s16)(act->coll_map->px_width - 24)) {
-        max_bx = (sn_s16)(act->coll_map->px_width - 24);
-    }
-
-    /* Wait until Sonic approaches the SBZ Act 2 boss room */
     if (b->state == SN_B2_IDLE) {
-        if (px >= (sn_s16)(act->boss_trigger_x - 32)) {
-            b->state = SN_B2_INTRO_DROP;
-            b->qx = SN_Q(act->boss_spawn_x);
-            b->qy = SN_Q(act->boss_floor_y - 144);
-            b->qvx = 0;
-            b->qvy = 0;
-            b->qgrav = 0x0020;
-            b->facing_left = 1u;
-            b->timer = 44u;
-            sn_bgm_play(SN_BGM_BOSS_INTRO);
+        if (!b->done && p->cam.x >= B2_TRIG_CAM_X) {
+            /* CreateEntity_EggPress at (9008, 1440) */
+            b->state = SN_B2_WAIT121;
+            b->hp = SN_BOSS_Z2_MAX_HP;
+            b->hits = 0u;
+            b->invuln = 0u;
+            b->x_flip = 0u;
+            b->high_cnt = 0u;
+            b->body_var = 1u;
+            b->body_prev_var = 0xFFu;
+            b->body_tick = 0u;
+            b->body_anim_over = 0u;
+            b->egg_var = 0u;
+            b->egg_prev_var = 0xFFu;
+            b->egg_tick = 0u;
+            b->egg_anim_over = 0u;
+            b->hb_valid = 0u;
+            b->timer16 = 0u;
+            b->defeat_vy = 0;
+            b->qdx = 0L;
+            b->qdy = 0L;
+            b2_sync_world_q(b);
+            b->qvx = 0L;
+            b->qvy = 0L;
+            b->qgrav = 0x20L;
+            sn_camera_set_boss_bounds(&p->cam, 1296, 1456, 8708, 9008);
+            sn_bgm_play(SN_BGM_BOSS_1);
+            /* Fall through to first Task_EggPressMain tick on spawn frame */
+        } else {
+            return;
         }
-        return;
     }
 
-    /* Reset cleanly if Sonic died and respawned (or walked back before the boss room) */
-    if (b->state < SN_B2_EXPLODE && !p->cam_lock_active &&
-        (p->dead_timer > 0u || px < (sn_s16)(act->boss_trigger_x - 96))) {
-        sn_boss_z2_init(b, act);
-        sn_bgm_play(SN_BGM_SBZ_2);
-        return;
-    }
-
-    /* Lock camera cleanly once Sonic steps into the 160px Boss 2 chamber */
-    if (!p->cam_lock_active && px >= (sn_s16)(act->boss_cam_x + 12)) {
-        p->cam_lock_active = 1u;
-        p->cam_lock_x = act->boss_cam_x;
-        p->cam_lock_y = act->boss_cam_y;
-    }
-
-    if (p->cam_lock_active && act->coll_map) {
+    if (act->coll_map) {
         sn_camera_set_boss_view(SN_BV_CLAMP_MAX_X, (sn_s16)act->coll_map->px_width, 0);
     }
 
-    if (b->invuln > 0u) {
-        b->invuln--;
-    }
-    if (b->face_timer > 0u) {
-        b->face_timer--;
-        if (b->face_timer == 0u) {
-            b->egg_face = 0u;
+    cur_state = b->state;
+
+    if (cur_state == SN_B2_WAIT121) {
+        b2_sync_world_q(b);
+        if (b->timer16++ > 120u) {
+            b->qdx = -SN_Q(60L);
+            b->qdy = -SN_Q(144L);
+            b->qvy = 0L;
+            b2_sync_world_q(b);
+            b2_update_body_anim(b);
+            b2_update_egg_anim(b);
+            b->state = SN_B2_INTRO_DROP;
+            b2_step_intro_drop(b, w);
         }
-    }
-
-    switch (b->state) {
-        case SN_B2_INTRO_DROP:
-            /* Hold Egg Press above the ceiling until Sonic actually enters the locked arena! */
-            if (!p->cam_lock_active) {
-                return;
+        return;
+    } else if (cur_state == SN_B2_INTRO_DROP) {
+        b2_step_intro_drop(b, w);
+        return;
+    } else if (cur_state == SN_B2_INTRO_LAUGH) {
+        if (b->egg_var == 0u) {
+            b->timer16--;
+            if (b->timer16 == 60u) {
+                b->egg_var = 1u;
+                b->egg_prev_var = 0xFFu;
             }
-            if (b->timer > 0u) {
-                b->timer--;
-                return;
-            }
-            b->qvy = (sn_s16)(b->qvy + 0x0020);
-            b->qy += (sn_s32)b->qvy;
-            if ((sn_s16)(b->qy >> 8) >= act->boss_floor_y) {
-                b->qy = SN_Q(act->boss_floor_y);
-                b->qvy = 0;
-                b->state = SN_B2_INTRO_LAUGH;
-                b->timer = 72u;
-                b->egg_face = 1u;
-                b->face_timer = 56u;
-                sn_sfx_play(SN_SFX_BOSS_SLAM);
-                sn_entities_spawn_particle(w, (sn_s16)(b->qx >> 8), (sn_s16)(act->boss_floor_y - 6), OBJ_SPR_EXPLOSION, 12u);
-            }
-            break;
-
-        case SN_B2_INTRO_LAUGH:
-            if (b->timer > 0u) {
-                b->timer--;
-            } else if (p->cam_lock_active) {
+            if (b->timer16 == 0u) {
                 b->state = SN_B2_COIL;
-                b->timer = 16u;
-                sn_bgm_play(SN_BGM_BOSS_1);
+                b->qvy = 0L;
+                b->body_var = 1u;
+                b->body_prev_var = 0xFFu;
+                b->egg_var = 0u;
+                b->egg_prev_var = 0xFFu;
             }
-            break;
+        } else if (b->egg_anim_over) {
+            b->egg_var = 0u;
+            b->egg_prev_var = 0xFFu;
+        }
+        b2_update_body_anim(b);
+        b2_update_egg_anim(b);
+        b2_sync_world_q(b);
+        wx = (sn_s16)(b->qx >> 8);
+        wy = (sn_s16)(b->qy >> 8);
+        b2_draw(b, w, wx, wy, 0u);
+        return;
+    } else if (cur_state == SN_B2_COIL) {
+        b2_sync_world_q(b);
+        wx = (sn_s16)(b->qx >> 8);
+        wy = (sn_s16)(b->qy >> 8);
+        b2_check_coll(b, p, w, wx, wy);
+        if (b->hits > 7u) {
+            b2_enter_defeat(b, p, w, act);
+            return;
+        }
+        b2_reset_egg_if_over(b);
+        b2_update_body_anim(b);
+        b2_update_egg_anim(b);
+        b2_step_invuln_and_draw(b, w, wx, wy);
 
-        case SN_B2_COIL:
-            if (b->timer > 0u) {
-                b->timer--;
+        if (b->body_anim_over) {
+            if ((b->high_cnt & 3u) == 1u) {
+                b->qvx = 0L;
+                b->qvy = -SN_Q(10L);
+                b->state = SN_B2_HIGH_JUMP;
+                sn_sfx_play(SN_SFX_SPRING);
             } else {
-                sn_s16 sc = b2_speed_scale(b->hp);
-                bx = (sn_s16)(b->qx >> 8);
-                if (b->hp <= 4u && (b->hop_count & 3u) == 1u) {
-                    /* Retail High-Jump Shockwave Slam */
-                    b->qvx = 0;
-                    b->qvy = -0x0A00;
-                    b->qgrav = 0x0020;
-                    b->high_slam_flag = 1u;
-                    b->state = SN_B2_HIGH_JUMP;
-                    sn_sfx_play(SN_SFX_SPRING);
-                } else {
-                    /* Retail targeted parabolic hop */
-                    sn_s16 dist_x = (sn_s16)(px - bx);
-                    sn_s16 base_vx;
-                    if (dist_x > 112) dist_x = 112;
-                    if (dist_x < -112) dist_x = -112;
-                    base_vx = (sn_s16)(((sn_s32)dist_x * 256) / 72); /* SA1 Task_802DEFC: (playerX - bossX) / 72 */
-                    b->qvx = (sn_s16)((base_vx * sc) / 10);
-                    b->qvy = (sn_s16)((-0x0480 * sc) / 10);
-                    b->qgrav = (sn_s16)((0x0020 * sc * sc) / 100);
-                    b->facing_left = (b->qvx < 0) ? 1u : 0u;
-                    b->high_slam_flag = 0u;
-                    b->state = SN_B2_HOP;
-                    sn_sfx_play(SN_SFX_SPRING);
-                }
-                if (b->hp <= 4u) {
-                    b->hop_count++;
-                }
+                sn_u8 hidx = (b->hits <= 8u) ? b->hits : 8u;
+                sn_s32 raw_vx = b2_div_s32_u16(p->qWorldX - SN_Q((sn_s32)wx), 72u);
+                b->qvx = b2_scale_vx(raw_vx, k_b2_sc[hidx]);
+                b->qvy = (sn_s32)k_b2_hop_vy[hidx];
+                b->qgrav = (sn_s32)k_b2_hop_grav[hidx];
+                b->x_flip = (b->qvx < 0L) ? 0u : 1u;
+                b->state = SN_B2_HOP;
+                sn_sfx_play(SN_SFX_SPRING);
             }
-            break;
+            if (b->high_cnt != 0u) {
+                b->high_cnt++;
+            }
+        }
+        return;
+    } else if (cur_state == SN_B2_HOP) {
+        b->qvy += b->qgrav;
+        b->qdx += b->qvx;
+        b->qdy += b->qvy;
+        if (b->qdy >= 0L) {
+            b->qdy = 0L;
+            b->qvx = 0L;
+            b->qvy = 0L;
+            b->body_var = 1u;
+            b->body_prev_var = 0xFFu;
+            b2_update_body_anim(b);
+            b2_update_egg_anim(b);
+            b->state = SN_B2_LAND;
+            sn_sfx_play(SN_SFX_BOSS_SLAM);
+        }
+        b2_sync_world_q(b);
+        wx = (sn_s16)(b->qx >> 8);
+        wy = (sn_s16)(b->qy >> 8);
+        b2_check_coll(b, p, w, wx, wy);
+        if (b->hits > 7u) {
+            b2_enter_defeat(b, p, w, act);
+            return;
+        }
+        b2_reset_egg_if_over(b);
+        b2_step_invuln_and_draw(b, w, wx, wy);
+        return;
+    } else if (cur_state == SN_B2_LAND) {
+        b2_sync_world_q(b);
+        wx = (sn_s16)(b->qx >> 8);
+        wy = (sn_s16)(b->qy >> 8);
+        b2_check_coll(b, p, w, wx, wy);
+        if (b->hits > 7u) {
+            b2_enter_defeat(b, p, w, act);
+            return;
+        }
+        b2_reset_egg_if_over(b);
+        b2_update_body_anim(b);
+        b2_update_egg_anim(b);
+        b2_step_invuln_and_draw(b, w, wx, wy);
 
-        case SN_B2_HOP:
-            b->qvy = (sn_s16)(b->qvy + b->qgrav);
-            b->qx += (sn_s32)b->qvx;
-            b->qy += (sn_s32)b->qvy;
-            bx = (sn_s16)(b->qx >> 8);
-            if (bx < min_bx) {
-                b->qx = SN_Q(min_bx);
-                if (b->qvx < 0) b->qvx = 0;
-            } else if (bx > max_bx) {
-                b->qx = SN_Q(max_bx);
-                if (b->qvx > 0) b->qvx = 0;
-            }
-            if ((sn_s16)(b->qy >> 8) >= act->boss_floor_y) {
-                b->qy = SN_Q(act->boss_floor_y);
-                b->qvx = 0;
-                b->qvy = 0;
-                b->state = SN_B2_LAND;
-                b->timer = 10u;
-                sn_sfx_play(SN_SFX_BOSS_SLAM);
-            }
-            break;
+        if (b->body_anim_over) {
+            sn_u8 hidx = (b->hits <= 8u) ? b->hits : 8u;
+            b->body_var = 0u;
+            b->body_prev_var = 0xFFu;
+            b->timer16 = (sn_u16)k_b2_rest_frames[hidx];
+            b->state = SN_B2_REST;
+        }
+        return;
+    } else if (cur_state == SN_B2_REST) {
+        b2_sync_world_q(b);
+        wx = (sn_s16)(b->qx >> 8);
+        wy = (sn_s16)(b->qy >> 8);
+        b2_check_coll(b, p, w, wx, wy);
+        if (b->hits > 7u) {
+            b2_enter_defeat(b, p, w, act);
+            return;
+        }
+        b2_reset_egg_if_over(b);
+        b2_update_body_anim(b);
+        b2_update_egg_anim(b);
+        b2_step_invuln_and_draw(b, w, wx, wy);
 
-        case SN_B2_HIGH_JUMP:
-            b->qvy = (sn_s16)(b->qvy + 0x0020);
-            b->qy += (sn_s32)b->qvy;
-            /* While high off-screen, track directly above Sonic */
-            if ((sn_s16)(b->qy >> 8) < (sn_s16)(act->boss_floor_y - 200)) {
-                sn_s16 tx = px;
-                if (tx < min_bx) tx = min_bx;
-                if (tx > max_bx) tx = max_bx;
-                b->qx = SN_Q(tx);
-                b->facing_left = (px < tx) ? 1u : 0u;
+        b->timer16--;
+        if (b->timer16 == 0u) {
+            b->body_var = 1u;
+            b->body_prev_var = 0xFFu;
+            b->state = SN_B2_COIL;
+        }
+        return;
+    } else if (cur_state == SN_B2_HIGH_JUMP) {
+        b->qvy += 0x20L;
+        b->qdy += b->qvy;
+        if (b->qdy < -SN_Q(200L)) {
+            b->qdx = p->qWorldX - SN_Q((sn_s32)B2_ORIGIN_X);
+        }
+        if (b->qdy >= 0L) {
+            b->qdy = 0L;
+            b->qvy = 0L;
+            b->timer16 = 60u;
+            b->body_var = 2u;
+            b->body_prev_var = 0xFFu;
+            b->state = SN_B2_HIGH_LAND;
+            sn_sfx_play(SN_SFX_BOSS_SLAM);
+            sn_player_start_shake(p, 0x0800, 0x0040, 0x0100, -1, SN_SHAKE_VERT);
+            if (!p->in_air && p->dead_timer == 0u) {
+                sn_entities_hurt_player(w, p, (sn_s16)(B2_ORIGIN_X + (sn_s16)(b->qdx >> 8)));
+                b->egg_var = 1u;
+                b->egg_anim_over = 0u;
+                b->egg_prev_var = 0xFFu;
             }
-            if ((sn_s16)(b->qy >> 8) >= act->boss_floor_y) {
-                b->qy = SN_Q(act->boss_floor_y);
-                b->qvy = 0;
-                b->state = SN_B2_LAND;
-                b->timer = 36u;
-                sn_sfx_play(SN_SFX_BOSS_SLAM);
-                sn_entities_spawn_particle(w, (sn_s16)(b->qx >> 8), act->boss_floor_y - 6, OBJ_SPR_EXPLOSION, 14u);
-                /* Retail shockwave: damages Sonic if grounded when Egg Press slams down! */
-                if (!p->in_air && p->dead_timer == 0u) {
-                    sn_entities_hurt_player(w, p, (sn_s16)(b->qx >> 8));
-                    b->egg_face = 1u;
-                    b->face_timer = 40u;
-                }
-            }
-            break;
+        }
+        b2_sync_world_q(b);
+        wx = (sn_s16)(b->qx >> 8);
+        wy = (sn_s16)(b->qy >> 8);
+        b2_check_coll(b, p, w, wx, wy);
+        if (b->hits > 7u) {
+            b2_enter_defeat(b, p, w, act);
+            return;
+        }
+        b2_reset_egg_if_over(b);
+        b2_step_invuln_and_draw(b, w, wx, wy);
+        return;
+    } else if (cur_state == SN_B2_HIGH_LAND) {
+        b2_sync_world_q(b);
+        wx = (sn_s16)(b->qx >> 8);
+        wy = (sn_s16)(b->qy >> 8);
+        b2_check_coll(b, p, w, wx, wy);
+        if (b->hits > 7u) {
+            b2_enter_defeat(b, p, w, act);
+            return;
+        }
+        b2_reset_egg_if_over(b);
+        b2_update_body_anim(b);
+        b2_update_egg_anim(b);
+        b2_step_invuln_and_draw(b, w, wx, wy);
 
-        case SN_B2_LAND:
-            if (b->timer > 0u) {
-                b->timer--;
-            } else {
-                sn_s16 sc = b2_speed_scale(b->hp);
-                b->state = SN_B2_REST;
-                b->timer = (sn_u8)(300 / sc);
+        if (b->body_var == 2u) {
+            if (b->body_anim_over) {
+                b->body_var = 0u;
+                b->body_prev_var = 0xFFu;
             }
-            break;
-
-        case SN_B2_REST:
-            if (b->timer > 0u) {
-                b->timer--;
-            } else {
+        } else {
+            b->timer16--;
+            if (b->timer16 == 0u) {
+                b->body_var = 1u;
+                b->body_prev_var = 0xFFu;
                 b->state = SN_B2_COIL;
-                b->timer = 14u;
-            }
-            break;
-
-        case SN_B2_EXPLODE:
-            /* Defeated Egg Mobile pod bounces on floor while exploding */
-            b->qvy = (sn_s16)(b->qvy + 0x0028);
-            b->qy += (sn_s32)b->qvy;
-            if ((sn_s16)(b->qy >> 8) >= act->boss_floor_y) {
-                b->qy = SN_Q(act->boss_floor_y);
-                b->qvy = (sn_s16)(-(b->qvy >> 1));
-                if (b->qvy > -0x0080) {
-                    b->qvy = 0;
-                }
-            }
-            if (b->timer > 0u) {
-                if ((b->timer & 15u) == 0u) {
-                    sn_s16 ox = (sn_s16)((b->timer & 16u) ? -14 : 14);
-                    sn_s16 oy = (sn_s16)((b->timer & 32u) ? -22 : -8);
-                    sn_entities_spawn_particle(w, (sn_s16)((b->qx >> 8) + ox), (sn_s16)((b->qy >> 8) + oy), OBJ_SPR_EXPLOSION, 14u);
-                    sn_sfx_play(SN_SFX_BOSS_EXPLODE);
-                }
-                b->timer--;
-            } else {
-                b->state = SN_B2_ESCAPE;
-                b->timer = 72u;
-                b->qy = SN_Q(act->boss_floor_y - 24);
-                b->facing_left = 1u;
-            }
-            break;
-
-        case SN_B2_ESCAPE:
-            bx = (sn_s16)(b->qx >> 8);
-            by = (sn_s16)(b->qy >> 8);
-            if (b->timer > 48u) {
-                by = (sn_s16)(by - 2);
-                b->facing_left = 1u;
-            } else {
-                b->facing_left = 0u;
-                bx = (sn_s16)(bx + 3);
-            }
-            b->qx = SN_Q(bx);
-            b->qy = SN_Q(by);
-            if (bx <= p->cam_x + SN_VIRT_W + 40) {
-                hflip = b->facing_left ? 0u : 1u;
-                sn_entities_add_draw(w, bx, by, OBJ_SPR_EGGMOBILE, hflip);
-                sn_entities_add_draw(w, bx, (sn_s16)(by - 18), OBJ_SPR_BOSS2_EGG_HURT, hflip);
-            }
-            if (b->timer > 0u) {
-                b->timer--;
-            } else {
-                b->state = SN_B2_CAPSULE_DROP;
-                b->qx = SN_Q(act->boss_cam_x + 88);
-                b->qy = SN_Q(act->boss_floor_y - 112);
-            }
-            return;
-
-        case SN_B2_CAPSULE_DROP:
-            by = (sn_s16)((b->qy >> 8) + 4);
-            if (by >= act->boss_floor_y) {
-                by = act->boss_floor_y;
-                b->state = SN_B2_CAPSULE_WAIT;
-                sn_sfx_play(SN_SFX_BOSS_SLAM);
-            }
-            b->qy = SN_Q(by);
-            bx = (sn_s16)(b->qx >> 8);
-            sn_entities_add_draw(w, bx, by, OBJ_SPR_CAPSULE, 0u);
-            sn_entities_add_draw(w, bx, (sn_s16)(by - 30), OBJ_SPR_CAPSULE_BTN, 0u);
-            return;
-
-        case SN_B2_CAPSULE_WAIT:
-            bx = (sn_s16)(b->qx >> 8);
-            by = (sn_s16)(b->qy >> 8);
-            sn_entities_add_draw(w, bx, by, OBJ_SPR_CAPSULE, 0u);
-            sn_entities_add_draw(w, bx, (sn_s16)(by - 30), OBJ_SPR_CAPSULE_BTN, 0u);
-            dx = (sn_s16)(px - bx);
-            dy = (sn_s16)(py - (by - 28));
-            if (dx >= -22 && dx <= 22 && dy >= -22 && dy <= 18 &&
-                (sn_player_is_attacking(p) || (p->in_air && p->qSpeedAirY >= 0))) {
-                b->state = SN_B2_CAPSULE_OPEN;
-                b->timer = 110u;
-                sn_sfx_play(SN_SFX_BOSS_EXPLODE);
-                sn_sfx_play(SN_SFX_GOAL_CLEAR);
-                sn_entities_spawn_particle(w, bx, (sn_s16)(by - 24), OBJ_SPR_EXPLOSION, 16u);
-                if (p->in_air) {
-                    p->qSpeedAirY = -0x0400;
-                    p->jumping = 0u;
-                }
-                p->qSpeedGround = 0;
-                p->qSpeedAirX = 0;
-                p->act_cleared = 1u;
-                /* DV-001: Boss acts never award Chaos Emeralds. */
-            }
-            return;
-
-        case SN_B2_CAPSULE_OPEN:
-            bx = (sn_s16)(b->qx >> 8);
-            by = (sn_s16)(b->qy >> 8);
-            sn_entities_add_draw(w, bx, by, OBJ_SPR_CAPSULE_OPEN, 0u);
-            if (b->timer > 0u) {
-                if ((b->timer & 15u) == 0u) {
-                    sn_s16 fx = (sn_s16)(bx + ((b->timer & 16u) ? -14 : 14));
-                    sn_s16 fy = (sn_s16)(by - 26 - ((b->timer & 32u) ? 10 : 0));
-                    sn_entities_spawn_particle(w, fx, fy, OBJ_SPR_SHIELD, 12u);
-                }
-                b->timer--;
-            } else {
-                b->state = SN_B2_DONE;
-            }
-            return;
-
-        default:
-            return;
-    }
-
-    bx = (sn_s16)(b->qx >> 8);
-    by = (sn_s16)(b->qy >> 8);
-
-    /* Player vs Boss 2 Egg Press combat collision (active states only) */
-    if (b->state >= SN_B2_COIL && b->state <= SN_B2_REST && p->dead_timer == 0u) {
-        sn_s16 body_cy = (sn_s16)(by - 24);
-        dx = (sn_s16)(px - bx);
-        dy = (sn_s16)(py - body_cy);
-        /* Retail underside spring-piston hazard while airborne (cannot hit Egg Press from directly below!) */
-        if ((b->state == SN_B2_HOP || b->state == SN_B2_HIGH_JUMP) &&
-            dx >= -16 && dx <= 16 && py >= (sn_s16)(by - 14) && py <= (sn_s16)(by + 10)) {
-            if (b->invuln == 0u) {
-                sn_entities_hurt_player(w, p, bx);
-                b->egg_face = 1u;
-                b->face_timer = 36u;
-            }
-        } else if (dx >= -22 && dx <= 22 && dy >= -24 && dy <= 22) {
-            if (sn_player_is_attacking(p) && b->invuln == 0u) {
-                if (b->hp > 0u) {
-                    b->hp--;
-                    if (b->hp == 4u) {
-                        /* SA1 boss_2_egg_press.c:113-115: trigger High-Jump Slam on next coil */
-                        b->hop_count = 1u;
-                    }
-                }
-                b->invuln = 32u;
-                b->egg_face = 2u;
-                b->face_timer = 32u;
-                if (p->in_air) {
-                    p->qSpeedAirY = -0x0480;
-                    p->qSpeedAirX = (px < bx) ? -0x0240 : 0x0240;
-                    p->jumping = 0u;
-                } else {
-                    p->qSpeedGround = (px < bx) ? -0x0380 : 0x0380;
-                }
-                sn_entities_spawn_particle(w, bx, body_cy, OBJ_SPR_EXPLOSION, 14u);
-                if (b->hp == 0u) {
-                    b->state = SN_B2_EXPLODE;
-                    b->timer = 96u;
-                    b->qvy = -0x0200;
-                    b->egg_face = 2u;
-                    b->face_timer = 120u;
-                    sn_player_add_score(p, 1000u);
-                    sn_sfx_play(SN_SFX_BOSS_EXPLODE);
-                } else {
-                    sn_sfx_play(SN_SFX_BOSS_HIT);
-                }
-            } else if (!sn_player_is_attacking(p) && b->invuln == 0u) {
-                sn_entities_hurt_player(w, p, bx);
-                b->egg_face = 1u;
-                b->face_timer = 36u;
             }
         }
-    }
-
-    /* Queue Boss 2 Egg Press sprites (blink on invuln, zero-flicker 26..30 OAM cells) */
-    if ((b->invuln & 4u) == 0u && by >= (sn_s16)(act->boss_cam_y - 32)) {
-        sn_u8 body_spr = OBJ_SPR_BOSS2_STAND;
-        sn_s16 egg_dy = -34;
-        sn_u8 egg_spr = OBJ_SPR_BOSS2_EGGMAN;
-        hflip = b->facing_left ? 0u : 1u;
-
-        if (b->state == SN_B2_EXPLODE) {
-            body_spr = OBJ_SPR_BOSS2_NOSPR;
-            egg_dy = -16;
-        } else if (b->state == SN_B2_COIL || b->state == SN_B2_LAND) {
-            body_spr = OBJ_SPR_BOSS2_COIL;
-            egg_dy = -24;
-        } else if (b->state == SN_B2_HOP || b->state == SN_B2_HIGH_JUMP || b->state == SN_B2_INTRO_DROP) {
-            body_spr = OBJ_SPR_BOSS2_JUMP;
-            egg_dy = -38;
+        return;
+    } else if (cur_state == SN_B2_DEFEAT_BOUNCE) {
+        b2_step_defeat_bounce(b, p, w, act);
+        return;
+    } else if (cur_state == SN_B2_DEFEAT_EXPLODE) {
+        b2_sync_world_q(b);
+        wx = (sn_s16)(b->qx >> 8);
+        wy = (sn_s16)(b->qy >> 8);
+        if (b->timer16++ > 240u) {
+            sn_entities_spawn_post_eggmobile(w, wx, (sn_s16)(wy - 4));
+            sn_entities_spawn_boss_capsule(w, wx, wy);
+            /* SA1 priority 0x2000 child tasks run 1 tick on the spawn frame (step_post_boss already ran) */
+            w->pb_egg_timer++;
+            w->pb_cap_qvy = (sn_s16)(w->pb_cap_qvy - 0x10);
+            w->pb_cap_oy = (sn_s16)(w->pb_cap_oy + (w->pb_cap_qvy >> 8));
+            sn_bgm_play(act->bgm_id);
+            b->done = 1u;
+            b->state = SN_B2_DONE;
+            return;
         }
-
-        if (b->egg_face == 2u) {
-            egg_spr = OBJ_SPR_BOSS2_EGG_HURT;
-        } else if (b->egg_face == 1u) {
-            egg_spr = OBJ_SPR_BOSS2_EGG_LAUGH;
+        if ((b->timer16 & 7u) == 0u) {
+            sn_u32 r = sn_player_pseudo_random(p);
+            sn_s16 ex = (sn_s16)(wx + (sn_s16)(r & 0x3Fu) - 32);
+            sn_s16 ey = (sn_s16)(wy - (sn_s16)((r >> 16) & 0x3Fu));
+            sn_entities_spawn_boss_explosion(w, p, ex, ey);
+            sn_sfx_play(SN_SFX_BOSS_EXPLODE);
         }
-
-        sn_entities_add_draw(w, bx, by, body_spr, hflip);
-        sn_entities_add_draw(w, bx, (sn_s16)(by + egg_dy), egg_spr, hflip);
+        b2_update_egg_anim(b);
+        b2_draw(b, w, wx, wy, 1u);
+        return;
     }
 }

@@ -218,28 +218,31 @@ int main(void) {
         check(defeated, "CPZ1 Pierrot (EN 10) spawns and can be defeated by rolling Sonic");
     }
 
-    /* 10. Zone 3 Boss: Egg Ball full retail 8-pipe cross-chamber lifecycle + death reset */
+    /* 10. Zone 3 Boss: Egg Ball full retail 8-pipe 280x200 chamber lifecycle + death reset */
     init_act(SN_ACT_CPZ_2, &act, &tctx, &p, &w);
     sn_boss_z3_init(&b3, act);
     p.ring_count = 50u;
-    p.qWorldX = SN_Q(7392);
+    p.qWorldX = SN_Q(7440);
     p.qWorldY = SN_Q(2244);
+    sn_camera_init(&p.cam, act->coll_map, 7440, 2244, 14);
+    p.cam_x = p.cam.x; p.cam_y = p.cam.y;
     sn_entities_begin_frame(&w);
     sn_boss_z3_step(&b3, &p, &w, act);
     {
-        int triggered = (b3.state == SN_B3_INTRO_PIPES && !p.cam_lock_active);
-        /* Enter locked arena -> 8 pipes extend -> Egg Ball rises -> laughs -> ascends -> volley */
-        p.qWorldX = SN_Q(7540);
-        for (i = 0; i < 260 && b3.state < SN_B3_VOLLEY; ++i) {
+        int triggered = (b3.state == SN_B3_WAIT121 && p.cam.max_x == 7664);
+        /* Step through full 545f SA1 intro -> 8 pipes extend 32px -> rise -> laugh -> ascend -> volley */
+        for (i = 0; i < 650 && b3.state < SN_B3_VOLLEY; ++i) {
+            sn_player_update_camera(&p, act->coll_map);
             sn_entities_begin_frame(&w);
             sn_boss_z3_step(&b3, &p, &w, act);
+            sn_entities_step(&w, &p, &tctx, (sn_u8)(i & 0xFFu));
         }
-        int battle_started = (p.cam_lock_active && b3.pipe_ext == 16u && b3.state == SN_B3_VOLLEY);
-        int dual_volley = (b3.egg_active && b3.ball_active);
+        int battle_started = (b3.pipe_ext == 32u && b3.state == SN_B3_VOLLEY);
+        int dual_volley = (b3.egg_active != 0u && b3.ball_state == 2u);
 
-        /* Land 8 jump-spin hits across volleys -> explodes + pipes retract -> capsule smash -> clear */
+        /* Land 8 jump-spin hits across volleys -> defeat bounce/explode + pipes retract -> shared capsule -> clear */
         int hits_done = 0;
-        for (i = 0; i < 1200 && b3.state < SN_B3_EXPLODE; ++i) {
+        for (i = 0; i < 1600 && b3.state < SN_B3_DEFEAT_BOUNCE; ++i) {
             if (b3.state == SN_B3_VOLLEY && b3.egg_active && b3.invuln == 0u) {
                 p.qWorldX = b3.qx;
                 p.qWorldY = b3.qy;
@@ -247,44 +250,63 @@ int main(void) {
                 p.jumping = 1u;
                 p.rolling = 1u;
             } else {
-                p.qWorldX = SN_Q(act->boss_cam_x + 80);
-                p.qWorldY = SN_Q(act->boss_floor_y - 16);
+                p.qWorldX = SN_Q(7520);
+                p.qWorldY = SN_Q(2242);
                 p.in_air = 0u;
                 p.rolling = 0u;
             }
             sn_u8 hp_before = b3.hp;
+            sn_player_update_camera(&p, act->coll_map);
             sn_entities_begin_frame(&w);
             sn_boss_z3_step(&b3, &p, &w, act);
+            sn_entities_step(&w, &p, &tctx, (sn_u8)(i & 0xFFu));
             if (b3.hp < hp_before) hits_done++;
         }
-        int exploded = (b3.state == SN_B3_EXPLODE && hits_done == 8);
-        for (i = 0; i < 200 && b3.state != SN_B3_CAPSULE_WAIT; ++i) {
+        int exploded = (b3.state == SN_B3_DEFEAT_BOUNCE && hits_done == 8);
+        p.qWorldX = SN_Q(7420);
+        p.qWorldY = SN_Q(2242);
+        p.in_air = 0u;
+        p.rolling = 0u;
+        for (i = 0; i < 600 && w.pb_cap_state != 3u; ++i) {
+            sn_player_update_camera(&p, act->coll_map);
             sn_entities_begin_frame(&w);
             sn_boss_z3_step(&b3, &p, &w, act);
+            sn_entities_step(&w, &p, &tctx, (sn_u8)(i & 0xFFu));
         }
-        int pipes_retracted = (b3.pipe_ext == 0u);
-        p.qWorldX = b3.qx;
-        p.qWorldY = b3.qy - SN_Q(18);
+        int pipes_retracted = (b3.pipe_ext == 0u && w.pb_cap_state == 3u);
+        p.dead_timer = 0u;
+        p.ring_count = 50u;
+        p.hurt_air = 0u;
+        p.invuln_timer = 0u;
+        p.on_platform = 0u;
+        p.off_x = 6;
+        p.off_y = 14;
+        p.qWorldX = SN_Q(w.pb_cap_wx + 12);
+        p.qWorldY = SN_Q(w.pb_cap_wy - 76 - p.off_y + 2);
         p.in_air = 1u;
         p.jumping = 1u;
         p.rolling = 1u;
-        sn_entities_begin_frame(&w);
-        sn_boss_z3_step(&b3, &p, &w, act);
+        p.qSpeedAirY = 0x0200;
+        for (i = 0; i < 240 && !p.act_cleared; ++i) {
+            sn_player_update_camera(&p, act->coll_map);
+            sn_entities_begin_frame(&w);
+            sn_entities_step(&w, &p, &tctx, (sn_u8)(i & 0xFFu));
+            sn_player_step_after_cam(&p, &tctx, 0u, 0u, NULL, NULL, 0u);
+        }
         int cleared = (b3.state == SN_B3_DONE && p.act_cleared == 1u);
 
-        /* Verify death reset restores full 8 HP & IDLE */
-        sn_boss_z3_init(&b3, act);
+        /* Verify respawn init restores full 8 HP & IDLE */
         b3.state = SN_B3_VOLLEY;
         b3.hp = 3u;
-        p.cam_lock_active = 0u;
-        p.dead_timer = 1u;
-        sn_entities_begin_frame(&w);
-        sn_boss_z3_step(&b3, &p, &w, act);
+        sn_boss_z3_init(&b3, act);
         int reset_ok = (b3.state == SN_B3_IDLE && b3.hp == SN_BOSS_Z3_MAX_HP);
 
         if (!(triggered && battle_started && dual_volley && exploded && pipes_retracted && cleared && reset_ok)) {
-            printf("    B3 diag: trig=%d bat=%d dual=%d exp=%d(hits=%d) ret=%d clr=%d rst=%d\n",
-                triggered, battle_started, dual_volley, exploded, hits_done, pipes_retracted, cleared, reset_ok);
+            printf("    B3 diag: trig=%d bat=%d dual=%d exp=%d(hits=%d) ret=%d clr=%d(ac=%u cap=%u wk=%u capxy=%d,%d pxy=%d,%d dt=%u ha=%u) rst=%d\n",
+                triggered, battle_started, dual_volley, exploded, hits_done, pipes_retracted, cleared,
+                (unsigned)p.act_cleared, (unsigned)w.pb_cap_state, (unsigned)w.pb_cap_walk,
+                (int)w.pb_cap_wx, (int)w.pb_cap_wy, (int)(p.qWorldX >> 8), (int)(p.qWorldY >> 8),
+                (unsigned)p.dead_timer, (unsigned)p.hurt_air, reset_ok);
         }
         check(triggered && battle_started && dual_volley && exploded && pipes_retracted && cleared && reset_ok,
               "Boss 3 Egg Ball 8-pipe intro, dual cross-chamber volley, 8-hit defeat, retract & reset");

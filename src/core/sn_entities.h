@@ -324,6 +324,20 @@ typedef struct SnEntityWorld {
     sn_s32        prev_py_q;          /* previous-frame player qWorldY for IA 109 ToggleGravity */
     sn_u8         prev_pos_valid;     /* 1 once prev_px_q/prev_py_q initialized */
     sn_u16        fall_block_stood;   /* IA idx of IA 104 SmallFallBlock player stands on, or 0xFFFF */
+    /* Shared SA1 PostBossEggMobile & BossCapsule state (bosses_egg_mobile.c / bosses_misc.c) */
+    sn_u8         pb_egg_state;       /* 0=off, 1=ascent, 2=turn, 3=escape */
+    sn_u8         pb_egg_timer;       /* stunDelay / turnaround timer */
+    sn_s16        pb_egg_wx;          /* Eggmobile worldX */
+    sn_s16        pb_egg_wy;          /* Eggmobile worldY */
+    sn_s16        pb_egg_ox;          /* Eggmobile integer offsetX */
+    sn_s16        pb_egg_oy;          /* Eggmobile Q8.8 offsetY (ascent) or integer offsetY (turn/esc) */
+    sn_u8         pb_cap_state;       /* 0=off, 1=launch_up, 2=drop, 3=wait_switch, 4=open_anim, 5=opened */
+    sn_u8         pb_cap_walk;        /* 0=off, 1=walk_to_edge, 2=pose_wait */
+    sn_u16        pb_cap_timer;       /* open anim / clear pose timer */
+    sn_s16        pb_cap_wx;          /* Capsule worldX */
+    sn_s16        pb_cap_wy;          /* Capsule worldY */
+    sn_s16        pb_cap_oy;          /* Capsule integer offsetY */
+    sn_s16        pb_cap_qvy;         /* Capsule unk74 (initial 0x0800, -0x10/f) */
 } SnEntityWorld;
 
 void sn_entities_init(SnEntityWorld *w, const SnActDesc *act);
@@ -332,8 +346,16 @@ void sn_entities_begin_frame(SnEntityWorld *w);
 void sn_entities_mark_prio_end(SnEntityWorld *w);
 void sn_entities_add_draw(SnEntityWorld *w, sn_s16 x, sn_s16 y, sn_u16 spr_id, sn_u8 hflip);
 void sn_entities_spawn_particle(SnEntityWorld *w, sn_s16 x, sn_s16 y, sn_u16 spr_id, sn_u8 life);
+void sn_entities_spawn_boss_explosion(SnEntityWorld *w, SnPlayerState *p, sn_s16 x, sn_s16 y);
 void sn_entities_spawn_scatter(SnEntityWorld *w, sn_s16 wx, sn_s16 wy, sn_u8 count);
 void sn_entities_hurt_player(SnEntityWorld *w, SnPlayerState *p, sn_s16 hazard_x);
+sn_u8 sn_entities_coll_platform(SnPlayerState *p, sn_s16 wx, sn_s16 wy,
+                                sn_s8 hb_l, sn_s8 hb_t, sn_s8 hb_r, sn_s8 hb_b);
+sn_u8 sn_entities_coll_crumbling_boss(SnPlayerState *p, sn_s16 wx, sn_s16 wy,
+                                      sn_s8 hb_l, sn_s8 hb_t, sn_s8 hb_r, sn_s8 hb_b,
+                                      sn_u8 was_stood);
+void sn_entities_spawn_post_eggmobile(SnEntityWorld *w, sn_s16 wx, sn_s16 wy);
+void sn_entities_spawn_boss_capsule(SnEntityWorld *w, sn_s16 wx, sn_s16 wy);
 void sn_entities_step(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 anim_tick);
 void sn_entities_step_post_player(SnEntityWorld *w, SnPlayerState *p);
 

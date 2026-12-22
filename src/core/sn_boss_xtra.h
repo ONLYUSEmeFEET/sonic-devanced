@@ -13,7 +13,7 @@ extern "C" {
 
 #define SN_XTRA_PARTS     18u
 #define SN_XTRA_CAPSULES   2u
-#define SN_XTRA_ROCKS      4u
+#define SN_XTRA_ROCKS     16u
 #define SN_XTRA_LASERS     4u
 
 typedef struct SnXtraCapsule {
@@ -28,6 +28,7 @@ typedef struct SnXtraCapsule {
 
 typedef struct SnXtraRock {
     sn_u8  kind;     /* 0=off, 1=ROCK0(lg), 2=ROCK1(md), 3=ROCK2(sm shard) */
+    sn_u8  ready;    /* 0 on spawn tick (hitboxes inactive), 1 after first anim update */
     sn_s32 qx;
     sn_s32 qy;
     sn_s16 qvx;

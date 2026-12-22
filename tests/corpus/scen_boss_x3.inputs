@@ -1,10 +1,36 @@
 # act=12
-# frames=720
+# frames=3080
 # warp_x=2504
 # warp_y=412
 # rings=20
-# Scenario: X-Zone Boss X3 Egg X arena lock [2360..2648], rise intro (f=106..444), active combat, shield-ring drop for Attack 1 bomb (f=659), cockpit hit #1 + rebound (f=665), and bomb dodge
+# Scenario: X-Zone Boss X3 Egg X full 8-hit fight: arena lock, intro, all 4 attacks (Bomb, Charge, Laser, Claw with signed mod-100 timers), 8 hits (hp 8->0), and defeat explosions + post-eggmobile
 0-30:LEFT
 570-622:RIGHT
 623-650:RIGHT+A
-651-676:RIGHT
+651-710:RIGHT
+725-760:LEFT
+970-994:RIGHT+A
+995-1010:LEFT
+1160-1184:LEFT
+1330-1373:LEFT
+1374-1399:LEFT+A
+1400-1422:LEFT
+1495-1530:LEFT
+1566-1591:LEFT+A
+1592-1614:LEFT
+1730-1752:RIGHT
+1820-1848:RIGHT+A
+1955-2025:LEFT
+2040-2047:RIGHT
+2048-2051:LEFT
+2052-2077:LEFT+A
+2078-2100:LEFT
+2146-2161:LEFT
+2162-2187:LEFT+A
+2188-2210:LEFT
+2500-2519:LEFT
+2520-2545:LEFT+A
+2546-2568:LEFT
+2858-2877:RIGHT
+2878-2903:RIGHT+A
+2904-2926:RIGHT

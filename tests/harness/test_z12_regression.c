@@ -356,29 +356,34 @@ int main(void) {
               "Wall collision pushes hurt Sonic clear of wall (offX+3) and falls without sticking");
     }
 
-    /* 16. Boss 2 Egg Press intro waits for cam_lock, drops & laughs, and resets cleanly on death */
+    /* 16. Boss 2 Egg Press spawns at cam.x >= 8640, waits 121f, drops & laughs, and resets cleanly on init */
     {
         SnBossZ2 b2;
         init_act(SN_ACT_SBZ_2, &act, &tctx, &p, &w);
         sn_boss_z2_init(&b2, act);
-        p.qWorldX = SN_Q(8740);
+        p.qWorldX = SN_Q(8780);
         p.qWorldY = SN_Q(1424);
+        sn_camera_init(&p.cam, act->coll_map, 8780, 1424, 14);
+        p.cam_x = p.cam.x; p.cam_y = p.cam.y;
         sn_boss_z2_step(&b2, &p, &w, act);
-        int entered_intro = (b2.state == SN_B2_INTRO_DROP && !p.cam_lock_active);
-        /* Step 50 frames while still outside arena -> Boss 2 MUST hold above ceiling */
-        for (i = 0; i < 50; ++i) sn_boss_z2_step(&b2, &p, &w, act);
+        int entered_intro = (b2.state == SN_B2_WAIT121 && p.cam.max_x == 9008);
+        /* Step through 121f wait -> enters drop at ceiling y=1296 */
+        for (i = 0; i < 125 && b2.state == SN_B2_WAIT121; ++i) {
+            sn_player_update_camera(&p, act->coll_map);
+            sn_boss_z2_step(&b2, &p, &w, act);
+        }
         int held_before_lock = (b2.state == SN_B2_INTRO_DROP && (b2.qy >> 8) < 1310);
-        /* Enter arena -> locks camera -> drops & laughs */
-        p.qWorldX = SN_Q(8880);
-        for (i = 0; i < 120 && b2.state == SN_B2_INTRO_DROP; ++i) sn_boss_z2_step(&b2, &p, &w, act);
+        /* Drop & land -> stand+laugh */
+        for (i = 0; i < 80 && b2.state == SN_B2_INTRO_DROP; ++i) {
+            sn_player_update_camera(&p, act->coll_map);
+            sn_boss_z2_step(&b2, &p, &w, act);
+        }
         int landed_laugh = (b2.state == SN_B2_INTRO_LAUGH);
-        /* Simulate damage + player death -> boss resets to full 8 HP & IDLE */
+        /* Verify respawn init resets boss to full 8 HP & IDLE */
         b2.hp = 4u;
-        p.cam_lock_active = 0u;
-        p.dead_timer = 1u;
-        sn_boss_z2_step(&b2, &p, &w, act);
+        sn_boss_z2_init(&b2, act);
         check(entered_intro && held_before_lock && landed_laugh && b2.hp == SN_BOSS_Z2_MAX_HP && b2.state == SN_B2_IDLE,
-              "Boss 2 Egg Press plays locked-arena drop+laugh intro and resets HP on death");
+              "Boss 2 Egg Press plays SA1 wait+drop+laugh intro and resets HP on death");
     }
 
     printf("Result: %d/%d passed\n", g_pass, g_pass + g_fail);

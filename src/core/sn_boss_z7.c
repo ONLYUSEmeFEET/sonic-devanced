@@ -136,7 +136,7 @@ static void b7_pan_to(SnBossZ7 *b, SnPlayerState *p, sn_s16 min_y, sn_s16 max_y)
 }
 
 static sn_u8 b7_mod100(sn_u32 v) {
-    /* Exact (v % 100) using only 16-bit arithmetic (65536 % 100 == 36, zero C9H_divls) */
+    /* Unsigned (v % 100) using only 16-bit arithmetic (65536 % 100 == 36, zero C9H_divls) */
     sn_u16 hi = (sn_u16)(v >> 16);
     sn_u16 lo = (sn_u16)(v & 0xFFFFUL);
     sn_u16 mhi = (sn_u16)(hi % 100u);
@@ -145,7 +145,16 @@ static sn_u8 b7_mod100(sn_u32 v) {
     return (sn_u8)(sum % 100u);
 }
 
-/* Exact 32-bit unsigned square of u16 without C9H_mulls */
+static sn_s8 b7_smod100(sn_s32 v) {
+    /* Signed (v % 100) in -99..+99 matching ARM __modsi3 (zero C9H_divls) */
+    if (v < 0L) {
+        sn_u32 mag = (sn_u32)(0UL - (sn_u32)v);
+        return (sn_s8)(0 - (sn_s16)b7_mod100(mag));
+    }
+    return (sn_s8)b7_mod100((sn_u32)v);
+}
+
+/* 32-bit unsigned square of u16 without C9H_mulls */
 static sn_u32 b7_sq_u16(sn_u16 a) {
     sn_u32 acc = 0UL;
     sn_u32 cur = (sn_u32)a;
@@ -160,7 +169,7 @@ static sn_u32 b7_sq_u16(sn_u16 a) {
     return acc;
 }
 
-/* Exact integer square root matching GBA BIOS Sqrt (zero mul/div) */
+/* Integer square root matching GBA BIOS Sqrt (zero mul/div) */
 static sn_u16 b7_isqrt32(sn_u32 n) {
     sn_u32 res = 0UL;
     sn_u32 bit = 0x40000000UL;
@@ -180,7 +189,7 @@ static sn_u16 b7_isqrt32(sn_u32 n) {
     return (sn_u16)res;
 }
 
-/* SA1 sprite.c sub_8004418: exact 10-bit vector-to-angle (0..1023, or -1 if 0,0) */
+/* SA1 sprite.c sub_8004418: 10-bit vector-to-angle (0..1023, or -1 if 0,0) */
 static sn_s16 b7_atan2(sn_s16 x, sn_s16 y) {
     sn_u8  idx = 0u;
     sn_u8  oct;
@@ -254,10 +263,6 @@ static sn_u8 b7_coll_player_enemy(SnPlayerState *p, SnEntityWorld *w,
                                   sn_s8 l, sn_s8 t, sn_s8 r, sn_s8 bot, sn_u8 hflip) {
     sn_s16 px;
     sn_s16 py;
-    sn_s8  p0_l;
-    sn_s8  p0_t;
-    sn_s8  p0_r;
-    sn_s8  p0_b;
 
     if (p->dead_timer > 0u) {
         return 0u;
@@ -265,23 +270,21 @@ static sn_u8 b7_coll_player_enemy(SnPlayerState *p, SnEntityWorld *w,
     px = (sn_s16)(p->qWorldX >> 8);
     py = (sn_s16)(p->qWorldY >> 8);
 
-    if (sn_player_is_attacking(p)) {
-        /* SA1 Europe ROM anim 50 (Insta-Shield) sets hitboxes[1]=(-14,-14,14,14) at t=0
-         * and loops frames 8..11 without clearing hitboxes[1] until landing. */
-        sn_s8 ar = (p->in_air && p->airdash_used != 0u) ? 14 : 8;
-        if (b7_hb_overlap_flip(wx, wy, l, t, r, bot, hflip, px, py, (sn_s8)(-ar), (sn_s8)(-ar), ar, ar)) {
+    if (sn_player_hb1_active(p)) {
+        sn_s8 al = (p->in_air && p->airdash_used != 0u) ? -14 : sn_player_hb1_l(p);
+        sn_s8 at = (p->in_air && p->airdash_used != 0u) ? -14 : sn_player_hb1_t(p);
+        sn_s8 ar = (p->in_air && p->airdash_used != 0u) ?  14 : sn_player_hb1_r(p);
+        sn_s8 ab = (p->in_air && p->airdash_used != 0u) ?  14 : sn_player_hb1_b(p);
+        if (b7_hb_overlap_flip(wx, wy, l, t, r, bot, hflip, px, py, al, at, ar, ab)) {
             p->qSpeedAirX = (sn_s16)(-p->qSpeedAirX);
             p->qSpeedAirY = (sn_s16)(-p->qSpeedAirY);
             return 1u;
         }
     }
 
-    p0_l = p->rolling ? -8 : -6;
-    p0_t = p->rolling ? -8 : -13;
-    p0_r = p->rolling ? 8 : 6;
-    p0_b = p->rolling ? 8 : 16;
-
-    if (b7_hb_overlap_flip(wx, wy, l, t, r, bot, hflip, px, py, p0_l, p0_t, p0_r, p0_b)) {
+    if (b7_hb_overlap_flip(wx, wy, l, t, r, bot, hflip, px, py,
+                           sn_player_hb0_l(p), sn_player_hb0_t(p),
+                           sn_player_hb0_r(p), sn_player_hb0_b(p))) {
         sn_entities_hurt_player(w, p, wx);
         return 2u;
     }
@@ -294,22 +297,16 @@ static sn_u8 b7_coll_hazard_player(SnPlayerState *p, SnEntityWorld *w,
                                    sn_s8 l, sn_s8 t, sn_s8 r, sn_s8 bot, sn_u8 hflip) {
     sn_s16 px;
     sn_s16 py;
-    sn_s8  p0_l;
-    sn_s8  p0_t;
-    sn_s8  p0_r;
-    sn_s8  p0_b;
 
     if (p->dead_timer > 0u) {
         return 0u;
     }
     px = (sn_s16)(p->qWorldX >> 8);
     py = (sn_s16)(p->qWorldY >> 8);
-    p0_l = p->rolling ? -8 : -6;
-    p0_t = p->rolling ? -8 : -13;
-    p0_r = p->rolling ? 8 : 6;
-    p0_b = p->rolling ? 8 : 16;
 
-    if (b7_hb_overlap_flip(wx, wy, l, t, r, bot, hflip, px, py, p0_l, p0_t, p0_r, p0_b)) {
+    if (b7_hb_overlap_flip(wx, wy, l, t, r, bot, hflip, px, py,
+                           sn_player_hb0_l(p), sn_player_hb0_t(p),
+                           sn_player_hb0_r(p), sn_player_hb0_b(p))) {
         sn_entities_hurt_player(w, p, wx);
         return 2u;
     }
@@ -322,22 +319,16 @@ static sn_u8 b7_coll_grab_player(const SnPlayerState *p,
                                  sn_s8 l, sn_s8 t, sn_s8 r, sn_s8 bot, sn_u8 hflip) {
     sn_s16 px;
     sn_s16 py;
-    sn_s8  p0_l;
-    sn_s8  p0_t;
-    sn_s8  p0_r;
-    sn_s8  p0_b;
 
     if (p->dead_timer > 0u || p->invuln_timer > 0u || p->invinc_timer > 0u) {
         return 0u;
     }
     px = (sn_s16)(p->qWorldX >> 8);
     py = (sn_s16)(p->qWorldY >> 8);
-    p0_l = p->rolling ? -8 : -6;
-    p0_t = p->rolling ? -8 : -13;
-    p0_r = p->rolling ? 8 : 6;
-    p0_b = p->rolling ? 8 : 16;
 
-    if (b7_hb_overlap_flip(wx, wy, l, t, r, bot, hflip, px, py, p0_l, p0_t, p0_r, p0_b)) {
+    if (b7_hb_overlap_flip(wx, wy, l, t, r, bot, hflip, px, py,
+                           sn_player_hb0_l(p), sn_player_hb0_t(p),
+                           sn_player_hb0_r(p), sn_player_hb0_b(p))) {
         return 2u;
     }
     return 0u;
@@ -367,7 +358,7 @@ static void b7_tick_egg_anim(SnBossZ7 *b, sn_u8 is_x3) {
     }
 }
 
-/* SA1 sub_8034EE0 / sub_8036478 / sub_8038420: consume 3 RNG calls + spawn explosion particle */
+/* SA1 sub_8034EE0 / sub_8036478 / sub_8038420: consume 3 RNG calls + sub_8017540 explosion (+1 RNG) */
 static void b7_spawn_defeat_fx(SnPlayerState *p, SnEntityWorld *w, sn_s16 wx, sn_s16 wy, sn_s16 y_bias) {
     sn_u32 r3;
     sn_s16 ex;
@@ -377,7 +368,7 @@ static void b7_spawn_defeat_fx(SnPlayerState *p, SnEntityWorld *w, sn_s16 wx, sn
     r3 = sn_player_pseudo_random(p);
     ex = (sn_s16)((wx + (sn_s16)(r3 & 0x3FUL)) - 32);
     ey = (sn_s16)(wy + y_bias - (sn_s16)((r3 >> 16) & 0x3FUL));
-    sn_entities_spawn_particle(w, ex, ey, OBJ_SPR_EXPLOSION, 14u);
+    sn_entities_spawn_boss_explosion(w, p, ex, ey);
 }
 
 /* =========================================================================
@@ -459,7 +450,7 @@ static void b7_x1_step_children(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w)
         cy = (sn_s16)(b->cur_y - drop_off);
         sn_entities_add_draw(w, b->cur_x, (sn_s16)(cy + 16), OBJ_SPR_BOSSX1_MOUNT, 0u);
         if (b->hits > 3u) {
-            sn_entities_spawn_particle(w, b->cur_x, (sn_s16)(cy + 20), OBJ_SPR_EXPLOSION, 14u);
+            sn_entities_spawn_boss_explosion(w, p, b->cur_x, (sn_s16)(cy + 20));
             b->bslot[X1_B_CAP_ACT] = 0u;
         }
     }
@@ -503,7 +494,7 @@ static void b7_x1_step_children(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w)
                     b->bslot[X1_B_CH_T + i] = ct;
                 }
                 if (ct == 0u) {
-                    sn_entities_spawn_particle(w, cx, cy, OBJ_SPR_EXPLOSION, 14u);
+                    sn_entities_spawn_boss_explosion(w, p, cx, cy);
                     b->bslot[X1_B_CH_ST + i] = 0u;
                 }
             }
@@ -544,7 +535,7 @@ static void b7_x1_step_children(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w)
                 sn_u32 r = sn_player_pseudo_random(p);
                 sn_s16 ex = (sn_s16)((bx + (sn_s16)(r & 0x1FUL)) - 15);
                 sn_s16 ey = (sn_s16)((by + (sn_s16)((r >> 16) & 0x1FUL)) - 15);
-                sn_entities_spawn_particle(w, ex, ey, OBJ_SPR_EXPLOSION, 14u);
+                sn_entities_spawn_boss_explosion(w, p, ex, ey);
             }
             if (bt > 0u) {
                 bt--;
@@ -620,7 +611,8 @@ static void b7_x1_step_defeat_body(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld 
 }
 
 static void b7_x1_step(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w, const SnActDesc *act) {
-    if (b->state == SN_BZ7_INIT) {
+    sn_u8 cur_state = b->state;
+    if (cur_state == SN_BZ7_INIT) {
         if (b->sub == 0u) {
             if (p->cam.x >= (X1_ORIG_X - SN_VIRT_CENTER_X)) {
                 p->cam.min_x = (sn_s16)(X1_ORIG_X - SN_VIRT_CENTER_X);
@@ -641,7 +633,7 @@ static void b7_x1_step(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w, const Sn
             sn_bgm_play(SN_BGM_BOSS_WRECKER);
         }
         return;
-    } else if (b->state == SN_BZ7_INTRO) {
+    } else if (cur_state == SN_BZ7_INTRO) {
         sn_s32 qx = b->qx + b->qvx;
         sn_s32 qy = b->qy + b->qvy;
         sn_s16 wx = (sn_s16)(X1_ORIG_X + (sn_s16)(qx >> 8));
@@ -696,7 +688,7 @@ static void b7_x1_step(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w, const Sn
         }
         b7_x1_step_children(b, p, w);
         return;
-    } else if (b->state == SN_BZ7_COMBAT) {
+    } else if (cur_state == SN_BZ7_COMBAT) {
         sn_s32 qx = b->qx + b->qvx;
         sn_s32 qy = b->qy + b->qvy;
         sn_s16 osc = (sn_s16)((b->sslot[X1_S_OSC_ANG] - 4) & 0x3FF);
@@ -724,7 +716,8 @@ static void b7_x1_step(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w, const Sn
         b->sslot[X1_S_PEND_ANG] = (sn_s16)(c24 + 0x300);
 
         if (b->invuln == 0u) {
-            sn_u8 col = b7_coll_player_enemy(p, w, wx, wy, -20, -18, 22, 18, b->hflip);
+            /* ROM anim 684 (END after frame 1): ADD_HITBOX runs once at Intro with X_FLIP=0 */
+            sn_u8 col = b7_coll_player_enemy(p, w, wx, wy, -20, -18, 22, 18, 0u);
             if (col == 1u) {
                 b->hits++;
                 b->invuln = 32u;
@@ -788,7 +781,7 @@ static void b7_x1_step(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w, const Sn
 
         b7_x1_step_children(b, p, w);
         return;
-    } else if (b->state == SN_BZ7_DEFEAT) {
+    } else if (cur_state == SN_BZ7_DEFEAT) {
         b7_x1_step_defeat_body(b, p, w, act);
         b7_x1_step_children(b, p, w);
         return;
@@ -1013,11 +1006,12 @@ static void b7_x2_step_defeat_body(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld 
     } else if (b->sub == 1u) {
         b->timer--;
         if (b->timer == 0u) {
+            sn_entities_spawn_post_eggmobile(w, wx, wy);
             sn_bgm_play(SN_BGM_Z7_1);
-            sn_entities_spawn_particle(w, (sn_s16)(wx + 16), (sn_s16)(wy - 16), OBJ_SPR_EXPLOSION, 14u);
-            sn_entities_spawn_particle(w, (sn_s16)(wx - 16), (sn_s16)(wy - 16), OBJ_SPR_EXPLOSION, 14u);
-            sn_entities_spawn_particle(w, (sn_s16)(wx + 20), (sn_s16)(wy + 16), OBJ_SPR_EXPLOSION, 14u);
-            sn_entities_spawn_particle(w, (sn_s16)(wx - 20), (sn_s16)(wy + 16), OBJ_SPR_EXPLOSION, 14u);
+            sn_entities_spawn_boss_explosion(w, p, (sn_s16)(wx + 16), (sn_s16)(wy - 16));
+            sn_entities_spawn_boss_explosion(w, p, (sn_s16)(wx - 16), (sn_s16)(wy - 16));
+            sn_entities_spawn_boss_explosion(w, p, (sn_s16)(wx + 20), (sn_s16)(wy + 16));
+            sn_entities_spawn_boss_explosion(w, p, (sn_s16)(wx - 20), (sn_s16)(wy + 16));
             b->timer = SN_VIRT_W;
             b->sub = 2u;
         }
@@ -1035,7 +1029,8 @@ static void b7_x2_step_defeat_body(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld 
 
 static void b7_x2_step(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w,
                        const SnActDesc *act, SnTerrainCtx *tctx) {
-    if (b->state == SN_BZ7_INIT) {
+    sn_u8 cur_state = b->state;
+    if (cur_state == SN_BZ7_INIT) {
         if (b->sub == 0u) {
             if (p->cam.x >= (X2_ORIG_X - SN_VIRT_CENTER_X)) {
                 p->cam.min_x = (sn_s16)(X2_ORIG_X - SN_VIRT_CENTER_X - 32);
@@ -1057,7 +1052,7 @@ static void b7_x2_step(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w,
             b7_x2_step_children(b, p, w, tctx);
         }
         return;
-    } else if (b->state == SN_BZ7_INTRO) {
+    } else if (cur_state == SN_BZ7_INTRO) {
         sn_s32 qx = b->qx + b->qvx;
         sn_s32 qy = b->qy + b->qvy;
         sn_s16 wx = (sn_s16)(X2_ORIG_X + (sn_s16)(qx >> 8));
@@ -1101,7 +1096,7 @@ static void b7_x2_step(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w,
         }
         b7_x2_step_children(b, p, w, tctx);
         return;
-    } else if (b->state == SN_BZ7_COMBAT) {
+    } else if (cur_state == SN_BZ7_COMBAT) {
         sn_s32 qx = b->qx + b->qvx;
         sn_s32 qy = b->qy + b->qvy;
         sn_s16 wx = (sn_s16)(X2_ORIG_X + (sn_s16)(qx >> 8));
@@ -1112,7 +1107,8 @@ static void b7_x2_step(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w,
         b->cur_y = wy;
 
         if (b->invuln == 0u) {
-            sn_u8 col = b7_coll_player_enemy(p, w, wx, wy, -28, -14, 26, 24, b->hflip);
+            /* ROM anim 682 (END after frame 1): ADD_HITBOX runs once at Intro with X_FLIP=0 */
+            sn_u8 col = b7_coll_player_enemy(p, w, wx, wy, -28, -14, 26, 24, 0u);
             if (col == 1u) {
                 b->hits++;
                 b->invuln = 32u;
@@ -1180,7 +1176,7 @@ static void b7_x2_step(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w,
 
         b7_x2_step_children(b, p, w, tctx);
         return;
-    } else if (b->state == SN_BZ7_DEFEAT) {
+    } else if (cur_state == SN_BZ7_DEFEAT) {
         b7_x2_step_defeat_body(b, p, w, act, tctx);
         b7_x2_step_children(b, p, w, tctx);
         return;
@@ -1256,7 +1252,7 @@ static void b7_x3_tick_claw_anim(SnBossZ7 *b) {
     }
 }
 
-/* SA1 sub_803711C: exact ROM weight table attack selector (returns 1..4) */
+/* SA1 sub_803711C: ROM weight table attack selector (returns 1..4) */
 static sn_u8 b7_x3_pick_attack(SnPlayerState *p, sn_s16 wx) {
     sn_s16 px = (sn_s16)(p->qWorldX >> 8);
     sn_s16 adx = (sn_s16)(px - wx);
@@ -1677,7 +1673,7 @@ static void b7_x3_step_claw(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w, SnT
         sn_entities_add_draw(w, dx, (sn_s16)(qy >> 8), OBJ_SPR_BOSSX3_HAND_0, b->bslot[X3_B_CLAW_HF]);
         b->sslot[X3_S_CLAW_T] = (sn_s16)(b->sslot[X3_S_CLAW_T] - 1);
         if (b->sslot[X3_S_CLAW_T] <= 0) {
-            sn_entities_spawn_particle(w, dx, (sn_s16)(qy >> 8), OBJ_SPR_EXPLOSION, 14u);
+            sn_entities_spawn_boss_explosion(w, p, dx, (sn_s16)(qy >> 8));
             b->bslot[X3_B_CLAW_ACT] = 0u;
         }
         return;
@@ -1760,14 +1756,14 @@ static void b7_x3_step_claw(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w, SnT
         sn_s16 t = (sn_s16)(b->sslot[X3_S_CLAW_T] - 1);
         b->sslot[X3_S_CLAW_T] = t;
         if (t == 0) {
-            sn_u8 m100 = b7_mod100(sn_player_pseudo_random(p));
+            sn_s8 m100 = b7_smod100((sn_s32)sn_player_pseudo_random(p));
             b->sslot[X3_S_CLAW_SPD] = 0;
             b->bslot[X3_B_CLAW_ST] = 1u;
-            if (m100 <= 35u) {
+            if (m100 <= 35) {
                 b->sslot[X3_S_CLAW_T] = 180;
-            } else if (m100 <= 70u) {
+            } else if (m100 <= 70) {
                 b->sslot[X3_S_CLAW_T] = 60;
-            } else if (m100 <= 90u) {
+            } else if (m100 <= 90) {
                 b->sslot[X3_S_CLAW_T] = 18;
             } else {
                 b->sslot[X3_S_CLAW_T] = 300;
@@ -1991,11 +1987,12 @@ static void b7_x3_step_defeat_body(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld 
     } else if (b->sub == 1u) {
         b->timer--;
         if (b->timer == 0u) {
+            sn_entities_spawn_post_eggmobile(w, wx, (sn_s16)(wy - 8));
             sn_bgm_play(SN_BGM_FINAL_CLEAR);
-            sn_entities_spawn_particle(w, wx, (sn_s16)(wy - 24), OBJ_SPR_EXPLOSION, 14u);
-            sn_entities_spawn_particle(w, (sn_s16)(wx - 16), wy, OBJ_SPR_EXPLOSION, 14u);
-            sn_entities_spawn_particle(w, (sn_s16)(wx + 16), wy, OBJ_SPR_EXPLOSION, 14u);
-            sn_entities_spawn_particle(w, wx, (sn_s16)(wy + 24), OBJ_SPR_EXPLOSION, 14u);
+            sn_entities_spawn_boss_explosion(w, p, wx, (sn_s16)(wy - 24));
+            sn_entities_spawn_boss_explosion(w, p, (sn_s16)(wx - 16), wy);
+            sn_entities_spawn_boss_explosion(w, p, (sn_s16)(wx + 16), wy);
+            sn_entities_spawn_boss_explosion(w, p, wx, (sn_s16)(wy + 24));
             b->sub = 2u;
         }
     } else {
@@ -2005,36 +2002,41 @@ static void b7_x3_step_defeat_body(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld 
     }
 }
 
-static void b7_x3_step(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w, SnTerrainCtx *tctx) {
-    if (b->state == SN_BZ7_INIT) {
-        if (b->sub == 0u) {
-            if (p->cam.x >= (X3_ORIG_X - SN_VIRT_CENTER_X)) {
-                p->cam.min_x = (sn_s16)(X3_ORIG_X - (SN_VIRT_CENTER_X + 24));
-                p->cam.max_x = (sn_s16)(X3_ORIG_X + (SN_VIRT_CENTER_X + 24));
-                b->sub = 1u;
-            }
-        } else if (b->sub == 1u) {
-            if (p->cam.y >= (X3_ORIG_Y - 40)) {
-                b7_pan_to(b, p, (sn_s16)(X3_ORIG_Y - 40), (sn_s16)(X3_ORIG_Y + SN_VIRT_H));
-                b->sub = 2u;
-            }
-        } else if (b->sub == 2u) {
-            if (p->cam.min_y == (X3_ORIG_Y - 40) && p->cam.max_y == (X3_ORIG_Y + SN_VIRT_H)) {
-                b->sub = 3u;
-            }
-        } else {
-            b->sub = 0u;
-            b->qvy = -SN_Q(1);
-            b->cur_x = (sn_s16)(X3_ORIG_X + (sn_s16)(b->qx >> 8));
-            b->cur_y = (sn_s16)(X3_ORIG_Y + (sn_s16)(b->qy >> 8));
-            b7_x3_spawn_rotary(b);
-            b->state = SN_BZ7_INTRO;
-            sn_player_start_shake(p, 0x400, 4, 0x100, 0x7A, SN_SHAKE_VERT);
-            sn_bgm_play(SN_BGM_BOSS_7);
-            b7_x3_step_rotary(b, p, w);
+static void b7_x3_step_init(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w) {
+    if (b->sub == 0u) {
+        if (p->cam.x >= (X3_ORIG_X - SN_VIRT_CENTER_X)) {
+            p->cam.min_x = (sn_s16)(X3_ORIG_X - (SN_VIRT_CENTER_X + 24));
+            p->cam.max_x = (sn_s16)(X3_ORIG_X + (SN_VIRT_CENTER_X + 24));
+            b->sub = 1u;
         }
+    } else if (b->sub == 1u) {
+        if (p->cam.y >= (X3_ORIG_Y - 40)) {
+            b7_pan_to(b, p, (sn_s16)(X3_ORIG_Y - 40), (sn_s16)(X3_ORIG_Y + SN_VIRT_H));
+            b->sub = 2u;
+        }
+    } else if (b->sub == 2u) {
+        if (p->cam.min_y == (X3_ORIG_Y - 40) && p->cam.max_y == (X3_ORIG_Y + SN_VIRT_H)) {
+            b->sub = 3u;
+        }
+    } else {
+        b->sub = 0u;
+        b->qvy = -SN_Q(1);
+        b->cur_x = (sn_s16)(X3_ORIG_X + (sn_s16)(b->qx >> 8));
+        b->cur_y = (sn_s16)(X3_ORIG_Y + (sn_s16)(b->qy >> 8));
+        b7_x3_spawn_rotary(b);
+        b->state = SN_BZ7_INTRO;
+        sn_player_start_shake(p, 0x400, 4, 0x100, 0x7A, SN_SHAKE_VERT);
+        sn_bgm_play(SN_BGM_BOSS_7);
+        b7_x3_step_rotary(b, p, w);
+    }
+}
+
+static void b7_x3_step(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w, SnTerrainCtx *tctx) {
+    sn_u8 cur_state = b->state;
+    if (cur_state == SN_BZ7_INIT) {
+        b7_x3_step_init(b, p, w);
         return;
-    } else if (b->state == SN_BZ7_INTRO) {
+    } else if (cur_state == SN_BZ7_INTRO) {
         sn_s32 qx = b->qx + b->qvx;
         sn_s32 qy = b->qy + b->qvy;
         sn_s16 wx = (sn_s16)(X3_ORIG_X + (sn_s16)(qx >> 8));
@@ -2095,7 +2097,7 @@ static void b7_x3_step(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w, SnTerrai
         }
         b7_x3_step_rotary(b, p, w);
         return;
-    } else if (b->state == SN_BZ7_COMBAT) {
+    } else if (cur_state == SN_BZ7_COMBAT) {
         sn_s32 qvx = b->qvx + b->qslot[X3_Q_AX];
         sn_s32 qx = b->qx;
         sn_s32 qy = b->qy + b->qvy;
@@ -2406,7 +2408,7 @@ static void b7_x3_step(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w, SnTerrai
         b7_x3_step_bombs(b, p, w, tctx);
         b7_x3_step_claw(b, p, w, tctx);
         return;
-    } else if (b->state == SN_BZ7_DEFEAT) {
+    } else if (cur_state == SN_BZ7_DEFEAT) {
         b7_x3_step_defeat_body(b, p, w, tctx);
         b7_x3_step_rotary(b, p, w);
         b7_x3_step_bombs(b, p, w, tctx);
@@ -2472,16 +2474,16 @@ void sn_boss_z7_step(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w,
 
     if (b->active_boss == SN_BZ7_NONE) {
         sn_s16 cx = p->cam.x;
-        /* SA1 EntitiesManager spawns boss when entity enters display range (~cam.x + 304);
+        /* SA1 EntitiesManager spawns boss when entity enters display range (cam.x + 368);
          * boss task runs starting on the NEXT frame. */
-        if (b->x1_done == 0u && cx >= (X1_ORIG_X - 304) && cx <= (X1_ORIG_X + SN_VIRT_CENTER_X)) {
+        if (b->x1_done == 0u && cx >= (X1_ORIG_X - 368) && cx <= (X1_ORIG_X + SN_VIRT_CENTER_X)) {
             b7_x1_activate(b);
             return;
         } else if (b->x2_done == 0u && p->boss_index == 0u &&
-                   cx >= (X2_ORIG_X - 304) && cx <= (X2_ORIG_X + SN_VIRT_CENTER_X)) {
+                   cx >= (X2_ORIG_X - 368) && cx <= (X2_ORIG_X + SN_VIRT_CENTER_X)) {
             b7_x2_activate(b);
             return;
-        } else if (b->x3_done == 0u && cx >= (X3_ORIG_X - 304) && cx <= (X3_ORIG_X + SN_VIRT_CENTER_X)) {
+        } else if (b->x3_done == 0u && cx >= (X3_ORIG_X - 368) && cx <= (X3_ORIG_X + SN_VIRT_CENTER_X)) {
             b7_x3_activate(b);
             return;
         } else {

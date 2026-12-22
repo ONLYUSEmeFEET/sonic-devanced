@@ -330,6 +330,10 @@ int main(int argc, char **argv) {
         if (act->act_index == SN_ACT_Z7_2) {
             sn_entities_begin_frame(&w);
             sn_boss_xtra_frame(&bx, &p, &w, &tctx, act, pad_held, pad_pressed);
+            boss_hp = bx.hp;
+            boss_state = bx.state;
+            boss_x = (int16_t)(bx.qx >> 8);
+            boss_y = (int16_t)(bx.base_y + (bx.qy >> 8));
         } else {
             sn_entities_begin_frame(&w);
             if (cfg.trigger_hurt_frame >= 0 && (int)frame == cfg.trigger_hurt_frame) {
@@ -344,8 +348,7 @@ int main(int argc, char **argv) {
             if (act->has_boss) {
                 if (act->zone_id == SN_ZONE_NGHZ) {
                     sn_boss_z1_step(&b1, &p, &w, act);
-                    if (b1.state != SN_BOSS_IDLE && b1.state != SN_BOSS_DONE &&
-                        b1.state != SN_BOSS_CHASE_SHOCK && b1.state != SN_BOSS_CHASE_FLEE) {
+                    if (b1.state != SN_BOSS_IDLE && b1.state != SN_BOSS_DONE) {
                         boss_hp = b1.hp; boss_state = b1.state; boss_x = b1.x; boss_y = b1.y;
                     }
                 } else if (act->zone_id == SN_ZONE_SBZ) {
@@ -362,18 +365,59 @@ int main(int argc, char **argv) {
                     }
                 } else if (act->zone_id == SN_ZONE_IMZ) {
                     sn_boss_z4_step(&b4, &p, &w, act);
-                    if (b4.state != SN_B4_IDLE && b4.state != SN_B4_INTRO && b4.state != SN_B4_DONE) {
+                    if (b4.state != SN_B4_IDLE && b4.state != SN_B4_DONE) {
                         boss_hp = b4.hp; boss_state = b4.state;
                         boss_x = (int16_t)(b4.qx >> 8); boss_y = (int16_t)(b4.qy >> 8);
                     }
                 } else if (act->zone_id == SN_ZONE_AIZ) {
                     sn_boss_z5_step(&b5, &p, &w, act);
-                    /* GBA SA1 keeps gBossIndex=0 throughout Boss 5; trace boss_* fields stay 0. */
+                    if (b5.state != SN_B5_IDLE && b5.state <= SN_B5_EGGMOBILE_3) {
+                        boss_hp = b5.hp;
+                        boss_state = b5.state;
+                        boss_x = (int16_t)(act->boss_spawn_x + (b5.qx >> 8));
+                        boss_y = (int16_t)((act->boss_floor_y + 14) + (b5.qy >> 8));
+                    }
                 } else if (act->zone_id == SN_ZONE_Z6) {
                     sn_boss_z6_step(&b6, &p, &w, act);
-                    /* GBA SA1 keeps gBossIndex=0 throughout Boss 6; trace boss_* fields stay 0. */
+                    if (b6.state >= SN_B6_INIT && b6.state <= SN_B6_OUTRO) {
+                        boss_hp = (b6.hits < SN_BOSS_Z6_MAX_HP) ? (uint8_t)(SN_BOSS_Z6_MAX_HP - b6.hits) : 0u;
+                        boss_state = (uint8_t)((b6.state << 4) | (b6.sub & 0x0Fu));
+                        if (b6.state == SN_B6_INIT || b6.state == SN_B6_COMBAT) {
+                            boss_x = (int16_t)(act->boss_spawn_x + (b6.qx >> 8) + b6.rel_x);
+                            boss_y = (int16_t)(1920 + (b6.qy >> 8) + b6.rel_y);
+                        } else if (b6.state == SN_B6_DEFEAT_FALL || b6.state == SN_B6_DEFEAT_WAIT) {
+                            boss_x = (int16_t)(act->boss_spawn_x + (b6.qx >> 8));
+                            boss_y = (int16_t)(1920 + (b6.qy >> 8));
+                        } else {
+                            boss_x = (int16_t)(b6.outro_ox + (b6.qx >> 8));
+                            boss_y = (int16_t)(b6.outro_oy + (b6.qy >> 8));
+                        }
+                    }
                 } else if (act->act_index == SN_ACT_Z7_1) {
                     sn_boss_z7_step(&b7, &p, &w, act, &tctx);
+                    if (b7.active_boss != SN_BZ7_NONE) {
+                        uint8_t max_hp = (b7.active_boss == SN_BZ7_X3) ? 8u : 4u;
+                        int16_t ox = (b7.active_boss == SN_BZ7_X1) ? 864 : ((b7.active_boss == SN_BZ7_X2) ? 1632 : 2504);
+                        int16_t oy = (b7.active_boss == SN_BZ7_X1) ? 624 : ((b7.active_boss == SN_BZ7_X2) ? 688 : 280);
+                        boss_hp = (b7.hits < max_hp) ? (uint8_t)(max_hp - b7.hits) : 0u;
+                        boss_x = (int16_t)(ox + (b7.qx >> 8));
+                        boss_y = (int16_t)(oy + (b7.qy >> 8));
+                        if (b7.active_boss == SN_BZ7_X1) {
+                            boss_state = (uint8_t)(0x40u | (b7.state << 4) | (b7.sub & 0x0Fu));
+                        } else if (b7.active_boss == SN_BZ7_X2) {
+                            boss_state = (uint8_t)(0x80u | (b7.state << 4) | (b7.sub & 0x0Fu));
+                        } else {
+                            if (b7.state == SN_BZ7_COMBAT) {
+                                boss_state = (uint8_t)(0xD0u + ((b7.sub >> 4) * 6u) + (b7.sub & 0x07u));
+                            } else if (b7.state == SN_BZ7_DEFEAT) {
+                                boss_state = (uint8_t)(0xC8u + (b7.sub & 0x03u));
+                            } else {
+                                boss_state = (uint8_t)(0xC0u + (b7.state << 2) + (b7.sub & 0x03u));
+                            }
+                        }
+                    } else {
+                        boss_state = p.boss_index;
+                    }
                 }
             } else if (act->act_index == SN_ACT_Z6_1) {
                 /* Egg Rocket Zone records gBossIndex (0..3) in trace boss_state */
@@ -410,7 +454,7 @@ int main(int argc, char **argv) {
             /* Mirror run_trace.py ct - ct0 (ct0=2 warmup frames in GBA _enter_act(10)) */
             timer_val = (timer_val >= 2u) ? (timer_val - 2u) : 0u;
         }
-        if (act->act_index == SN_ACT_Z6_1 || act->act_index == SN_ACT_Z7_1) {
+        if (act->act_index == SN_ACT_Z6_1) {
             boss_state = p.boss_index;
         }
 

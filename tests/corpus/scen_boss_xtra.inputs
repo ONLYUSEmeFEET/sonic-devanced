@@ -1,7 +1,47 @@
 # act=13
-# frames=620
-# Scenario: Moon Zone Extra Boss Super Egg Robot WARNING unlock, fly-in (st=0->1), lunar landing (f=442, st=2->3), front-arm windup & punch (st=4->5), and Super Sonic high-jump B-dash head hit (f=509, hp 8->7)
+# frames=2208
+# Scenario: Moon Zone Extra Boss Super Egg Robot full 8-hit fight & defeat (st=0..14): WARNING unlock, arm slams, capsule B-dash break (8 scattered rings + 6-PRNG debris), double-arm rock shower (6 simultaneous rocks + rock hurt), eye charge + 4 ground laser barrages (laser hurt), 8 head hits (hp 8->0), and defeat explosions (st=13->14)
 420-484:RIGHT
 485-498:RIGHT+A
 499-504:RIGHT
 505-506:B
+801-803:B
+955-974:RIGHT
+975-985:A
+986-987:B
+1164-1165:B
+1189-1190:B
+1214-1215:B
+1241-1264:RIGHT
+1265-1278:RIGHT+A
+1279-1285:RIGHT
+1286-1287:B
+1325-1375:LEFT
+1406-1407:B
+1431-1432:B
+1458-1487:RIGHT
+1488-1501:RIGHT+A
+1502-1508:RIGHT
+1509-1510:B
+1548-1565:RIGHT
+1566-1582:RIGHT+A
+1583-1586:RIGHT
+1587-1588:B
+1630-1645:RIGHT
+1646-1661:RIGHT+A
+1662-1666:RIGHT
+1667-1668:B
+1713-1714:B
+1738-1739:B
+1765-1820:RIGHT
+1821-1834:RIGHT+A
+1835-1841:RIGHT
+1842-1843:B
+1887-1906:RIGHT
+1907-1922:RIGHT+A
+1923-1929:RIGHT
+1930-1931:B
+1971-1990:RIGHT
+1991-2004:RIGHT+A
+2005-2011:RIGHT
+2012-2013:B

@@ -66,30 +66,31 @@ static void test_z1_fixes(void) {
 
     printf("[Z1]\n");
 
-    /* 1. Boss 1 SN_BOSS_CHASE_FLEE does NOT re-lock cutscene_lock after unlocking once */
+    /* 1. Boss 1 SN_BOSS_INTRO_FLEE unlocks cutscene_lock once past SN_VIRT_W+64 and does not re-lock */
     init_act(SN_ACT_NGHZ_2, &act, &tctx, &p, &w);
     sn_boss_z1_init(&b1, act);
-    b1.state = SN_BOSS_CHASE_FLEE;
-    b1.slam_impacted = 0u;
-    b1.x = (sn_s16)(act->boss_spawn_x + 40);
-    b1.y = (sn_s16)(act->boss_floor_y - 40);
+    b1.state = SN_BOSS_INTRO_FLEE;
+    b1.intro_done = 0u;
+    b1.qx = SN_Q(400);
+    b1.x = (sn_s16)(10544 + 400);
+    b1.y = 648;
     p.cam.x = (sn_s16)(b1.x - (SN_VIRT_W + 70));
     p.cam_x = p.cam.x;
-    p.qWorldX = SN_Q(act->boss_cam_x - 100);
+    p.qWorldX = SN_Q(10544);
     p.qSpeedGround = 0x0300;
     p.cutscene_lock = 1u;
     sn_entities_begin_frame(&w);
     sn_boss_z1_step(&b1, &p, &w, act);
-    check(b1.slam_impacted == 1u && p.cutscene_lock == 0u,
-          "Z1 Boss 1 CHASE_FLEE unlocks cutscene_lock once past SN_VIRT_W+65");
-    /* Move camera forward so rel_x < SN_VIRT_W+65; must NOT re-lock */
+    check(b1.intro_done == 1u && p.cutscene_lock == 0u,
+          "Z1 Boss 1 INTRO_FLEE unlocks cutscene_lock once past SN_VIRT_W+64");
+    /* Move camera forward; intro must NOT re-lock */
     p.cam.x = (sn_s16)(b1.x - 100);
     p.cam_x = p.cam.x;
     p.qSpeedGround = 0x0300;
     sn_entities_begin_frame(&w);
     sn_boss_z1_step(&b1, &p, &w, act);
     check(p.cutscene_lock == 0u && p.qSpeedGround == 0x0300,
-          "Z1 Boss 1 CHASE_FLEE does not re-lock cutscene_lock or zero speed");
+          "Z1 Boss 1 INTRO_FLEE does not re-lock cutscene_lock or zero speed");
 
     /* 2. Horizontal springs (IA 10 and IA 11) do NOT set control_lock */
     init_act(SN_ACT_SBZ_2, &act, &tctx, &p, &w);
@@ -193,65 +194,77 @@ static void test_z2_fixes(void) {
 
     printf("[Z2]\n");
 
-    /* 1. Boss 2 horizontal hop speed matches (dist_x * 256) / 72 */
+    /* 1. Boss 2 horizontal hop speed matches (p->qWorldX - b2.qx) / 72 (no clamp in SA1) */
     init_act(SN_ACT_SBZ_2, &act, &tctx, &p, &w);
     sn_boss_z2_init(&b2, act);
     b2.state = SN_B2_COIL;
     b2.hp = 8u;
-    b2.timer = 0u;
-    b2.hop_count = 0u;
+    b2.hits = 0u;
+    b2.body_var = 1u;
+    b2.body_prev_var = 1u;
+    b2.body_anim_over = 1u;
+    b2.high_cnt = 0u;
+    b2.qdx = SN_Q(8960 - 9008);
+    b2.qdy = 0;
     b2.qx = SN_Q(8960);
-    b2.qy = SN_Q(act->boss_floor_y);
+    b2.qy = SN_Q(1440);
     p.qWorldX = SN_Q(8960 + dist_x);
-    p.qWorldY = SN_Q(act->boss_floor_y - 14);
-    p.cam_x = act->boss_cam_x; p.cam_y = act->boss_cam_y;
-    p.cam_lock_active = 1u;
-    p.cam_lock_x = act->boss_cam_x;
+    p.qWorldY = SN_Q(1440 - 14);
+    sn_camera_init(&p.cam, act->coll_map, 8880, 1424, 14);
+    p.cam_x = p.cam.x; p.cam_y = p.cam.y;
     expected_vx = (sn_s16)(((sn_s32)dist_x * 256) / 72);
     sn_entities_begin_frame(&w);
     sn_boss_z2_step(&b2, &p, &w, act);
     check(b2.state == SN_B2_HOP && b2.qvx == expected_vx,
           "Z2 Boss 2 hop qvx matches (dist_x * 256) / 72");
 
-    /* 2. Hitting Boss 2 to 4 HP sets hop_count=1 and High-Jump Slam uses qvy=-0x0A00 */
+    /* 2. Hitting Boss 2 to 4 HP (airborne) sets high_cnt=1 and High-Jump Slam uses qvy=-0x0A00 */
     b2.state = SN_B2_COIL;
     b2.hp = 5u;
+    b2.hits = 3u;
     b2.invuln = 0u;
-    b2.timer = 20u;
+    b2.body_var = 0u;
+    b2.body_prev_var = 0u;
+    b2.body_anim_over = 0u;
+    b2.hb_valid = 1u;
+    b2.hb0_l = -19; b2.hb0_t = -65; b2.hb0_r = 20; b2.hb0_b = -30;
+    b2.hb1_l = -16; b2.hb1_t = -30; b2.hb1_r = 16; b2.hb1_b = 2;
+    b2.qdx = SN_Q(8920 - 9008);
+    b2.qdy = 0;
     b2.qx = SN_Q(8920);
-    b2.qy = SN_Q(act->boss_floor_y);
+    b2.qy = SN_Q(1440);
     p.qWorldX = SN_Q(8920);
-    p.qWorldY = SN_Q(act->boss_floor_y - 24);
+    p.qWorldY = SN_Q(1440 - 48);
     p.rolling = 1u;
     p.in_air = 1u;
     p.qSpeedAirY = 0x0200;
     sn_entities_begin_frame(&w);
     sn_boss_z2_step(&b2, &p, &w, act);
-    check(b2.hp == 4u && b2.hop_count == 1u,
-          "Z2 Boss 2 drop to 4 HP sets hop_count = 1u");
+    check(b2.hp == 4u && b2.high_cnt == 1u,
+          "Z2 Boss 2 drop to 4 HP sets high_cnt = 1u");
 
     b2.state = SN_B2_COIL;
-    b2.timer = 0u;
+    b2.body_var = 1u;
+    b2.body_prev_var = 1u;
+    b2.body_anim_over = 1u;
     b2.invuln = 0u;
     p.qWorldX = SN_Q(8850);
-    p.qWorldY = SN_Q(act->boss_floor_y - 14);
+    p.qWorldY = SN_Q(1440 - 14);
     p.rolling = 0u;
     sn_entities_begin_frame(&w);
     sn_boss_z2_step(&b2, &p, &w, act);
     check(b2.state == SN_B2_HIGH_JUMP && b2.qvy == -0x0A00,
           "Z2 Boss 2 High-Jump Slam uses qvy = -0x0A00");
 
-    /* 3. Boss 2 max_bx <= SBZ2_PX_WIDTH - 24 */
-    b2.state = SN_B2_HOP;
-    b2.qx = SN_Q(act->coll_map->px_width + 40);
-    b2.qy = SN_Q(act->boss_floor_y - 40);
-    b2.qvx = 0x0400;
-    b2.qvy = -0x0200;
-    b2.qgrav = 0x0020;
+    /* 3. Boss 2 arena uses SA1 300px scrolling bounds (8708..9008), not static 240px cam_lock */
+    sn_boss_z2_init(&b2, act);
+    p.qWorldX = SN_Q(8780);
+    p.qWorldY = SN_Q(1424);
+    sn_camera_init(&p.cam, act->coll_map, 8780, 1424, 14);
     sn_entities_begin_frame(&w);
     sn_boss_z2_step(&b2, &p, &w, act);
-    check((b2.qx >> 8) <= (sn_s32)act->coll_map->px_width - 24,
-          "Z2 Boss 2 max_bx clamps within px_width - 24");
+    check(p.cam.pan_min_x == 8708 && p.cam.max_x == 9008 && p.cam_lock_active == 0u,
+          "Z2 Boss 2 uses SA1 300px scrolling camera bounds (8708..9008)");
 
     /* 4. IA 79 closed steam lid keeps SA1 hitbox (lid_y - 21) and aligns sprite draw Y (lid_y - 14) */
     init_act(SN_ACT_SBZ_2, &act, &tctx, &p, &w);
@@ -480,29 +493,42 @@ static void test_z3_fixes(void) {
     init_act(SN_ACT_CPZ_2, &act, &tctx, &p, &w);
     sn_boss_z3_init(&b3, act);
     b3.state = SN_B3_WAIT_VOLLEY;
-    b3.pipe_ext = 16u;
+    b3.pipe_active = 2u;
+    b3.pipe_delay = 0u;
+    b3.pipe_ext = 32u;
     b3.timer = 100u;
-    p.cam_x = act->boss_cam_x; p.cam_y = act->boss_cam_y;
-    p.cam_lock_active = 1u;
-    p.qWorldX = SN_Q(act->boss_cam_x + 80); p.qWorldY = SN_Q(act->boss_floor_y - 14);
+    p.cam.x = 7424; p.cam.y = 2112;
+    p.cam_x = 7424; p.cam_y = 2112;
+    p.qWorldX = SN_Q(7520); p.qWorldY = SN_Q(2242);
+    sn_camera_set_active_view(7444, 2072);
     sn_entities_begin_frame(&w);
     sn_boss_z3_step(&b3, &p, &w, act);
-    check(w.draw_count >= 8u &&
-          (w.draw_objs[4].hflip & 0x02u) != 0u &&
-          (w.draw_objs[5].hflip & 0x02u) != 0u &&
-          (w.draw_objs[2].hflip & 0x01u) != 0u &&
-          (w.draw_objs[3].hflip & 0x01u) != 0u,
-          "Z3 Boss 3 pipes 4,5 have V-flip (0x02u) and pipes 2,3 have H-flip (0x01u)");
+    {
+        int saw_vflip = 0;
+        int saw_hflip = 0;
+        sn_u8 di;
+        for (di = 0u; di < w.draw_count; ++di) {
+            if (w.draw_objs[di].spr_id == OBJ_SPR_BOSS3_PIPE && (w.draw_objs[di].hflip & 0x02u) != 0u) saw_vflip = 1;
+        }
+        sn_camera_set_active_view(7512, 2072);
+        sn_entities_begin_frame(&w);
+        sn_boss_z3_step(&b3, &p, &w, act);
+        for (di = 0u; di < w.draw_count; ++di) {
+            if (w.draw_objs[di].spr_id == OBJ_SPR_BOSS3_PIPE_V && (w.draw_objs[di].hflip & 0x01u) != 0u) saw_hflip = 1;
+        }
+        check(saw_vflip && saw_hflip,
+              "Z3 Boss 3 top pipes have V-flip (0x02u) and right pipes have H-flip (0x01u)");
+    }
 
     b3.state = SN_B3_VOLLEY;
-    b3.ball_active = 1u;
-    b3.ball_qx = SN_Q(act->boss_cam_x + SN_VIEW_W + 25); /* outside SN_VIEW_W + 22, inside SN_VIRT_W */
-    b3.ball_qy = SN_Q(act->boss_floor_y - 40);
-    b3.ball_qvx = 0x0100; b3.ball_qvy = 0;
+    b3.ball_state = 2u;
+    b3.ball_qx = SN_Q(7664 + 40); /* outside SA1 qUnk70 > +Q(32) chamber bound */
+    b3.ball_qy = SN_Q(2256 - 43);
+    b3.ball_qvx = 0x01E9; b3.ball_qvy = 0;
     sn_entities_begin_frame(&w);
     sn_boss_z3_step(&b3, &p, &w, act);
-    check(b3.ball_active == 0u,
-          "Z3 Boss 3 b3_out_of_arena despawns ball past cx + SN_VIEW_W + 22");
+    check(b3.ball_state == 1u,
+          "Z3 Boss 3 Spike Ball despawns to idle past SA1 +Q(32) chamber bound");
 
     /* 10. EN 10 Pierrot shield bounces attacking Sonic on lower half */
     init_act(SN_ACT_CPZ_1, &act, &tctx, &p, &w);

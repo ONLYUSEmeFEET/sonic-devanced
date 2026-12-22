@@ -220,6 +220,16 @@ void sn_player_add_score32(SnPlayerState *p, sn_u32 points);
 sn_u32 sn_calc_time_bonus(sn_u16 timer_secs);
 sn_u8  sn_player_try_award_act_emerald(SnPlayerState *p, sn_u8 act_index, sn_u8 has_boss);
 int  sn_player_is_attacking(const SnPlayerState *p);
+/* SA1 sprPlayer->hitboxes[0] (body) and hitboxes[1] (attack) helpers (value-returning for NgpCraft safety) */
+sn_s8 sn_player_hb0_l(const SnPlayerState *p);
+sn_s8 sn_player_hb0_t(const SnPlayerState *p);
+sn_s8 sn_player_hb0_r(const SnPlayerState *p);
+sn_s8 sn_player_hb0_b(const SnPlayerState *p);
+sn_u8 sn_player_hb1_active(const SnPlayerState *p);
+sn_s8 sn_player_hb1_l(const SnPlayerState *p);
+sn_s8 sn_player_hb1_t(const SnPlayerState *p);
+sn_s8 sn_player_hb1_r(const SnPlayerState *p);
+sn_s8 sn_player_hb1_b(const SnPlayerState *p);
 sn_u8 sn_player_apply_damage(SnPlayerState *p, sn_s16 hazard_x);
 
 sn_s16 sn_player_slope_gravity_stand_k(sn_s16 qSpeedGround, sn_u8 rotation, sn_s16 k);

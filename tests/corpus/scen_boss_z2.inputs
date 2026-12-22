@@ -1,0 +1,25 @@
+# act=3
+# frames=1700
+# warp_x=8700
+# warp_y=1424
+# rings=20
+# Scenario: SBZ Act 2 Egg Press full fight (intro, airborne hits, High-Jump shockwave, defeat, capsule)
+0-66:RIGHT
+406-421:RIGHT
+448-466:LEFT+A
+493-508:RIGHT
+509-518:A
+525-540:RIGHT
+541-550:A
+557-572:RIGHT
+599-617:LEFT+A
+770-829:LEFT
+830-841:RIGHT+A
+842-855:RIGHT
+894-912:A
+948-961:LEFT
+986-1004:RIGHT+A
+1025-1038:RIGHT
+1051-1057:A
+1068-1113:RIGHT
+1168-1186:RIGHT+A

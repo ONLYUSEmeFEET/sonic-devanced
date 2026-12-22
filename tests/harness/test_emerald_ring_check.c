@@ -110,40 +110,50 @@ int main(void) {
           "sn_player_try_award_act_emerald rejects boss act even with 100 rings");
 
     {
-        SnBossZ1 b1;
+        int f;
         init_act(SN_ACT_NGHZ_2, &act, &tctx, &p, &w, 0u, 0u);
-        sn_boss_z1_init(&b1, act);
-        b1.state = SN_BOSS_CAPSULE_WAIT;
-        b1.x = act->boss_spawn_x;
-        b1.y = act->boss_floor_y;
+        w.pb_cap_state = 3u;
+        w.pb_cap_wx = 10784;
+        w.pb_cap_wy = 744;
+        p.cam.min_x = 10544;
+        p.cam.max_x = 10904;
+        p.cam.x = 10664;
         p.ring_count = 80u;
-        p.qWorldX = SN_Q(b1.x);
-        p.qWorldY = SN_Q(b1.y - 26);
+        p.qWorldX = SN_Q(w.pb_cap_wx);
+        p.qWorldY = SN_Q(w.pb_cap_wy - 76 - p.off_y + 2);
         p.in_air = 1u;
         p.rolling = 1u;
         p.qSpeedAirY = 0x0200;
-        sn_entities_begin_frame(&w);
-        sn_boss_z1_step(&b1, &p, &w, act);
+        for (f = 0; f < 240 && !p.act_cleared; ++f) {
+            sn_entities_begin_frame(&w);
+            sn_entities_step(&w, &p, &tctx, (sn_u8)(f & 0xFFu));
+            sn_player_step_after_cam(&p, &tctx, 0u, 0u, NULL, NULL, 0u);
+        }
         check(p.act_cleared == 1u && p.emerald_awarded == 0u &&
               p.emeralds_mask == 0u && p.act_emeralds_mask == 0u,
               "Boss 1 capsule clear with 80 rings awards no emerald");
     }
 
     {
-        SnBossZ2 b2;
+        int f;
         init_act(SN_ACT_SBZ_2, &act, &tctx, &p, &w, 0u, 0u);
-        sn_boss_z2_init(&b2, act);
-        b2.state = SN_B2_CAPSULE_WAIT;
-        b2.qx = SN_Q(act->boss_spawn_x);
-        b2.qy = SN_Q(act->boss_floor_y);
+        w.pb_cap_state = 3u;
+        w.pb_cap_wx = 8888;
+        w.pb_cap_wy = 1440;
+        p.cam.min_x = 8708;
+        p.cam.max_x = 9008;
+        p.cam.x = 8768;
         p.ring_count = 80u;
-        p.qWorldX = SN_Q(act->boss_spawn_x);
-        p.qWorldY = SN_Q(act->boss_floor_y - 28);
+        p.qWorldX = SN_Q(w.pb_cap_wx);
+        p.qWorldY = SN_Q(w.pb_cap_wy - 76 - p.off_y + 2);
         p.in_air = 1u;
         p.rolling = 1u;
         p.qSpeedAirY = 0x0200;
-        sn_entities_begin_frame(&w);
-        sn_boss_z2_step(&b2, &p, &w, act);
+        for (f = 0; f < 240 && !p.act_cleared; ++f) {
+            sn_entities_begin_frame(&w);
+            sn_entities_step(&w, &p, &tctx, (sn_u8)(f & 0xFFu));
+            sn_player_step_after_cam(&p, &tctx, 0u, 0u, NULL, NULL, 0u);
+        }
         check(p.act_cleared == 1u && p.emerald_awarded == 0u &&
               p.emeralds_mask == 0u && p.act_emeralds_mask == 0u,
               "Boss 2 capsule clear with 80 rings awards no emerald");

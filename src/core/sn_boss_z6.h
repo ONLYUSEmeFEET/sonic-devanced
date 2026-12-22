@@ -21,7 +21,7 @@ extern "C" {
 
 #define SN_BOSS_Z6_MAX_HP  8u
 #define SN_B6_NUM_SEGS     9u
-#define SN_B6_MAX_PROJS    4u  /* 3 aimed laser shots in combat; reused for 4 defeat spikes */
+#define SN_B6_MAX_PROJS    8u  /* up to 6 simultaneous aimed laser shots in combat; slots 0..3 reused for 4 defeat spikes */
 
 typedef struct SnBossZ6 {
     sn_u8  state;
@@ -32,6 +32,7 @@ typedef struct SnBossZ6 {
     sn_u8  combat_ready;   /* SA1 unkA8 */
     sn_u8  hide_eggman;    /* SA1 unkAA (0 = draw, 1 = hidden during flip) */
     sn_u8  body_var;       /* SA1 s.variant (0..3 body; 0..1 outro Eggmobile) */
+    sn_u8  hb_body_var;    /* latched previous-frame body_var for 1-frame SA1 hitbox timing */
     sn_u8  body_anim_t;
     sn_u8  body_anim_over; /* SA1 s.frameFlags & 0x4000 */
     sn_u8  egg_var;        /* SA1 s2.variant (0..5 cockpit; 4,6,7,9 outro Eggman) */
@@ -41,7 +42,6 @@ typedef struct SnBossZ6 {
     sn_u8  anim_tick;
     sn_u8  stood_seg;      /* 0..8 current bridge segment stood on, or 0xFF */
     sn_u16 timer;          /* SA1 unk98 */
-    sn_u16 rng;            /* 16-bit xorshift PRNG (zero 32-bit mul) */
     sn_s16 angle;          /* SA1 unkA0 (0..1023) */
     sn_s16 ang_spd;        /* SA1 unkA2 (Q8.8, initial 0x200) */
     sn_s16 ang_acc;        /* SA1 unkA4 */

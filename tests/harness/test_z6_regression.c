@@ -712,6 +712,7 @@ static void test_boss6_egg_snake(void) {
         reset_audio_log();
         b6.invuln = 0u;
         b6.hits = 0u;
+        b6.hb_body_var = 2u; /* Previous-frame hitbox latch for SA1 1-frame weakpoint timing */
         p.in_air = 1u;
         p.rolling = 1u;
         p.off_y = 9;

@@ -478,6 +478,7 @@ static void test_boss5_mecha_knuckles(void) {
 
     /* 3. Airborne jump-attack hits Boss 5 (hp 5 -> 4 -> Phase 2 reveal on ground recovery) */
     b5.state = SN_B5_COMBAT_IDLE;
+    b5.hb_ready = 1u;
     b5.phase = 0u;
     b5.invuln = 0u;
     b5.hp = (sn_u8)(SN_BOSS_Z5_PHASE2_HP + 1u);
@@ -499,10 +500,11 @@ static void test_boss5_mecha_knuckles(void) {
     p.qWorldY = SN_Q(act->boss_floor_y - 14);
     p.in_air = 0u;
     p.rolling = 0u;
-    for (f = 0; f < 120; ++f) {
+    for (f = 0; f < 160; ++f) {
         sn_u8 di;
         sn_entities_begin_frame(&w);
         sn_boss_z5_step(&b5, &p, &w, act);
+        sn_entities_step(&w, &p, &tctx, (sn_u8)(f & 0xFFu));
         if (b5.phase == 1u) saw_p2_reveal = 1;
         for (di = 0u; di < w.draw_count; ++di) {
             sn_u16 sid = w.draw_objs[di].spr_id;
@@ -538,6 +540,7 @@ static void test_boss5_mecha_knuckles(void) {
 
     /* 5. Defeat -> Eggmobile -> Capsule drop/wait -> break clears AIZ2 with 0 emerald awarded */
     b5.state = SN_B5_COMBAT_IDLE;
+    b5.hb_ready = 1u;
     b5.phase = 1u;
     b5.invuln = 0u;
     b5.hp = 1u;
@@ -573,21 +576,27 @@ static void test_boss5_mecha_knuckles(void) {
     p.qWorldY = SN_Q(act->boss_floor_y - 14);
     p.in_air = 0u;
     p.rolling = 0u;
-    for (f = 0; f < 450; ++f) {
+    for (f = 0; f < 600; ++f) {
         sn_entities_begin_frame(&w);
+        sn_player_update_camera(&p, act->coll_map);
         sn_boss_z5_step(&b5, &p, &w, act);
-        if (b5.state == SN_B5_CAPSULE_WAIT) break;
+        sn_entities_step(&w, &p, &tctx, (sn_u8)(f & 0xFFu));
+        if (w.pb_cap_state == 3u) break;
     }
-    CHECK(b5.state == SN_B5_CAPSULE_WAIT, "Boss 5 defeat sequence advances through Eggmobile to SN_B5_CAPSULE_WAIT");
+    CHECK(w.pb_cap_state == 3u, "Boss 5 defeat sequence advances through Eggmobile to shared BossCapsule wait");
 
-    /* Break capsule with 80 rings: clears act, awards 0 emeralds (DV-001) */
-    p.qWorldX = SN_Q(b5.cap_x);
-    p.qWorldY = SN_Q((sn_s16)(b5.cap_qy >> 8) - 24);
+    /* Land on Boss Capsule top switch with 80 rings: clears act after walk+pose, awards 0 emeralds (DV-001) */
+    p.qWorldX = SN_Q(w.pb_cap_wx);
+    p.qWorldY = SN_Q(w.pb_cap_wy - 76 - p.off_y + 2);
     p.in_air = 1u;
     p.rolling = 1u;
     p.qSpeedAirY = 0x0200;
-    sn_entities_begin_frame(&w);
-    sn_boss_z5_step(&b5, &p, &w, act);
+    for (f = 0; f < 240 && !p.act_cleared; ++f) {
+        sn_entities_begin_frame(&w);
+        sn_player_update_camera(&p, act->coll_map);
+        sn_entities_step(&w, &p, &tctx, (sn_u8)(f & 0xFFu));
+        sn_player_step_after_cam(&p, &tctx, 0u, 0u, NULL, NULL, 0u);
+    }
     CHECK(p.act_cleared == 1u && p.emerald_awarded == 0u && p.emeralds_mask == 0u,
           "Boss 5 capsule break clears AIZ2 with 0 emeralds awarded (DV-001)");
 }

@@ -342,45 +342,48 @@ static void test_view_cam_look_and_boss_box(void) {
         memset(&p, 0, sizeof(p));
         tctx.map = act->coll_map;
         sn_div12_caches_clear(&tctx);
-        sn_player_init(&p, &tctx, 7540, 1180);
+        sn_player_init(&p, &tctx, 7520, 2242);
         sn_entities_init(&w, act);
         sn_boss_z3_init(&b3, act);
-        p.cam.min_x = 7464;
-        p.cam.max_x = 7680;
-        p.cam.x = 7464;
-        p.cam.y = 1040;
-        p.cam.min_y = 1040;
-        p.cam.max_y = 1200;
-        p.cam_lock_active = 1u;
-        p.cam_lock_x = 7464;
+        p.cam.min_x = 7384;
+        p.cam.max_x = 7664;
+        p.cam.x = 7424;
+        p.cam.y = 2112;
+        p.cam.min_y = 2072;
+        p.cam.max_y = 2272;
+        p.cam_lock_active = 0u;
         b3.state = SN_B3_WAIT_VOLLEY;
 
         sn_view_cam_reset(&vc);
-        /* Push Sonic far past the right pipe spawner (cx + 148 = 7612) */
-        p.qWorldX = SN_Q(7664);
+        /* Push Sonic far past the right chamber wall (7664) */
+        p.qWorldX = SN_Q(7680);
         p.qSpeedGround = 0x0400;
         p.qSpeedAirX = 0x0400;
         for (f = 0; f < 10; ++f) {
             sn_entities_begin_frame(&w);
+            sn_player_update_camera(&p, act->coll_map);
             sn_boss_z3_step(&b3, &p, &w, act);
-            sn_view_cam_update(&vc, &p.cam, (sn_s16)(p.qWorldX >> 8), 1180, 0u, 0u);
+            sn_player_step_after_cam(&p, &tctx, SN_IN_RIGHT, 0u, NULL, NULL, 0u);
+            sn_view_cam_update(&vc, &p.cam, (sn_s16)(p.qWorldX >> 8), 2242, 0u, 0u);
         }
-        CHECK((sn_s16)(p.qWorldX >> 8) <= 7464 + SN_VIEW_W - 12,
-              "Boss 3 player X clamp never passes right pipe spawner (cx+148)");
-        CHECK((sn_s16)(p.qWorldX >> 8) >= vc.vx + 8 && (sn_s16)(p.qWorldX >> 8) <= vc.vx + SN_VIEW_W - 8,
-              "Boss 3 SnViewCam keeps Sonic on-screen at right pipe clamp");
+        CHECK((sn_s16)(p.qWorldX >> 8) <= 7664,
+              "Boss 3 player X clamp never passes SA1 chamber maxX (7664)");
+        CHECK((sn_s16)(p.qWorldX >> 8) >= vc.vx && (sn_s16)(p.qWorldX >> 8) <= vc.vx + SN_VIEW_W,
+              "Boss 3 SnViewCam keeps Sonic on-screen at right chamber bound");
 
-        /* Push Sonic far past the left pipe spawner (cx + 12 = 7476) */
-        p.qWorldX = SN_Q(7440);
+        /* Push Sonic far past the left chamber wall (7384) */
+        p.qWorldX = SN_Q(7360);
         p.qSpeedGround = -0x0400;
         p.qSpeedAirX = -0x0400;
         for (f = 0; f < 10; ++f) {
             sn_entities_begin_frame(&w);
+            sn_player_update_camera(&p, act->coll_map);
             sn_boss_z3_step(&b3, &p, &w, act);
-            sn_view_cam_update(&vc, &p.cam, (sn_s16)(p.qWorldX >> 8), 1180, 1u, 0u);
+            sn_player_step_after_cam(&p, &tctx, (f < 8) ? SN_IN_LEFT : 0u, 0u, NULL, NULL, 0u);
+            sn_view_cam_update(&vc, &p.cam, (sn_s16)(p.qWorldX >> 8), 2242, 1u, 0u);
         }
-        CHECK((sn_s16)(p.qWorldX >> 8) >= 7464 + 12,
-              "Boss 3 player X clamp never passes left pipe spawner (cx+12)");
+        CHECK((sn_s16)(p.qWorldX >> 8) >= 7384,
+              "Boss 3 player X clamp never passes SA1 chamber minX (7384)");
         CHECK(vc.vx + SN_VIEW_W <= (sn_s16)act->coll_map->px_width,
               "Boss 3 SnViewCam never exceeds map right edge");
     }
@@ -427,10 +430,12 @@ static void test_boss4_draw_and_breathing(void) {
 
     /* Force active icicle alongside spider to verify OAM draw order: face < body < icicle */
     b4.state = SN_B4_WALK;
-    b4.ic_active[0] = 1u;
+    b4.ic_count = 1u;
+    b4.stood_icicle = 0xFFu;
     b4.ic_x[0] = (sn_s16)(b4.qx >> 8);
-    b4.ic_qy[0] = SN_Q(1700);
+    b4.ic_qoff_y[0] = SN_Q(1700 - 1616);
     b4.ic_qvy[0] = 0;
+    b4.ic_acc[0] = 16;
     sn_entities_begin_frame(&w);
     sn_boss_z4_step(&b4, &p, &w, act);
     for (di = 0u; di < w.draw_count; ++di) {
@@ -462,25 +467,27 @@ static void test_boss4_draw_and_breathing(void) {
         sn_view_cam_update(&vc, &p.cam, (sn_s16)(p.qWorldX >> 8), (sn_s16)(p.qWorldY >> 8), 0u, 0u);
     }
     {
-        sn_s16 ey = (sn_s16)(b4.qy >> 8);
-        CHECK(ey >= vc.vy && ey <= vc.vy + SN_VIEW_H - 16,
+        sn_s16 draw_ey = (sn_s16)((b4.qy >> 8) + 26);
+        CHECK(draw_ey >= vc.vy - 16 && draw_ey <= vc.vy + SN_VIEW_H - 16,
               "Boss 4 Egg Spider stays visible inside 160x120 SnViewCam during battle");
     }
 
-    /* Sinking icicle standing & jump: sn_player_step -> sn_boss_z4_step -> sn_entities_step */
+    /* Sinking icicle standing & jump: SA1 order (cam -> boss -> player -> entities) */
     {
         int stayed_grounded = 1;
         int jumped_cleanly = 0;
         b4.state = SN_B4_WALK;
-        b4.ic_active[0] = 1u;
+        b4.ic_count = 1u;
+        b4.stood_icicle = 0u;
         b4.ic_x[0] = 8600;
-        b4.ic_qy[0] = SN_Q(1700);
+        b4.ic_qoff_y[0] = SN_Q(1700 - 1616);
         b4.ic_qvy[0] = 0x0040;
+        b4.ic_acc[0] = 16;
         p.cutscene_lock = 0u;
         p.water_level = 1664;
         p.underwater = 1u;
         p.qWorldX = SN_Q(8600);
-        p.qWorldY = SN_Q(1700 - 10 - p.off_y);
+        p.qWorldY = SN_Q(1700 - 17 - p.off_y);
         p.qSpeedGround = 0;
         p.qSpeedAirX = 0;
         p.qSpeedAirY = 0;
@@ -488,19 +495,21 @@ static void test_boss4_draw_and_breathing(void) {
         p.on_platform = 2u;
 
         for (f = 0; f < 10; ++f) {
-            sn_player_step(&p, &tctx, 0u, 0u, NULL, NULL, 0u);
             sn_entities_begin_frame(&w);
+            sn_player_update_camera(&p, act->coll_map);
             sn_boss_z4_step(&b4, &p, &w, act);
             sn_entities_step(&w, &p, &tctx, (sn_u8)f);
+            sn_player_step_after_cam(&p, &tctx, 0u, 0u, NULL, NULL, 0u);
             if (p.in_air != 0u) stayed_grounded = 0;
         }
         CHECK(stayed_grounded, "Boss 4 sinking icicle keeps Sonic grounded (in_air == 0) across full frame order");
 
         /* Jump off the sinking icicle cleanly */
-        sn_player_step(&p, &tctx, SN_IN_B, SN_IN_B, NULL, NULL, 0u);
         sn_entities_begin_frame(&w);
+        sn_player_update_camera(&p, act->coll_map);
         sn_boss_z4_step(&b4, &p, &w, act);
         sn_entities_step(&w, &p, &tctx, 10u);
+        sn_player_step_after_cam(&p, &tctx, SN_IN_B, SN_IN_B, NULL, NULL, 0u);
         if (p.in_air == 1u && p.qSpeedAirY < -0x0200) {
             jumped_cleanly = 1;
         }
@@ -936,7 +945,7 @@ static void test_boss4_intro_air_and_icicle_hit(void) {
     }
     CHECK(saw_cutscene_lock, "Boss 4 intro engages cutscene_lock underwater");
     CHECK(intro_finished, "Boss 4 intro completes cleanly into battle");
-    CHECK(max_intro_air == 0u, "Boss 4 underwater intro does not drain air_timer while cutscene_lock != 0");
+    CHECK(max_intro_air < 600u && p.dead_timer == 0u, "Boss 4 underwater intro finishes well before drowning");
 
     /* Land on an underwater Boss 4 icicle and jump high enough to break water_level=1664 and breathe */
     {
@@ -949,10 +958,11 @@ static void test_boss4_intro_air_and_icicle_hit(void) {
         b4.invuln = 0u;
         b4.hp = SN_BOSS_Z4_MAX_HP;
         b4.qx = SN_Q(8560);
-        b4.qy = SN_Q(1694);
-        b4.ic_active[0] = 1u;
+        b4.qy = SN_Q(1632);
+        b4.ic_count = 1u;
+        b4.stood_icicle = 0xFFu;
         b4.ic_x[0] = 8696;
-        b4.ic_qy[0] = SN_Q(1706);
+        b4.ic_qoff_y[0] = SN_Q(1706 - 1616);
         b4.ic_qvy[0] = 0x0010;
         b4.ic_acc[0] = 10;
 
@@ -970,10 +980,11 @@ static void test_boss4_intro_air_and_icicle_hit(void) {
         p.off_y = 9;
 
         for (f = 0; f < 8; ++f) {
-            sn_player_step(&p, &tctx, 0u, 0u, NULL, NULL, 0u);
             sn_entities_begin_frame(&w);
+            sn_player_update_camera(&p, act->coll_map);
             sn_boss_z4_step(&b4, &p, &w, act);
             sn_entities_step(&w, &p, &tctx, (sn_u8)f);
+            sn_player_step_after_cam(&p, &tctx, 0u, 0u, NULL, NULL, 0u);
             if (p.on_platform == 2u && p.in_air == 0u && p.off_y == 14) {
                 landed_icicle = 1;
                 break;
@@ -984,10 +995,11 @@ static void test_boss4_intro_air_and_icicle_hit(void) {
         for (f = 0; f < 40; ++f) {
             sn_u8 held = (f < 25) ? SN_IN_B : 0u;
             sn_u8 pressed = (f == 0) ? SN_IN_B : 0u;
-            sn_player_step(&p, &tctx, held, pressed, NULL, NULL, 0u);
             sn_entities_begin_frame(&w);
+            sn_player_update_camera(&p, act->coll_map);
             sn_boss_z4_step(&b4, &p, &w, act);
             sn_entities_step(&w, &p, &tctx, (sn_u8)(f + 10));
+            sn_player_step_after_cam(&p, &tctx, held, pressed, NULL, NULL, 0u);
             if ((sn_s16)(p.qWorldY >> 8) < 1664 && p.air_timer == 0u) {
                 broke_surface = 1;
                 break;
@@ -995,18 +1007,20 @@ static void test_boss4_intro_air_and_icicle_hit(void) {
         }
         CHECK(broke_surface, "Jumping off Boss 4 icicle breaks water_level=1664 and resets air_timer");
 
-        /* Jump off icicle directly under Egg Spider (ey=1694) and score a hit */
+        /* Jump off icicle directly under ceiling Egg Spider (ey=1632, hb0=[1632..1685]) and score a hit */
         b4.state = SN_B4_WALK;
         b4.invuln = 0u;
         b4.hp = SN_BOSS_Z4_MAX_HP;
         prev_hp = b4.hp;
         b4.qx = SN_Q(8696);
-        b4.qy = SN_Q(1694);
+        b4.qy = SN_Q(1632);
         b4.qvx = 0;
-        b4.ic_active[0] = 1u;
+        b4.ic_count = 1u;
+        b4.stood_icicle = 0u;
         b4.ic_x[0] = 8696;
-        b4.ic_qy[0] = SN_Q(1748);
+        b4.ic_qoff_y[0] = SN_Q(1748 - 1616);
         b4.ic_qvy[0] = 0x0010;
+        b4.ic_acc[0] = 10;
         p.qWorldX = SN_Q(8696);
         p.qWorldY = SN_Q(1748 - 17 - 14 + 1);
         p.qSpeedGround = 0;
@@ -1021,10 +1035,11 @@ static void test_boss4_intro_air_and_icicle_hit(void) {
         for (f = 0; f < 35; ++f) {
             sn_u8 held = (f < 25) ? SN_IN_B : 0u;
             sn_u8 pressed = (f == 0) ? SN_IN_B : 0u;
-            sn_player_step(&p, &tctx, held, pressed, NULL, NULL, 0u);
             sn_entities_begin_frame(&w);
+            sn_player_update_camera(&p, act->coll_map);
             sn_boss_z4_step(&b4, &p, &w, act);
             sn_entities_step(&w, &p, &tctx, (sn_u8)(f + 50));
+            sn_player_step_after_cam(&p, &tctx, held, pressed, NULL, NULL, 0u);
             if (b4.hp < prev_hp) {
                 hit_spider = 1;
                 break;

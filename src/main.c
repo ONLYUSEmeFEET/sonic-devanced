@@ -276,7 +276,6 @@ static void start_act_at(sn_u8 act_index, sn_s16 spawn_x, sn_s16 spawn_y, sn_u16
         g_respawn_rings = g_player.ring_count;
         spr_render_set_super(1u);
         sn_entities_begin_frame(&g_world);
-        sn_boss_xtra_frame(&g_boss_xtra, &g_player, &g_world, &g_terrain, g_cur_act, 0u, 0u);
     } else {
         g_player.is_super = 0u;
         spr_render_set_super(0u);
@@ -827,10 +826,19 @@ void main(void)
                     sn_bgm_restart(g_cur_act->bgm_id);
                 }
             } else {
-                sn_player_step(
+                /* Match SA1 task priority order (Camera 0xF00 -> Boss/Entities 0x2000..0x2100 -> Player 0x3000)
+                 * while keeping boss sprites before sn_entities_mark_prio_end for K2GE OAM priority. */
+                sn_entities_begin_frame(&g_world);
+                sn_player_update_camera(&g_player, g_terrain.map);
+                sn_player_collect_rings(&g_player, g_cur_act->ring_x, g_cur_act->ring_y, g_cur_act->ring_count);
+                step_active_boss();
+                sn_entities_mark_prio_end(&g_world);
+                sn_entities_step(&g_world, &g_player, &g_terrain, anim_tick);
+                sn_player_step_after_cam(
                     &g_player, &g_terrain, pad, pressed,
-                    g_cur_act->ring_x, g_cur_act->ring_y, g_cur_act->ring_count
+                    (const sn_u16 *)0, (const sn_u16 *)0, 0u
                 );
+                sn_entities_step_post_player(&g_world, &g_player);
 #if SN_DEBUG_BUILD
                 if (g_perf_hud) t1 = ras_now();
 #endif
@@ -850,12 +858,6 @@ void main(void)
                     g_invinc_bgm_active = 0u;
                     sn_bgm_restart(g_cur_act->bgm_id);
                 }
-                /* Queue Boss ahead of particles/shields so Boss sprites never flicker or lose OAM slots */
-                sn_entities_begin_frame(&g_world);
-                step_active_boss();
-                sn_entities_mark_prio_end(&g_world);
-                sn_entities_step(&g_world, &g_player, &g_terrain, anim_tick);
-                sn_entities_step_post_player(&g_world, &g_player);
             }
             sn_view_cam_update(&g_view_cam, &g_player.cam, (sn_s16)(g_player.qWorldX >> 8), (sn_s16)(g_player.qWorldY >> 8), g_player.facing_left, g_player.in_air);
             sn_camera_set_active_view(g_view_cam.vx, g_view_cam.vy);
@@ -885,40 +887,26 @@ void main(void)
                 sn_u8 resume_bgm = g_cur_act->bgm_id;
                 g_invinc_bgm_active = 0u;
                 if (g_cur_act->has_boss) {
-                    if (g_cur_act->zone_id == SN_ZONE_Z6 && g_boss6.state >= SN_B6_DEFEAT_FALL) {
+                    if (g_cur_act->zone_id == SN_ZONE_Z6 && g_boss6.state >= SN_B6_OUTRO) {
                         resume_bgm = SN_BGM_BOSS_CLEAR;
                     } else if (g_cur_act->zone_id == SN_ZONE_Z6 && g_boss6.state >= SN_B6_INIT) {
                         resume_bgm = SN_BGM_BOSS_6;
-                    } else if (g_cur_act->zone_id == SN_ZONE_AIZ && g_boss5.state >= SN_B5_EGGMOBILE) {
+                    } else if (g_cur_act->zone_id == SN_ZONE_AIZ && g_boss5.state >= SN_B5_EGGMOBILE_2) {
                         resume_bgm = SN_BGM_BOSS_CLEAR;
                     } else if (g_cur_act->zone_id == SN_ZONE_AIZ && g_boss5.state >= SN_B5_INTRO_REACT && g_boss5.phase != 0u) {
                         resume_bgm = SN_BGM_BOSS_5;
                     } else if (g_cur_act->zone_id == SN_ZONE_AIZ && g_boss5.state >= SN_B5_INTRO_REACT) {
                         resume_bgm = SN_BGM_BOSS_INTRO;
-                    } else if (g_cur_act->zone_id == SN_ZONE_IMZ && g_boss4.state >= SN_B4_WAIT && g_boss4.state < SN_B4_DEFEAT_FALL) {
+                    } else if (g_cur_act->zone_id == SN_ZONE_IMZ && g_boss4.state >= 2u && g_boss4.state < SN_B4_DONE) {
                         resume_bgm = SN_BGM_BOSS_1;
-                    } else if (g_cur_act->zone_id == SN_ZONE_IMZ && g_boss4.state == SN_B4_INTRO) {
-                        resume_bgm = SN_BGM_BOSS_INTRO;
-                    } else if (g_cur_act->zone_id == SN_ZONE_IMZ && g_boss4.state >= SN_B4_DEFEAT_FALL) {
-                        resume_bgm = SN_BGM_BOSS_CLEAR;
-                    } else if (g_cur_act->zone_id == SN_ZONE_CPZ && g_boss3.state >= SN_B3_INTRO_ASCEND && g_boss3.state < SN_B3_EXPLODE) {
+                    } else if (g_cur_act->zone_id == SN_ZONE_CPZ && g_boss3.state >= SN_B3_INTRO_PIPES && g_boss3.state < SN_B3_DONE) {
                         resume_bgm = SN_BGM_BOSS_1;
-                    } else if (g_cur_act->zone_id == SN_ZONE_CPZ && g_boss3.state >= SN_B3_INTRO_PIPES && g_boss3.state <= SN_B3_INTRO_LAUGH) {
-                        resume_bgm = SN_BGM_BOSS_INTRO;
-                    } else if (g_cur_act->zone_id == SN_ZONE_CPZ && g_boss3.state >= SN_B3_EXPLODE) {
-                        resume_bgm = SN_BGM_BOSS_CLEAR;
-                    } else if (g_cur_act->zone_id == SN_ZONE_SBZ && g_boss2.state >= SN_B2_COIL && g_boss2.state < SN_B2_EXPLODE) {
+                    } else if (g_cur_act->zone_id == SN_ZONE_SBZ && g_boss2.state >= 1u && g_boss2.state < SN_B2_DONE) {
                         resume_bgm = SN_BGM_BOSS_1;
-                    } else if (g_cur_act->zone_id == SN_ZONE_SBZ && (g_boss2.state == SN_B2_INTRO_DROP || g_boss2.state == SN_B2_INTRO_LAUGH)) {
-                        resume_bgm = SN_BGM_BOSS_INTRO;
-                    } else if (g_cur_act->zone_id == SN_ZONE_SBZ && g_boss2.state >= SN_B2_EXPLODE) {
-                        resume_bgm = SN_BGM_BOSS_CLEAR;
-                    } else if (g_cur_act->zone_id == SN_ZONE_NGHZ && g_boss1.state >= SN_BOSS_INTRO && g_boss1.state < SN_BOSS_EXPLODE) {
+                    } else if (g_cur_act->zone_id == SN_ZONE_NGHZ && g_boss1.state >= SN_BOSS_INTRO && g_boss1.state < SN_BOSS_DONE) {
                         resume_bgm = SN_BGM_BOSS_1;
-                    } else if (g_cur_act->zone_id == SN_ZONE_NGHZ && (g_boss1.state == SN_BOSS_CHASE_SHOCK || g_boss1.state == SN_BOSS_CHASE_FLEE)) {
+                    } else if (g_cur_act->zone_id == SN_ZONE_NGHZ && g_boss1.state >= SN_BOSS_CHASE_SHOCK && g_boss1.state <= SN_BOSS_CHASE_FLEE) {
                         resume_bgm = SN_BGM_BOSS_INTRO;
-                    } else if (g_cur_act->zone_id == SN_ZONE_NGHZ && (g_boss1.state == SN_BOSS_EXPLODE || g_boss1.state == SN_BOSS_DONE || g_boss1.state >= SN_BOSS_ESCAPE)) {
-                        resume_bgm = SN_BGM_BOSS_CLEAR;
                     }
                 }
                 play_bgm_checked(resume_bgm);
