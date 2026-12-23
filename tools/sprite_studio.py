@@ -105,6 +105,7 @@ SONIC_FRAME_NAMES: Tuple[str, ...] = (
     "73_super_fast0", "74_super_fast1", "75_super_fast2", "76_super_fast3",
     "77_super_hurt",
     "78_super_trans0", "79_super_trans1",
+    "80_goal_run0", "81_goal_run1",
 )
 
 Z1_ONLY_OBJS = frozenset({
@@ -989,7 +990,7 @@ def cmd_export(only: Optional[str] = None) -> int:
 
     # 1. Sonic (0..68) & Super Sonic (69..79)
     for fi, cells in enumerate(st["sonic_frames"]):
-        is_super = fi >= 69
+        is_super = 69 <= fi <= 79
         fname = SONIC_FRAME_NAMES[fi] if fi < len(SONIC_FRAME_NAMES) else f"{fi:02d}_frame"
         folder = "super_sonic" if is_super else "sonic"
         pal0 = pals["super_a"] if is_super else pals["nghz"][0]
@@ -1484,7 +1485,7 @@ def cmd_check_or_import(
             im = Image.open(png_path)
             if grp in ("sonic", "super_sonic"):
                 fi = int(entry["frame_index"])
-                is_super = fi >= 69
+                is_super = 69 <= fi <= 79
                 pal0 = pals["super_a"] if is_super else pals["nghz"][0]
                 pal1 = pals["super_b"] if is_super else pals["nghz"][1]
                 orig_cells = st["sonic_frames"][fi]

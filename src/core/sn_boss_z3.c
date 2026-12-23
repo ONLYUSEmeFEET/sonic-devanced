@@ -31,8 +31,6 @@ static const sn_u8 k_b3_pairs[8][2] = {
 };
 
 static SnTerrainCtx s_b3_tctx;
-static sn_s16 s_b3_view_x;
-static sn_s16 s_b3_view_y;
 
 static sn_u8 b3_speed_tier(sn_u8 hp) {
     sn_u8 hits;
@@ -311,10 +309,7 @@ static void b3_step_pipes(SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w) {
     sn_s16 rem;
     sn_s16 wx;
     sn_s16 wy;
-    sn_s16 draw_x;
-    sn_s16 draw_y;
-    sn_u8  spr;
-    sn_u8  hflip;
+    (void)w;
 
     if (b->pipe_active == 0u) {
         return;
@@ -348,56 +343,17 @@ static void b3_step_pipes(SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w) {
         b->pipe_ext++;
     }
 
+    /* Boss 3 pipes are rendered at full SA1 56x32 / 32x56 scale on SCR1
+     * (k2ge_stream_sync_boss3_pipes, 0 OAM sprites). Keep SA1 floor
+     * platform collision HITBOX(0, 0, -30, 56, 0) for floor pipes 0 and 1. */
     rem = (sn_s16)(32 - (sn_s16)b->pipe_ext);
-    sn_camera_get_active_view(&s_b3_view_x, &s_b3_view_y);
 
-    for (i = 0u; i < 8u; ++i) {
+    for (i = 0u; i < 2u; ++i) {
         wx = (sn_s16)(B3_OX + k_b3_pipe_ox[i]);
-        wy = (sn_s16)(B3_OY + k_b3_pipe_oy[i]);
-        spr = OBJ_SPR_BOSS3_PIPE;
-        hflip = 0u;
-
-        if (i <= 1u) {
-            wy = (sn_s16)(wy + rem);
-            draw_x = (sn_s16)(wx + 28);
-            /* Align pipe lip top (-4) with solid standing surface (wy - 30) */
-            draw_y = (sn_s16)(wy - 26);
-        } else if (i <= 3u) {
-            wx = (sn_s16)(wx + rem);
-            draw_x = (sn_s16)(wx - 4);
-            draw_y = (sn_s16)(wy + 28);
-            spr = OBJ_SPR_BOSS3_PIPE_V;
-            hflip = 0x01u;
-        } else if (i <= 5u) {
-            wy = (sn_s16)(wy - rem);
-            draw_x = (sn_s16)(wx + 28);
-            draw_y = (sn_s16)(wy + 4);
-            hflip = 0x02u;
-        } else {
-            wx = (sn_s16)(wx - rem);
-            draw_x = (sn_s16)(wx + 4);
-            draw_y = (sn_s16)(wy + 28);
-            spr = OBJ_SPR_BOSS3_PIPE_V;
-        }
-
-        if (s_b3_view_x == 0 ||
-            (draw_x >= (sn_s16)(s_b3_view_x - 32) && draw_x <= (sn_s16)(s_b3_view_x + SN_VIEW_W + 32) &&
-             draw_y >= (sn_s16)(s_b3_view_y - 32) && draw_y <= (sn_s16)(s_b3_view_y + SN_VIEW_H + 32))) {
-            if (i <= 1u) {
-                /* Skip pipe rows once retracted below arena floor (y=2259) */
-                if (draw_y <= 2255) {
-                    sn_entities_add_draw(w, draw_x, draw_y, spr, hflip);
-                }
-                if ((sn_s16)(draw_y + 8) <= 2255) {
-                    sn_entities_add_draw(w, draw_x, (sn_s16)(draw_y + 8), spr, hflip);
-                }
-            } else {
-                sn_entities_add_draw(w, draw_x, draw_y, spr, hflip);
-            }
-        }
+        wy = (sn_s16)(B3_OY + k_b3_pipe_oy[i] + rem);
 
         /* Floor pipes 0 & 1 are solid platforms: HITBOX(0, 0, -30, 56, 0) */
-        if (i <= 1u && p->dead_timer == 0u && !p->ia_override) {
+        if (p->dead_timer == 0u && !p->ia_override) {
             sn_u8 pipe_tag = (sn_u8)(i + 1u);
             sn_u8 was_stood = (sn_u8)((p->on_platform == 2u && b->stood_pipe == pipe_tag) ? 1u : 0u);
             sn_s16 px = (sn_s16)(p->qWorldX >> 8);
@@ -662,7 +618,7 @@ void sn_boss_z3_step(SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
 
     if (b->state == SN_B3_WAIT121) {
         /* Task_EggBallMain */
-        sn_camera_set_boss_view(SN_BV_ARENA_Y, 0, 0);
+        sn_camera_set_boss_view((sn_u8)(SN_BV_CENTER_X | SN_BV_ARENA_Y), 0, 0);
         if (b->timer > 120u) {
             b->timer = (sn_u16)(b->timer + 1u);
             b->qx = SN_Q((sn_s32)B3_OX - 85);
@@ -736,7 +692,7 @@ void sn_boss_z3_step(SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
         return;
     } else if (b->state == SN_B3_WAIT_VOLLEY) {
         /* Task_802F804 */
-        sn_camera_set_boss_view(SN_BV_ARENA_Y, 0, 0);
+        sn_camera_set_boss_view((sn_u8)(SN_BV_CENTER_X | SN_BV_ARENA_Y), 0, 0);
         b->egg_active = 0u;
         b->timer = (sn_u16)(b->timer - 1u);
         if (b->timer == 0u) {
@@ -767,7 +723,7 @@ void sn_boss_z3_step(SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
         qy_next = b->qy + (sn_s32)b->qvy;
         b->qx = qx_next;
         b->qy = qy_next;
-        sn_camera_set_boss_view((sn_u8)(SN_BV_FOCUS_X | SN_BV_ARENA_Y), (sn_s16)(b->qx >> 8), 0);
+        sn_camera_set_boss_view((sn_u8)(SN_BV_CENTER_X | SN_BV_ARENA_Y), 0, 0);
         if (b3_out_of_bounds(b->qx, b->qy)) {
             b->timer = 60u;
             b->state = SN_B3_WAIT_VOLLEY;

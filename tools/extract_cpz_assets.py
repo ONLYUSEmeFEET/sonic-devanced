@@ -109,6 +109,115 @@ def collect_cpz_act_tile_weights(
     return fg_pal12
 
 
+def extract_boss3_scr1_pipes(
+    app: bytes,
+    chr4: bytes,
+    scr1_pals: Sequence[Tuple[int, int, int, int]],
+    pal_slot: int = 9,
+    vram_base: int = 200,
+) -> Dict:
+    """
+    Extract full-scale retail SA1 Boss 3 Egg Ball pipes (SA1_ANIM_EGG_BALL_PIPES:
+    aid 593 v0 56x32 floor/ceiling, v1 32x56 left/right wall) directly from
+    sonicn.app + action_char4.bin onto CPZ SCR1 PAL 9 with HV-flip deduplication.
+    Fits cleanly inside CPZ2's free SCR1 VRAM slots (167..255) with 0 OAM sprites.
+    """
+    app_code_off = struct.unpack_from("<I", app, 25 * 4)[0]
+    pal4 = scr1_pals[pal_slot]
+
+    def tile_hv_variants(words: Tuple[int, ...]) -> List[Tuple[Tuple[int, ...], int, int]]:
+        hf = []
+        for w in words:
+            nw = 0
+            for x in range(8):
+                nw |= ((w >> (14 - x * 2)) & 3) << (x * 2)
+            hf.append(nw)
+        t_orig = tuple(words)
+        t_hf = tuple(hf)
+        t_vf = tuple(reversed(words))
+        t_hvf = tuple(reversed(hf))
+        return [
+            (t_orig, 0, 0),
+            (t_hf, 1, 0),
+            (t_vf, 0, 1),
+            (t_hvf, 1, 1),
+        ]
+
+    uniq_tiles: List[Tuple[int, ...]] = []
+    lookup: Dict[Tuple[int, ...], Tuple[int, int, int]] = {}
+
+    def intern_tile(words: Tuple[int, ...]) -> Tuple[int, int, int]:
+        if words == (0,) * 8:
+            return (-1, 0, 0)
+        if words in lookup:
+            return lookup[words]
+        tid = len(uniq_tiles)
+        uniq_tiles.append(words)
+        for vt, hf, vf in tile_hv_variants(words):
+            if vt not in lookup:
+                lookup[vt] = (tid, hf, vf)
+        return (tid, 0, 0)
+
+    def encode_map(aid: int, var: int, exp_tw: int, exp_th: int) -> List[int]:
+        g, pal16 = ex.decode_sonicn_oam_sprite(app, app_code_off, chr4, aid, var, 0)
+        h, w = len(g), len(g[0])
+        nz = [(x, y) for y in range(h) for x in range(w) if g[y][x] != 0]
+        x0, x1 = min(x for x, _ in nz), max(x for x, _ in nz)
+        y0, y1 = min(y for _, y in nz), max(y for _, y in nz)
+        assert (x1 - x0 + 1) == exp_tw * 8 and (y1 - y0 + 1) == exp_th * 8, (
+            f"Unexpected Boss 3 pipe aid {aid} v{var} size {(x1-x0+1)}x{(y1-y0+1)}"
+        )
+        idx_map = {0: 0}
+        for ci in range(1, 16):
+            r, gg, b = ex.k2ge_to_rgb8(pal16[ci])
+            best_j, best_d = 1, 10**9
+            for j in (1, 2, 3):
+                pr, pg, pb = ex.k2ge_to_rgb8(pal4[j])
+                d = (r - pr) ** 2 + (gg - pg) ** 2 + (b - pb) ** 2
+                if d < best_d:
+                    best_d, best_j = d, j
+            idx_map[ci] = best_j
+        entries: List[int] = []
+        for ty in range(exp_th):
+            for tx in range(exp_tw):
+                words = []
+                for r in range(8):
+                    word = 0
+                    for c in range(8):
+                        v = idx_map[g[y0 + ty * 8 + r][x0 + tx * 8 + c]]
+                        word |= v << (14 - c * 2)
+                    words.append(word)
+                tid, hf, vf = intern_tile(tuple(words))
+                if tid < 0:
+                    entries.append(0)
+                else:
+                    vram_tid = vram_base + tid
+                    entry = (
+                        (vram_tid & 0xFF)
+                        | ((hf & 1) << 15)
+                        | ((vf & 1) << 14)
+                        | ((pal_slot & 0xF) << 9)
+                        | (((vram_tid >> 8) & 1) << 8)
+                    )
+                    entries.append(entry)
+        return entries
+
+    h_map = encode_map(593, 0, 7, 4)
+    v_map = encode_map(593, 1, 4, 7)
+    assert vram_base + len(uniq_tiles) <= 255, (
+        f"Boss 3 SCR1 pipe tiles overflow VRAM 255: {vram_base} + {len(uniq_tiles)}"
+    )
+    flat_words = [w for tile in uniq_tiles for w in tile]
+    return {
+        "vram_base": vram_base,
+        "pal_slot": pal_slot,
+        "tile_count": len(uniq_tiles),
+        "tiles": flat_words,
+        "h_map": h_map,
+        "v_map": v_map,
+    }
+
+
 def extract_cpz_act(
     etc: bytes,
     scr1_pals: Sequence[Tuple[int, int, int, int]],
@@ -132,6 +241,7 @@ def extract_cpz_act(
     mw: int,
     mh: int,
     out_gen: pathlib.Path,
+    boss3_pipes: Dict = None,
 ) -> Dict:
     coll_hmap = ex.sn_etc_decomp(etc, coll_hmap_off)
     coll_rot  = ex.sn_etc_decomp(etc, coll_rot_off)
@@ -297,6 +407,24 @@ extern const SnCollisionMap g_{prefix}_coll_map;
     if prefix == "cpz_act1":
         extra_pal_h = f"#define CPZ_BG_BACKDROP_COLOR 0x{bg_backdrop_k2ge:04X}u\nextern const sn_u16 g_cpz_scr1_pals[{len(flat_scr1)}];\n"
         extra_pal_c = [ex.format_c_array_u16("g_cpz_scr1_pals", flat_scr1, 4)]
+    if boss3_pipes is not None:
+        max_fg_slot = max(rom_to_slot) if rom_to_slot else 0
+        assert max_fg_slot < boss3_pipes["vram_base"], (
+            f"CPZ2 FG slot {max_fg_slot} overlaps Boss 3 pipe VRAM base {boss3_pipes['vram_base']}"
+        )
+        extra_pal_h += (
+            f"#define {upper}_BOSS3_PIPE_VRAM_BASE  {boss3_pipes['vram_base']}u\n"
+            f"#define {upper}_BOSS3_PIPE_PAL        {boss3_pipes['pal_slot']}u\n"
+            f"#define {upper}_BOSS3_PIPE_TILE_COUNT {boss3_pipes['tile_count']}u\n"
+            f"extern const sn_u16 g_{prefix}_boss3_pipe_tiles[{len(boss3_pipes['tiles'])}];\n"
+            f"extern const sn_u16 g_{prefix}_boss3_pipe_h_map[{len(boss3_pipes['h_map'])}];\n"
+            f"extern const sn_u16 g_{prefix}_boss3_pipe_v_map[{len(boss3_pipes['v_map'])}];\n"
+        )
+        extra_pal_c += [
+            ex.format_c_array_u16(f"g_{prefix}_boss3_pipe_tiles", boss3_pipes["tiles"]),
+            ex.format_c_array_u16(f"g_{prefix}_boss3_pipe_h_map", boss3_pipes["h_map"]),
+            ex.format_c_array_u16(f"g_{prefix}_boss3_pipe_v_map", boss3_pipes["v_map"]),
+        ]
 
     gfx_h = out_gen / f"{prefix}_gfx.h"
     gfx_c = out_gen / f"{prefix}_gfx.c"
@@ -477,10 +605,13 @@ def main() -> int:
 
     app_path = retail_root / "system/apps/sonicn/sonicn.app"
     etc_path = retail_root / "system/apps/sonicn/etcdata.bin"
-    _app, sha_app = provenance.verify_and_read(app_path, "sonicn")
+    chr4_path = retail_root / "system/apps/sonicn/action_char4.bin"
+    app_bytes, sha_app = provenance.verify_and_read(app_path, "sonicn")
     etc, sha_etc  = provenance.verify_and_read(etc_path, "sonicn")
+    chr4_bytes, sha_chr4 = provenance.verify_and_read(chr4_path, "sonicn")
     coll_sources = [(etc_path, sha_etc), (app_path, sha_app)]
     gfx_sources = [(etc_path, sha_etc), (app_path, sha_app), kpal.DEFAULT_OVERRIDES_PATH]
+    cpz2_gfx_sources = [(etc_path, sha_etc), (app_path, sha_app), (chr4_path, sha_chr4), kpal.DEFAULT_OVERRIDES_PATH]
 
     zone_weights: Dict[Tuple[int, ...], int] = {}
     pal12_a1 = collect_cpz_act_tile_weights(
@@ -509,13 +640,21 @@ def main() -> int:
         CPZ1_ENEMIES, CPZ1_ITEMS, CPZ1_IAS, CPZ1_RINGS,
         CPZ1_MAP_W_META, CPZ1_MAP_H_META, out_gen,
     )
+    boss3_pipes = extract_boss3_scr1_pipes(app_bytes, chr4_bytes, cpz_scr1_pals, pal_slot=9, vram_base=200)
+    print(
+        f"[cpz] Boss 3 SCR1 pipes: {boss3_pipes['tile_count']} deduplicated tiles "
+        f"at VRAM {boss3_pipes['vram_base']}..{boss3_pipes['vram_base'] + boss3_pipes['tile_count'] - 1} "
+        f"(PAL {boss3_pipes['pal_slot']}, 0 OAM)"
+    )
+
     cpz2 = extract_cpz_act(
-        etc, cpz_scr1_pals, bg_backdrop_k2ge, coll_sources, gfx_sources,
+        etc, cpz_scr1_pals, bg_backdrop_k2ge, coll_sources, cpz2_gfx_sources,
         "cpz_act2", "CPZ2",
         CPZ2_FG_PAL, CPZ2_FG_TILES, CPZ2_COLL_HMAP, CPZ2_COLL_ROT,
         CPZ2_METATILES, CPZ2_MAP_FRONT, CPZ2_MAP_BACK, CPZ2_COLL_FLAGS,
         CPZ2_ENEMIES, CPZ2_ITEMS, CPZ2_IAS, CPZ2_RINGS,
         CPZ2_MAP_W_META, CPZ2_MAP_H_META, out_gen,
+        boss3_pipes=boss3_pipes,
     )
 
     manifest = {

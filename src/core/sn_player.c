@@ -764,8 +764,13 @@ static void update_animation(SnPlayerState *p) {
         return;
     }
     if (p->act_cleared) {
-        p->anim_accum = (sn_u16)(p->anim_accum + 0x0024u);
-        p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_FRAME_VICTORY1 : SN_FRAME_VICTORY0;
+        if (!p->in_air && abs_spd >= 0x0040u) {
+            p->anim_accum = (sn_u16)(p->anim_accum + 0x0050u);
+            p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_FRAME_GOAL_RUN1 : SN_FRAME_GOAL_RUN0;
+        } else {
+            p->anim_accum = (sn_u16)(p->anim_accum + 0x0018u);
+            p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_FRAME_VICTORY1 : SN_FRAME_VICTORY0;
+        }
         return;
     }
     if (p->hanging) {

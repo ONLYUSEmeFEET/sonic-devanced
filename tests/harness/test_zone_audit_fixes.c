@@ -16,6 +16,7 @@
 #include "sn_boss_z3.h"
 #include "sn_boss_z4.h"
 #include "nghz_act1_entities.h"
+#include "cpz_act2_gfx.h"
 
 static int g_pass = 0;
 static int g_fail = 0;
@@ -489,35 +490,53 @@ static void test_z3_fixes(void) {
           d_idx >= 0 && (w.draw_objs[d_idx].hflip & 0x02u) != 0u,
           "Z3 IA 64 (d0!=0) blocks upward velocity and sets V-flip");
 
-    /* 9. Boss 3 pipes 4,5 have hflip & 0x02u; b3_out_of_arena uses SN_VIEW_W */
+    /* 9. Boss 3 pipes use full retail 56x32/32x56 SCR1 tables (0 OAM) and stay steady-camera centered */
     init_act(SN_ACT_CPZ_2, &act, &tctx, &p, &w);
     sn_boss_z3_init(&b3, act);
-    b3.state = SN_B3_WAIT_VOLLEY;
+    b3.state = SN_B3_VOLLEY;
     b3.pipe_active = 2u;
     b3.pipe_delay = 0u;
     b3.pipe_ext = 32u;
-    b3.timer = 100u;
+    b3.qx = SN_Q(7384); /* far-left edge while Sonic is on right */
+    b3.qy = SN_Q(2150);
+    b3.qvx = 0x01E9;
+    b3.qvy = 0;
+    p.cam.min_x = 7384; p.cam.max_x = 7664;
+    p.cam.min_y = 2072; p.cam.max_y = 2272;
     p.cam.x = 7424; p.cam.y = 2112;
     p.cam_x = 7424; p.cam_y = 2112;
-    p.qWorldX = SN_Q(7520); p.qWorldY = SN_Q(2242);
-    sn_camera_set_active_view(7444, 2072);
-    sn_entities_begin_frame(&w);
-    sn_boss_z3_step(&b3, &p, &w, act);
+    p.qWorldX = SN_Q(7540); p.qWorldY = SN_Q(2242);
     {
-        int saw_vflip = 0;
-        int saw_hflip = 0;
+        SnViewCam vc;
+        sn_s16 vx_before;
+        sn_s16 vx_after_turn;
+        int f_cam;
+        int zero_pipe_oam = 1;
         sn_u8 di;
-        for (di = 0u; di < w.draw_count; ++di) {
-            if (w.draw_objs[di].spr_id == OBJ_SPR_BOSS3_PIPE && (w.draw_objs[di].hflip & 0x02u) != 0u) saw_vflip = 1;
+        sn_view_cam_reset(&vc);
+        for (f_cam = 0; f_cam < 20; ++f_cam) {
+            sn_entities_begin_frame(&w);
+            sn_boss_z3_step(&b3, &p, &w, act);
+            sn_view_cam_update(&vc, &p.cam, (sn_s16)(p.qWorldX >> 8), (sn_s16)(p.qWorldY >> 8), 0u, 0u);
         }
-        sn_camera_set_active_view(7512, 2072);
-        sn_entities_begin_frame(&w);
-        sn_boss_z3_step(&b3, &p, &w, act);
+        vx_before = vc.vx;
         for (di = 0u; di < w.draw_count; ++di) {
-            if (w.draw_objs[di].spr_id == OBJ_SPR_BOSS3_PIPE_V && (w.draw_objs[di].hflip & 0x01u) != 0u) saw_hflip = 1;
+            if (w.draw_objs[di].spr_id == OBJ_SPR_BOSS3_PIPE || w.draw_objs[di].spr_id == OBJ_SPR_BOSS3_PIPE_V) {
+                zero_pipe_oam = 0;
+            }
         }
-        check(saw_vflip && saw_hflip,
-              "Z3 Boss 3 top pipes have V-flip (0x02u) and right pipes have H-flip (0x01u)");
+        /* Turning left/right in Boss 3 must NOT swing SnViewCam away from Sonic */
+        for (f_cam = 0; f_cam < 20; ++f_cam) {
+            b3.qx = SN_Q(7384);
+            sn_entities_begin_frame(&w);
+            sn_boss_z3_step(&b3, &p, &w, act);
+            sn_view_cam_update(&vc, &p.cam, (sn_s16)(p.qWorldX >> 8), (sn_s16)(p.qWorldY >> 8), 1u, 0u);
+        }
+        vx_after_turn = vc.vx;
+        check(zero_pipe_oam && CPZ2_BOSS3_PIPE_TILE_COUNT > 0u && CPZ2_BOSS3_PIPE_VRAM_BASE == 200u &&
+              g_cpz_act2_boss3_pipe_h_map[0] != 0u && g_cpz_act2_boss3_pipe_v_map[0] != 0u &&
+              vc.anchor_x == 80 && vx_before == vx_after_turn && vx_before == 7460,
+              "Z3 Boss 3 uses full-scale SCR1 pipes (0 OAM) and steady Sonic-centered SnViewCam");
     }
 
     b3.state = SN_B3_VOLLEY;
@@ -529,6 +548,93 @@ static void test_z3_fixes(void) {
     sn_boss_z3_step(&b3, &p, &w, act);
     check(b3.ball_state == 1u,
           "Z3 Boss 3 Spike Ball despawns to idle past SA1 +Q(32) chamber bound");
+
+    /* 9b. Invincibility emits crisp white 1-cell sparkles (never OBJ_SPR_EXPLOSION_3) */
+    init_act(SN_ACT_NGHZ_1, &act, &tctx, &p, &w);
+    p.invinc_timer = 120u;
+    sn_entities_begin_frame(&w);
+    sn_entities_step(&w, &p, &tctx, 0u);
+    {
+        int white_sparkles = 0;
+        int bad_expl = 0;
+        sn_u8 di;
+        for (di = 0u; di < w.draw_count; ++di) {
+            if (w.draw_objs[di].spr_id == OBJ_SPR_INVINC_SPARKLE_0 ||
+                w.draw_objs[di].spr_id == OBJ_SPR_INVINC_SPARKLE_1) {
+                white_sparkles++;
+            } else if (w.draw_objs[di].spr_id == OBJ_SPR_EXPLOSION_3) {
+                bad_expl++;
+            }
+        }
+        check(white_sparkles == 4 && bad_expl == 0,
+              "Invincibility emits 4 orbiting 1-cell white sparkles and zero OBJ_SPR_EXPLOSION_3");
+    }
+
+    /* 9c. Boss Capsule has zero invisible solid air above button (wy-33) and triggers cleanly on top button */
+    init_act(SN_ACT_NGHZ_2, &act, &tctx, &p, &w);
+    w.pb_cap_state = 3u;
+    w.pb_cap_wx = 1000;
+    w.pb_cap_wy = 500;
+    p.cam.x = 880;
+    p.cam_x = 880;
+    p.qWorldX = SN_Q(1000);
+    p.qWorldY = SN_Q(500 - 50 - 14); /* 17px above button top: old -53/-76 hitbox blocked here! */
+    p.in_air = 1u;
+    p.qSpeedAirY = 0x0100;
+    sn_entities_begin_frame(&w);
+    sn_entities_step(&w, &p, &tctx, 0u);
+    {
+        int air_clear = (p.on_platform == 0u && w.pb_cap_state == 3u);
+        p.qWorldX = SN_Q(1000);
+        p.qWorldY = SN_Q(500 - 33 - 14 + 2); /* right on top activation button */
+        p.in_air = 1u;
+        p.qSpeedAirY = 0x0200;
+        sn_entities_begin_frame(&w);
+        sn_entities_step(&w, &p, &tctx, 1u);
+        check(air_clear && w.pb_cap_state == 4u && w.pb_cap_walk == 1u,
+              "Boss Capsule has no invisible hitbox above wy-33 and activates cleanly on top button");
+    }
+
+    /* 9d. CPZ Vertical Flipper (IA 56) draws vertical sprite and kicks +/-Q(10) horizontally along ground */
+    init_act(SN_ACT_CPZ_1, &act, &tctx, &p, &w);
+    p.qWorldX = SN_Q(2368 + 8); p.qWorldY = SN_Q(1744 + 16); /* IA 56 #110 @ (2368, 1744), grounded right */
+    p.cam_x = 2280; p.cam_y = 1680;
+    p.in_air = 0u; p.qSpeedGround = -0x0100;
+    sn_entities_begin_frame(&w);
+    sn_entities_step(&w, &p, &tctx, 0u);
+    {
+        int kicked_r = (p.qSpeedGround == 0x0A00 && p.in_air == 0u && p.facing_left == 0u);
+        int drew_kick = 0;
+        sn_u8 di;
+        sn_entities_begin_frame(&w);
+        sn_entities_step(&w, &p, &tctx, 1u);
+        for (di = 0u; di < w.draw_count; ++di) {
+            if (w.draw_objs[di].spr_id == OBJ_SPR_CPZ_FLIPPER_V_KICK) drew_kick = 1;
+        }
+        check(kicked_r && drew_kick,
+              "Z3 IA 56 Vertical Flipper kicks grounded Sonic +Q(10) horizontally and animates vertical kick");
+    }
+
+    /* 9e. Act Clear runs peace-sign animation while moving, then standing SA1 Victory Pose once stopped */
+    init_act(SN_ACT_NGHZ_1, &act, &tctx, &p, &w);
+    p.act_cleared = 1u;
+    p.cutscene_lock = 1u;
+    p.in_air = 0u;
+    p.qSpeedGround = 0x0280;
+    sn_player_step_after_cam(&p, &tctx, 0u, 0u, NULL, NULL, 0u);
+    {
+        sn_u8 frame_run = p.anim_frame;
+        sn_u8 frame_stop;
+        int f_clr;
+        for (f_clr = 0; f_clr < 80; ++f_clr) {
+            sn_player_step_after_cam(&p, &tctx, 0u, 0u, NULL, NULL, 0u);
+        }
+        frame_stop = p.anim_frame;
+        check((frame_run == SN_FRAME_GOAL_RUN0 || frame_run == SN_FRAME_GOAL_RUN1) &&
+              (frame_stop == SN_FRAME_VICTORY0 || frame_stop == SN_FRAME_VICTORY1) &&
+              p.qSpeedGround == 0,
+              "Act Clear plays peace-sign run while decelerating then holds standing SA1 Victory Pose");
+    }
 
     /* 10. EN 10 Pierrot shield bounces attacking Sonic on lower half */
     init_act(SN_ACT_CPZ_1, &act, &tctx, &p, &w);

@@ -138,6 +138,7 @@ void sn_entities_init(SnEntityWorld *w, const SnActDesc *act) {
     w->prio_draw_count = 0u;
     w->anim_ia_idx = 0xFFFFu;
     w->anim_ia_timer = 0u;
+    w->anim_ia_flip = 0u;
     w->goal_spin_timer = 0u;
     w->stage_time = 0UL;
     w->sega_tick = 0u;
@@ -243,6 +244,7 @@ void sn_entities_on_respawn(SnEntityWorld *w) {
     w->pb_cap_timer = 0u;
     w->anim_ia_idx = 0xFFFFu;
     w->anim_ia_timer = 0u;
+    w->anim_ia_flip = 0u;
     w->ferris_idx = 0xFFFFu;
     w->ferris_prev_a4 = 0;
     w->steam_ride_idx = 0xFFFFu;
@@ -2091,16 +2093,52 @@ static sn_u8 step_cpz_interactable(SnEntityWorld *w, SnPlayerState *p, sn_u16 id
         }
 
         case SN_IA_FLIPPER_VERT: {
-            sn_u8 flip = (sn_u8)(act->ia_d0[idx] & 1u);
-            if (on_screen) sn_entities_add_draw(w, ix, iy, OBJ_SPR_CPZ_FLIPPER_UP, flip);
-            if (dx >= -18 && dx <= 18 && dy >= -22 && dy <= 18 && (w->anim_ia_timer == 0u || w->anim_ia_idx != idx)) {
-                w->anim_ia_idx = idx;
-                w->anim_ia_timer = 10u;
-                p->qSpeedAirX = (dx >= 0) ? 0x0780 : -0x0780;
-                p->qSpeedGround = p->qSpeedAirX;
-                p->qSpeedAirY = -0x0580;
-                p->in_air = 1u; p->jumping = 0u; p->on_platform = 0u; p->rolling = 1u;
-                sn_sfx_play(SN_SFX_SPRING);
+            /* SA1 flippers.c Task_Flipper_Vertical (IA 56): vertical hanging flipper
+             * (SA1_ANIM_FLIPPER v2 idle / v3 side kick, hitbox [-8, -8, 9, 40]).
+             * Airborne or standing on top: solid top platform; grounded below pivot:
+             * kicks Sonic horizontally at -Q(10) (from left) or +Q(10) (from right). */
+            sn_u8 kicked = (sn_u8)(w->anim_ia_timer > 0u && w->anim_ia_idx == idx);
+            if (on_screen) {
+                if (kicked) {
+                    sn_u8 kfl = w->anim_ia_flip;
+                    sn_s16 kx = kfl ? (sn_s16)(ix - 8) : (sn_s16)(ix + 8);
+                    sn_entities_add_draw(w, kx, (sn_s16)(iy + 14), OBJ_SPR_CPZ_FLIPPER_V_KICK, kfl);
+                } else {
+                    sn_entities_add_draw(w, ix, (sn_s16)(iy + 16), OBJ_SPR_CPZ_FLIPPER_V, 0u);
+                }
+            }
+            if (!kicked && !p->ia_override && p->dead_timer == 0u) {
+                if (p->in_air || (p->on_platform == 1u && py <= iy)) {
+                    if (coll_player_platform(p, ix, iy, -8, -8, 9, 40) & 1u) {
+                        return 1u;
+                    }
+                } else if (!p->hurt_air && py > iy) {
+                    sn_s16 ox = (sn_s16)(p->off_x ? p->off_x : 6);
+                    sn_s16 oy = (sn_s16)(p->off_y ? p->off_y : 14);
+                    if (py + oy >= (sn_s16)(iy - 8) && py - oy <= (sn_s16)(iy + 40)) {
+                        if (px < ix) {
+                            if (px + ox >= (sn_s16)(ix - 14) && px - ox <= (sn_s16)(ix + 3)) {
+                                p->facing_left = 1u;
+                                p->qSpeedAirX = -0x0A00;
+                                p->qSpeedGround = -0x0A00;
+                                w->anim_ia_idx = idx;
+                                w->anim_ia_timer = 8u;
+                                w->anim_ia_flip = 1u;
+                                sn_sfx_play(SN_SFX_SPRING);
+                            }
+                        } else {
+                            if (px + ox >= (sn_s16)(ix - 1) && px - ox <= (sn_s16)(ix + 16)) {
+                                p->facing_left = 0u;
+                                p->qSpeedAirX = 0x0A00;
+                                p->qSpeedGround = 0x0A00;
+                                w->anim_ia_idx = idx;
+                                w->anim_ia_timer = 8u;
+                                w->anim_ia_flip = 0u;
+                                sn_sfx_play(SN_SFX_SPRING);
+                            }
+                        }
+                    }
+                }
             }
             return 0u;
         }
@@ -6161,7 +6199,14 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                 }
                 if (!p->act_cleared && px >= ix) {
                     p->act_cleared = 1u;
+                    p->cutscene_lock = 1u;
+                    p->rolling = 0u;
+                    p->spindashing = 0u;
                     w->goal_spin_timer = 90u;
+                    if (!p->in_air && p->qSpeedGround < 0x0280 && p->qSpeedGround > -0x0280) {
+                        p->facing_left = 0u;
+                        p->qSpeedGround = 0x0280;
+                    }
                     sn_sfx_play(SN_SFX_GOAL_CLEAR);
                 }
                 break;
@@ -7836,15 +7881,17 @@ static void step_particles_and_shield(SnEntityWorld *w, const SnPlayerState *p) 
                p->shield != SN_SHIELD_NONE) {
         sn_entities_add_draw(w, px, py, OBJ_SPR_SHIELD, 0u);
     }
-    /* Invincibility orbiting sparkles (distinct from shield bubble) */
+    /* Invincibility orbiting crisp white sparkles (SA1 aid 775 v0 f1/f2, 1 OAM cell each) */
     if (p->invinc_timer > 0u) {
         sn_u8  ang_base = (sn_u8)((p->invinc_timer * 10u) & 0xFFu);
+        sn_u8  phase = (sn_u8)((w->stage_time >> 2) & 1u);
         sn_u8  k;
         for (k = 0u; k < 4u; ++k) {
             sn_u8  a = (sn_u8)(ang_base + (sn_u8)(k << 6));
             sn_s16 sx = (sn_s16)(px + SN_MUL_S16_SHR8(14, SN_COS_24_8(a)));
             sn_s16 sy = (sn_s16)(py + SN_MUL_S16_SHR8(14, SN_SIN_24_8(a)));
-            sn_entities_add_draw(w, sx, sy, OBJ_SPR_EXPLOSION_3, 0u);
+            sn_u16 sp_id = (((k ^ phase) & 1u) != 0u) ? OBJ_SPR_INVINC_SPARKLE_1 : OBJ_SPR_INVINC_SPARKLE_0;
+            sn_entities_add_draw(w, sx, sy, sp_id, 0u);
         }
     }
     /* SA1 spindash_dust.c: dust/sparks behind Sonic while charging spindash;
@@ -8051,7 +8098,7 @@ static void step_post_boss(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx *tct
                     w->pb_cap_state = 3u;
                     sn_player_start_shake(p, 0x0800, 0x0040, 0x0100, -1, 0x80u);
                     sn_sfx_play(SN_SFX_BOSS_SLAM);
-                    /* Knock player aside if underneath landing capsule */
+                    /* Knock player aside if underneath landing capsule (retail SA1 landing push) */
                     if (px + 8 >= w->pb_cap_wx - 28 && px - 8 <= w->pb_cap_wx + 29 &&
                         py + 14 >= w->pb_cap_wy - 76 && py - 14 <= w->pb_cap_wy) {
                         sn_s16 ox = (sn_s16)(p->off_x ? p->off_x : 6);
@@ -8078,13 +8125,13 @@ static void step_post_boss(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx *tct
                 }
             }
         } else if (w->pb_cap_state == 3u) {
-            /* Task_BossCapsuleUpdate: solid body [-28,-53,29,0] + switch [-13,-76,13,-60] */
+            /* Task_BossCapsuleUpdate: scaled NGPC capsule solid body [-18,-24,18,8] + top switch [-10,-33,10,-24] */
             sn_s16 prev_py = (sn_s16)(p->qWorldY >> 8);
             sn_u8  sw_hit = 0u;
             sn_entities_add_draw(w, w->pb_cap_wx, (sn_s16)(w->pb_cap_wy + 8), OBJ_SPR_CAPSULE, 0u);
             sn_entities_add_draw(w, w->pb_cap_wx, (sn_s16)(w->pb_cap_wy - 23), OBJ_SPR_CAPSULE_BTN, 0u);
             if (!p->hurt_air) {
-                sn_u8 bh = coll_player_platform(p, w->pb_cap_wx, w->pb_cap_wy, -28, -53, 29, 0);
+                sn_u8 bh = coll_player_platform(p, w->pb_cap_wx, w->pb_cap_wy, -18, -24, 18, 8);
                 if (bh & 1u) {
                     p->on_platform = 2u;
                 }
@@ -8092,10 +8139,10 @@ static void step_post_boss(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx *tct
                     (prev_py < (sn_s16)(p->qWorldY >> 8) || w->pb_cap_wy < (sn_s16)(p->qWorldY >> 8))) {
                     sn_s16 ox = (sn_s16)(p->off_x ? p->off_x : 6);
                     sn_s16 oy = (sn_s16)(p->off_y ? p->off_y : 14);
-                    p->qWorldX = SN_Q((sn_s32)((w->pb_cap_wx - 28) - ox));
+                    p->qWorldX = SN_Q((sn_s32)((w->pb_cap_wx - 18) - ox));
                     p->qWorldY = SN_Q((sn_s32)(w->pb_cap_wy - oy));
                 }
-                sw_hit = coll_player_platform(p, w->pb_cap_wx, w->pb_cap_wy, -13, -76, 13, -60);
+                sw_hit = coll_player_platform(p, w->pb_cap_wx, w->pb_cap_wy, -10, -33, 10, -24);
                 if (sw_hit & 1u) {
                     p->on_platform = 2u;
                 }
@@ -8114,8 +8161,8 @@ static void step_post_boss(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx *tct
             sn_entities_add_draw(w, w->pb_cap_wx, (sn_s16)(w->pb_cap_wy + 8), OBJ_SPR_CAPSULE, 0u);
             sn_entities_add_draw(w, w->pb_cap_wx, (sn_s16)(w->pb_cap_wy - 19), OBJ_SPR_CAPSULE_BTN, 0u);
             if (!p->hurt_air) {
-                if (coll_player_platform(p, w->pb_cap_wx, w->pb_cap_wy, -28, -53, 29, 0) & 1u) p->on_platform = 2u;
-                if (coll_player_platform(p, w->pb_cap_wx, (sn_s16)(w->pb_cap_wy + 4), -13, -76, 13, -60) & 1u) p->on_platform = 2u;
+                if (coll_player_platform(p, w->pb_cap_wx, w->pb_cap_wy, -18, -24, 18, 8) & 1u) p->on_platform = 2u;
+                if (coll_player_platform(p, w->pb_cap_wx, (sn_s16)(w->pb_cap_wy + 4), -10, -33, 10, -24) & 1u) p->on_platform = 2u;
             }
             w->pb_cap_timer++;
             if (w->pb_cap_timer >= 20u) {
@@ -8131,7 +8178,7 @@ static void step_post_boss(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx *tct
             /* Task_801685C: opened capsule solid body */
             sn_entities_add_draw(w, w->pb_cap_wx, (sn_s16)(w->pb_cap_wy + 8), OBJ_SPR_CAPSULE_OPEN, 0u);
             if (!p->hurt_air) {
-                if (coll_player_platform(p, w->pb_cap_wx, w->pb_cap_wy, -28, -53, 29, 0) & 1u) p->on_platform = 2u;
+                if (coll_player_platform(p, w->pb_cap_wx, w->pb_cap_wy, -18, -24, 18, 8) & 1u) p->on_platform = 2u;
             }
         }
     }

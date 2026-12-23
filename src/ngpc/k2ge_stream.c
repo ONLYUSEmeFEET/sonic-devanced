@@ -7,6 +7,7 @@
 #include "../../build/gen_assets/title_screen_gfx.h"
 #include "../../build/gen_assets/sa1_menu_gfx.h"
 #include "../../build/gen_assets/boss_xtra_scr1.h"
+#include "../../build/gen_assets/cpz_act2_gfx.h"
 
 extern void ngpc_copy_words(volatile void *dst, const void *src, sn_u16 word_count);
 
@@ -43,6 +44,7 @@ static sn_s16 s_prev_ty;
 static sn_s16 s_moon_prev_sx;
 static sn_u16 s_moon_wrap_acc;
 static sn_u8  s_moon_boss_flash_cur;
+static sn_u8  s_b3_prev_pipe_rows;
 
 void k2ge_stream_init_moon_boss(void) {
     sn_u16 i;
@@ -514,6 +516,13 @@ void k2ge_stream_reset_view(sn_s16 cam_x, sn_s16 cam_y) {
                 (sn_u16)((sn_u16)fcount << 3)
             );
         }
+    } else if (s_act->act_index == SN_ACT_CPZ_2) {
+        ngpc_copy_words(
+            HW_TILE_DATA + ((u32)CPZ2_BOSS3_PIPE_VRAM_BASE << 3),
+            g_cpz_act2_boss3_pipe_tiles,
+            (sn_u16)((sn_u16)CPZ2_BOSS3_PIPE_TILE_COUNT << 3)
+        );
+        s_b3_prev_pipe_rows = 0u;
     }
 
     for (c = -1; c < 22; ++c) {
@@ -634,4 +643,141 @@ void k2ge_stream_sync_z7_fall_blocks(sn_s16 cam_x, sn_s16 cam_y,
             }
         }
     }
+}
+
+void k2ge_stream_sync_boss3_pipes(sn_s16 cam_x, sn_s16 cam_y, sn_u8 pipe_ext) {
+    sn_u8  rows;
+    sn_u8  frows;
+    sn_s16 vis_tx0;
+    sn_s16 vis_tx1;
+    sn_s16 vis_ty0;
+    sn_s16 vis_ty1;
+    sn_u8  p;
+    sn_u8  r;
+    sn_u8  c;
+
+    if (!s_act || s_act->act_index != SN_ACT_CPZ_2) {
+        return;
+    }
+    rows = (sn_u8)(pipe_ext >> 3);
+    if (rows > 4u) {
+        rows = 4u;
+    }
+    if (rows == 0u && s_b3_prev_pipe_rows == 0u) {
+        return;
+    }
+
+    vis_tx0 = (sn_s16)((cam_x >> 3) - 1);
+    vis_tx1 = (sn_s16)((cam_x >> 3) + 21);
+    vis_ty0 = (sn_s16)((cam_y >> 3) - 1);
+    vis_ty1 = (sn_s16)((cam_y >> 3) + 16);
+
+    /* Left wall pipes (i=6,7: tx=923..926, ty=263..269 & 273..279) and
+     * Right wall pipes (i=2,3: tx=954..957, ty=263..269 & 273..279, H-flipped). */
+    for (p = 0u; p < 4u; ++p) {
+        sn_u8  is_right = (sn_u8)(p >= 2u);
+        sn_s16 tx0 = is_right ? 954 : 923;
+        sn_s16 ty0 = ((p & 1u) == 0u) ? 263 : 273;
+        if ((sn_s16)(tx0 + 3) < vis_tx0 || tx0 > vis_tx1 ||
+            (sn_s16)(ty0 + 6) < vis_ty0 || ty0 > vis_ty1) {
+            continue;
+        }
+        for (r = 0u; r < 7u; ++r) {
+            sn_s16 ty = (sn_s16)(ty0 + (sn_s16)r);
+            sn_u16 row_base;
+            if (ty < vis_ty0 || ty > vis_ty1) {
+                continue;
+            }
+            row_base = (sn_u16)(((sn_u16)ty & 31u) << 5);
+            for (c = 0u; c < 4u; ++c) {
+                sn_s16 tx = (sn_s16)(tx0 + (sn_s16)c);
+                sn_u16 entry = 0u;
+                if (tx < vis_tx0 || tx > vis_tx1) {
+                    continue;
+                }
+                if (!is_right) {
+                    if (c < rows) {
+                        sn_u8 sc = (sn_u8)((4u - rows) + c);
+                        entry = g_cpz_act2_boss3_pipe_v_map[(sn_u16)(r << 2) + (sn_u16)sc];
+                    }
+                } else {
+                    if (c >= (sn_u8)(4u - rows)) {
+                        sn_u8 sc = (sn_u8)((7u - rows) - c);
+                        entry = g_cpz_act2_boss3_pipe_v_map[(sn_u16)(r << 2) + (sn_u16)sc];
+                        if (entry != 0u) {
+                            entry = (sn_u16)(entry ^ 0x8000u);
+                        }
+                    }
+                }
+                HW_SCR1_MAP[row_base | ((sn_u16)tx & 31u)] = entry;
+            }
+        }
+    }
+
+    /* Ceiling pipes (i=4,5: tx=930..936 & 944..950, ty=259..262, V-flipped). */
+    for (p = 0u; p < 2u; ++p) {
+        sn_s16 tx0 = (p == 0u) ? 930 : 944;
+        sn_s16 ty0 = 259;
+        if ((sn_s16)(tx0 + 6) < vis_tx0 || tx0 > vis_tx1 ||
+            (sn_s16)(ty0 + 3) < vis_ty0 || ty0 > vis_ty1) {
+            continue;
+        }
+        for (r = 0u; r < 4u; ++r) {
+            sn_s16 ty = (sn_s16)(ty0 + (sn_s16)r);
+            sn_u16 row_base;
+            if (ty < vis_ty0 || ty > vis_ty1) {
+                continue;
+            }
+            row_base = (sn_u16)(((sn_u16)ty & 31u) << 5);
+            for (c = 0u; c < 7u; ++c) {
+                sn_s16 tx = (sn_s16)(tx0 + (sn_s16)c);
+                sn_u16 entry = 0u;
+                if (tx < vis_tx0 || tx > vis_tx1) {
+                    continue;
+                }
+                if (r < rows) {
+                    sn_u8 sr = (sn_u8)((rows - 1u) - r);
+                    entry = g_cpz_act2_boss3_pipe_h_map[(sn_u16)(sr * 7u) + (sn_u16)c];
+                    if (entry != 0u) {
+                        entry = (sn_u16)(entry ^ 0x4000u);
+                    }
+                }
+                HW_SCR1_MAP[row_base | ((sn_u16)tx & 31u)] = entry;
+            }
+        }
+    }
+
+    /* Floor pipes (i=0,1: tx=930..936 & 944..950, ty=280..281 above y=2256 floor deck).
+     * Drawn last so Floor 1's top lip wins over RWall 3's bottom corner (SA1 OAM_ORDER 14 vs 18). */
+    frows = (rows > 2u) ? (sn_u8)(rows - 2u) : 0u;
+    for (p = 0u; p < 2u; ++p) {
+        sn_s16 tx0 = (p == 0u) ? 930 : 944;
+        sn_s16 ty0 = 280;
+        if ((sn_s16)(tx0 + 6) < vis_tx0 || tx0 > vis_tx1 ||
+            (sn_s16)(ty0 + 1) < vis_ty0 || ty0 > vis_ty1) {
+            continue;
+        }
+        for (r = 0u; r < 2u; ++r) {
+            sn_s16 ty = (sn_s16)(ty0 + (sn_s16)r);
+            sn_u16 row_base;
+            if (ty < vis_ty0 || ty > vis_ty1) {
+                continue;
+            }
+            row_base = (sn_u16)(((sn_u16)ty & 31u) << 5);
+            for (c = 0u; c < 7u; ++c) {
+                sn_s16 tx = (sn_s16)(tx0 + (sn_s16)c);
+                sn_u16 entry = 0u;
+                if (tx < vis_tx0 || tx > vis_tx1) {
+                    continue;
+                }
+                if (r >= (sn_u8)(2u - frows)) {
+                    sn_u8 sr = (sn_u8)(r - (sn_u8)(2u - frows));
+                    entry = g_cpz_act2_boss3_pipe_h_map[(sn_u16)(sr * 7u) + (sn_u16)c];
+                }
+                HW_SCR1_MAP[row_base | ((sn_u16)tx & 31u)] = entry;
+            }
+        }
+    }
+
+    s_b3_prev_pipe_rows = rows;
 }

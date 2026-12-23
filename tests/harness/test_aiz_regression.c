@@ -567,7 +567,7 @@ static void test_boss5_mecha_knuckles(void) {
 
     /* Land on Boss Capsule top switch with 80 rings: clears act after walk+pose, awards 0 emeralds (DV-001) */
     p.qWorldX = SN_Q(w.pb_cap_wx);
-    p.qWorldY = SN_Q(w.pb_cap_wy - 76 - p.off_y + 2);
+    p.qWorldY = SN_Q(w.pb_cap_wy - 33 - p.off_y + 2);
     p.in_air = 1u;
     p.rolling = 1u;
     p.qSpeedAirY = 0x0200;

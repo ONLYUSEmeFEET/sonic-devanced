@@ -269,6 +269,7 @@ typedef struct SnEntityWorld {
     sn_u8         checkpoint_hit[SN_BITS_IA_BYTES];   /* up to 576 interactables (Z6A2 has 523) */
     sn_u16        anim_ia_idx;        /* last triggered spring/trampoline/bounce block IA index */
     sn_u8         anim_ia_timer;      /* remaining boing/recoil animation frames */
+    sn_u8         anim_ia_flip;       /* H-flip direction for last triggered flipper kick */
     sn_u8         goal_spin_timer;    /* remaining signpost spin frames after act clear */
     /* Compact Zone 2, Zone 3 & Zone 4 active ride/tube/steam/ferris state */
     sn_u32        stage_time;         /* SA1 gStageTime frame counter for periodic IAs (FerrisWheel) */

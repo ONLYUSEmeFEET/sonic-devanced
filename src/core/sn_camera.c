@@ -396,7 +396,7 @@ void sn_view_cam_update(
         }
     }
 
-    target_anchor = facing_left ? 100 : 60;
+    target_anchor = ((bv_mode & SN_BV_CENTER_X) != 0u) ? (SN_VIEW_W >> 1) : (facing_left ? 100 : 60);
     lo_x = cam->x;
     hi_x = (sn_s16)(cam->x + (SN_VIRT_W - SN_VIEW_W));
     if ((bv_mode & SN_BV_CLAMP_MAX_X) != 0u) {

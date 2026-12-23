@@ -282,6 +282,8 @@ sn_u8 sn_fps_soak_run_all(
                     vc->vx, vc->vy,
                     w->z7_fall_omitted_lo, w->z7_fall_omitted_hi
                 );
+            } else if (act->act_index == SN_ACT_CPZ_2) {
+                k2ge_stream_sync_boss3_pipes(vc->vx, vc->vy, b3->pipe_ext);
             }
         }
         spr_render_frame(p, w, act, anim_tick);
@@ -328,6 +330,8 @@ sn_u8 sn_fps_soak_run_all(
                         vc->vx, vc->vy,
                         w->z7_fall_omitted_lo, w->z7_fall_omitted_hi
                     );
+                } else if (act->act_index == SN_ACT_CPZ_2) {
+                    k2ge_stream_sync_boss3_pipes(vc->vx, vc->vy, b3->pipe_ext);
                 }
             }
             sn_sfx_update();

@@ -343,7 +343,7 @@ def extract_dual_layer_sonic_grid(
         1: 3, 2: 1, 3: 2, 4: 1, 5: 2, 12: 1, 13: 3, 14: 1, 15: 2,
     }
     layer_b_map = {
-        6: 2, 7: 2, 8: 1, 9: 2, 10: 1, 11: 3,
+        6: 2, 7: 2, 8: 1, 9: 2, 10: 3, 11: 3,
     }
 
     h = len(grid)
@@ -446,7 +446,7 @@ def extract_dual_layer_supersonic_grid(
             1: 3, 2: 2, 3: 2, 4: 1, 5: 1, 6: 3, 7: 2, 12: 1, 13: 3, 14: 1, 15: 2,
         }
         layer_b_map = {
-            8: 1, 9: 2, 10: 1, 11: 3,
+            8: 1, 9: 2, 10: 3, 11: 3,
         }
 
     h = len(grid)
@@ -1587,8 +1587,8 @@ def main() -> int:
         ("push_1",       12,  0, 3),  # 61: authentic wall push 1
         ("hurt_0",       19,  0, 0),  # 62: hurt knockback 0
         ("hurt_1",       19,  0, 1),  # 63: hurt knockback 1
-        ("victory_0",    22,  0, 6),  # 64: authentic act clear peace-sign victory 0
-        ("victory_1",    22,  0, 7),  # 65: authentic act clear peace-sign victory 1
+        ("victory_0",    23,  0, 8),  # 64: authentic standing SA1 victory pose 0 (CHARSTATE_ACT_CLEAR_B grin)
+        ("victory_1",    23,  0, 9),  # 65: authentic standing SA1 victory pose 1 (CHARSTATE_ACT_CLEAR_B wink)
         ("death",        21,  0, 0),  # 66: death shock
         ("hang_0",       38,  0, 0),  # 67: retail CHARSTATE_38 arms-up hang 0 (Hook Rail / Swing / Crane)
         ("hang_1",       43,  0, 0),  # 68: retail arms-up hang sway 1
@@ -1643,6 +1643,24 @@ def main() -> int:
 
     supersonic_pal_a = supersonic_frames[0]["pal_a"]
     supersonic_pal_b = supersonic_frames[0]["pal_b"]
+
+    # Normal Sonic act-clear peace-sign victory run frames (indices 80..81, CHARSTATE_ACT_CLEAR_A)
+    goal_run_spec = [
+        ("goal_run_0", 22, 0, 6),  # 80: act clear peace-sign run 0
+        ("goal_run_1", 22, 0, 7),  # 81: act clear peace-sign run 1
+    ]
+    for name, aid, var, fi in goal_run_spec:
+        sgrid, _spal = decode_sonicn_oam_sprite(app, app_code_off, chr4, aid, var, fi)
+        fr = extract_dual_layer_sonic_grid(sgrid, sonic_pal12, anchor_mode="floor")
+        fr["name"] = name
+        sonic_frames.append(fr)
+        total_specks_pruned += fr["specks_pruned"]
+        if len(fr["cells"]) > max_sonic_cells:
+            max_sonic_cells = len(fr["cells"])
+        for scan_y in range(-64, 64):
+            cnt = sum(1 for c in fr["cells"] if c["dy"] <= scan_y < c["dy"] + 8)
+            if cnt > max_sonic_per_scanline:
+                max_sonic_per_scanline = cnt
 
     ring_frames = []
     for name, off, rw, rh in RING_FRAMES_SPEC:
@@ -2386,20 +2404,26 @@ def main() -> int:
             obj_cell_pal.append(cell["pal"])
             obj_tile_words.extend(cell["words"])
 
-    # Extract SA1 Spindash Dust/Sparks (aid 746 normal, aid 747 big/max-rev) and Rail Grind Sparks (aid 749)
-    # directly from sonicn.app + action_char4.bin onto shared PAL 8 (gold/orange/white across all zones).
+    # Extract SA1 Spindash Dust/Sparks (aid 746 normal, aid 747 big/max-rev), Rail Grind Sparks (aid 749),
+    # Invincibility white sparkles (aid 775 v0 f1/f2 on shared PAL 3), and CPZ Vertical Flipper (aid 478 v2/v3 on CPZ PAL 4)
+    # directly from sonicn.app + action_char4.bin.
     vfx_specs = [
-        ("spindash_dust_0", 746, 0, 1, 8, "bottom", 24, 16), # 310: SA1_ANIM_SPINDASH_DUST_EFFECT f1
-        ("spindash_dust_1", 746, 0, 3, 8, "bottom", 24, 16), # 311: SA1_ANIM_SPINDASH_DUST_EFFECT f3
-        ("spindash_big_0",  747, 0, 0, 8, "bottom", 24, 28), # 312: SA1_ANIM_SPINDASH_DUST_EFFECT_BIG f0
-        ("spindash_big_1",  747, 0, 2, 8, "bottom", 24, 28), # 313: SA1_ANIM_SPINDASH_DUST_EFFECT_BIG f2
-        ("grind_spark_0",   749, 0, 3, 8, "bottom", 16, 16), # 314: SA1_ANIM_GRIND_EFFECT f3
-        ("grind_spark_1",   749, 0, 5, 8, "bottom", 20, 20), # 315: SA1_ANIM_GRIND_EFFECT f5
+        ("spindash_dust_0",  746, 0, 1, 8, "bottom", 24, 16, spr_pals),     # 310: SA1_ANIM_SPINDASH_DUST_EFFECT f1
+        ("spindash_dust_1",  746, 0, 3, 8, "bottom", 24, 16, spr_pals),     # 311: SA1_ANIM_SPINDASH_DUST_EFFECT f3
+        ("spindash_big_0",   747, 0, 0, 8, "bottom", 24, 28, spr_pals),     # 312: SA1_ANIM_SPINDASH_DUST_EFFECT_BIG f0
+        ("spindash_big_1",   747, 0, 2, 8, "bottom", 24, 28, spr_pals),     # 313: SA1_ANIM_SPINDASH_DUST_EFFECT_BIG f2
+        ("grind_spark_0",    749, 0, 3, 8, "bottom", 16, 16, spr_pals),     # 314: SA1_ANIM_GRIND_EFFECT f3
+        ("grind_spark_1",    749, 0, 5, 8, "bottom", 20, 20, spr_pals),     # 315: SA1_ANIM_GRIND_EFFECT f5
+        ("invinc_sparkle_0", 775, 0, 1, 3, "center",  0,  0, spr_pals),     # 316: SA1_ANIM_SUPER_SONIC_SPARKLE f1 (7x7 -> 1 cell)
+        ("invinc_sparkle_1", 775, 0, 2, 3, "center",  8,  8, spr_pals),     # 317: SA1_ANIM_SUPER_SONIC_SPARKLE f2 (11x11 -> 8x8 1 cell)
+        ("cpz_flipper_v",    478, 2, 0, 4, "center", 16, 48, cpz_spr_pals), # 318: SA1_ANIM_FLIPPER v2 vertical idle
+        ("cpz_flipper_v_kick", 478, 3, 0, 4, "center", 32, 44, cpz_spr_pals), # 319: SA1_ANIM_FLIPPER v3 vertical kick
     ]
-    for vname, aid, var, fi, pal_slot, anchor, dw, dh in vfx_specs:
+    for vname, aid, var, fi, pal_slot, anchor, dw, dh, pal_tbl in vfx_specs:
         vgrid, vpal16 = decode_sonicn_oam_sprite(app, app_code_off, chr4, aid, var, fi)
-        vgrid = downsample_grid_nearest(vgrid, dw, dh)
-        vofr = extract_single_layer_obj_frame(vgrid, vpal16, spr_pals[pal_slot], pal_slot, anchor)
+        if dw > 0 and dh > 0:
+            vgrid = downsample_grid_nearest(vgrid, dw, dh)
+        vofr = extract_single_layer_obj_frame(vgrid, vpal16, pal_tbl[pal_slot], pal_slot, anchor)
         vofr["name"] = vname
         assert len(vofr["cells"]) > 0, f"Empty VFX sprite {vname}"
         obj_frames.append(vofr)
@@ -3251,6 +3275,10 @@ extern const sn_u16 g_nghz1_ring_spawn_y[{len(ring_y_u16)}];
 #define OBJ_SPR_SPINDASH_BIG_1  313u
 #define OBJ_SPR_GRIND_SPARK_0   314u
 #define OBJ_SPR_GRIND_SPARK_1   315u
+#define OBJ_SPR_INVINC_SPARKLE_0 316u
+#define OBJ_SPR_INVINC_SPARKLE_1 317u
+#define OBJ_SPR_CPZ_FLIPPER_V   318u
+#define OBJ_SPR_CPZ_FLIPPER_V_KICK 319u
 
 extern const sn_u16 g_nghz1_ia_x[{len(ia_x_u16)}];
 extern const sn_u16 g_nghz1_ia_y[{len(ia_y_u16)}];

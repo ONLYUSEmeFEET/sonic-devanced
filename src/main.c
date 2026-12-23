@@ -403,6 +403,8 @@ static void start_act_at(sn_u8 act_index, sn_s16 spawn_x, sn_s16 spawn_y, sn_u16
                 g_view_cam.vx, g_view_cam.vy,
                 g_world.z7_fall_omitted_lo, g_world.z7_fall_omitted_hi
             );
+        } else if (g_cur_act->act_index == SN_ACT_CPZ_2) {
+            k2ge_stream_sync_boss3_pipes(g_view_cam.vx, g_view_cam.vy, g_boss3.pipe_ext);
         }
     }
     spr_render_frame(&g_player, &g_world, g_cur_act, 0u);
@@ -1167,6 +1169,8 @@ void main(void)
                                     vx, vy,
                                     g_world.z7_fall_omitted_lo, g_world.z7_fall_omitted_hi
                                 );
+                            } else if (g_cur_act->act_index == SN_ACT_CPZ_2) {
+                                k2ge_stream_sync_boss3_pipes(vx, vy, g_boss3.pipe_ext);
                             }
                         }
                         tr2 = ras_now();
@@ -1190,6 +1194,8 @@ void main(void)
                                     vx, vy,
                                     g_world.z7_fall_omitted_lo, g_world.z7_fall_omitted_hi
                                 );
+                            } else if (g_cur_act->act_index == SN_ACT_CPZ_2) {
+                                k2ge_stream_sync_boss3_pipes(vx, vy, g_boss3.pipe_ext);
                             }
                         }
                     }
@@ -1211,6 +1217,8 @@ void main(void)
                                 vx, vy,
                                 g_world.z7_fall_omitted_lo, g_world.z7_fall_omitted_hi
                             );
+                        } else if (g_cur_act->act_index == SN_ACT_CPZ_2) {
+                            k2ge_stream_sync_boss3_pipes(vx, vy, g_boss3.pipe_ext);
                         }
                     }
 #endif

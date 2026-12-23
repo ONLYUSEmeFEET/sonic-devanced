@@ -68,6 +68,8 @@ extern "C" {
 #define SN_FRAME_SUPER_HURT    77u  /* Super Sonic hurt knockback */
 #define SN_FRAME_SUPER_TRANS0  78u  /* Super Sonic transform/victory pose 0 */
 #define SN_FRAME_SUPER_TRANS1  79u  /* Super Sonic transform/victory pose 1 */
+#define SN_FRAME_GOAL_RUN0     80u  /* SA1 CHARSTATE_ACT_CLEAR_A peace-sign run 0 */
+#define SN_FRAME_GOAL_RUN1     81u  /* SA1 CHARSTATE_ACT_CLEAR_A peace-sign run 1 */
 
 /* Shield types */
 #define SN_SHIELD_NONE      0u

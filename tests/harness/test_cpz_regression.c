@@ -281,8 +281,8 @@ int main(void) {
         p.on_platform = 0u;
         p.off_x = 6;
         p.off_y = 14;
-        p.qWorldX = SN_Q(w.pb_cap_wx + 12);
-        p.qWorldY = SN_Q(w.pb_cap_wy - 76 - p.off_y + 2);
+        p.qWorldX = SN_Q(w.pb_cap_wx + 4);
+        p.qWorldY = SN_Q(w.pb_cap_wy - 33 - p.off_y + 2);
         p.in_air = 1u;
         p.jumping = 1u;
         p.rolling = 1u;

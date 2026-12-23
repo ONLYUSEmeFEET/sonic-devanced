@@ -975,13 +975,14 @@ static void test_u16_spr_ids_and_shield_palettes(void) {
     sn_u8 pal_norm_item;
     sn_u8 pal_mag_item;
 
-    CHECK(NGHZ1_OBJ_SPR_COUNT == 316u && NGHZ1_SONIC_FRAME_COUNT == 80u,
-          "Widened tables contain 316 object sprites and 80 Sonic/Super Sonic frames");
+    CHECK(NGHZ1_OBJ_SPR_COUNT == 320u && NGHZ1_SONIC_FRAME_COUNT == 82u,
+          "Widened tables contain 320 object sprites and 82 Sonic/Super Sonic frames");
     CHECK(OBJ_SPR_ITEM_MAG_SHIELD == 255u && OBJ_SPR_ITEM_INVINC == 256u &&
           OBJ_SPR_Z7_FALL_BLOCK == 257u && OBJ_SPR_XTRA_TORSO_0 == 293u &&
           OBJ_SPR_CHAOS_EMERALD == 309u && OBJ_SPR_SPINDASH_DUST_0 == 310u &&
-          OBJ_SPR_GRIND_SPARK_1 == 315u,
-          "Key Zone 7, monitor, Chaos Emerald, and spindash/grind VFX IDs match widened indices >= 255");
+          OBJ_SPR_GRIND_SPARK_1 == 315u && OBJ_SPR_INVINC_SPARKLE_0 == 316u &&
+          OBJ_SPR_CPZ_FLIPPER_V == 318u && OBJ_SPR_CPZ_FLIPPER_V_KICK == 319u,
+          "Key Zone 7, monitor, Chaos Emerald, VFX, and CPZ vertical flipper IDs match widened indices >= 255");
 
     CHECK(g_nghz1_obj_frame_count[OBJ_SPR_ITEM_MAG_SHIELD] > 0u &&
           g_nghz1_obj_frame_count[OBJ_SPR_ITEM_INVINC] > 0u &&
@@ -990,19 +991,25 @@ static void test_u16_spr_ids_and_shield_palettes(void) {
           g_nghz1_obj_frame_count[OBJ_SPR_CHAOS_EMERALD] == 4u &&
           g_nghz1_obj_frame_count[OBJ_SPR_SPINDASH_DUST_0] > 0u &&
           g_nghz1_obj_frame_count[OBJ_SPR_SPINDASH_BIG_0] > 0u &&
-          g_nghz1_obj_frame_count[OBJ_SPR_GRIND_SPARK_0] > 0u,
-          "Key spr_id >= 255 entries have non-zero K2GE cell counts (Chaos Emerald = 4 cells)");
+          g_nghz1_obj_frame_count[OBJ_SPR_GRIND_SPARK_0] > 0u &&
+          g_nghz1_obj_frame_count[OBJ_SPR_INVINC_SPARKLE_0] == 1u &&
+          g_nghz1_obj_frame_count[OBJ_SPR_INVINC_SPARKLE_1] == 1u &&
+          g_nghz1_obj_frame_count[OBJ_SPR_CPZ_FLIPPER_V] > 0u &&
+          g_nghz1_obj_frame_count[OBJ_SPR_CPZ_FLIPPER_V_KICK] > 0u,
+          "Key spr_id >= 255 entries have non-zero K2GE cell counts (sparkles = 1 cell each)");
 
     for (sid = 255u; sid < NGHZ1_OBJ_SPR_COUNT; ++sid) {
         if (g_nghz1_obj_frame_count[sid] == 0u) {
             all_high_nonzero = 0;
         }
     }
-    CHECK(all_high_nonzero, "All 61 widened sprites (255..315) have non-zero cell counts");
+    CHECK(all_high_nonzero, "All 65 widened sprites (255..319) have non-zero cell counts");
     CHECK(g_nghz1_obj_cell_pal[g_nghz1_obj_frame_start[OBJ_SPR_SPINDASH_DUST_0]] == 8u &&
           g_nghz1_obj_cell_pal[g_nghz1_obj_frame_start[OBJ_SPR_SPINDASH_BIG_0]] == 8u &&
-          g_nghz1_obj_cell_pal[g_nghz1_obj_frame_start[OBJ_SPR_GRIND_SPARK_0]] == 8u,
-          "Spindash dust and grind spark VFX use shared PAL 8 across all zones");
+          g_nghz1_obj_cell_pal[g_nghz1_obj_frame_start[OBJ_SPR_GRIND_SPARK_0]] == 8u &&
+          g_nghz1_obj_cell_pal[g_nghz1_obj_frame_start[OBJ_SPR_INVINC_SPARKLE_0]] == 3u &&
+          g_nghz1_obj_cell_pal[g_nghz1_obj_frame_start[OBJ_SPR_INVINC_SPARKLE_1]] == 3u,
+          "Spindash/grind VFX use shared PAL 8 and Invincibility white sparkles use shared PAL 3");
 
     pal_norm_shield = g_nghz1_obj_cell_pal[g_nghz1_obj_frame_start[OBJ_SPR_SHIELD]];
     pal_mag_shield  = g_nghz1_obj_cell_pal[g_nghz1_obj_frame_start[OBJ_SPR_MAG_SHIELD]];
