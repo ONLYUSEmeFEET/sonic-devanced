@@ -1,9 +1,436 @@
 #include "sn_trace_runner.h"
 
-#if !SN_TRACE_BUILD
+#if !SN_TRACE_BUILD && !SN_FPS_SOAK_BUILD
 sn_u8 sn_trace_runner_unused(void) {
     return 0u;
 }
+#elif SN_FPS_SOAK_BUILD
+
+#include "../hw/ngpc_regs.h"
+#include "../core/sn_act.h"
+#include "../audio/sn_sfx.h"
+#include "k2ge_stream.h"
+#include "spr_render.h"
+#include "ui_overlay.h"
+#include "../../build/gen_assets/zone_parallax_bg.h"
+#include "../../build/gen_soak_corpus.h"
+
+extern void ngpc_flash_program_bytes_asm(u32 abs_addr, const void *src, u16 len);
+
+#define SOAK_CHIP1_BASE  0x8F0000UL
+#define SOAK_DATA_START  0x8F1000UL
+#define SOAK_REC_SIZE    64u
+#define SOAK_MAX_SAMPLES 300u
+
+#define SNTR_BTN_A       (1u << 0)
+#define SNTR_BTN_B       (1u << 1)
+#define SNTR_BTN_START   (1u << 3)
+#define SNTR_BTN_RIGHT   (1u << 4)
+#define SNTR_BTN_LEFT    (1u << 5)
+#define SNTR_BTN_UP      (1u << 6)
+#define SNTR_BTN_DOWN    (1u << 7)
+
+static sn_u8  s_soak_hdr[64];
+static sn_u16 s_soak_ras[SOAK_MAX_SAMPLES];
+
+static void soak_wr_u16(sn_u8 *p, sn_u16 v) {
+    p[0] = (sn_u8)(v & 0xFFu);
+    p[1] = (sn_u8)((v >> 8) & 0xFFu);
+}
+
+static void soak_wr_u32(sn_u8 *p, sn_u32 v) {
+    p[0] = (sn_u8)(v & 0xFFu);
+    p[1] = (sn_u8)((v >> 8) & 0xFFu);
+    p[2] = (sn_u8)((v >> 16) & 0xFFu);
+    p[3] = (sn_u8)((v >> 24) & 0xFFu);
+}
+
+static void soak_zero(sn_u8 *buf, sn_u16 len) {
+    sn_u16 i;
+    for (i = 0u; i < len; ++i) {
+        buf[i] = 0u;
+    }
+}
+
+static sn_u16 soak_mask_for_frame(const SnSoakCase *sc, sn_u16 frame) {
+    sn_u16 m = 0u;
+    sn_u16 i;
+    for (i = 0u; i < sc->seg_count; ++i) {
+        const SnSoakSeg *seg = &g_soak_segs[sc->seg_off + i];
+        if (frame >= seg->start && frame <= seg->end) {
+            m |= seg->mask;
+        }
+    }
+    return m;
+}
+
+static sn_u8 soak_sntr_to_in(sn_u16 m) {
+    sn_u8 p = 0u;
+    if (m & SNTR_BTN_UP)    p |= SN_IN_UP;
+    if (m & SNTR_BTN_DOWN)  p |= SN_IN_DOWN;
+    if (m & SNTR_BTN_LEFT)  p |= SN_IN_LEFT;
+    if (m & SNTR_BTN_RIGHT) p |= SN_IN_RIGHT;
+    if (m & SNTR_BTN_A)     p |= SN_IN_B;
+    if (m & SNTR_BTN_B)     p |= SN_IN_A;
+    if (m & SNTR_BTN_START) p |= SN_IN_OPTION;
+    return p;
+}
+
+static sn_u8 soak_parallax_id(const SnActDesc *act) {
+    if (act->act_index == SN_ACT_Z7_1) return SN_BG_Z7_XZONE;
+    if (act->act_index == SN_ACT_Z7_2) return SN_BG_Z7_MOON;
+    if (act->act_index == SN_ACT_Z6_1) return SN_BG_Z6_ERZ;
+    if (act->act_index == SN_ACT_Z6_2) return SN_BG_Z6_CAZ;
+    return act->zone_id;
+}
+
+static void soak_wait_vblank(volatile sn_u8 *vblank_flag) {
+    *vblank_flag = 0u;
+    while (!(*vblank_flag)) {
+    }
+}
+
+static sn_u16 soak_ras_now(volatile sn_u8 *vblank_ticks) {
+    sn_u8 vb1;
+    sn_u8 vb2;
+    sn_u8 r;
+    sn_u16 s;
+    do {
+        vb1 = *vblank_ticks;
+        r = HW_RAS_V;
+        vb2 = *vblank_ticks;
+    } while (vb1 != vb2);
+    s = (r >= 152u) ? (sn_u16)(r - 152u) : (sn_u16)(r + 47u);
+    return (sn_u16)(s + (sn_u16)vb1 * 199u);
+}
+
+static sn_u16 soak_delta(sn_u16 a, sn_u16 b) {
+    return (b >= a) ? (sn_u16)(b - a) : 0u;
+}
+
+static void soak_step_boss(
+    const SnActDesc *act,
+    SnTerrainCtx *tctx,
+    SnPlayerState *p,
+    SnEntityWorld *w,
+    SnBossZ1 *b1,
+    SnBossZ2 *b2,
+    SnBossZ3 *b3,
+    SnBossZ4 *b4,
+    SnBossZ5 *b5,
+    SnBossZ6 *b6,
+    SnBossZ7 *b7
+) {
+    if (!act->has_boss) return;
+    if (act->act_index == SN_ACT_Z7_1) sn_boss_z7_step(b7, p, w, act, tctx);
+    else if (act->zone_id == SN_ZONE_Z6) sn_boss_z6_step(b6, p, w, act);
+    else if (act->zone_id == SN_ZONE_AIZ) sn_boss_z5_step(b5, p, w, act);
+    else if (act->zone_id == SN_ZONE_IMZ) sn_boss_z4_step(b4, p, w, act);
+    else if (act->zone_id == SN_ZONE_CPZ) sn_boss_z3_step(b3, p, w, act);
+    else if (act->zone_id == SN_ZONE_SBZ) sn_boss_z2_step(b2, p, w, act);
+    else sn_boss_z1_step(b1, p, w, act);
+}
+
+sn_u8 sn_fps_soak_run_all(
+    SnTerrainCtx *tctx,
+    SnPlayerState *p,
+    SnViewCam *vc,
+    SnEntityWorld *w,
+    SnBossZ1 *b1,
+    SnBossZ2 *b2,
+    SnBossZ3 *b3,
+    SnBossZ4 *b4,
+    SnBossZ5 *b5,
+    SnBossZ6 *b6,
+    SnBossZ7 *b7,
+    SnBossXtra *bx,
+    volatile sn_u8 *vblank_flag,
+    volatile sn_u8 *vblank_ticks
+) {
+    u32 flash_pos = SOAK_DATA_START;
+    sn_u16 ci;
+    volatile u8 *hdr_chk = (volatile u8 *)SOAK_CHIP1_BASE;
+
+    for (ci = 0u; ci < SN_SOAK_CASE_COUNT; ++ci) {
+        const SnSoakCase *sc = &g_soak_cases[ci];
+        const SnActDesc *act;
+        sn_u16 total_frames;
+        sn_u16 measure_cnt;
+        sn_u16 f;
+        sn_u8 prev_pad = 0u;
+        sn_u8 anim_tick = 0u;
+        sn_u16 m_idx = 0u;
+        sn_u16 missed_norm = 0u;
+        sn_u16 missed_all = 0u;
+        sn_u16 peak_norm = 0u;
+        sn_u16 peak_all = 0u;
+        sn_u32 sum_norm = 0UL;
+        sn_u16 norm_frames = 0u;
+        sn_u32 sum_vbl = 0UL;
+        sn_u32 sum_pr = 0UL;
+        sn_u32 sum_boss = 0UL;
+        sn_u32 sum_ent = 0UL;
+        sn_u32 sum_spr = 0UL;
+        sn_u16 pk_vbl = 0u;
+        sn_u16 pk_pr = 0u;
+        sn_u16 pk_boss = 0u;
+        sn_u16 pk_ent = 0u;
+        sn_u16 pk_spr = 0u;
+        sn_u16 k;
+        u32 sample_flash_off;
+
+        if (sc->act_id >= SN_ACT_COUNT) return 0u;
+        act = sn_act_get(sc->act_id);
+
+        measure_cnt = sc->measure_frames;
+        if (measure_cnt > SOAK_MAX_SAMPLES) measure_cnt = SOAK_MAX_SAMPLES;
+        total_frames = (sn_u16)(sc->warmup_frames + measure_cnt);
+
+        soak_zero((sn_u8 *)tctx, (sn_u16)sizeof(*tctx));
+        soak_zero((sn_u8 *)p, (sn_u16)sizeof(*p));
+        soak_zero((sn_u8 *)w, (sn_u16)sizeof(*w));
+        tctx->map = act->coll_map;
+        sn_div12_caches_clear(tctx);
+        sn_player_init(p, tctx, act->spawn_x, act->spawn_y);
+        p->water_level = act->water_level;
+        sn_entities_init(w, act);
+
+        if (sc->has_warp_x) p->qWorldX = SN_Q(sc->warp_x);
+        if (sc->has_warp_y) p->qWorldY = SN_Q(sc->warp_y);
+        if (sc->has_warp_x || sc->has_warp_y) {
+            p->qSpeedAirX = 0;
+            p->qSpeedAirY = 0;
+            p->qSpeedGround = 0;
+            sn_camera_init(&p->cam, tctx->map, (sn_s16)(p->qWorldX >> 8), (sn_s16)(p->qWorldY >> 8), 14);
+            p->cam_x = p->cam.x;
+            p->cam_y = p->cam.y;
+        }
+        if (sc->init_rings > 0u) p->ring_count = sc->init_rings;
+
+        sn_boss_z1_init(b1, act);
+        sn_boss_z2_init(b2, act);
+        sn_boss_z3_init(b3, act);
+        sn_boss_z4_init(b4, act);
+        sn_boss_z5_init(b5, act);
+        sn_boss_z6_init(b6, act);
+        sn_boss_z7_init(b7, act);
+        if (act->act_index == SN_ACT_Z7_2) {
+            sn_boss_xtra_init(bx, p, act);
+            if (sc->init_rings > 0u) p->ring_count = sc->init_rings;
+            spr_render_set_super(1u);
+        } else {
+            p->is_super = 0u;
+            spr_render_set_super(0u);
+        }
+
+        /* Fast-forward warmup frames without VBlank so boss fights enter active combat quickly */
+        sn_view_cam_reset(vc);
+        for (f = 0u; f < sc->warmup_frames; ++f) {
+            sn_u16 sm = soak_mask_for_frame(sc, f);
+            sn_u8 pad_h = soak_sntr_to_in(sm);
+            sn_u8 pad_p = (sn_u8)(pad_h & (sn_u8)(~prev_pad));
+            prev_pad = pad_h;
+            HW_WATCHDOG = WATCHDOG_CLEAR;
+            if (act->act_index == SN_ACT_Z7_2) {
+                sn_entities_begin_frame(w);
+                sn_boss_xtra_frame(bx, p, w, tctx, act, pad_h, pad_p);
+            } else {
+                sn_entities_begin_frame(w);
+                sn_player_update_camera(p, tctx->map);
+                sn_player_collect_rings(p, act->ring_x, act->ring_y, act->ring_count);
+                soak_step_boss(act, tctx, p, w, b1, b2, b3, b4, b5, b6, b7);
+                sn_entities_mark_prio_end(w);
+                sn_entities_step(w, p, tctx, anim_tick);
+                sn_player_step_after_cam(p, tctx, pad_h, pad_p, (const sn_u16 *)0, (const sn_u16 *)0, 0u);
+                sn_entities_step_post_player(w, p);
+            }
+            sn_view_cam_update(vc, &p->cam, (sn_s16)(p->qWorldX >> 8), (sn_s16)(p->qWorldY >> 8), p->facing_left, p->in_air);
+            sn_camera_set_active_view(vc->vx, vc->vy);
+            anim_tick++;
+        }
+
+        /* Initialize K2GE, sprites, and BGM identically to main.c start_act_at */
+        sn_bgm_restart(act->bgm_id);
+        soak_wait_vblank(vblank_flag);
+        HW_WIN_W = 0u;
+        HW_WIN_H = 0u;
+        HW_WIN_Y = VIEW_WIN_Y;
+        HW_SPR_OFS_Y = VIEW_WIN_Y;
+        ui_overlay_clear();
+        spr_render_hide_all();
+        k2ge_stream_load_parallax(soak_parallax_id(act));
+        spr_render_invalidate_obj_cache();
+        k2ge_stream_set_act(act);
+        if (!vc->initialized) {
+            sn_view_cam_update(vc, &p->cam, (sn_s16)(p->qWorldX >> 8), (sn_s16)(p->qWorldY >> 8), p->facing_left, p->in_air);
+            sn_camera_set_active_view(vc->vx, vc->vy);
+        }
+        if (act->act_index == SN_ACT_Z7_2) {
+            k2ge_stream_reset_moon(vc->vx, sn_boss_xtra_scroll_x(bx), vc->vy);
+        } else {
+            k2ge_stream_reset_view(vc->vx, vc->vy);
+        }
+        spr_render_frame(p, w, act, anim_tick);
+        sn_sfx_update();
+        soak_wait_vblank(vblank_flag);
+        HW_WIN_W = SCREEN_W;
+        HW_WIN_H = VIEW_WIN_H;
+        *vblank_ticks = 0u;
+
+        /* Measure real VBlank-synchronized frames */
+        for (f = sc->warmup_frames; f < total_frames; ++f) {
+            sn_u16 sm = soak_mask_for_frame(sc, f);
+            sn_u8 pad_h = soak_sntr_to_in(sm);
+            sn_u8 pad_p = (sn_u8)(pad_h & (sn_u8)(~prev_pad));
+            sn_u16 t0, t1, t2, t3, t4, t5, t6, t_end;
+            sn_u16 d_vbl, d_pr, d_boss, d_ent, d_spr;
+            sn_u8 vb_missed;
+            sn_u8 is_scatter;
+            sn_s16 fg_vx;
+
+            prev_pad = pad_h;
+            HW_WATCHDOG = WATCHDOG_CLEAR;
+
+            /* VBlank commit phase (mirrors main.c right after wait_vblank) */
+            t0 = soak_ras_now(vblank_ticks);
+            if (act->water_level > 0) {
+                HW_PAL_BG[0] = (p->water_level > 0 && (p->underwater || (vc->vy + 60 > p->water_level)))
+                    ? 0x0940u : act->bg_color;
+            }
+            spr_render_commit();
+            if (act->act_index == SN_ACT_Z7_2) {
+                k2ge_stream_update_moon(vc->vx, sn_boss_xtra_scroll_x(bx), vc->vy);
+            } else {
+                k2ge_stream_update(vc->vx, vc->vy);
+            }
+            sn_sfx_update();
+            t1 = soak_ras_now(vblank_ticks);
+
+            /* Active gameplay step */
+            if (act->act_index == SN_ACT_Z7_2) {
+                sn_entities_begin_frame(w);
+                sn_boss_xtra_frame(bx, p, w, tctx, act, pad_h, pad_p);
+                t2 = soak_ras_now(vblank_ticks);
+                d_pr = 0u;
+                d_boss = soak_delta(t1, t2);
+                d_ent = 0u;
+                t5 = t2;
+            } else {
+                sn_entities_begin_frame(w);
+                sn_player_update_camera(p, tctx->map);
+                sn_player_collect_rings(p, act->ring_x, act->ring_y, act->ring_count);
+                t2 = soak_ras_now(vblank_ticks);
+                soak_step_boss(act, tctx, p, w, b1, b2, b3, b4, b5, b6, b7);
+                sn_entities_mark_prio_end(w);
+                t3 = soak_ras_now(vblank_ticks);
+                sn_entities_step(w, p, tctx, anim_tick);
+                t4 = soak_ras_now(vblank_ticks);
+                sn_player_step_after_cam(p, tctx, pad_h, pad_p, (const sn_u16 *)0, (const sn_u16 *)0, 0u);
+                t5 = soak_ras_now(vblank_ticks);
+                sn_entities_step_post_player(w, p);
+                t6 = soak_ras_now(vblank_ticks);
+                d_pr = (sn_u16)(soak_delta(t1, t2) + soak_delta(t4, t5));
+                d_boss = soak_delta(t2, t3);
+                d_ent = (sn_u16)(soak_delta(t3, t4) + soak_delta(t5, t6));
+                t5 = t6;
+            }
+
+            sn_view_cam_update(vc, &p->cam, (sn_s16)(p->qWorldX >> 8), (sn_s16)(p->qWorldY >> 8), p->facing_left, p->in_air);
+            sn_camera_set_active_view(vc->vx, vc->vy);
+            spr_render_prepare(p, w, act, anim_tick);
+            t_end = soak_ras_now(vblank_ticks);
+            vb_missed = *vblank_ticks;
+            anim_tick++;
+
+            d_vbl = soak_delta(t0, t1);
+            d_spr = soak_delta(t5, t_end);
+            is_scatter = (sn_u8)(w->scatter_active > 0u ? 1u : 0u);
+
+            if (m_idx < SOAK_MAX_SAMPLES) {
+                s_soak_ras[m_idx] = (sn_u16)((t_end & 0x7FFFu) | (is_scatter ? 0x8000u : 0u));
+                m_idx++;
+            }
+            if (t_end > peak_all) peak_all = t_end;
+            if (vb_missed > 0u || t_end >= 199u) missed_all++;
+
+            if (!is_scatter) {
+                norm_frames++;
+                sum_norm += (sn_u32)t_end;
+                if (t_end > peak_norm) peak_norm = t_end;
+                if (vb_missed > 0u || t_end >= 199u) missed_norm++;
+                sum_vbl += (sn_u32)d_vbl;
+                sum_pr += (sn_u32)d_pr;
+                sum_boss += (sn_u32)d_boss;
+                sum_ent += (sn_u32)d_ent;
+                sum_spr += (sn_u32)d_spr;
+                if (d_vbl > pk_vbl) pk_vbl = d_vbl;
+                if (d_pr > pk_pr) pk_pr = d_pr;
+                if (d_boss > pk_boss) pk_boss = d_boss;
+                if (d_ent > pk_ent) pk_ent = d_ent;
+                if (d_spr > pk_spr) pk_spr = d_spr;
+            }
+
+            soak_wait_vblank(vblank_flag);
+            *vblank_ticks = 0u;
+        }
+
+        /* Program per-frame samples and 64-byte summary record to Chip 1 flash */
+        sample_flash_off = flash_pos - SOAK_CHIP1_BASE;
+        if (m_idx > 0u) {
+            ngpc_flash_program_bytes_asm(flash_pos, s_soak_ras, (u16)(m_idx << 1));
+            flash_pos += (u32)(m_idx << 1);
+        }
+
+        soak_zero(s_soak_hdr, SOAK_REC_SIZE);
+        for (k = 0u; k < 15u && sc->name[k] != '\0'; ++k) {
+            s_soak_hdr[k] = (sn_u8)sc->name[k];
+        }
+        s_soak_hdr[16] = sc->act_id;
+        s_soak_hdr[17] = 0u;
+        soak_wr_u16(s_soak_hdr + 18u, m_idx);
+        soak_wr_u16(s_soak_hdr + 20u, norm_frames);
+        soak_wr_u16(s_soak_hdr + 22u, missed_norm);
+        soak_wr_u16(s_soak_hdr + 24u, missed_all);
+        soak_wr_u16(s_soak_hdr + 26u, peak_norm);
+        soak_wr_u16(s_soak_hdr + 28u, peak_all);
+        soak_wr_u32(s_soak_hdr + 30u, sum_norm);
+        soak_wr_u32(s_soak_hdr + 34u, sample_flash_off);
+        soak_wr_u16(s_soak_hdr + 38u, (sn_u16)(norm_frames ? (sum_vbl / (sn_u32)norm_frames) : 0UL));
+        soak_wr_u16(s_soak_hdr + 40u, (sn_u16)(norm_frames ? (sum_pr / (sn_u32)norm_frames) : 0UL));
+        soak_wr_u16(s_soak_hdr + 42u, (sn_u16)(norm_frames ? (sum_boss / (sn_u32)norm_frames) : 0UL));
+        soak_wr_u16(s_soak_hdr + 44u, (sn_u16)(norm_frames ? (sum_ent / (sn_u32)norm_frames) : 0UL));
+        soak_wr_u16(s_soak_hdr + 46u, (sn_u16)(norm_frames ? (sum_spr / (sn_u32)norm_frames) : 0UL));
+        soak_wr_u16(s_soak_hdr + 48u, pk_vbl);
+        soak_wr_u16(s_soak_hdr + 50u, pk_pr);
+        soak_wr_u16(s_soak_hdr + 52u, pk_boss);
+        soak_wr_u16(s_soak_hdr + 54u, pk_ent);
+        soak_wr_u16(s_soak_hdr + 56u, pk_spr);
+        ngpc_flash_program_bytes_asm(SOAK_CHIP1_BASE + 16UL + (u32)ci * SOAK_REC_SIZE, s_soak_hdr, SOAK_REC_SIZE);
+    }
+
+    soak_zero(s_soak_hdr, 16u);
+    s_soak_hdr[0] = (sn_u8)'S';
+    s_soak_hdr[1] = (sn_u8)'N';
+    s_soak_hdr[2] = (sn_u8)'F';
+    s_soak_hdr[3] = (sn_u8)'P';
+    soak_wr_u16(s_soak_hdr + 4u, 1u);
+    soak_wr_u16(s_soak_hdr + 6u, SN_SOAK_CASE_COUNT);
+    soak_wr_u32(s_soak_hdr + 8u, flash_pos - SOAK_CHIP1_BASE);
+    s_soak_hdr[12] = (sn_u8)'D';
+    s_soak_hdr[13] = (sn_u8)'O';
+    s_soak_hdr[14] = (sn_u8)'N';
+    s_soak_hdr[15] = (sn_u8)'E';
+    ngpc_flash_program_bytes_asm(SOAK_CHIP1_BASE, s_soak_hdr, 16u);
+
+    if (hdr_chk[0] == (u8)'S' && hdr_chk[1] == (u8)'N' &&
+        hdr_chk[2] == (u8)'F' && hdr_chk[3] == (u8)'P' &&
+        hdr_chk[12] == (u8)'D' && hdr_chk[13] == (u8)'O' &&
+        hdr_chk[14] == (u8)'N' && hdr_chk[15] == (u8)'E') {
+        return 1u;
+    }
+    return 0u;
+}
+
 #else
 
 #include "../hw/ngpc_regs.h"

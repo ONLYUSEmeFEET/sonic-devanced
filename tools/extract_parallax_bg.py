@@ -38,14 +38,12 @@ BG_MAP_H = 16      # 256x128 px (covers 160x120 LetterBox cleanly)
 # Verified SA1 Europe (ASOP) ROM offsets for Zone 1-7 BG layers:
 # (name, zone_key, tiles_off, tiles_bytes, tm_off, tm_w, tm_h, pal_off, row_start,
 #  tile_period_cols, sky_key_dist2, mirror_half, col_start, chip1)
-# All 9 zones now extract strictly unmirrored GBA SA1 tilemaps (mirror_half=False) to prevent
-# double-landmark and Rorschach symmetry seams on scrolling 256px SCR2 planes.
 # sky_key_dist2 keys near-backdrop GBA sky-gradient shades cleanly to transparent SCR2 backdrop
 # so clouds and mountains do not fragment into mismatched 8x8 sky-band boxes under 64-tile pruning.
 # Zone 6 has two distinct parallax BGs in SA1 Europe: Egg Rocket (Act 1) and Cosmic Angel (Act 2).
 # Zone 7 has two distinct parallax BGs in SA1 Europe: X-Zone (Act 1) and The Moon Zone (Act 2).
 ZONE_ROM_SPECS = [
-    ("z1_nghz",  "nghz",  0x634378,  6656, 0x635D78, 32, 32,  0x4AE574,  0, 32, 40000, False,  0, False),
+    ("z1_nghz",  "nghz",  0x634378,  6656, 0x635D78, 32, 32,  0x4AE574,  0, 32, 15000, False,  0, False),
     ("z2_sbz",   "sbz",   0x636594,  5120, 0x637994, 32, 64,  0x4DD5D4,  0, 32,     0, False,  0, False),
     ("z3_cpz",   "cpz",   0x6389B0,  4608, 0x639BB0, 32, 32,  0x50E08C,  0, 32,  4000, False,  0, False),
     ("z4_imz",   "imz",   0x63A3CC, 16384, 0x63E3CC, 32, 64,  0x544840, 12, 32,     0, False,  0, False),
@@ -56,60 +54,80 @@ ZONE_ROM_SPECS = [
     ("z7_moon",  "moon",  0x651A30,  6656, 0x653430, 32, 20,  0x5F905C,  2, 32,     0, False,  0, True),
 ]
 
-# Optional per-zone unmirrored column maps and pruning balance rules for non-32-wide or split-band
-# GBA BG layers (all tiles remain strictly extracted from the retail SA1 Europe ROM):
-# - z1_nghz: rows 0..7 replace the un-tapered retail cloud cut on cols 29..31 with GBA's own calm
-#   open-sky horizon cols (4..7) + cols 1..28 so the big cumulus wraps cleanly with zero wall;
-#   rows 8..15 stay native cols 0..31 (both islands + turquoise sea); sky keying scoped to rows 0..6.
-# - z4_imz: full 32-col unmirrored retail mountain range with sky_key_dist2=0 (since GBA IMZ
-#   backdrop 0xD80 is darker than sky 0xFC4, keying would erase alpine shadows); extra weight on
-#   mountain peaks (rows 4..9) and hill-overlap cols (0, 15, 16, 31) keeps peaks and slopes crisp.
-# - z5_aiz: GBA BG3 is 30 cols wide; insert the 2 calm repeating jungle filler cols (18, 19) to
-#   reach 32 cols seamlessly with one winding river, one temple, and zero mirroring.
-# - z7_xzone: GBA BG3 is 37 cols wide (non-wrapping boss arena); sky rows 0..7 use dark-sky cols
-#   29..31 + 27..31 + self-contained purple nebula arc 15..31 + 30..31 + full round moon 32..36
-#   (smooth dark-sky wrap 36->29), while cloud-deck rows 8..15 tile smooth cols 21..36 twice.
-# - z7_moon: split Earth (rows 0..7) and Lunar Surface (rows 8..15) during pruning/remapping so
-#   high-contrast Earth tiles do not starve or bleed onto the grey cratered lunar surface.
+# Per-zone column maps and border-continuity-aware L1 pruning rules (all tiles remain strictly
+# extracted from the retail SA1 Europe ROM):
+# - z1_nghz: native 32-col wrap (0..31) across all rows 0..15 with sky_key_dist2=15000 scoped to
+#   rows 0..10 (keys all 5 GBA sky-gradient shades <= 10404 while preserving cloud shadow blue
+#   0xFD8 at 38148 and all island/water colors, preventing horizontal sky-band seams and boxes);
+#   3 retail H-flipped edge cells at col 31 rows 5..7 close the retail GBA wrap step seamlessly.
+# - z3_cpz: border-weighted L1 pruning preserves dithered sky continuity around stars and castle.
+# - z4_imz: full 32-col unmirrored retail mountain range with same-palette remapping and split_row=12
+#   (mountains/pines vs lower snow bank) to prevent cross-palette square patches on slopes.
+# - z5_aiz: GBA BG3 is 30 cols wide; repeat calm filler cols (13, 14) for a clean 32-col wrap and
+#   boost temple/river cell weights so the stepped pyramid and river remain sharp.
+# - z7_xzone: GBA BG3 is 37 cols wide (non-wrapping boss arena); rows 0..7 pair smooth dark-sky and
+#   purple-nebula transitions with the single unmirrored retail Moon (32..36), while cloud-deck rows
+#   8..15 pair cols 21..36 with H-flipped 36..21 for zero vertical cliff seams and extra VRAM headroom.
+# - z7_moon: split Earth (rows 0..7) and Lunar Surface (rows 8..15) during pruning/remapping.
 ZONE_EXTRACTION_TUNING = {
     "z1_nghz": {
-        "sky_key_max_row": 7,
-        "col_map_split_row": 8,
-        "col_map_top": [4, 5, 6, 7] + list(range(1, 29)),
+        "sky_key_max_row": 11,
         "split_row": 11,
         "region_split": True,
-        "prune_power": 0.5,
-        "weight_fn": lambda ty, tx: 2.0 if (6 <= ty <= 10) else 1.0,
+        "border_w": 3,
+        "cell_overrides": {
+            (5, 31): (5, 30, 1),
+            (6, 31): (6, 30, 1),
+            (7, 31): (7, 0, 1),
+        },
+        "weight_fn": lambda ty, tx: 2.0 if (5 <= ty <= 10) else 1.0,
     },
     "z2_sbz": {
-        "prune_power": 0.5,
+        "border_w": 3,
     },
     "z3_cpz": {
-        "prune_power": 0.5,
+        "border_w": 6,
+        "weight_fn": lambda ty, tx: 3.0 if (4 <= ty <= 10 and 3 <= tx <= 9) else (2.0 if 4 <= ty <= 7 else 1.0),
     },
     "z4_imz": {
-        "prune_power": 0.5,
-        "weight_fn": lambda ty, tx: 2.5 if (ty >= 10 and tx in (0, 15, 16, 31)) else (2.5 if 4 <= ty <= 9 else 1.0),
+        "split_row": 12,
+        "region_split": True,
+        "same_pal_remap": True,
+        "border_w": 4,
+        "weight_fn": lambda ty, tx: 0.4 if ty < 3 else (2.5 if 3 <= ty <= 11 else 1.5),
     },
     "z5_aiz": {
         "col_map_split_row": 16,
-        "col_map_top": list(range(0, 20)) + [18, 19] + list(range(20, 30)),
-        "prune_power": 1.0,
+        "col_map_top": list(range(0, 15)) + [13, 14] + list(range(15, 30)),
         "same_pal_remap": True,
+        "border_w": 3,
+        "weight_fn": lambda ty, tx: 4.0 if (ty >= 10 and tx >= 25) else (2.5 if (ty >= 10 and tx <= 14) else 1.0),
+    },
+    "z6_erz": {
+        "border_w": 3,
+    },
+    "z6_caz": {
+        "border_w": 3,
     },
     "z7_xzone": {
         "col_map_split_row": 8,
         "split_row": 8,
         "region_split": True,
-        "col_map_top": [29, 30, 31, 27, 28, 29, 30, 31] + list(range(15, 32)) + [30, 31] + list(range(32, 37)),
-        "col_map_bot": list(range(21, 37)) * 2,
-        "prune_power": 0.5,
-        "weight_fn": lambda ty, tx: 5.0 if (ty < 5 and tx >= 27) else (1.0 if ty < 8 else 2.5),
+        "col_map_top": (
+            [(c, 1) for c in range(30, 22, -1)]
+            + list(range(23, 32))
+            + [(c, 1) for c in range(31, 26, -1)]
+            + list(range(27, 32))
+            + list(range(32, 37))
+        ),
+        "col_map_bot": list(range(21, 37)) + [(c, 1) for c in range(36, 20, -1)],
+        "border_w": 5,
+        "weight_fn": lambda ty, tx: 5.0 if (ty < 5 and tx >= 27) else 1.5,
     },
     "z7_moon": {
         "split_row": 8,
         "region_split": True,
-        "prune_power": 0.5,
+        "border_w": 3,
         "weight_fn": lambda ty, tx: 1.0,
     },
 }
@@ -128,6 +146,10 @@ def rgb_dist2(a: Tuple[int, int, int], b: Tuple[int, int, int]) -> int:
     dg = a[1] - b[1]
     db = a[2] - b[2]
     return dr * dr * 2 + dg * dg * 4 + db * db * 3
+
+
+def rgb_l1(a: Tuple[int, int, int], b: Tuple[int, int, int]) -> int:
+    return abs(a[0] - b[0]) * 2 + abs(a[1] - b[1]) * 4 + abs(a[2] - b[2]) * 3
 
 
 def encode_k2ge_tile(idx64: Tuple[int, ...]) -> List[int]:
@@ -316,9 +338,15 @@ def extract_zone_bg_from_rom(
     region_split = bool(tuning.get("region_split", False))
     col_map_top = tuning.get("col_map_top")
     col_map_bot = tuning.get("col_map_bot")
-    prune_power = float(tuning.get("prune_power", 0.5))
+    cell_overrides = tuning.get("cell_overrides", {})
+    border_w = int(tuning.get("border_w", 3))
     weight_fn = tuning.get("weight_fn")
     same_pal_remap = bool(tuning.get("same_pal_remap", False))
+    px_w = [
+        border_w if (x == 0 or x == 7 or y == 0 or y == 7) else 1
+        for y in range(8)
+        for x in range(8)
+    ]
 
     # Decode 32x16 cell grid into RGB lists from native GBA 4bpp tiles
     cell_rgbs: List[List[Tuple[int, int, int]]] = []
@@ -328,17 +356,22 @@ def extract_zone_bg_from_rom(
         row_sky_d2 = sky_key_dist2 if ty < sky_key_max_row else 0
         for tx in range(BG_MAP_W):
             mir = 0
-            if col_map_top is not None and ty < col_map_split_row:
-                src_tx = col_map_top[tx]
+            src_ty = ty
+            if (ty, tx) in cell_overrides:
+                src_ty, src_tx, mir = cell_overrides[(ty, tx)]
+            elif col_map_top is not None and ty < col_map_split_row:
+                col_entry = col_map_top[tx]
+                src_tx, mir = col_entry if isinstance(col_entry, tuple) else (col_entry, 0)
             elif col_map_bot is not None and ty >= col_map_split_row:
-                src_tx = col_map_bot[tx]
+                col_entry = col_map_bot[tx]
+                src_tx, mir = col_entry if isinstance(col_entry, tuple) else (col_entry, 0)
             elif mirror_half and ((tx // tile_period_cols) & 1):
                 src_tx = col_start + (tile_period_cols - 1) - (tx % tile_period_cols)
                 mir = 1
             else:
                 src_tx = col_start + (tx % tile_period_cols)
             src_tx %= tm_w
-            e = tm[(row_start + ty) * tm_w + src_tx]
+            e = tm[(row_start + src_ty) * tm_w + src_tx]
             tid = e & 0x3FF
             hf = ((e >> 10) & 1) ^ mir
             vf = (e >> 11) & 1
@@ -444,8 +477,9 @@ def extract_zone_bg_from_rom(
     pre_prune_count = len(uniq_tiles)
 
     # Iteratively prune lowest visual-error tiles until <= VRAM_BG_MAX_TILES (64).
-    # Evaluate tile replacement error under tile i's own palette (recolor-aware K2GE shape match)
-    # with perceptual L2/power scaling so high-contrast landmarks do not starve subtle ground/sky bands.
+    # Evaluate tile replacement error under tile i's own palette using border-weighted L1
+    # perceptual error so sparse high-contrast stars cannot punch dark 8x8 cutout holes into
+    # dithered sky/nebula/slope bands.
     if len(uniq_tiles) > VRAM_BG_MAX_TILES:
         n_u = len(uniq_tiles)
         use_w = [0.0] * n_u
@@ -471,7 +505,7 @@ def extract_zone_bg_from_rom(
             pi = tile_pal[i]
             prgb = pal_rgbs[pi]
             c4 = [backdrop_rgb, prgb[1], prgb[2], prgb[3]]
-            lut = [[rgb_dist2(c4[a], c4[b]) for b in range(4)] for a in range(4)]
+            lut = [[rgb_l1(c4[a], c4[b]) for b in range(4)] for a in range(4)]
             ti_idx = uniq_tiles[i]
             for j in range(n_u):
                 if i == j:
@@ -481,13 +515,13 @@ def extract_zone_bg_from_rom(
                 best_d = 1 << 60
                 for jf in flips_idx[j]:
                     d = 0
-                    for a, b in zip(ti_idx, jf):
-                        d += lut[a][b]
+                    for k in range(64):
+                        d += lut[ti_idx[k]][jf[k]] * px_w[k]
                         if d >= best_d:
                             break
                     if d < best_d:
                         best_d = d
-                dist_mat[i][j] = (best_d ** prune_power) if prune_power != 1.0 else float(best_d)
+                dist_mat[i][j] = float(best_d)
 
         active = [True] * n_u
         weights = list(use_w)
@@ -555,14 +589,22 @@ def extract_zone_bg_from_rom(
                         continue
                     if region_split and (kp not in reg_pals[creg] or kreg != creg):
                         continue
-                    d = sum(rgb_dist2(a, b) for a, b in zip(src_rgb, dst_rgb))
+                    d = 0
+                    for k in range(64):
+                        d += rgb_l1(src_rgb[k], dst_rgb[k]) * px_w[k]
+                        if d >= best_d:
+                            break
                     if d < best_d:
                         best_d = d
                         best_entry = (new_i, kp, khf, kvf)
                         found_restricted = True
                 if not found_restricted:
                     for new_i, kp, khf, kvf, _kreg, dst_rgb in kept_variants:
-                        d = sum(rgb_dist2(a, b) for a, b in zip(src_rgb, dst_rgb))
+                        d = 0
+                        for k in range(64):
+                            d += rgb_l1(src_rgb[k], dst_rgb[k]) * px_w[k]
+                            if d >= best_d:
+                                break
                         if d < best_d:
                             best_d = d
                             best_entry = (new_i, kp, khf, kvf)

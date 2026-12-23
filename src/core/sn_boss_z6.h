@@ -75,6 +75,8 @@ typedef struct SnBossZ6 {
     sn_u8  laser_anim_t;
     sn_u8  laser_over;
     sn_u8  laser_vflip;
+    sn_u8  pr_active_cnt;
+    sn_u8  seg_nonzero;
     sn_u8  pr_active[SN_B6_MAX_PROJS];
     sn_s32 pr_qx[SN_B6_MAX_PROJS];
     sn_s32 pr_qy[SN_B6_MAX_PROJS];

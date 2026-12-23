@@ -205,14 +205,14 @@ try {
             $pr = [AresWinProbe]::Sample([uint32]$proc.Id)
             if ($pr.Found) {
                 $r = $pr.R; $g = $pr.G; $bcol = $pr.B
-                if (($t % 5) -eq 0 -or ($g -gt 140 -and $g -gt ($r + 60) -and $g -gt ($bcol + 60)) -or ($r -gt 140 -and $r -gt ($g + 60) -and $r -gt ($bcol + 60))) {
+                if (($t % 5) -eq 0 -or ($g -gt 200 -and $r -lt 40 -and $bcol -lt 40) -or ($r -gt 200 -and $g -lt 40 -and $bcol -lt 40)) {
                     Write-Host ("[device_trace] t=${t}s [{0}] {1}x{2} RGB=({3},{4},{5}) title='{6}'" -f $pr.Mode, $pr.Width, $pr.Height, $r, $g, $bcol, $pr.Title)
                 }
-                if ($g -gt 140 -and $g -gt ($r + 60) -and $g -gt ($bcol + 60)) {
+                if ($g -gt 200 -and $r -lt 40 -and $bcol -lt 40) {
                     $status = "DONE"
                     break
                 }
-                if ($r -gt 140 -and $r -gt ($g + 60) -and $r -gt ($bcol + 60)) {
+                if ($r -gt 200 -and $g -lt 40 -and $bcol -lt 40) {
                     $redStreak++
                     if ($redStreak -ge 2) {
                         $status = "RED_FAIL"

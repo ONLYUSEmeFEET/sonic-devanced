@@ -77,6 +77,9 @@ const sn_u8 g_sn_mul12_lut[12] = {
 #if !defined(__GNUC__) && !defined(_MSC_VER) && !defined(SN_HOST_BUILD) && !defined(SN_HOST_TEST) && SN_ASM_TERRAIN
 extern sn_s16 ngpc_height_y_rot_16(const SnCollisionMap *m, sn_s16 y, sn_s16 x, sn_u16 flags, sn_u8 *out_rot);
 extern sn_s16 ngpc_height_x_rot_16(const SnCollisionMap *m, sn_s16 x, sn_s16 y, sn_u16 flags, sn_u8 *out_rot);
+extern sn_s16 ngpc_probe_1tile_y(const SnCollisionMap *m, sn_s16 primary, sn_s16 secondary, sn_u16 flags, sn_s16 dir);
+extern sn_s16 ngpc_raycast_3tile_y_rot(SnTerrainCtx *ctx, sn_s16 primary, sn_s16 secondary, sn_u16 flags, sn_s16 dir, sn_u8 *out_rot);
+extern sn_s16 ngpc_raycast_3tile_x_rot(SnTerrainCtx *ctx, sn_s16 primary, sn_s16 secondary, sn_u16 flags, sn_s16 dir, sn_u8 *out_rot);
 #endif
 
 #define SN_CLAMP16(v, lim, out) do { \
@@ -355,6 +358,16 @@ sn_s32 sn_coll_height_y_rot(SnTerrainCtx *ctx, sn_s32 y, sn_s32 x, sn_u32 flags,
     return (sn_s32)height_y_rot_16(ctx, (sn_s16)y, (sn_s16)x, (sn_u8)flags, out_rot);
 }
 
+#if !defined(__GNUC__) && !defined(_MSC_VER) && !defined(SN_HOST_BUILD) && !defined(SN_HOST_TEST) && SN_ASM_TERRAIN
+extern sn_s16 ngpc_dual_raycast_y_rot(SnTerrainCtx *ctx, sn_s16 y, sn_s16 x1, sn_s16 x2,
+                                      sn_u16 flags, sn_s16 dir, sn_u8 *out_rot, sn_s32 *out_other);
+extern sn_s16 ngpc_dual_raycast_x_rot(SnTerrainCtx *ctx, sn_s16 x, sn_s16 y1, sn_s16 y2,
+                                      sn_u16 flags, sn_s16 dir, sn_u8 *out_rot, sn_s32 *out_other);
+#define raycast_3tile_y_rot(ctx, primary, secondary, flags, dir, out_rot) \
+    ngpc_raycast_3tile_y_rot((ctx), (primary), (secondary), (sn_u16)(flags), (dir), (out_rot))
+#define raycast_3tile_x_rot(ctx, primary, secondary, flags, dir, out_rot) \
+    ngpc_raycast_3tile_x_rot((ctx), (primary), (secondary), (sn_u16)(flags), (dir), (out_rot))
+#else
 static sn_s16 raycast_3tile_y_rot(SnTerrainCtx *ctx, sn_s16 primary, sn_s16 secondary,
                                   sn_u8 flags, sn_s16 dir, sn_u8 *out_rot) {
     sn_u8 tmp_rot[1];
@@ -448,6 +461,7 @@ static sn_s16 raycast_3tile_x_rot(SnTerrainCtx *ctx, sn_s16 primary, sn_s16 seco
     if (out_rot) *out_rot = tmp_rot[0];
     return SN_PARTIAL_DIST16(h, sub);
 }
+#endif
 
 static sn_s16 dispatch_probe16(SnTerrainCtx *ctx, sn_s16 a, sn_s16 b, sn_u8 flags,
                                sn_u8 *out_rot, SnProbeKind kind) {
@@ -461,8 +475,15 @@ static sn_s16 dispatch_probe16(SnTerrainCtx *ctx, sn_s16 a, sn_s16 b, sn_u8 flag
 sn_s32 sn_coll_probe_1tile(SnTerrainCtx *ctx, sn_s32 primary, sn_s32 secondary,
                            sn_u32 flags, sn_s32 dir, SnProbeKind kind) {
     sn_s16 p16 = (sn_s16)primary;
-    sn_s16 h = dispatch_probe16(ctx, p16, (sn_s16)secondary, (sn_u8)flags, (sn_u8 *)0, kind);
-    sn_s16 sub = (sn_s16)(p16 & 7);
+    sn_s16 h;
+    sn_s16 sub;
+#if !defined(__GNUC__) && !defined(_MSC_VER) && !defined(SN_HOST_BUILD) && !defined(SN_HOST_TEST) && SN_ASM_TERRAIN
+    if (kind == SN_PROBE_HEIGHT_Y) {
+        return (sn_s32)ngpc_probe_1tile_y(ctx->map, p16, (sn_s16)secondary, (sn_u16)(flags & 0xFFu), (sn_s16)dir);
+    }
+#endif
+    h = dispatch_probe16(ctx, p16, (sn_s16)secondary, (sn_u8)flags, (sn_u8 *)0, kind);
+    sub = (sn_s16)(p16 & 7);
     if (h == 0) return (dir > 0) ? (sn_s32)(8 - sub) : (sn_s32)(sub + 1);
     if (h == 8) return (dir > 0) ? (sn_s32)(-1 - sub) : (sn_s32)(sub - 8);
     return (sn_s32)SN_PARTIAL_DIST16(h, sub);
@@ -569,6 +590,21 @@ sn_s32 sn_player_sensor_left(SnTerrainCtx *ctx, const SnPlayerProbeBox *p, sn_u8
     sn_s16 x = (sn_s16)((p->qWorldX >> 8) - 2 - (sn_s32)p->offX);
     sn_s16 y = (sn_s16)(p->qWorldY >> 8);
     sn_u8  flags = (sn_u8)(p->layer | ((p->qSpeedAirY <= 0x2FF) ? 0x80u : 0u));
+#if !defined(__GNUC__) && !defined(_MSC_VER) && !defined(SN_HOST_BUILD) && !defined(SN_HOST_TEST) && SN_ASM_TERRAIN
+    if (p->offY == 0) {
+        sn_u8 rot1[1];
+        sn_s16 d1;
+        rot1[0] = 0u;
+        d1 = ngpc_raycast_3tile_x_rot(ctx, x, y, (sn_u16)flags, -8, rot1);
+        if (out_rot) *out_rot = rot1[0];
+        if (out_other) *out_other = (sn_s32)d1;
+        return (sn_s32)d1;
+    }
+    return (sn_s32)ngpc_dual_raycast_x_rot(
+        ctx, x, (sn_s16)(y - (sn_s16)p->offY), (sn_s16)(y + (sn_s16)p->offY),
+        (sn_u16)flags, -8, out_rot, out_other
+    );
+#else
     sn_u8 rots[2];
     sn_u8 v1, v2;
     sn_s16 d1, d2;
@@ -593,12 +629,28 @@ sn_s32 sn_player_sensor_left(SnTerrainCtx *ctx, const SnPlayerProbeBox *p, sn_u8
     if (out_rot) *out_rot = rots[1];
     if (out_other) *out_other = (sn_s32)d1;
     return (sn_s32)d2;
+#endif
 }
 
 sn_s32 sn_player_sensor_right(SnTerrainCtx *ctx, const SnPlayerProbeBox *p, sn_u8 *out_rot, sn_s32 *out_other) {
     sn_s16 x = (sn_s16)((p->qWorldX >> 8) + 2 + (sn_s32)p->offX);
     sn_s16 y = (sn_s16)(p->qWorldY >> 8);
     sn_u8  flags = (sn_u8)(p->layer | ((p->qSpeedAirY <= 0x2FF) ? 0x80u : 0u));
+#if !defined(__GNUC__) && !defined(_MSC_VER) && !defined(SN_HOST_BUILD) && !defined(SN_HOST_TEST) && SN_ASM_TERRAIN
+    if (p->offY == 0) {
+        sn_u8 rot1[1];
+        sn_s16 d1;
+        rot1[0] = 0u;
+        d1 = ngpc_raycast_3tile_x_rot(ctx, x, y, (sn_u16)flags, 8, rot1);
+        if (out_rot) *out_rot = rot1[0];
+        if (out_other) *out_other = (sn_s32)d1;
+        return (sn_s32)d1;
+    }
+    return (sn_s32)ngpc_dual_raycast_x_rot(
+        ctx, x, (sn_s16)(y - (sn_s16)p->offY), (sn_s16)(y + (sn_s16)p->offY),
+        (sn_u16)flags, 8, out_rot, out_other
+    );
+#else
     sn_u8 rots[2];
     sn_u8 v1, v2;
     sn_s16 d1, d2;
@@ -623,12 +675,19 @@ sn_s32 sn_player_sensor_right(SnTerrainCtx *ctx, const SnPlayerProbeBox *p, sn_u
     if (out_rot) *out_rot = rots[1];
     if (out_other) *out_other = (sn_s32)d1;
     return (sn_s32)d2;
+#endif
 }
 
 sn_s32 sn_player_sensor_ceil(SnTerrainCtx *ctx, const SnPlayerProbeBox *p, sn_u8 *out_rot, sn_s32 *out_other) {
     sn_s16 x = (sn_s16)(p->qWorldX >> 8);
     sn_s16 y = (sn_s16)((p->qWorldY >> 8) - (sn_s32)p->offY);
     sn_u8  flags = (sn_u8)(p->layer | ((p->qSpeedAirY <= 0x2FF) ? 0x80u : 0u));
+#if !defined(__GNUC__) && !defined(_MSC_VER) && !defined(SN_HOST_BUILD) && !defined(SN_HOST_TEST) && SN_ASM_TERRAIN
+    return (sn_s32)ngpc_dual_raycast_y_rot(
+        ctx, y, (sn_s16)(x - 2 - (sn_s16)p->offX), (sn_s16)(x + 2 + (sn_s16)p->offX),
+        (sn_u16)flags, -8, out_rot, out_other
+    );
+#else
     sn_u8 rots[2];
     sn_u8 v1, v2;
     sn_s16 d1, d2;
@@ -648,12 +707,19 @@ sn_s32 sn_player_sensor_ceil(SnTerrainCtx *ctx, const SnPlayerProbeBox *p, sn_u8
     if (out_rot) *out_rot = rots[1];
     if (out_other) *out_other = (sn_s32)d1;
     return (sn_s32)d2;
+#endif
 }
 
 sn_s32 sn_player_sensor_floor(SnTerrainCtx *ctx, const SnPlayerProbeBox *p, sn_u8 *out_rot, sn_s32 *out_other) {
     sn_s16 x = (sn_s16)(p->qWorldX >> 8);
     sn_s16 y = (sn_s16)((p->qWorldY >> 8) + (sn_s32)p->offY);
     sn_u8  flags = (sn_u8)(p->layer | (sn_u8)(((sn_u16)p->qSpeedAirY >> 8) & 0x80u));
+#if !defined(__GNUC__) && !defined(_MSC_VER) && !defined(SN_HOST_BUILD) && !defined(SN_HOST_TEST) && SN_ASM_TERRAIN
+    return (sn_s32)ngpc_dual_raycast_y_rot(
+        ctx, y, (sn_s16)(x - 2 - (sn_s16)p->offX), (sn_s16)(x + 2 + (sn_s16)p->offX),
+        (sn_u16)flags, 8, out_rot, out_other
+    );
+#else
     sn_u8 rots[2];
     sn_u8 v1, v2;
     sn_s16 d1, d2;
@@ -673,12 +739,31 @@ sn_s32 sn_player_sensor_floor(SnTerrainCtx *ctx, const SnPlayerProbeBox *p, sn_u
     if (out_rot) *out_rot = rots[1];
     if (out_other) *out_other = (sn_s32)d1;
     return (sn_s32)d2;
+#endif
 }
 
 sn_s32 sn_player_probe_left(SnTerrainCtx *ctx, const SnPlayerProbeBox *p, int grav_inv, sn_u8 *out_rot, sn_s32 *out_other) {
     sn_s16 x = (sn_s16)((p->qWorldX >> 8) - 2 - (sn_s32)p->offX);
     sn_s16 y = (sn_s16)(p->qWorldY >> 8);
     sn_u8  flags = (sn_u8)(p->layer | ((!grav_inv && p->qSpeedAirY <= 0x2FF) ? 0x80u : 0u));
+#if !defined(__GNUC__) && !defined(_MSC_VER) && !defined(SN_HOST_BUILD) && !defined(SN_HOST_TEST) && SN_ASM_TERRAIN
+    sn_u8 rot1[1];
+    sn_s16 d;
+    sn_u8 r;
+    rot1[0] = 0u;
+    if (p->offY == 0) {
+        d = ngpc_raycast_3tile_x_rot(ctx, x, y, (sn_u16)flags, -8, rot1);
+        if (out_other) *out_other = (sn_s32)d;
+    } else {
+        d = ngpc_dual_raycast_x_rot(ctx, x, (sn_s16)(y - (sn_s16)p->offY), (sn_s16)(y + (sn_s16)p->offY),
+                                    (sn_u16)flags, -8, rot1, out_other);
+    }
+    r = rot1[0];
+    if ((r & 1u) != 0u) r = 0u;
+    else if (grav_inv) r = (sn_u8)((0x80u - (sn_u16)r) & 0xFFu);
+    if (out_rot) *out_rot = r;
+    return (sn_s32)d;
+#else
     sn_u8 rots[2];
     sn_u8 v1, v2;
     sn_s16 d1, d2;
@@ -699,12 +784,31 @@ sn_s32 sn_player_probe_left(SnTerrainCtx *ctx, const SnPlayerProbeBox *p, int gr
     v2 = ctx->last_rot_valid;
     SN_DUAL_PICK_AND_NORM(ctx, d1, rots[0], v1, d2, rots[1], v2, grav_inv, out_rot, out_other, res);
     return res;
+#endif
 }
 
 sn_s32 sn_player_probe_right(SnTerrainCtx *ctx, const SnPlayerProbeBox *p, int grav_inv, sn_u8 *out_rot, sn_s32 *out_other) {
     sn_s16 x = (sn_s16)((p->qWorldX >> 8) + 2 + (sn_s32)p->offX);
     sn_s16 y = (sn_s16)(p->qWorldY >> 8);
     sn_u8  flags = (sn_u8)(p->layer | ((!grav_inv && p->qSpeedAirY <= 0x2FF) ? 0x80u : 0u));
+#if !defined(__GNUC__) && !defined(_MSC_VER) && !defined(SN_HOST_BUILD) && !defined(SN_HOST_TEST) && SN_ASM_TERRAIN
+    sn_u8 rot1[1];
+    sn_s16 d;
+    sn_u8 r;
+    rot1[0] = 0u;
+    if (p->offY == 0) {
+        d = ngpc_raycast_3tile_x_rot(ctx, x, y, (sn_u16)flags, 8, rot1);
+        if (out_other) *out_other = (sn_s32)d;
+    } else {
+        d = ngpc_dual_raycast_x_rot(ctx, x, (sn_s16)(y - (sn_s16)p->offY), (sn_s16)(y + (sn_s16)p->offY),
+                                    (sn_u16)flags, 8, rot1, out_other);
+    }
+    r = rot1[0];
+    if ((r & 1u) != 0u) r = 0u;
+    else if (grav_inv) r = (sn_u8)((0x80u - (sn_u16)r) & 0xFFu);
+    if (out_rot) *out_rot = r;
+    return (sn_s32)d;
+#else
     sn_u8 rots[2];
     sn_u8 v1, v2;
     sn_s16 d1, d2;
@@ -725,12 +829,26 @@ sn_s32 sn_player_probe_right(SnTerrainCtx *ctx, const SnPlayerProbeBox *p, int g
     v2 = ctx->last_rot_valid;
     SN_DUAL_PICK_AND_NORM(ctx, d1, rots[0], v1, d2, rots[1], v2, grav_inv, out_rot, out_other, res);
     return res;
+#endif
 }
 
 sn_s32 sn_player_probe_ceil(SnTerrainCtx *ctx, const SnPlayerProbeBox *p, int grav_inv, sn_u8 *out_rot, sn_s32 *out_other) {
     sn_s16 x = (sn_s16)(p->qWorldX >> 8);
     sn_s16 y = (sn_s16)((p->qWorldY >> 8) - (sn_s32)p->offY);
     sn_u8  flags = (sn_u8)(p->layer | ((p->qSpeedAirY <= 0x2FF) ? 0x80u : 0u));
+#if !defined(__GNUC__) && !defined(_MSC_VER) && !defined(SN_HOST_BUILD) && !defined(SN_HOST_TEST) && SN_ASM_TERRAIN
+    sn_u8 rot1[1];
+    sn_s16 d;
+    sn_u8 r;
+    rot1[0] = 0u;
+    d = ngpc_dual_raycast_y_rot(ctx, y, (sn_s16)(x - 2 - (sn_s16)p->offX), (sn_s16)(x + 2 + (sn_s16)p->offX),
+                                (sn_u16)flags, -8, rot1, out_other);
+    r = rot1[0];
+    if ((r & 1u) != 0u) r = 0u;
+    else if (grav_inv) r = (sn_u8)((0x80u - (sn_u16)r) & 0xFFu);
+    if (out_rot) *out_rot = r;
+    return (sn_s32)d;
+#else
     sn_u8 rots[2];
     sn_u8 v1, v2;
     sn_s16 d1, d2;
@@ -743,12 +861,26 @@ sn_s32 sn_player_probe_ceil(SnTerrainCtx *ctx, const SnPlayerProbeBox *p, int gr
     v2 = ctx->last_rot_valid;
     SN_DUAL_PICK_AND_NORM(ctx, d1, rots[0], v1, d2, rots[1], v2, grav_inv, out_rot, out_other, res);
     return res;
+#endif
 }
 
 sn_s32 sn_player_probe_floor(SnTerrainCtx *ctx, const SnPlayerProbeBox *p, int grav_inv, sn_u8 *out_rot, sn_s32 *out_other) {
     sn_s16 x = (sn_s16)(p->qWorldX >> 8);
     sn_s16 y = (sn_s16)((p->qWorldY >> 8) + (sn_s32)p->offY);
     sn_u8  flags = (sn_u8)(p->layer | (sn_u8)(((sn_u16)p->qSpeedAirY >> 8) & 0x80u));
+#if !defined(__GNUC__) && !defined(_MSC_VER) && !defined(SN_HOST_BUILD) && !defined(SN_HOST_TEST) && SN_ASM_TERRAIN
+    sn_u8 rot1[1];
+    sn_s16 d;
+    sn_u8 r;
+    rot1[0] = 0u;
+    d = ngpc_dual_raycast_y_rot(ctx, y, (sn_s16)(x - 2 - (sn_s16)p->offX), (sn_s16)(x + 2 + (sn_s16)p->offX),
+                                (sn_u16)flags, 8, rot1, out_other);
+    r = rot1[0];
+    if ((r & 1u) != 0u) r = 0u;
+    else if (grav_inv) r = (sn_u8)((0x80u - (sn_u16)r) & 0xFFu);
+    if (out_rot) *out_rot = r;
+    return (sn_s32)d;
+#else
     sn_u8 rots[2];
     sn_u8 v1, v2;
     sn_s16 d1, d2;
@@ -761,6 +893,7 @@ sn_s32 sn_player_probe_floor(SnTerrainCtx *ctx, const SnPlayerProbeBox *p, int g
     v2 = ctx->last_rot_valid;
     SN_DUAL_PICK_AND_NORM(ctx, d1, rots[0], v1, d2, rots[1], v2, grav_inv, out_rot, out_other, res);
     return res;
+#endif
 }
 
 sn_s32 sn_player_probe_up_grav(SnTerrainCtx *ctx, const SnPlayerProbeBox *p, int grav_inv, sn_u8 *out_rot, sn_s32 *out_other) {

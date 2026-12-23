@@ -70,17 +70,11 @@ static const sn_u8 k_b6_egg_dur[6]  = { 1u, 36u, 24u, 1u, 36u, 24u };
 static sn_s16 s_b6_view_x;
 static sn_s16 s_b6_view_y;
 
-/* Truncating division num / den for |num| <= 256 and den in 1..9 (zero C9H_divls) */
-static sn_s16 b6_div_bridge(sn_s16 num, sn_u8 den) {
-    sn_u16 an;
-    sn_u16 q;
-    if (den <= 1u) {
-        return num;
-    }
-    an = (num < 0) ? (sn_u16)(-num) : (sn_u16)num;
-    q = (sn_u16)(((sn_u16)(an * k_b6_recip10[den])) >> 10);
-    return (num < 0) ? (sn_s16)(0 - (sn_s16)q) : (sn_s16)q;
-}
+/* Inline truncating division num / den for |num| <= 256 and den in 1..9 (zero calls/C9H_divls) */
+#define B6_DIV_BRIDGE(num, den) \
+    (((den) <= 1u) ? (num) : \
+     (((num) < 0) ? (sn_s16)(0 - (sn_s16)(((sn_u16)((sn_u16)(-(num)) * k_b6_recip10[(den)])) >> 10)) \
+                  : (sn_s16)(((sn_u16)((sn_u16)(num) * k_b6_recip10[(den)])) >> 10)))
 
 /* SA1 sprite.c sub_8004418: 10-bit vector-to-angle (0..1023, or -1 if 0,0) */
 static sn_s16 b6_atan2(sn_s16 x, sn_s16 y) {
@@ -258,6 +252,8 @@ void sn_boss_z6_init(SnBossZ6 *b, const SnActDesc *act) {
     b->laser_anim_t = 0u;
     b->laser_over = 0u;
     b->laser_vflip = 0u;
+    b->pr_active_cnt = 0u;
+    b->seg_nonzero = 0u;
     for (i = 0u; i < SN_B6_MAX_PROJS; ++i) {
         b->pr_active[i] = 0u;
         b->pr_qx[i] = 0;
@@ -275,7 +271,7 @@ void sn_boss_z6_init(SnBossZ6 *b, const SnActDesc *act) {
  * Uses boss grounding ownership p->on_platform = 2u so sn_entities_step never clobbers bridge standing.
  */
 static void b6_step_bridge(SnBossZ6 *b, SnPlayerState *p, sn_s16 spawn_x, sn_s16 spawn_y) {
-    sn_s16 prev_seg[SN_B6_NUM_SEGS];
+    sn_s16 prev_stand_y = 0;
     sn_u8  i;
     sn_u8  stood = 0u;
     sn_u8  stand_idx = 0u;
@@ -293,25 +289,24 @@ static void b6_step_bridge(SnBossZ6 *b, SnPlayerState *p, sn_s16 spawn_x, sn_s16
         return;
     }
 
-    for (i = 0u; i < SN_B6_NUM_SEGS; ++i) {
-        prev_seg[i] = b->seg_y[i];
-    }
     b->mgr_blink++;
 
     if (b->mgr_destroyed == 0u) {
         if (p->dead_timer == 0u && !p->ia_override && p->qSpeedAirY >= 0) {
+            sn_s32 pqy = p->qWorldY;
+            sn_s16 py_fl = (sn_s16)(pqy >> 8);
+            if (py_fl >= (sn_s16)(spawn_y - 48) && py_fl <= (sn_s16)(spawn_y + 64)) {
             sn_s16 off_x = 6;
             sn_s16 off_y = 14;
             sn_s32 pqx = p->qWorldX;
-            sn_s32 pqy = p->qWorldY;
             sn_s16 px_fl = (sn_s16)(pqx >> 8);
-            sn_s16 py_fl = (sn_s16)(pqy >> 8);
             sn_s16 px_cl = px_fl;
             sn_s16 py_cl = py_fl;
             sn_s16 p_l_px;
             sn_s16 p_r_px;
             sn_s16 p_t_px;
             sn_s16 p_b_px;
+            sn_s16 sx = (sn_s16)(spawn_x - 112);
 
             if ((pqx & 0xFFL) != 0L) {
                 px_cl = (sn_s16)(px_cl + 1);
@@ -330,12 +325,20 @@ static void b6_step_bridge(SnBossZ6 *b, SnPlayerState *p, sn_s16 spawn_x, sn_s16
             p_b_px = (sn_s16)(py_fl + off_y);
             p_t_px = (sn_s16)(py_cl - off_y);
 
-            for (i = 0u; i < SN_B6_NUM_SEGS; ++i) {
-                sn_s16 sx = (sn_s16)((spawn_x - 112) + (sn_s16)((sn_u16)i << 5));
-                sn_s16 sy = (sn_s16)(spawn_y + b->seg_y[i]);
-
-                if ((sn_s16)(sx - 13) <= p_r_px && (sn_s16)(sx + 13) >= p_l_px &&
-                    (sn_s16)(sy - 13) <= p_b_px && (sn_s16)(sy + 13) >= p_t_px) {
+            {
+            sn_s16 rel_l = (sn_s16)(p_l_px - (sn_s16)(spawn_x - 99));
+            i = (rel_l > 0) ? (sn_u8)(rel_l >> 5) : 0u;
+            sx = (sn_s16)((spawn_x - 112) + (sn_s16)((sn_u16)i << 5));
+            for (; i < SN_B6_NUM_SEGS; ++i, sx = (sn_s16)(sx + 32)) {
+                sn_s16 sy;
+                if ((sn_s16)(sx + 13) < p_l_px) {
+                    continue;
+                }
+                if ((sn_s16)(sx - 13) > p_r_px) {
+                    break;
+                }
+                sy = (sn_s16)(spawn_y + b->seg_y[i]);
+                if ((sn_s16)(sy - 13) <= p_b_px && (sn_s16)(sy + 13) >= p_t_px) {
                     sn_u8 was_on = (sn_u8)(p->on_platform == 2u && b->stood_seg == i);
                     sn_s16 snap_off_y = off_y;
                     sn_s32 frac = pqy & 0xFFL;
@@ -362,8 +365,11 @@ static void b6_step_bridge(SnBossZ6 *b, SnPlayerState *p, sn_s16 spawn_x, sn_s16
                     b->stood_seg = i;
                     stood = 1u;
                     stand_idx = i;
+                    prev_stand_y = b->seg_y[i];
                     break;
                 }
+            }
+            }
             }
         }
         if (!stood && p->on_platform == 2u && !p->ia_override) {
@@ -385,6 +391,7 @@ static void b6_step_bridge(SnBossZ6 *b, SnPlayerState *p, sn_s16 spawn_x, sn_s16
     }
 
     if (stood) {
+        b->seg_nonzero = 1u;
         b->mgr_stand_idx = stand_idx;
         max_dep = (stand_idx == 0u || stand_idx == 8u) ? 8 : 16;
 
@@ -434,7 +441,7 @@ static void b6_step_bridge(SnBossZ6 *b, SnPlayerState *p, sn_s16 spawn_x, sn_s16
                         d = (sn_s8)(-d);
                     }
                     if (d < 3) {
-                        sn_s16 sub_v = b6_div_bridge((sn_s16)((sn_s16)d * cur), 3u);
+                        sn_s16 sub_v = B6_DIV_BRIDGE((sn_s16)((sn_s16)d * cur), 3u);
                         b->seg_y[i] = (sn_s16)(cur - sub_v);
                     }
                 }
@@ -455,32 +462,44 @@ static void b6_step_bridge(SnBossZ6 *b, SnPlayerState *p, sn_s16 spawn_x, sn_s16
             b->seg_y[stand_idx] = cur;
 
             /* NONMATCH fix (b): keep separate denom temp without mutating stand_idx */
-            for (i = 0u; i < SN_B6_NUM_SEGS; ++i) {
-                if (i != stand_idx) {
-                    sn_s8 d = (sn_s8)((sn_s8)stand_idx - (sn_s8)i);
-                    sn_u8 denom = stand_idx;
-                    sn_s16 tgt;
-                    sn_s16 sy_i;
-                    if (d < 0) {
-                        d = (sn_s8)(-d);
-                        denom = (sn_u8)(8u - stand_idx);
-                    }
-                    tgt = (sn_s16)(cur - b6_div_bridge((sn_s16)(cur * (sn_s16)d), (sn_u8)(denom + 1u)));
-                    sy_i = b->seg_y[i];
-                    if (tgt > sy_i) {
-                        sy_i = (sn_s16)(sy_i + 1);
-                    } else if (tgt < sy_i) {
-                        sy_i = (sn_s16)(sy_i - 1);
-                    }
-                    b->seg_y[i] = sy_i;
+            {
+            sn_u16 acur = (sn_u16)((cur < 0) ? (sn_s16)(-cur) : cur);
+            sn_u16 rl = k_b6_recip10[stand_idx + 1u];
+            sn_u16 rr = k_b6_recip10[9u - stand_idx];
+            sn_u8  neg = (sn_u8)(cur < 0);
+            for (i = 0u; i < stand_idx; ++i) {
+                sn_s16 tgt = 0;
+                sn_s16 sy_i = b->seg_y[i];
+                if (acur != 0u) {
+                    sn_s16 q = (sn_s16)(((sn_u16)((sn_u16)(acur * (sn_u16)(stand_idx - i)) * rl)) >> 10);
+                    tgt = neg ? (sn_s16)(cur + q) : (sn_s16)(cur - q);
                 }
+                if (tgt > sy_i) {
+                    b->seg_y[i] = (sn_s16)(sy_i + 1);
+                } else if (tgt < sy_i) {
+                    b->seg_y[i] = (sn_s16)(sy_i - 1);
+                }
+            }
+            for (i = (sn_u8)(stand_idx + 1u); i < SN_B6_NUM_SEGS; ++i) {
+                sn_s16 tgt = 0;
+                sn_s16 sy_i = b->seg_y[i];
+                if (acur != 0u) {
+                    sn_s16 q = (sn_s16)(((sn_u16)((sn_u16)(acur * (sn_u16)(i - stand_idx)) * rr)) >> 10);
+                    tgt = neg ? (sn_s16)(cur + q) : (sn_s16)(cur - q);
+                }
+                if (tgt > sy_i) {
+                    b->seg_y[i] = (sn_s16)(sy_i + 1);
+                } else if (tgt < sy_i) {
+                    b->seg_y[i] = (sn_s16)(sy_i - 1);
+                }
+            }
             }
             if (b->seg_y[0] > 8) b->seg_y[0] = 8;
             if (b->seg_y[8] > 8) b->seg_y[8] = 8;
         }
 
         {
-            sn_s16 dy_seg = (sn_s16)(b->seg_y[stand_idx] - prev_seg[stand_idx]);
+            sn_s16 dy_seg = (sn_s16)(b->seg_y[stand_idx] - prev_stand_y);
             sn_s32 qy_p = p->qWorldY;
             qy_p = qy_p + SN_Q((sn_s32)(1 + dy_seg));
             p->qWorldY = qy_p;
@@ -512,16 +531,17 @@ static void b6_step_bridge(SnBossZ6 *b, SnPlayerState *p, sn_s16 spawn_x, sn_s16
                         d = (sn_s8)(-d);
                     }
                     if (d < 3) {
-                        sn_s16 sub_v = b6_div_bridge((sn_s16)((sn_s16)d * cur), 3u);
+                        sn_s16 sub_v = B6_DIV_BRIDGE((sn_s16)((sn_s16)d * cur), 3u);
                         b->seg_y[i] = (sn_s16)(cur - sub_v);
                     }
                 }
             }
             if (b->seg_y[0] > 8) b->seg_y[0] = 8;
             if (b->seg_y[8] > 8) b->seg_y[8] = 8;
-        } else {
+        } else if (b->seg_nonzero != 0u) {
             sn_u8 sidx = b->mgr_stand_idx;
             sn_s16 cur = b->seg_y[sidx];
+            sn_u8 any_nz = 0u;
             b->mgr_mode = 0u;
             if (cur > 0) {
                 cur = (sn_s16)(cur - 1);
@@ -533,29 +553,55 @@ static void b6_step_bridge(SnBossZ6 *b, SnPlayerState *p, sn_s16 spawn_x, sn_s16
                 }
             }
             b->seg_y[sidx] = cur;
+            if (cur != 0) any_nz = 1u;
 
-            for (i = 0u; i < SN_B6_NUM_SEGS; ++i) {
-                if (i != sidx) {
-                    sn_s8 d = (sn_s8)((sn_s8)sidx - (sn_s8)i);
-                    sn_u8 denom = sidx;
-                    sn_s16 tgt;
-                    sn_s16 sy_i;
-                    if (d < 0) {
-                        d = (sn_s8)(-d);
-                        denom = (sn_u8)(8u - sidx);
-                    }
-                    tgt = (sn_s16)(cur - b6_div_bridge((sn_s16)(cur * (sn_s16)d), (sn_u8)(denom + 1u)));
-                    sy_i = b->seg_y[i];
-                    if (tgt > sy_i) {
-                        sy_i = (sn_s16)(sy_i + 1);
-                    } else if (tgt < sy_i) {
-                        sy_i = (sn_s16)(sy_i - 1);
-                    }
-                    b->seg_y[i] = sy_i;
-                    if (b->seg_y[0] > 8) b->seg_y[0] = 8;
-                    if (b->seg_y[8] > 8) b->seg_y[8] = 8;
+            {
+            sn_u16 acur = (sn_u16)((cur < 0) ? (sn_s16)(-cur) : cur);
+            sn_u16 rl = k_b6_recip10[sidx + 1u];
+            sn_u16 rr = k_b6_recip10[9u - sidx];
+            sn_u8  neg = (sn_u8)(cur < 0);
+            for (i = 0u; i < sidx; ++i) {
+                sn_s16 tgt = 0;
+                sn_s16 sy_i = b->seg_y[i];
+                if (acur != 0u) {
+                    sn_s16 q = (sn_s16)(((sn_u16)((sn_u16)(acur * (sn_u16)(sidx - i)) * rl)) >> 10);
+                    tgt = neg ? (sn_s16)(cur + q) : (sn_s16)(cur - q);
                 }
+                if (tgt > sy_i) {
+                    sy_i = (sn_s16)(sy_i + 1);
+                    b->seg_y[i] = sy_i;
+                } else if (tgt < sy_i) {
+                    sy_i = (sn_s16)(sy_i - 1);
+                    b->seg_y[i] = sy_i;
+                }
+                if (i == 0u && sy_i > 8) {
+                    sy_i = 8;
+                    b->seg_y[0] = 8;
+                }
+                if (sy_i != 0) any_nz = 1u;
             }
+            for (i = (sn_u8)(sidx + 1u); i < SN_B6_NUM_SEGS; ++i) {
+                sn_s16 tgt = 0;
+                sn_s16 sy_i = b->seg_y[i];
+                if (acur != 0u) {
+                    sn_s16 q = (sn_s16)(((sn_u16)((sn_u16)(acur * (sn_u16)(i - sidx)) * rr)) >> 10);
+                    tgt = neg ? (sn_s16)(cur + q) : (sn_s16)(cur - q);
+                }
+                if (tgt > sy_i) {
+                    sy_i = (sn_s16)(sy_i + 1);
+                    b->seg_y[i] = sy_i;
+                } else if (tgt < sy_i) {
+                    sy_i = (sn_s16)(sy_i - 1);
+                    b->seg_y[i] = sy_i;
+                }
+                if (i == 8u && sy_i > 8) {
+                    sy_i = 8;
+                    b->seg_y[8] = 8;
+                }
+                if (sy_i != 0) any_nz = 1u;
+            }
+            }
+            b->seg_nonzero = any_nz;
         }
     }
 
@@ -568,8 +614,11 @@ static void b6_draw_bridge(const SnBossZ6 *b, SnEntityWorld *w, sn_s16 spawn_x, 
                            sn_s16 focus_x, sn_u8 max_segs) {
     sn_u8 i;
     sn_u8 vis_idx[SN_B6_NUM_SEGS];
+    sn_s16 vis_sx[SN_B6_NUM_SEGS];
     sn_u8 vis_cnt = 0u;
-    sn_u8 drawn = 0u;
+    sn_u8 lo = 0u;
+    sn_u8 hi;
+    sn_s16 sx;
     sn_s16 vx_lo;
     sn_s16 vx_hi;
     sn_s16 vy_lo;
@@ -594,58 +643,47 @@ static void b6_draw_bridge(const SnBossZ6 *b, SnEntityWorld *w, sn_s16 spawn_x, 
         vy_hi = (sn_s16)(spawn_y + 120);
     }
 
-    for (i = 0u; i < SN_B6_NUM_SEGS; ++i) {
-        sn_s16 sx = (sn_s16)((spawn_x - 112) + (sn_s16)((sn_u16)i << 5));
-        sn_s16 sy = (sn_s16)(spawn_y + b->seg_y[i]);
-        if (sx < vx_lo || sx > vx_hi || sy < vy_lo || sy > vy_hi) {
+    {
+    sn_s16 rel_v = (sn_s16)(vx_lo - (sn_s16)(spawn_x - 112));
+    i = (rel_v > 0) ? (sn_u8)(rel_v >> 5) : 0u;
+    sx = (sn_s16)((spawn_x - 112) + (sn_s16)((sn_u16)i << 5));
+    for (; i < SN_B6_NUM_SEGS; ++i, sx = (sn_s16)(sx + 32)) {
+        sn_s16 sy;
+        if (sx < vx_lo) {
             continue;
         }
-        vis_idx[vis_cnt++] = i;
-    }
-
-    if (vis_cnt <= max_segs) {
-        for (i = 0u; i < vis_cnt; ++i) {
-            sn_u8 idx = vis_idx[i];
-            sn_s16 sx = (sn_s16)((spawn_x - 112) + (sn_s16)((sn_u16)idx << 5));
-            sn_s16 sy = (sn_s16)(spawn_y + b->seg_y[idx]);
-            /* Align 16x16 sprite top (dy=-8) with physics standing top (-13): draw at sy - 5 */
-            sn_entities_add_draw(w, sx, (sn_s16)(sy - 5), OBJ_SPR_BOSS6_SEG, 0u);
-        }
-        return;
-    }
-
-    /* When capped below visible count, prioritize segments nearest to focus_x */
-    while (drawn < max_segs) {
-        sn_u8 best_pos = 0xFFu;
-        sn_s16 best_dist = 0x7FFF;
-        for (i = 0u; i < vis_cnt; ++i) {
-            sn_u8 idx = vis_idx[i];
-            sn_s16 sx;
-            sn_s16 d;
-            if (idx == 0xFFu) {
-                continue;
-            }
-            sx = (sn_s16)((spawn_x - 112) + (sn_s16)((sn_u16)idx << 5));
-            d = (sn_s16)(sx - focus_x);
-            if (d < 0) {
-                d = (sn_s16)(-d);
-            }
-            if (d < best_dist) {
-                best_dist = d;
-                best_pos = i;
-            }
-        }
-        if (best_pos == 0xFFu) {
+        if (sx > vx_hi) {
             break;
         }
-        {
-            sn_u8 idx = vis_idx[best_pos];
-            sn_s16 sx = (sn_s16)((spawn_x - 112) + (sn_s16)((sn_u16)idx << 5));
-            sn_s16 sy = (sn_s16)(spawn_y + b->seg_y[idx]);
-            vis_idx[best_pos] = 0xFFu;
-            sn_entities_add_draw(w, sx, (sn_s16)(sy - 5), OBJ_SPR_BOSS6_SEG, 0u);
-            drawn++;
+        sy = (sn_s16)(spawn_y + b->seg_y[i]);
+        if (sy < vy_lo || sy > vy_hi) {
+            continue;
         }
+        vis_idx[vis_cnt] = i;
+        vis_sx[vis_cnt] = sx;
+        vis_cnt++;
+    }
+    }
+
+    /* Segments are sorted by X: trim farthest endpoint in O(vis_cnt - max_segs) */
+    hi = vis_cnt;
+    while ((sn_u8)(hi - lo) > max_segs) {
+        sn_s16 dl = (sn_s16)(vis_sx[lo] - focus_x);
+        sn_s16 dr = (sn_s16)(vis_sx[hi - 1u] - focus_x);
+        if (dl < 0) dl = (sn_s16)(-dl);
+        if (dr < 0) dr = (sn_s16)(-dr);
+        if (dl > dr) {
+            lo++;
+        } else {
+            hi--;
+        }
+    }
+
+    for (i = lo; i < hi; ++i) {
+        sn_u8 idx = vis_idx[i];
+        sn_s16 sy = (sn_s16)(spawn_y + b->seg_y[idx]);
+        /* Align 16x16 sprite top (dy=-8) with physics standing top (-13): draw at sy - 5 */
+        sn_entities_add_draw(w, vis_sx[i], (sn_s16)(sy - 5), OBJ_SPR_BOSS6_SEG, 0u);
     }
 }
 
@@ -654,6 +692,8 @@ static void b6_check_body_collision(SnBossZ6 *b, SnPlayerState *p, SnEntityWorld
                                     sn_s16 wx, sn_s16 wy) {
     sn_s16 px;
     sn_s16 py;
+    sn_s16 dx;
+    sn_s16 dy;
     sn_s8  p0_l;
     sn_s8  p0_t;
     sn_s8  p0_r;
@@ -665,6 +705,15 @@ static void b6_check_body_collision(SnBossZ6 *b, SnPlayerState *p, SnEntityWorld
 
     px = (sn_s16)(p->qWorldX >> 8);
     py = (sn_s16)(p->qWorldY >> 8);
+    /* Lossless AABB early-out: max player hb1 is [-23..23, -14..16], boss is [-24..24, -32..24] */
+    dx = (sn_s16)(px - wx);
+    if (dx < -48 || dx > 48) {
+        return;
+    }
+    dy = (sn_s16)(py - wy);
+    if (dy < -50 || dy > 40) {
+        return;
+    }
 
     /* Weakpoint hb[0]=(-18,-32,18,-12) ACTIVE ONLY on latched hb_body_var == 2 during airborne attack */
     if (b->hb_body_var == 2u && p->in_air && sn_player_hb1_active(p)) {
@@ -720,6 +769,7 @@ static void b6_spawn_proj(SnBossZ6 *b, const SnPlayerState *p, sn_s16 spawn_x, s
             sn_u16 a10 = (ang < 0) ? 0u : (sn_u16)(ang & 0x03FF);
 
             b->pr_active[i] = 1u; /* hitbox activates after first Task_8033730 UpdateSpriteAnimation */
+            b->pr_active_cnt = (sn_u8)(b->pr_active_cnt + 1u);
             b->pr_qx[i] = SN_Q((sn_s32)ox);
             b->pr_qy[i] = SN_Q((sn_s32)oy);
             b->pr_qvx[i] = (sn_s16)(SN_COS(a10) >> 6);
@@ -735,12 +785,6 @@ static sn_u8 b6_step_laser_and_projs(SnBossZ6 *b, SnPlayerState *p, SnEntityWorl
                                      sn_s16 spawn_x, sn_s16 spawn_y, sn_s16 wx, sn_s16 wy) {
     sn_u8 i;
     sn_u8 cells = 0u;
-    sn_s16 px = (sn_s16)(p->qWorldX >> 8);
-    sn_s16 py = (sn_s16)(p->qWorldY >> 8);
-    sn_s8  p0_l = sn_player_hb0_l(p);
-    sn_s8  p0_t = sn_player_hb0_t(p);
-    sn_s8  p0_r = sn_player_hb0_r(p);
-    sn_s8  p0_b = sn_player_hb0_b(p);
 
     /* Task_8033480: runs whenever hits <= 7 and combat_ready != 0 */
     if (b->hits <= 7u && b->combat_ready != 0u) {
@@ -779,7 +823,15 @@ static sn_u8 b6_step_laser_and_projs(SnBossZ6 *b, SnPlayerState *p, SnEntityWorl
         }
     }
 
+    if (b->pr_active_cnt == 0u) {
+        return cells;
+    }
+
     /* Task_8033730: step active aimed projectiles */
+    {
+    sn_s16 px = (sn_s16)(p->qWorldX >> 8);
+    sn_s16 py = (sn_s16)(p->qWorldY >> 8);
+    sn_u8  pr_rem = 0u;
     for (i = 0u; i < SN_B6_MAX_PROJS; ++i) {
         sn_s32 pqx;
         sn_s32 pqy;
@@ -815,18 +867,25 @@ static sn_u8 b6_step_laser_and_projs(SnBossZ6 *b, SnPlayerState *p, SnEntityWorl
 
         if (b->hits <= 7u) {
             if (b->pr_active[i] >= 2u && p->dead_timer == 0u) {
-                if (b6_hb_overlap(pwx, pwy, -3, -3, 3, 3, px, py, p0_l, p0_t, p0_r, p0_b)) {
-                    sn_entities_hurt_player(w, p, pwx);
-                    if (b->body_var == 2u) {
-                        b6_set_egg_var(b, 1u);
-                    } else if (b->body_var == 3u) {
-                        b6_set_egg_var(b, 4u);
+                sn_s16 pdx = (sn_s16)(pwx - px);
+                sn_s16 pdy = (sn_s16)(pwy - py);
+                if (pdx >= -12 && pdx <= 12 && pdy >= -20 && pdy <= 20) {
+                    if (b6_hb_overlap(pwx, pwy, -3, -3, 3, 3, px, py,
+                                      sn_player_hb0_l(p), sn_player_hb0_t(p),
+                                      sn_player_hb0_r(p), sn_player_hb0_b(p))) {
+                        sn_entities_hurt_player(w, p, pwx);
+                        if (b->body_var == 2u) {
+                            b6_set_egg_var(b, 1u);
+                        } else if (b->body_var == 3u) {
+                            b6_set_egg_var(b, 4u);
+                        }
                     }
                 }
             }
             if (b->pr_active[i] == 1u) {
                 b->pr_active[i] = 2u;
             }
+            pr_rem++;
             /* Cull outside active 160x120 NGPC view to preserve OAM budget */
             if (s_b6_view_x == 0 ||
                 (pwx >= (sn_s16)(s_b6_view_x - 8) && pwx <= (sn_s16)(s_b6_view_x + SN_VIEW_W + 8) &&
@@ -839,6 +898,8 @@ static sn_u8 b6_step_laser_and_projs(SnBossZ6 *b, SnPlayerState *p, SnEntityWorl
             sn_entities_spawn_boss_explosion(w, p, pwx, pwy);
             b->pr_active[i] = 0u;
         }
+    }
+    b->pr_active_cnt = pr_rem;
     }
     return cells;
 }

@@ -29,6 +29,24 @@ sn_u8 sn_trace_run_all(
     SnBossZ7 *b7,
     SnBossXtra *bx
 );
+#elif SN_FPS_SOAK_BUILD
+#include "../core/sn_camera.h"
+sn_u8 sn_fps_soak_run_all(
+    SnTerrainCtx *tctx,
+    SnPlayerState *p,
+    SnViewCam *vc,
+    SnEntityWorld *w,
+    SnBossZ1 *b1,
+    SnBossZ2 *b2,
+    SnBossZ3 *b3,
+    SnBossZ4 *b4,
+    SnBossZ5 *b5,
+    SnBossZ6 *b6,
+    SnBossZ7 *b7,
+    SnBossXtra *bx,
+    volatile sn_u8 *vblank_flag,
+    volatile sn_u8 *vblank_ticks
+);
 #else
 sn_u8 sn_trace_runner_unused(void);
 #endif

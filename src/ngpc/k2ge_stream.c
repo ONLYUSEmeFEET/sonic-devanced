@@ -36,6 +36,27 @@ const sn_u16 *g_k2ge_rom_tiles;
 
 static sn_s16 s_prev_tx;
 static sn_s16 s_prev_ty;
+static sn_s16 s_moon_prev_sx;
+static sn_u16 s_moon_wrap_acc;
+
+void k2ge_stream_reset_moon(sn_s16 view_x, sn_s16 scroll_x, sn_s16 view_y) {
+    k2ge_stream_reset_view((sn_s16)(view_x + scroll_x), view_y);
+    s_moon_prev_sx = scroll_x;
+    s_moon_wrap_acc = 0u;
+}
+
+void k2ge_stream_update_moon(sn_s16 view_x, sn_s16 scroll_x, sn_s16 view_y) {
+    sn_s16 delta = (sn_s16)(scroll_x - s_moon_prev_sx);
+    if (delta < -1000) {
+        s_moon_wrap_acc = (sn_u16)(s_moon_wrap_acc + 2688u);
+        if (s_moon_wrap_acc >= 26880u) {
+            s_moon_wrap_acc = (sn_u16)(s_moon_wrap_acc - 26880u);
+            s_prev_tx = (sn_s16)(s_prev_tx - 3360);
+        }
+    }
+    s_moon_prev_sx = scroll_x;
+    k2ge_stream_update((sn_s16)(view_x + scroll_x + (sn_s16)s_moon_wrap_acc), view_y);
+}
 
 static void draw_column(sn_s16 tx, sn_s16 ty0, sn_s16 rows) {
     const SnActDesc *act = s_act;
@@ -43,6 +64,7 @@ static void draw_column(sn_s16 tx, sn_s16 ty0, sn_s16 rows) {
     sn_s16 max_tx = (sn_s16)((map_w_meta << 3) + (map_w_meta << 2));
     sn_s16 max_ty = (sn_s16)(((sn_u16)act->map_h_meta << 3) + ((sn_u16)act->map_h_meta << 2));
     sn_u16 map_x = (sn_u16)tx & 31u;
+    sn_s16 src_tx = tx;
     sn_s16 ty = ty0;
     sn_s16 rem = rows;
     sn_u16 mx;
@@ -50,7 +72,16 @@ static void draw_column(sn_s16 tx, sn_s16 ty0, sn_s16 rows) {
     sn_u16 my;
     sn_u16 ry;
 
-    if (tx < 0 || tx >= max_tx) {
+    /* Moon Zone lunar floor loops smoothly every 28 metatiles (336 tiles = 2688 px) without reset stalls */
+    if (act->act_index == SN_ACT_Z7_2) {
+        if (src_tx >= 1680) src_tx = (sn_s16)(src_tx - 1680);
+        if (src_tx >= 672) src_tx = (sn_s16)(src_tx - 672);
+        if (src_tx >= 672) src_tx = (sn_s16)(src_tx - 672);
+        while (src_tx >= 336) src_tx = (sn_s16)(src_tx - 336);
+        while (src_tx < 0) src_tx = (sn_s16)(src_tx + 336);
+    }
+
+    if (src_tx < 0 || src_tx >= max_tx) {
         ngpc_k2ge_clear_col(map_x, (sn_u16)ty0 & 31u, (sn_u16)rows);
         return;
     }
@@ -68,18 +99,21 @@ static void draw_column(sn_s16 tx, sn_s16 ty0, sn_s16 rows) {
     if (ty < max_ty) {
         sn_s16 vis = max_ty - ty;
         if (vis > rem) vis = rem;
-        mx = (sn_u16)sn_fast_div12_q((sn_u16)tx);
-        rx = (sn_u16)((sn_u16)tx - (sn_u16)((mx << 3) + (mx << 2)));
+        mx = (sn_u16)sn_fast_div12_q((sn_u16)src_tx);
+        rx = (sn_u16)((sn_u16)src_tx - (sn_u16)((mx << 3) + (mx << 2)));
         my = (sn_u16)sn_fast_div12_q((sn_u16)ty);
         ry = (sn_u16)((sn_u16)ty - (sn_u16)((my << 3) + (my << 2)));
         rem = (sn_s16)(rem - vis);
 
+        {
+        const sn_u16 *comp_p = act->comp_map + (sn_u16)(my * map_w_meta + mx);
         while (vis > 0) {
             sn_u16 span = (sn_u16)(12u - ry);
             sn_u16 cid;
             sn_u32 base_idx;
             if ((sn_s16)span > vis) span = (sn_u16)vis;
-            cid = act->comp_map[(sn_u16)(my * map_w_meta + mx)];
+            cid = *comp_p;
+            comp_p += map_w_meta;
             base_idx = ((sn_u32)cid << 7) + ((sn_u32)cid << 4) + (sn_u32)((sn_u16)((ry << 3) + (ry << 2) + rx));
             ngpc_k2ge_draw_col_span(
                 map_x, (sn_u16)ty & 31u,
@@ -88,8 +122,8 @@ static void draw_column(sn_s16 tx, sn_s16 ty0, sn_s16 rows) {
             );
             ty = (sn_s16)(ty + (sn_s16)span);
             vis = (sn_s16)(vis - (sn_s16)span);
-            my++;
             ry = 0u;
+        }
         }
     }
 
@@ -300,6 +334,8 @@ void k2ge_stream_clear_scr1(void) {
     }
     s_prev_tx = -1000;
     s_prev_ty = -1000;
+    s_moon_prev_sx = 0;
+    s_moon_wrap_acc = 0u;
     HW_SCR1_OFS_X = 0u;
     HW_SCR1_OFS_Y = 0u;
 }

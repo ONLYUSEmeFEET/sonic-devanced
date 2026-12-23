@@ -677,24 +677,40 @@ void sn_player_init(SnPlayerState *p, SnTerrainCtx *tctx, sn_s16 spawn_x, sn_s16
     p->invuln_timer = 0u;
 }
 
+#if !defined(__GNUC__) && !defined(_MSC_VER) && !defined(SN_HOST_BUILD) && !defined(SN_HOST_TEST)
+extern sn_u16 ngpc_bsearch_u16(const sn_u16 *arr, sn_u16 count, sn_s16 key);
+#endif
+
 static void collect_rings(SnPlayerState *p, const sn_u16 *ring_x, const sn_u16 *ring_y, sn_u16 ring_total) {
     sn_s16 px = (sn_s16)(p->qWorldX >> 8);
-    sn_s16 py = (sn_s16)(p->qWorldY >> 8);
     sn_s16 ox = (sn_s16)(p->off_x ? p->off_x : 6);
-    sn_s16 oy = (sn_s16)(p->off_y ? p->off_y : 14);
     sn_u8  mag = (sn_u8)(p->shield == SN_SHIELD_MAGNETIC);
     sn_s16 rad_x = mag ? 44 : (sn_s16)(ox + 8);
-    sn_s16 min_x = px - rad_x;
-    sn_s16 max_x = px + rad_x;
-    sn_u16 lo = 0u;
+    sn_s16 min_x = (sn_s16)(px - rad_x);
+    sn_s16 max_x = (sn_s16)(px + rad_x);
+    sn_u16 lo;
+    sn_s16 py;
+    sn_s16 oy;
+    if (max_x < (sn_s16)ring_x[0] || min_x > (sn_s16)ring_x[ring_total - 1u]) {
+        return;
+    }
+#if !defined(__GNUC__) && !defined(_MSC_VER) && !defined(SN_HOST_BUILD) && !defined(SN_HOST_TEST)
+    lo = ngpc_bsearch_u16(ring_x, ring_total, min_x);
+#else
     sn_u16 hi = ring_total;
     sn_u16 mid;
-
+    lo = 0u;
     while (lo < hi) {
         mid = (sn_u16)((lo + hi) >> 1);
         if ((sn_s16)ring_x[mid] < min_x) lo = mid + 1u;
         else hi = mid;
     }
+#endif
+    if (lo >= ring_total || (sn_s16)ring_x[lo] > max_x) {
+        return;
+    }
+    py = (sn_s16)(p->qWorldY >> 8);
+    oy = (sn_s16)(p->off_y ? p->off_y : 14);
 
     while (lo < ring_total) {
         sn_s16 rx = (sn_s16)ring_x[lo];
@@ -733,10 +749,11 @@ static void update_animation(SnPlayerState *p) {
     sn_u16 abs_spd = (sn_u16)((spd < 0) ? -spd : spd);
 
     /* SA1 player.c:5875: reset idle wait timer on any movement, input, or non-idle state */
-    if (p->in_air || p->rolling || p->spindashing || p->hanging || p->grinding ||
-        p->crouching || p->looking_up || p->skidding || p->pushing || p->balancing != 0u ||
-        p->hurt_air || p->attack_kind != SN_ATK_NONE || abs_spd >= 0x0028u ||
-        (p->last_pad_held & (SN_IN_UP | SN_IN_DOWN | SN_IN_LEFT | SN_IN_RIGHT | SN_IN_A | SN_IN_B)) != 0u) {
+    if (p->idle_timer != 0u &&
+        (p->in_air || p->rolling || p->spindashing || p->hanging || p->grinding ||
+         p->crouching || p->looking_up || p->skidding || p->pushing || p->balancing != 0u ||
+         p->hurt_air || p->attack_kind != SN_ATK_NONE || abs_spd >= 0x0028u ||
+         (p->last_pad_held & (SN_IN_UP | SN_IN_DOWN | SN_IN_LEFT | SN_IN_RIGHT | SN_IN_A | SN_IN_B)) != 0u)) {
         p->idle_timer = 0u;
     }
 
@@ -1675,7 +1692,6 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
     }
 
     /* ---- WALL, CEILING & FLOOR COLLISION (SA1 sub_8022190 / sub_8022D6C) ---- */
-    fill_probe_box(p, &box);
     if (p->in_air) {
       if (!just_jumped) {
         /* Source: build/sa1_ref/player.c:1781-1814 (sub_8022190) quadrant dispatch */
@@ -1697,7 +1713,8 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
             sn_s32 min_d = -((p->qSpeedAirY >> 8) + 6);
             resolve_wall_collision(p, tctx, pad_held);
             fill_probe_box(p, &box);
-            dist = sn_player_probe_down_grav(tctx, &box, grav_inv, rot, &fn_out);
+            dist = grav_inv ? sn_player_probe_ceil(tctx, &box, grav_inv, rot, &fn_out)
+                            : sn_player_probe_floor(tctx, &box, grav_inv, rot, &fn_out);
             if (dist < 0 && (dist >= min_d || fn_out >= min_d)) {
                 sn_u8 lrot = rot[0];
                 p->qWorldY = grav_inv ? (land_base_y - SN_Q(dist)) : (land_base_y + SN_Q(dist));
@@ -1733,7 +1750,8 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
             /* sub_8021DB8 (moving up in gravity frame) */
             resolve_wall_collision(p, tctx, pad_held);
             fill_probe_box(p, &box);
-            dist = sn_player_probe_up_grav(tctx, &box, grav_inv, rot, (sn_s32 *)0);
+            dist = grav_inv ? sn_player_probe_floor(tctx, &box, grav_inv, rot, (sn_s32 *)0)
+                            : sn_player_probe_ceil(tctx, &box, grav_inv, rot, (sn_s32 *)0);
             if (dist <= 0 && dist > -16) {
                 p->qWorldY = grav_inv ? (p->qWorldY + SN_Q(dist)) : (p->qWorldY - SN_Q(dist));
                 if (p->qSpeedAirY < 0) p->qSpeedAirY = 0;
@@ -1741,6 +1759,7 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
         } else {
             /* SA1 sub_8021EE4 (left, air_mode==1) / sub_802203C (right, air_mode==3):
              * single-point wall probe at playerY = I(qWorldY) and +/- (3 + off_x) */
+            fill_probe_box(p, &box);
             box.offY = 0;
             box.offX = (sn_s8)((p->off_x ? p->off_x : PHYS_OFF_X) + 1);
             if (air_mode == 1u) {
@@ -1759,13 +1778,15 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
                 }
             }
             fill_probe_box(p, &box);
-            dist = sn_player_probe_up_grav(tctx, &box, grav_inv, rot, (sn_s32 *)0);
+            dist = grav_inv ? sn_player_probe_floor(tctx, &box, grav_inv, rot, (sn_s32 *)0)
+                            : sn_player_probe_ceil(tctx, &box, grav_inv, rot, (sn_s32 *)0);
             if (dist <= 0) {
                 p->qWorldY = grav_inv ? (p->qWorldY + SN_Q(dist)) : (p->qWorldY - SN_Q(dist));
                 if (p->qSpeedAirY < 0) p->qSpeedAirY = 0;
             } else if (p->qSpeedAirY >= 0) {
                 sn_s32 land_base_y = p->qWorldY;
-                dist = sn_player_probe_down_grav(tctx, &box, grav_inv, rot, (sn_s32 *)0);
+                dist = grav_inv ? sn_player_probe_ceil(tctx, &box, grav_inv, rot, (sn_s32 *)0)
+                                : sn_player_probe_floor(tctx, &box, grav_inv, rot, (sn_s32 *)0);
                 if (dist <= 0 && dist >= -24) {
                     p->qWorldY = grav_inv ? (land_base_y - SN_Q(dist)) : (land_base_y + SN_Q(dist));
                     p->rotation = rot[0];
@@ -1803,6 +1824,7 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
         } else if (phys_mode == 0u) {
             sn_s32 abs_vx = (p->qSpeedAirX < 0) ? -(sn_s32)p->qSpeedAirX : (sn_s32)p->qSpeedAirX;
             sn_s32 max_snap = (abs_vx >> 8) + 3;
+            fill_probe_box(p, &box);
             if (max_snap > 11) max_snap = 11;
             dist = sn_player_sensor_floor(tctx, &box, rot, (sn_s32 *)0);
             if (dist < -11) {
@@ -1893,10 +1915,10 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
     }
 
     /* ---- EDGE BALANCE CHECK (probe once on stop; idle_timer stays 0 while balancing) ---- */
-    if (!p->in_air && p->idle_timer <= 1u && p->ground_mode == 0u && !p->on_platform && !p->crouching &&
+    if (p->qSpeedGround > -0x0028 && p->qSpeedGround < 0x0028 &&
+        !p->in_air && p->idle_timer <= 1u && p->ground_mode == 0u && !p->on_platform && !p->crouching &&
         !p->looking_up && !p->rolling && !p->spindashing && !p->pushing &&
         p->attack_kind == SN_ATK_NONE &&
-        p->qSpeedGround > -0x0028 && p->qSpeedGround < 0x0028 &&
         (p->rotation <= 0x08u || p->rotation >= 0xF8u)) {
         sn_s16 epx = (sn_s16)(p->qWorldX >> 8);
         sn_s16 epy = (sn_s16)(p->qWorldY >> 8);

@@ -59,6 +59,9 @@ typedef struct SnBossXtra {
     sn_u8  dash_aura_t;    /* visual dash aura timer */
     sn_u8  results_active; /* 1 once Extra Stage Results sequence active */
     sn_u8  anim_tick;      /* Super Sonic / boss visual frame tick */
+    sn_u8  caps_active;    /* count of live capsules */
+    sn_u8  rocks_active;   /* count of live rocks/shards */
+    sn_u8  lasers_active;  /* count of live ground lasers */
 
     sn_s16 scroll_x;       /* incremental lunar scroll phase 0..2687 (zero div) */
     sn_s16 qvx;            /* boss qUnk4C */

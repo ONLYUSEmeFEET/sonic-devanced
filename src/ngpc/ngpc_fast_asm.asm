@@ -13,6 +13,8 @@ $MAXIMUM
 
         public  _sn_mul_s16_shr8
         public  _ngpc_copy_words
+        public  _ngpc_copy_bytes
+        public  _ngpc_zero_bytes
         public  _ngpc_k2ge_clear_col
         public  _ngpc_k2ge_clear_row
         public  _ngpc_k2ge_draw_col_span
@@ -21,6 +23,21 @@ $MAXIMUM
         public  _ngpc_put_ring16
         public  _ngpc_height_y_rot_16
         public  _ngpc_height_x_rot_16
+        public  _ngpc_bsearch_u16
+        public  _ngpc_muldiv_s16
+        public  _ngpc_probe_1tile_y
+        public  _ngpc_raycast_3tile_y_rot
+        public  _ngpc_raycast_3tile_x_rot
+        public  _ngpc_dual_raycast_y_rot
+        public  _ngpc_dual_raycast_x_rot
+        public  _ngpc_draw_obj_fast
+        public  _ngpc_draw_obj_list
+        public  _ngpc_draw_obj_list_rot
+        public  _ngpc_spr_classify_objs
+        public  _ngpc_emit_ring_span
+        public  _ngpc_emit_hud_oam
+        public  _ngpc_next_active_ia
+        public  _ngpc_xtra_kinematics
 
         extern  _g_k2ge_slot_rom
         extern  _g_k2ge_rom_to_slot
@@ -30,6 +47,22 @@ $MAXIMUM
         extern  _g_sn_div12_lut256
         extern  _g_sn_rem12_lut256
         extern  _g_sn_mul12_lut
+        extern  _g_sn_sine_table
+        extern  _g_spr_obj_vram_base
+        extern  _g_spr_crit_bits
+        extern  _g_spr_seen_stamp
+        extern  _g_spr_vis_crit
+        extern  _g_spr_vis_prio
+        extern  _g_spr_vis_near
+        extern  _g_spr_vis_far
+        extern  _g_nghz1_obj_frame_count
+        extern  _g_nghz1_obj_frame_start
+        extern  _g_nghz1_obj_cell_dx
+        extern  _g_nghz1_obj_cell_dy
+        extern  _g_nghz1_obj_cell_pal
+        extern  _g_xtra_parent
+        extern  _g_xtra_ox
+        extern  _g_xtra_oy
 
 FASTASM section code large
 
@@ -56,6 +89,39 @@ _ngpc_copy_words:
         ld      xhl,(xsp+8)
         ldirw
 copy_done:
+        ret
+
+; ---------------------------------------------------------------------------
+; void ngpc_copy_bytes(volatile void *dst, const void *src, sn_u16 byte_count)
+;   (xsp+4)=dst, (xsp+8)=src, (xsp+12)=byte_count
+; ---------------------------------------------------------------------------
+_ngpc_copy_bytes:
+        ld      bc,(xsp+12)
+        cp      bc,0
+        j       eq,cb_done
+        ld      xde,(xsp+4)
+        ld      xhl,(xsp+8)
+        ldir
+cb_done:
+        ret
+
+; ---------------------------------------------------------------------------
+; void ngpc_zero_bytes(void *dst, sn_u16 byte_count)
+;   (xsp+4) = dst, (xsp+8) = byte_count
+; ---------------------------------------------------------------------------
+_ngpc_zero_bytes:
+        ld      bc,(xsp+8)
+        cp      bc,0
+        j       eq,zb_done
+        ld      xde,(xsp+4)
+        ldb     (xde),0
+        dec     1,bc
+        cp      bc,0
+        j       eq,zb_done
+        ld      xhl,xde
+        inc     1,xde
+        ldir
+zb_done:
         ret
 
 ; ---------------------------------------------------------------------------
@@ -308,41 +374,84 @@ _ngpc_put_metacells:
         ld      xiz,(xsp+22)
 
         ld      a,(xsp+29)
-        and     a,0x80
-        cp      a,0
+        bit     7,a
         j       ne,pm_hflip_entry
 
+        ; Fast-path: fully on-screen Sonic (!HFLIP: dx[-21..20], dy[-30..16] -> ox[14..139], oy[23..103])
+        ld      a,c
+        add     a,b
+        cp      a,65
+        j       uge,pm_norm_init
+        ld      wa,(xsp+10)
+        sub     wa,14
+        cp      wa,126
+        j       uge,pm_norm_init
+        ld      wa,(xsp+12)
+        sub     wa,23
+        cp      wa,81
+        j       uge,pm_norm_init
+        ld      a,c
+        add     a,b
+        ld      (xsp+8),a               ; save final idx = idx + count
+        ld      c,(xsp+10)              ; C = (u8)ox
+        ld      a,(xsp+12)
+        ld      qb,a                    ; QB = (u8)oy
+        ld      a,(xsp+28)
+        ld      qc,a                    ; QC = vtile
+        ld      w,(xsp+29)              ; W = fl1
+pm_fast_norm:
+        ld      a,qc
+        ld      (xde),wa
+        inc     1,qc
+        ld      a,(xix+)
+        add     a,c
+        ld      (xde+2),a
+        ld      a,(xiy+)
+        add     a,qb
+        ld      (xde+3),a
+        inc     4,xde
+        ld      a,(xiz+)
+        ld      (xhl+),a
+        dec     1,b
+        j       ne,pm_fast_norm
+        ld      l,(xsp+8)
+        pop     xiz
+        ret
+
+pm_norm_init:
+        ld      wa,(xsp+28)
+        ld      qbc,wa
 pm_norm_loop:
-        ld      a,(xix)
+        ld      a,(xix+)
         exts    wa
         add     wa,(xsp+10)
         ld      (xde+2),a
         add     wa,7
         cp      wa,167
-        j       uge,pm_norm_adv
-        ld      a,(xiy)
+        j       uge,pm_norm_skip_x
+        ld      a,(xiy+)
         exts    wa
         add     wa,(xsp+12)
         ld      (xde+3),a
         add     wa,7
         cp      wa,127
-        j       uge,pm_norm_adv
-        ld      wa,(xsp+28)
+        j       uge,pm_norm_skip_y
+        ld      wa,qbc
         ld      (xde),wa
-        add     xde,4
-        ld      a,(xiz)
-        ld      (xhl),a
-        inc     1,xhl
+        inc     4,xde
+        ld      a,(xiz+)
+        ld      (xhl+),a
         inc     1,c
         cp      c,0x40
         j       uge,pm_done
-pm_norm_adv:
-        inc     1,xix
+        j       pm_norm_adv
+pm_norm_skip_x:
         inc     1,xiy
+pm_norm_skip_y:
         inc     1,xiz
-        incb    1,(xsp+28)
+pm_norm_adv:
+        inc     1,qc
         dec     1,b
-        cp      b,0
         j       ne,pm_norm_loop
         j       pm_done
 
@@ -350,38 +459,84 @@ pm_hflip_entry:
         ld      wa,(xsp+10)
         sub     wa,8
         ld      (xsp+10),wa
+
+        ; Fast-path: fully on-screen Sonic (HFLIP: dx[-21..20], dy[-30..16] -> ox_h[13..138], oy[23..103])
+        ld      a,c
+        add     a,b
+        cp      a,65
+        j       uge,pm_hf_init
+        ld      wa,(xsp+10)
+        sub     wa,13
+        cp      wa,126
+        j       uge,pm_hf_init
+        ld      wa,(xsp+12)
+        sub     wa,23
+        cp      wa,81
+        j       uge,pm_hf_init
+        ld      a,c
+        add     a,b
+        ld      (xsp+8),a               ; save final idx = idx + count
+        ld      c,(xsp+10)              ; C = (u8)(ox - 8)
+        ld      a,(xsp+12)
+        ld      qb,a                    ; QB = (u8)oy
+        ld      a,(xsp+28)
+        ld      qc,a                    ; QC = vtile
+        ld      w,(xsp+29)              ; W = fl1
+pm_fast_hf:
+        ld      a,qc
+        ld      (xde),wa
+        inc     1,qc
+        ld      a,(xix+)
+        neg     a
+        add     a,c
+        ld      (xde+2),a
+        ld      a,(xiy+)
+        add     a,qb
+        ld      (xde+3),a
+        inc     4,xde
+        ld      a,(xiz+)
+        ld      (xhl+),a
+        dec     1,b
+        j       ne,pm_fast_hf
+        ld      l,(xsp+8)
+        pop     xiz
+        ret
+
+pm_hf_init:
+        ld      wa,(xsp+28)
+        ld      qbc,wa
 pm_hf_loop:
-        ld      a,(xix)
+        ld      a,(xix+)
         exts    wa
         neg     wa
         add     wa,(xsp+10)
         ld      (xde+2),a
         add     wa,7
         cp      wa,167
-        j       uge,pm_hf_adv
-        ld      a,(xiy)
+        j       uge,pm_hf_skip_x
+        ld      a,(xiy+)
         exts    wa
         add     wa,(xsp+12)
         ld      (xde+3),a
         add     wa,7
         cp      wa,127
-        j       uge,pm_hf_adv
-        ld      wa,(xsp+28)
+        j       uge,pm_hf_skip_y
+        ld      wa,qbc
         ld      (xde),wa
-        add     xde,4
-        ld      a,(xiz)
-        ld      (xhl),a
-        inc     1,xhl
+        inc     4,xde
+        ld      a,(xiz+)
+        ld      (xhl+),a
         inc     1,c
         cp      c,0x40
         j       uge,pm_done
-pm_hf_adv:
-        inc     1,xix
+        j       pm_hf_adv
+pm_hf_skip_x:
         inc     1,xiy
+pm_hf_skip_y:
         inc     1,xiz
-        incb    1,(xsp+28)
+pm_hf_adv:
+        inc     1,qc
         dec     1,b
-        cp      b,0
         j       ne,pm_hf_loop
 
 pm_done:
@@ -569,95 +724,27 @@ pr_ret:
 ;   Output: HL = 16-bit tile entry (preserves XIX, IZ)
 ; ---------------------------------------------------------------------------
 gt_16_core:
-        push    hl                      ; save cy
+        ; Fast hardware div-by-12 (TLCS-900/H DIV XWA,BC -> WA=quot, QWA=rem)
         srl     3,wa                    ; WA = tx (0..4095)
-        ld      bc,0                    ; BC = mx (16-bit)
-        cp      wa,0x0100
-        j       ult,gtc_tx_lut
-gtc_tx_960:
-        cp      wa,0x03C0
-        j       ult,gtc_tx_480
-        sub     wa,0x03C0
-        add     bc,80
-        j       gtc_tx_960
-gtc_tx_480:
-        cp      wa,0x01E0
-        j       ult,gtc_tx_240a
-        sub     wa,0x01E0
-        add     bc,40
-gtc_tx_240a:
-        cp      wa,0x00F0
-        j       ult,gtc_tx_240b
-        sub     wa,0x00F0
-        add     bc,20
-gtc_tx_240b:
-        cp      wa,0x00F0
-        j       ult,gtc_tx_lut
-        sub     wa,0x00F0
-        add     bc,20
-gtc_tx_lut:
         extz    xwa
-        ld      xhl,_g_sn_div12_lut256
-        add     xhl,xwa
-        ld      e,(xhl)
-        ld      d,0
-        add     bc,de                   ; BC = mx (16-bit)
-        ld      xhl,_g_sn_rem12_lut256
-        add     xhl,xwa
-        ld      e,(xhl)                 ; E = rx (0..11)
+        ld      bc,12
+        div     xwa,bc                  ; WA = mx, QWA = rx (0..11)
+        push    wa                      ; save mx
+        ld      de,qwa                  ; E = rx (0..11)
 
-        pop     wa                      ; restore cy
-        push    bc                      ; save mx (16-bit)
-        ld      d,0
-        push    de                      ; save rx in E
-
+        ld      wa,hl                   ; WA = cy
         srl     3,wa                    ; WA = ty (0..4095)
-        ld      bc,0                    ; BC = my (16-bit)
-        cp      wa,0x0100
-        j       ult,gtc_ty_lut
-gtc_ty_960:
-        cp      wa,0x03C0
-        j       ult,gtc_ty_480
-        sub     wa,0x03C0
-        add     bc,80
-        j       gtc_ty_960
-gtc_ty_480:
-        cp      wa,0x01E0
-        j       ult,gtc_ty_240a
-        sub     wa,0x01E0
-        add     bc,40
-gtc_ty_240a:
-        cp      wa,0x00F0
-        j       ult,gtc_ty_240b
-        sub     wa,0x00F0
-        add     bc,20
-gtc_ty_240b:
-        cp      wa,0x00F0
-        j       ult,gtc_ty_lut
-        sub     wa,0x00F0
-        add     bc,20
-gtc_ty_lut:
         extz    xwa
-        ld      xhl,_g_sn_div12_lut256
-        add     xhl,xwa
-        ld      e,(xhl)
-        ld      d,0
-        add     bc,de                   ; BC = my (16-bit)
-        ld      xhl,_g_sn_rem12_lut256
-        add     xhl,xwa
-        ld      d,(xhl)                 ; D = ry (0..11)
-        push    de                      ; save ry in D
+        div     xwa,bc                  ; WA = my, QWA = ry (0..11) (BC still 12)
+        ld      hl,qwa                  ; L = ry (0..11)
 
-        ld      wa,bc                   ; WA = my (16-bit)
-        ld      hl,(xix+0x18)           ; HL = level_w_meta
-        mul     xwa,hl                  ; XWA = my * level_w_meta
-        pop     de                      ; D = ry
-        pop     hl                      ; L = rx
+        ld      bc,(xix+0x18)           ; BC = level_w_meta
+        mul     xwa,bc                  ; XWA = my * level_w_meta
         pop     bc                      ; BC = mx (16-bit)
         extz    xbc
         add     xwa,xbc                 ; XWA = my * level_w_meta + mx
-        ld      c,l                     ; C = rx (0..11)
-        ld      e,d                     ; E = ry (0..11)
+        ld      c,e                     ; C = rx (0..11)
+        ld      e,l                     ; E = ry (0..11)
 
         ld      hl,iz
         and     hl,1
@@ -676,12 +763,12 @@ gtc_rd_meta:
         sll     4,xwa
         add     xhl,xwa
 
+        ; ry * 12 + rx in pure registers: ((ry*2 + ry) * 4) + rx
         ld      a,e
-        extz    wa
-        extz    xwa
-        ld      xiy,_g_sn_mul12_lut
-        add     xiy,xwa
-        ld      a,(xiy)
+        add     a,a
+        add     a,e
+        add     a,a
+        add     a,a
         add     a,c
         extz    wa
         extz    xwa
@@ -962,6 +1049,2530 @@ hx_rot_st:
         ld      (xde),a
 hx_done:
         ld      hl,qiz
+        pop     xiz
+        ret
+
+; ---------------------------------------------------------------------------
+; sn_u16 ngpc_bsearch_u16(const sn_u16 *arr, sn_u16 count, sn_s16 key)
+;   (xsp+4)=arr, (xsp+8)=count, (xsp+10)=key -> HL = lower_bound index
+; ---------------------------------------------------------------------------
+_ngpc_bsearch_u16:
+        ld      bc,(xsp+8)              ; hi = count
+        ld      de,0                    ; lo = 0
+        cp      bc,0
+        j       eq,bs_done
+        ld      xix,(xsp+4)             ; arr
+        ld      iy,(xsp+10)             ; key (s16)
+bs_loop:
+        cp      de,bc
+        j       uge,bs_done
+        ld      wa,de
+        add     wa,bc
+        srl     1,wa                    ; mid = (lo + hi) >> 1
+        ld      hl,wa
+        extz    xhl
+        add     xhl,xhl
+        add     xhl,xix
+        ld      hl,(xhl)                ; (s16)arr[mid]
+        cp      hl,iy
+        j       lt,bs_up
+        ld      bc,wa                   ; hi = mid
+        j       bs_loop
+bs_up:
+        inc     1,wa
+        ld      de,wa                   ; lo = mid + 1
+        j       bs_loop
+bs_done:
+        ld      hl,de
+        ret
+
+; ---------------------------------------------------------------------------
+; sn_s16 ngpc_muldiv_s16(sn_s16 a, sn_s16 b, sn_s16 den)
+;   (xsp+4)=a, (xsp+6)=b, (xsp+8)=den -> HL = (s16)(((s32)a * (s32)b) / (s32)den)
+; ---------------------------------------------------------------------------
+_ngpc_muldiv_s16:
+        ld      bc,(xsp+8)
+        cp      bc,0
+        j       eq,md_zero
+        ld      wa,(xsp+4)
+        ld      hl,(xsp+6)
+        muls    xwa,hl
+        divs    xwa,bc
+        ld      hl,wa
+        ret
+md_zero:
+        ld      hl,0
+        ret
+
+; ---------------------------------------------------------------------------
+; Internal helper: hy_eval_constx
+;   Inputs:
+;     XIX = SnCollisionMap *m
+;     HL  = unclamped y (s16)
+;     IZ  = flags (bit 0 = layer, bit 7 = semisolid)
+;     (xsp+4) = mx (u16), (xsp+6) = rx (u8), (xsp+7) = col (u8 = cx & 7)
+;   Outputs:
+;     HL = h (-7..8), A = rot (0..255)
+;   Preserves: XIX, IZ
+; ---------------------------------------------------------------------------
+hy_eval_constx:
+        ; Clamp y -> HL
+        cp      hl,0
+        j       ge,hyc_y_ge0
+        ld      hl,0
+        j       hyc_y_ok
+hyc_y_ge0:
+        ld      de,(xix+0x1E)
+        dec     1,de
+        cp      hl,de
+        j       le,hyc_y_ok
+        ld      hl,de
+hyc_y_ok:
+        ld      wa,hl
+        srl     3,wa                    ; WA = ty
+        extz    xwa
+        ld      bc,12
+        div     xwa,bc                  ; WA = my, QWA = ry (0..11)
+        ld      hl,qwa
+        ld      d,l                     ; D = ry (0..11)
+
+        ld      hl,(xix+0x18)           ; level_w_meta
+        mul     xwa,hl                  ; XWA = my * level_w_meta
+        ld      bc,(xsp+4)              ; mx
+        extz    xbc
+        add     xwa,xbc
+
+        ld      hl,iz
+        and     hl,1
+        j       eq,hyc_front
+        ld      xiy,(xix+0x10)
+        j       hyc_rd_meta
+hyc_front:
+        ld      xiy,(xix+0x0C)
+hyc_rd_meta:
+        add     xiy,xwa
+        ld      a,(xiy)                 ; mid
+        extz    wa
+        extz    xwa
+        ld      xhl,xwa
+        sll     7,xhl
+        sll     4,xwa
+        add     xhl,xwa                 ; XHL = mid * 144
+
+        ld      a,d                     ; ry (0..11)
+        add     a,a                     ; 2*ry
+        add     a,d                     ; 3*ry
+        sll     2,a                     ; 12*ry (0..132)
+        add     a,(xsp+6)               ; + rx (0..143)
+        extz    wa
+        extz    xwa
+        add     xhl,xwa
+        add     xhl,xhl
+        ld      xwa,(xix+0x08)          ; metatiles
+        add     xhl,xwa
+        ld      de,(xhl)                ; DE = tile
+
+        ld      bc,de
+        and     bc,0x03FF               ; BC = tile_id
+        ld      a,(xsp+7)               ; col = cx & 7
+        extz    wa
+        ld      hl,de
+        and     hl,0x0400               ; HFLIP?
+        j       eq,hyc_col_ok
+        ld      hl,7
+        sub     hl,wa
+        ld      wa,hl
+hyc_col_ok:
+        ld      hl,bc
+        sll     3,hl
+        add     hl,wa
+        extz    xhl
+        ld      xiy,(xix)               ; m->height_map
+        add     xhl,xiy
+        ld      a,(xhl)
+        sra     4,a
+        exts    wa                      ; WA = h
+        cp      wa,0xFFF8
+        j       ne,hyc_chk_ss
+        ld      wa,8
+hyc_chk_ss:
+        ld      hl,iz
+        and     hl,0x0080
+        j       eq,hyc_chk_vf
+        push    wa
+        push    de
+        ld      hl,bc
+        srl     3,hl
+        extz    xhl
+        add     xhl,xhl
+        ld      xiy,(xix+0x14)
+        add     xhl,xiy
+        ld      de,(xhl)
+        ld      a,c
+        and     a,7
+        add     a,a
+        cp      a,0
+        j       eq,hyc_ss_nosft
+        srl     a,de
+hyc_ss_nosft:
+        and     de,1
+        cp      de,0
+        pop     de
+        pop     wa
+        j       eq,hyc_chk_vf
+        ld      wa,0
+hyc_chk_vf:
+        ld      hl,de
+        and     hl,0x0800               ; VFLIP?
+        j       eq,hyc_do_rot
+        cp      wa,8
+        j       eq,hyc_do_rot
+        cp      wa,0
+        j       eq,hyc_do_rot
+        cp      wa,0
+        j       le,hyc_vf_neg
+        sub     wa,8
+        j       hyc_do_rot
+hyc_vf_neg:
+        add     wa,8
+hyc_do_rot:
+        ; Compute rot in A, return h in HL
+        ld      qiz,wa                  ; save h
+        ld      hl,bc
+        extz    xhl
+        ld      xiy,(xix+0x04)          ; m->tile_rot
+        add     xhl,xiy
+        ld      a,(xhl)
+        ld      hl,de
+        and     hl,0x0400               ; HFLIP?
+        j       eq,hyc_rot_vf
+        ld      l,0
+        sub     l,a
+        ld      a,l
+hyc_rot_vf:
+        ld      hl,de
+        and     hl,0x0800               ; VFLIP?
+        j       eq,hyc_ret
+        ld      hl,qiz
+        cp      hl,0
+        j       eq,hyc_ret
+        ld      l,0x80
+        sub     l,a
+        ld      a,l
+hyc_ret:
+        ld      hl,qiz
+        ret
+
+; ---------------------------------------------------------------------------
+; sn_s16 ngpc_probe_1tile_y(const SnCollisionMap *m, sn_s16 primary,
+;                           sn_s16 secondary, sn_u16 flags, sn_s16 dir)
+;   After push XIZ (+4):
+;     (xsp+8)=m, (xsp+12)=primary, (xsp+14)=secondary, (xsp+16)=flags, (xsp+18)=dir
+; ---------------------------------------------------------------------------
+_ngpc_probe_1tile_y:
+        push    xiz
+        ld      xix,(xsp+8)             ; m
+        ; Clamp secondary (x) -> WA
+        ld      wa,(xsp+14)
+        cp      wa,0
+        j       ge,p1y_x_ge0
+        ld      wa,0
+        j       p1y_x_ok
+p1y_x_ge0:
+        ld      hl,(xix+0x1C)
+        dec     1,hl
+        cp      wa,hl
+        j       le,p1y_x_ok
+        ld      wa,hl
+p1y_x_ok:
+        ld      (xsp+14),wa             ; save cx
+        ; Clamp primary (y) -> HL
+        ld      hl,(xsp+12)
+        cp      hl,0
+        j       ge,p1y_y_ge0
+        ld      hl,0
+        j       p1y_y_ok
+p1y_y_ge0:
+        ld      de,(xix+0x1E)
+        dec     1,de
+        cp      hl,de
+        j       le,p1y_y_ok
+        ld      hl,de
+p1y_y_ok:
+        ld      iz,(xsp+16)             ; flags
+        cal     gt_16_core              ; HL = tile
+        ld      iz,hl                   ; IZ = tile
+        ld      bc,hl
+        and     bc,0x03FF               ; BC = tile_id
+        ld      wa,(xsp+14)             ; cx
+        and     wa,7
+        ld      hl,iz
+        and     hl,0x0400               ; HFLIP?
+        j       eq,p1y_col_ok
+        ld      hl,7
+        sub     hl,wa
+        ld      wa,hl
+p1y_col_ok:
+        ld      hl,bc
+        sll     3,hl
+        add     hl,wa
+        extz    xhl
+        ld      xde,(xix)
+        add     xhl,xde
+        ld      a,(xhl)
+        sra     4,a
+        exts    wa                      ; WA = h
+        cp      wa,0xFFF8
+        j       ne,p1y_chk_ss
+        ld      wa,8
+p1y_chk_ss:
+        ld      l,(xsp+16)
+        and     l,0x80
+        cp      l,0
+        j       eq,p1y_chk_vf
+        push    wa
+        ld      hl,bc
+        srl     3,hl
+        extz    xhl
+        add     xhl,xhl
+        ld      xde,(xix+0x14)
+        add     xhl,xde
+        ld      de,(xhl)
+        ld      a,c
+        and     a,7
+        add     a,a
+        cp      a,0
+        j       eq,p1y_ss_nosft
+        srl     a,de
+p1y_ss_nosft:
+        pop     wa
+        and     de,1
+        cp      de,0
+        j       eq,p1y_chk_vf
+        ld      wa,0
+p1y_chk_vf:
+        ld      hl,iz
+        and     hl,0x0800
+        j       eq,p1y_dist
+        cp      wa,8
+        j       eq,p1y_dist
+        cp      wa,0
+        j       eq,p1y_dist
+        cp      wa,0
+        j       le,p1y_vf_neg
+        sub     wa,8
+        j       p1y_dist
+p1y_vf_neg:
+        add     wa,8
+p1y_dist:
+        ld      de,(xsp+12)             ; primary
+        and     de,7                    ; sub = primary & 7
+        cp      wa,0
+        j       ne,p1y_not0
+        ld      hl,(xsp+18)             ; dir
+        cp      hl,0
+        j       le,p1y_0_neg
+        ld      hl,8
+        sub     hl,de
+        pop     xiz
+        ret
+p1y_0_neg:
+        ld      hl,de
+        inc     1,hl
+        pop     xiz
+        ret
+p1y_not0:
+        cp      wa,8
+        j       ne,p1y_partial
+        ld      hl,(xsp+18)
+        cp      hl,0
+        j       le,p1y_8_neg
+        ld      hl,-1
+        sub     hl,de
+        pop     xiz
+        ret
+p1y_8_neg:
+        ld      hl,de
+        sub     hl,8
+        pop     xiz
+        ret
+p1y_partial:
+        cp      wa,0
+        j       le,p1y_p_neg
+        dec     1,wa
+        sub     wa,de
+        ld      hl,wa
+        pop     xiz
+        ret
+p1y_p_neg:
+        add     wa,de
+        ld      hl,wa
+        pop     xiz
+        ret
+
+; ---------------------------------------------------------------------------
+; sn_s16 ngpc_raycast_3tile_y_rot(SnTerrainCtx *ctx, sn_s16 primary,
+;                                 sn_s16 secondary, sn_u16 flags,
+;                                 sn_s16 dir, sn_u8 *out_rot)
+;   After push XIZ (+4) + sub XSP,4 (+8):
+;     (xsp+0)=mx (u16), (xsp+2)=rx (u8), (xsp+3)=col (u8)
+;     (xsp+12)=ctx, (xsp+16)=primary, (xsp+18)=secondary,
+;     (xsp+20)=flags, (xsp+22)=dir, (xsp+24)=out_rot
+; ---------------------------------------------------------------------------
+_ngpc_raycast_3tile_y_rot:
+        push    xiz
+        lda     xsp,xsp-4
+        ld      xde,(xsp+12)            ; ctx
+        ldb     (xde+0x1C),1            ; ctx->last_rot_valid = 1
+        ld      xix,(xde)               ; XIX = ctx->map
+
+        ; Precompute clamped cx -> mx, rx, col ONCE for all 3 probes
+        ld      wa,(xsp+18)             ; secondary (x)
+        cp      wa,0
+        j       ge,ry3_x_ge0
+        ld      wa,0
+        j       ry3_x_ok
+ry3_x_ge0:
+        ld      hl,(xix+0x1C)
+        dec     1,hl
+        cp      wa,hl
+        j       le,ry3_x_ok
+        ld      wa,hl
+ry3_x_ok:
+        ld      l,a
+        and     l,7
+        ld      (xsp+3),l               ; col = cx & 7
+        srl     3,wa                    ; tx = cx >> 3
+        extz    xwa
+        ld      bc,12
+        div     xwa,bc                  ; WA = mx, QWA = rx (0..11)
+        ld      (xsp+0),wa              ; mx
+        ld      hl,qwa
+        ld      (xsp+2),l               ; rx
+
+        ld      iz,(xsp+20)             ; flags
+        ; Probe 1: y = primary
+        ld      hl,(xsp+16)
+        cal     hy_eval_constx          ; HL = h, A = rot
+        cp      hl,0
+        j       eq,ry3_h0
+        cp      hl,8
+        j       eq,ry3_h8
+        ; Partial at probe 1
+        ld      xde,(xsp+24)
+        or      xde,xde
+        j       eq,ry3_p1_norot
+        ld      (xde),a
+ry3_p1_norot:
+        ld      bc,0
+        j       ry3_ret_partial
+
+ry3_h0:
+        ; Probe 2: y = primary + dir
+        ld      hl,(xsp+16)
+        add     hl,(xsp+22)
+        cal     hy_eval_constx
+        cp      hl,0
+        j       eq,ry3_h0_h0
+        ld      xde,(xsp+24)
+        or      xde,xde
+        j       eq,ry3_h0_nr
+        ld      (xde),a
+ry3_h0_nr:
+        cp      hl,8
+        j       ne,ry3_h0_part
+        ld      de,(xsp+16)
+        and     de,7
+        ld      hl,(xsp+22)
+        cp      hl,0
+        j       le,ry3_h0_8n
+        ld      hl,7
+        sub     hl,de
+        j       ry3_done
+ry3_h0_8n:
+        ld      hl,de
+        j       ry3_done
+ry3_h0_part:
+        ld      bc,8
+        j       ry3_ret_partial
+
+ry3_h0_h0:
+        ; Probe 3: y = primary + 2*dir
+        ld      hl,(xsp+22)
+        add     hl,hl
+        add     hl,(xsp+16)
+        cal     hy_eval_constx
+        cp      hl,0
+        j       ne,ry3_h0_h0_hit
+        ld      xde,(xsp+12)
+        ldb     (xde+0x1C),0            ; ctx->last_rot_valid = 0
+        ld      de,(xsp+16)
+        and     de,7
+        ld      hl,(xsp+22)
+        cp      hl,0
+        j       le,ry3_miss_n
+        ld      hl,24
+        sub     hl,de
+        j       ry3_done
+ry3_miss_n:
+        ld      hl,de
+        add     hl,17
+        j       ry3_done
+ry3_h0_h0_hit:
+        ld      xde,(xsp+24)
+        or      xde,xde
+        j       eq,ry3_h00_nr
+        ld      (xde),a
+ry3_h00_nr:
+        cp      hl,8
+        j       ne,ry3_h00_part
+        ld      de,(xsp+16)
+        and     de,7
+        ld      hl,(xsp+22)
+        cp      hl,0
+        j       le,ry3_h00_8n
+        ld      hl,15
+        sub     hl,de
+        j       ry3_done
+ry3_h00_8n:
+        ld      hl,de
+        add     hl,8
+        j       ry3_done
+ry3_h00_part:
+        ld      bc,16
+        j       ry3_ret_partial
+
+ry3_h8:
+        ; Store rot1 before probe 2 (exact C semantics!)
+        ld      xde,(xsp+24)
+        or      xde,xde
+        j       eq,ry3_h8_nr1
+        ld      (xde),a
+ry3_h8_nr1:
+        ; Probe 2: y = primary - dir
+        ld      hl,(xsp+16)
+        sub     hl,(xsp+22)
+        cal     hy_eval_constx
+        cp      hl,8
+        j       eq,ry3_h8_h8
+        cp      hl,0
+        j       ne,ry3_h8_part
+        ld      de,(xsp+16)
+        and     de,7
+        ld      hl,(xsp+22)
+        cp      hl,0
+        j       le,ry3_h8_0n
+        ld      hl,-1
+        sub     hl,de
+        j       ry3_done
+ry3_h8_0n:
+        ld      hl,de
+        sub     hl,8
+        j       ry3_done
+ry3_h8_part:
+        ld      xde,(xsp+24)
+        or      xde,xde
+        j       eq,ry3_h8_pnr
+        ld      (xde),a
+ry3_h8_pnr:
+        ld      bc,-8
+        j       ry3_ret_partial
+
+ry3_h8_h8:
+        ; Store rot2 before probe 3
+        ld      xde,(xsp+24)
+        or      xde,xde
+        j       eq,ry3_h88_nr2
+        ld      (xde),a
+ry3_h88_nr2:
+        ; Probe 3: y = primary - 2*dir
+        ld      wa,(xsp+22)
+        add     wa,wa
+        ld      hl,(xsp+16)
+        sub     hl,wa
+        cal     hy_eval_constx
+        cp      hl,8
+        j       ne,ry3_h88_not8
+        ld      xde,(xsp+24)
+        or      xde,xde
+        j       eq,ry3_h88_nr3
+        ld      (xde),a
+ry3_h88_nr3:
+        ld      de,(xsp+16)
+        and     de,7
+        ld      hl,(xsp+22)
+        cp      hl,0
+        j       le,ry3_h88_8n
+        ld      hl,-17
+        sub     hl,de
+        j       ry3_done
+ry3_h88_8n:
+        ld      hl,de
+        sub     hl,24
+        j       ry3_done
+ry3_h88_not8:
+        cp      hl,0
+        j       ne,ry3_h88_part
+        ld      de,(xsp+16)
+        and     de,7
+        ld      hl,(xsp+22)
+        cp      hl,0
+        j       le,ry3_h88_0n
+        ld      hl,-9
+        sub     hl,de
+        j       ry3_done
+ry3_h88_0n:
+        ld      hl,de
+        sub     hl,16
+        j       ry3_done
+ry3_h88_part:
+        ld      xde,(xsp+24)
+        or      xde,xde
+        j       eq,ry3_h88_pnr
+        ld      (xde),a
+ry3_h88_pnr:
+        ld      bc,-16
+
+ry3_ret_partial:
+        ; HL = h (-7..7), BC = bias (-16, -8, 0, 8, 16)
+        ld      de,(xsp+16)
+        and     de,7                    ; sub = primary & 7
+        cp      hl,0
+        j       le,ry3_rp_neg
+        dec     1,hl
+        sub     hl,de
+        add     hl,bc
+        j       ry3_done
+ry3_rp_neg:
+        add     hl,de
+        add     hl,bc
+ry3_done:
+        lda     xsp,xsp+4
+        pop     xiz
+        ret
+
+; ---------------------------------------------------------------------------
+; Internal helper: hx_eval_consty
+;   Inputs:
+;     XIX = SnCollisionMap *m
+;     WA  = unclamped x (s16)
+;     IZ  = flags (bit 0 = layer, bit 7 = semisolid)
+;     (xsp+4) = grid_row_ptr (4B), (xsp+8) = ry12 (u8), (xsp+9) = row (u8 = cy & 7)
+;   Outputs:
+;     HL = h (-7..8), A = rot (0..255)
+;   Preserves: XIX, IZ
+; ---------------------------------------------------------------------------
+hx_eval_consty:
+        cp      wa,0
+        j       ge,hxc_x_ge0
+        ld      wa,0
+        j       hxc_x_ok
+hxc_x_ge0:
+        ld      hl,(xix+0x1C)
+        dec     1,hl
+        cp      wa,hl
+        j       le,hxc_x_ok
+        ld      wa,hl
+hxc_x_ok:
+        srl     3,wa                    ; tx
+        extz    xwa
+        ld      bc,12
+        div     xwa,bc                  ; WA = mx, QWA = rx (0..11)
+        ld      hl,qwa
+        ld      d,l                     ; D = rx (0..11)
+
+        extz    xwa
+        ld      xiy,(xsp+4)             ; grid_row_ptr (no multiply!)
+        add     xiy,xwa
+        ld      a,(xiy)                 ; mid
+        extz    wa
+        extz    xwa
+        ld      xhl,xwa
+        sll     7,xhl
+        sll     4,xwa
+        add     xhl,xwa                 ; mid * 144
+
+        ld      a,(xsp+8)               ; ry12
+        add     a,d                     ; + rx
+        extz    wa
+        extz    xwa
+        add     xhl,xwa
+        add     xhl,xhl
+        ld      xwa,(xix+0x08)
+        add     xhl,xwa
+        ld      de,(xhl)                ; DE = tile
+
+        ld      bc,de
+        and     bc,0x03FF               ; tile_id
+        ld      a,(xsp+9)               ; row = cy & 7
+        extz    wa
+        ld      hl,de
+        and     hl,0x0800               ; VFLIP?
+        j       eq,hxc_row_ok
+        ld      hl,7
+        sub     hl,wa
+        ld      wa,hl
+hxc_row_ok:
+        ld      hl,bc
+        sll     3,hl
+        add     hl,wa
+        extz    xhl
+        ld      xiy,(xix)
+        add     xhl,xiy
+        ld      a,(xhl)
+        sll     4,a
+        sra     4,a
+        exts    wa                      ; WA = sign_ext4(lo nibble)
+        cp      wa,0xFFF8
+        j       ne,hxc_chk_ss
+        ld      wa,8
+hxc_chk_ss:
+        ld      hl,iz
+        and     hl,0x0080
+        j       eq,hxc_chk_hf
+        push    wa
+        push    de
+        ld      hl,bc
+        srl     3,hl
+        extz    xhl
+        add     xhl,xhl
+        ld      xiy,(xix+0x14)
+        add     xhl,xiy
+        ld      de,(xhl)
+        ld      a,c
+        and     a,7
+        add     a,a
+        cp      a,0
+        j       eq,hxc_ss_nosft
+        srl     a,de
+hxc_ss_nosft:
+        and     de,1
+        cp      de,0
+        pop     de
+        pop     wa
+        j       eq,hxc_chk_hf
+        ld      wa,0
+hxc_chk_hf:
+        ld      hl,de
+        and     hl,0x0400               ; HFLIP?
+        j       eq,hxc_do_rot
+        cp      wa,8
+        j       eq,hxc_do_rot
+        cp      wa,0
+        j       eq,hxc_do_rot
+        cp      wa,0
+        j       le,hxc_hf_neg
+        sub     wa,8
+        j       hxc_do_rot
+hxc_hf_neg:
+        add     wa,8
+hxc_do_rot:
+        ld      qiz,wa
+        ld      hl,bc
+        extz    xhl
+        ld      xiy,(xix+0x04)
+        add     xhl,xiy
+        ld      a,(xhl)
+        ld      hl,de
+        and     hl,0x0800               ; VFLIP?
+        j       eq,hxc_rot_hf
+        ld      l,0x80
+        sub     l,a
+        ld      a,l
+hxc_rot_hf:
+        ld      hl,de
+        and     hl,0x0400               ; HFLIP?
+        j       eq,hxc_ret
+        ld      hl,qiz
+        cp      hl,0
+        j       eq,hxc_ret
+        ld      l,0
+        sub     l,a
+        ld      a,l
+hxc_ret:
+        ld      hl,qiz
+        ret
+
+; ---------------------------------------------------------------------------
+; sn_s16 ngpc_raycast_3tile_x_rot(SnTerrainCtx *ctx, sn_s16 primary,
+;                                 sn_s16 secondary, sn_u16 flags,
+;                                 sn_s16 dir, sn_u8 *out_rot)
+;   After push XIZ (+4) + sub XSP,6 (+10):
+;     (xsp+0)=grid_row_ptr (4B), (xsp+4)=ry12 (u8), (xsp+5)=row (u8)
+;     (xsp+14)=ctx, (xsp+18)=primary, (xsp+20)=secondary,
+;     (xsp+22)=flags, (xsp+24)=dir, (xsp+26)=out_rot
+; ---------------------------------------------------------------------------
+_ngpc_raycast_3tile_x_rot:
+        push    xiz
+        lda     xsp,xsp-6
+        ld      xde,(xsp+14)            ; ctx
+        ldb     (xde+0x1C),1            ; ctx->last_rot_valid = 1
+        ld      xix,(xde)               ; XIX = ctx->map
+        ld      iz,(xsp+22)             ; IZ = flags
+
+        ; Precompute clamped cy -> grid_row_ptr, ry12, row ONCE
+        ld      wa,(xsp+20)             ; secondary (y)
+        cp      wa,0
+        j       ge,rx3_y_ge0
+        ld      wa,0
+        j       rx3_y_ok
+rx3_y_ge0:
+        ld      hl,(xix+0x1E)
+        dec     1,hl
+        cp      wa,hl
+        j       le,rx3_y_ok
+        ld      wa,hl
+rx3_y_ok:
+        ld      l,a
+        and     l,7
+        ld      (xsp+5),l               ; row = cy & 7
+        srl     3,wa                    ; ty
+        extz    xwa
+        ld      bc,12
+        div     xwa,bc                  ; WA = my, QWA = ry (0..11)
+        ld      bc,wa                   ; BC = my
+        ld      hl,qwa                  ; L = ry (0..11)
+        ld      a,l
+        add     a,a                     ; 2*ry
+        add     a,l                     ; 3*ry
+        sll     2,a                     ; 12*ry (0..132)
+        ld      (xsp+4),a               ; ry12
+
+        ld      wa,bc
+        ld      hl,(xix+0x18)           ; level_w_meta
+        mul     xwa,hl                  ; XWA = my * level_w_meta
+        ld      hl,iz
+        and     hl,1
+        j       eq,rx3_front
+        ld      xiy,(xix+0x10)
+        j       rx3_grid_ok
+rx3_front:
+        ld      xiy,(xix+0x0C)
+rx3_grid_ok:
+        add     xiy,xwa
+        ld      (xsp+0),xiy             ; grid_row_ptr
+
+        ; Probe 1: x = primary
+        ld      wa,(xsp+18)
+        cal     hx_eval_consty
+        cp      hl,0
+        j       eq,rx3_h0
+        cp      hl,8
+        j       eq,rx3_h8
+        ld      xde,(xsp+26)
+        or      xde,xde
+        j       eq,rx3_p1_nr
+        ld      (xde),a
+rx3_p1_nr:
+        ld      bc,0
+        j       rx3_ret_partial
+
+rx3_h0:
+        ld      wa,(xsp+18)
+        add     wa,(xsp+24)
+        cal     hx_eval_consty
+        cp      hl,0
+        j       eq,rx3_h0_h0
+        ld      xde,(xsp+26)
+        or      xde,xde
+        j       eq,rx3_h0_nr
+        ld      (xde),a
+rx3_h0_nr:
+        cp      hl,8
+        j       ne,rx3_h0_part
+        ld      de,(xsp+18)
+        and     de,7
+        ld      hl,(xsp+24)
+        cp      hl,0
+        j       le,rx3_h0_8n
+        ld      hl,7
+        sub     hl,de
+        j       rx3_done
+rx3_h0_8n:
+        ld      hl,de
+        j       rx3_done
+rx3_h0_part:
+        ld      bc,8
+        j       rx3_ret_partial
+
+rx3_h0_h0:
+        ld      wa,(xsp+24)
+        add     wa,wa
+        add     wa,(xsp+18)
+        cal     hx_eval_consty
+        cp      hl,0
+        j       ne,rx3_h00_hit
+        ld      xde,(xsp+14)
+        ldb     (xde+0x1C),0
+        ld      de,(xsp+18)
+        and     de,7
+        ld      hl,(xsp+24)
+        cp      hl,0
+        j       le,rx3_miss_n
+        ld      hl,24
+        sub     hl,de
+        j       rx3_done
+rx3_miss_n:
+        ld      hl,de
+        add     hl,17
+        j       rx3_done
+rx3_h00_hit:
+        ld      xde,(xsp+26)
+        or      xde,xde
+        j       eq,rx3_h00_nr
+        ld      (xde),a
+rx3_h00_nr:
+        cp      hl,8
+        j       ne,rx3_h00_part
+        ld      de,(xsp+18)
+        and     de,7
+        ld      hl,(xsp+24)
+        cp      hl,0
+        j       le,rx3_h00_8n
+        ld      hl,15
+        sub     hl,de
+        j       rx3_done
+rx3_h00_8n:
+        ld      hl,de
+        add     hl,8
+        j       rx3_done
+rx3_h00_part:
+        ld      bc,16
+        j       rx3_ret_partial
+
+rx3_h8:
+        ld      xde,(xsp+26)
+        or      xde,xde
+        j       eq,rx3_h8_nr1
+        ld      (xde),a
+rx3_h8_nr1:
+        ld      wa,(xsp+18)
+        sub     wa,(xsp+24)
+        cal     hx_eval_consty
+        cp      hl,8
+        j       eq,rx3_h8_h8
+        cp      hl,0
+        j       ne,rx3_h8_part
+        ld      de,(xsp+18)
+        and     de,7
+        ld      hl,(xsp+24)
+        cp      hl,0
+        j       le,rx3_h8_0n
+        ld      hl,-1
+        sub     hl,de
+        j       rx3_done
+rx3_h8_0n:
+        ld      hl,de
+        sub     hl,8
+        j       rx3_done
+rx3_h8_part:
+        ld      xde,(xsp+26)
+        or      xde,xde
+        j       eq,rx3_h8_pnr
+        ld      (xde),a
+rx3_h8_pnr:
+        ld      bc,-8
+        j       rx3_ret_partial
+
+rx3_h8_h8:
+        ld      xde,(xsp+26)
+        or      xde,xde
+        j       eq,rx3_h88_nr2
+        ld      (xde),a
+rx3_h88_nr2:
+        ld      hl,(xsp+24)
+        add     hl,hl
+        ld      wa,(xsp+18)
+        sub     wa,hl
+        cal     hx_eval_consty
+        cp      hl,8
+        j       ne,rx3_h88_not8
+        ld      xde,(xsp+26)
+        or      xde,xde
+        j       eq,rx3_h88_nr3
+        ld      (xde),a
+rx3_h88_nr3:
+        ld      de,(xsp+18)
+        and     de,7
+        ld      hl,(xsp+24)
+        cp      hl,0
+        j       le,rx3_h88_8n
+        ld      hl,-17
+        sub     hl,de
+        j       rx3_done
+rx3_h88_8n:
+        ld      hl,de
+        sub     hl,24
+        j       rx3_done
+rx3_h88_not8:
+        cp      hl,0
+        j       ne,rx3_h88_part
+        ld      de,(xsp+18)
+        and     de,7
+        ld      hl,(xsp+24)
+        cp      hl,0
+        j       le,rx3_h88_0n
+        ld      hl,-9
+        sub     hl,de
+        j       rx3_done
+rx3_h88_0n:
+        ld      hl,de
+        sub     hl,16
+        j       rx3_done
+rx3_h88_part:
+        ld      xde,(xsp+26)
+        or      xde,xde
+        j       eq,rx3_h88_pnr
+        ld      (xde),a
+rx3_h88_pnr:
+        ld      bc,-16
+
+rx3_ret_partial:
+        ld      de,(xsp+18)
+        and     de,7
+        cp      hl,0
+        j       le,rx3_rp_neg
+        dec     1,hl
+        sub     hl,de
+        add     hl,bc
+        j       rx3_done
+rx3_rp_neg:
+        add     hl,de
+        add     hl,bc
+rx3_done:
+        lda     xsp,xsp+6
+        pop     xiz
+        ret
+
+; ---------------------------------------------------------------------------
+; Internal register helper: dof_emit_cells
+;   Inputs:
+;     (xsp+4) = ox (s16), (xsp+6) = oy (s16) [scratch, may be overwritten]
+;     B = ocnt (1..64), C = idx (0..63), QB = fl1, QC = vtile
+;     XDE = &g_shadow_oam[idx*4], XHL = &g_shadow_pal[idx]
+;     XIX = cell_dx, XIY = cell_dy, XIZ = cell_pal
+;   Outputs:
+;     C = updated idx, XDE/XHL updated in lockstep
+; ---------------------------------------------------------------------------
+dof_emit_cells:
+        ld      a,qb                    ; fl1
+        bit     6,a                     ; VFLIP?
+        j       ne,dof_vf_dispatch
+        bit     7,a                     ; HFLIP?
+        j       ne,dof_hf_entry
+
+        ; Fast-path (!HFLIP, !VFLIP): tiered bounding box verified on nghz_act1_entities.c
+        ;   ocnt<=6: dx[-16..12], dy[-24..8]   -> ox[9..147],  oy[17..111]
+        ;   ocnt<=9: dx[-24..16], dy[-32..12]  -> ox[17..143], oy[25..107]
+        ;   ocnt>9:  dx[-24..16], dy[-48..16]  -> ox[17..143], oy[41..103]
+        ld      a,c
+        add     a,b
+        cp      a,65
+        j       uge,dof_norm_loop
+        cp      b,6
+        j       ugt,dof_fn_gt6
+        ld      wa,(xsp+4)
+        sub     wa,9
+        cp      wa,139
+        j       uge,dof_norm_loop
+        ld      wa,(xsp+6)
+        sub     wa,17
+        cp      wa,95
+        j       uge,dof_norm_loop
+        j       dof_fn_go
+dof_fn_gt6:
+        ld      wa,(xsp+4)
+        sub     wa,17
+        cp      wa,127
+        j       uge,dof_norm_loop
+        cp      b,9
+        j       ugt,dof_fn_gt9
+        ld      wa,(xsp+6)
+        sub     wa,25
+        cp      wa,83
+        j       uge,dof_norm_loop
+        j       dof_fn_go
+dof_fn_gt9:
+        ld      wa,(xsp+6)
+        sub     wa,41
+        cp      wa,63
+        j       uge,dof_norm_loop
+dof_fn_go:
+        ld      a,c
+        add     a,b
+        ld      c,(xsp+4)               ; C = (u8)ox
+        ld      (xsp+4),a               ; save final idx = old_c + ocnt
+        ld      a,qb
+        ld      w,a                     ; W = fl1
+        ld      a,(xsp+6)
+        ld      qb,a                    ; QB = (u8)oy
+dof_fast_norm:
+        ld      a,qc
+        ld      (xde),wa
+        inc     1,qc
+        ld      a,(xix+)
+        add     a,c
+        ld      (xde+2),a
+        ld      a,(xiy+)
+        add     a,qb
+        ld      (xde+3),a
+        inc     4,xde
+        ld      a,(xiz+)
+        ld      (xhl+),a
+        dec     1,b
+        j       ne,dof_fast_norm
+        ld      c,(xsp+4)
+        ret
+
+dof_norm_loop:
+        ld      a,(xix+)
+        exts    wa
+        add     wa,(xsp+4)
+        ld      (xde+2),a
+        add     wa,7
+        cp      wa,167
+        j       uge,dof_norm_skip_x
+        ld      a,(xiy+)
+        exts    wa
+        add     wa,(xsp+6)
+        ld      (xde+3),a
+        add     wa,7
+        cp      wa,127
+        j       uge,dof_norm_skip_y
+        ld      wa,qbc
+        ld      (xde),wa
+        inc     4,xde
+        ld      a,(xiz+)
+        ld      (xhl+),a
+        inc     1,c
+        cp      c,0x40
+        j       uge,dof_ret
+        j       dof_norm_adv
+dof_norm_skip_x:
+        inc     1,xiy
+dof_norm_skip_y:
+        inc     1,xiz
+dof_norm_adv:
+        inc     1,qc
+        dec     1,b
+        j       ne,dof_norm_loop
+dof_ret:
+        ret
+
+dof_hf_entry:
+        ld      wa,(xsp+4)
+        sub     wa,8
+        ld      (xsp+4),wa
+
+        ; Fast-path (HFLIP, !VFLIP): ox_h = ox - 8
+        ;   ocnt<=6: ox_h[5..143], oy[17..111]
+        ;   ocnt<=9: ox_h[9..135], oy[25..107]
+        ;   ocnt>9:  ox_h[9..135], oy[41..103]
+        ld      a,c
+        add     a,b
+        cp      a,65
+        j       uge,dof_hf_loop
+        cp      b,6
+        j       ugt,dof_fh_gt6
+        ld      wa,(xsp+4)
+        sub     wa,5
+        cp      wa,139
+        j       uge,dof_hf_loop
+        ld      wa,(xsp+6)
+        sub     wa,17
+        cp      wa,95
+        j       uge,dof_hf_loop
+        j       dof_fh_go
+dof_fh_gt6:
+        ld      wa,(xsp+4)
+        sub     wa,9
+        cp      wa,127
+        j       uge,dof_hf_loop
+        cp      b,9
+        j       ugt,dof_fh_gt9
+        ld      wa,(xsp+6)
+        sub     wa,25
+        cp      wa,83
+        j       uge,dof_hf_loop
+        j       dof_fh_go
+dof_fh_gt9:
+        ld      wa,(xsp+6)
+        sub     wa,41
+        cp      wa,63
+        j       uge,dof_hf_loop
+dof_fh_go:
+        ld      a,c
+        add     a,b
+        ld      c,(xsp+4)               ; C = (u8)(ox - 8)
+        ld      (xsp+4),a               ; save final idx = old_c + ocnt
+        ld      a,qb
+        ld      w,a                     ; W = fl1
+        ld      a,(xsp+6)
+        ld      qb,a                    ; QB = (u8)oy
+dof_fast_hf:
+        ld      a,qc
+        ld      (xde),wa
+        inc     1,qc
+        ld      a,(xix+)
+        neg     a
+        add     a,c
+        ld      (xde+2),a
+        ld      a,(xiy+)
+        add     a,qb
+        ld      (xde+3),a
+        inc     4,xde
+        ld      a,(xiz+)
+        ld      (xhl+),a
+        dec     1,b
+        j       ne,dof_fast_hf
+        ld      c,(xsp+4)
+        ret
+
+dof_hf_loop:
+        ld      a,(xix+)
+        exts    wa
+        neg     wa
+        add     wa,(xsp+4)
+        ld      (xde+2),a
+        add     wa,7
+        cp      wa,167
+        j       uge,dof_hf_skip_x
+        ld      a,(xiy+)
+        exts    wa
+        add     wa,(xsp+6)
+        ld      (xde+3),a
+        add     wa,7
+        cp      wa,127
+        j       uge,dof_hf_skip_y
+        ld      wa,qbc
+        ld      (xde),wa
+        inc     4,xde
+        ld      a,(xiz+)
+        ld      (xhl+),a
+        inc     1,c
+        cp      c,0x40
+        j       uge,dof_ret
+        j       dof_hf_adv
+dof_hf_skip_x:
+        inc     1,xiy
+dof_hf_skip_y:
+        inc     1,xiz
+dof_hf_adv:
+        inc     1,qc
+        dec     1,b
+        j       ne,dof_hf_loop
+        ret
+
+dof_vf_dispatch:
+        ld      wa,(xsp+6)
+        sub     wa,8
+        ld      (xsp+6),wa
+        ld      a,qb
+        bit     7,a
+        j       ne,dof_vhf_entry
+
+        ; Fast-path (!HFLIP, VFLIP): oy_v = oy - 8
+        ;   ocnt<=6: ox[9..147],  oy_v[1..95]
+        ;   ocnt<=9: ox[17..143], oy_v[5..87]
+        ;   ocnt>9:  ox[17..143], oy_v[9..71]
+        ld      a,c
+        add     a,b
+        cp      a,65
+        j       uge,dof_vf_loop
+        cp      b,6
+        j       ugt,dof_fv_gt6
+        ld      wa,(xsp+4)
+        sub     wa,9
+        cp      wa,139
+        j       uge,dof_vf_loop
+        ld      wa,(xsp+6)
+        sub     wa,1
+        cp      wa,95
+        j       uge,dof_vf_loop
+        j       dof_fv_go
+dof_fv_gt6:
+        ld      wa,(xsp+4)
+        sub     wa,17
+        cp      wa,127
+        j       uge,dof_vf_loop
+        cp      b,9
+        j       ugt,dof_fv_gt9
+        ld      wa,(xsp+6)
+        sub     wa,5
+        cp      wa,83
+        j       uge,dof_vf_loop
+        j       dof_fv_go
+dof_fv_gt9:
+        ld      wa,(xsp+6)
+        sub     wa,9
+        cp      wa,63
+        j       uge,dof_vf_loop
+dof_fv_go:
+        ld      a,c
+        add     a,b
+        ld      c,(xsp+4)               ; C = (u8)ox
+        ld      (xsp+4),a               ; save final idx = old_c + ocnt
+        ld      a,qb
+        ld      w,a                     ; W = fl1
+        ld      a,(xsp+6)
+        ld      qb,a                    ; QB = (u8)(oy - 8)
+dof_fast_vf:
+        ld      a,qc
+        ld      (xde),wa
+        inc     1,qc
+        ld      a,(xix+)
+        add     a,c
+        ld      (xde+2),a
+        ld      a,(xiy+)
+        neg     a
+        add     a,qb
+        ld      (xde+3),a
+        inc     4,xde
+        ld      a,(xiz+)
+        ld      (xhl+),a
+        dec     1,b
+        j       ne,dof_fast_vf
+        ld      c,(xsp+4)
+        ret
+
+dof_vf_loop:
+        ld      a,(xix+)
+        exts    wa
+        add     wa,(xsp+4)
+        ld      (xde+2),a
+        add     wa,7
+        cp      wa,167
+        j       uge,dof_vf_skip_x
+        ld      a,(xiy+)
+        exts    wa
+        neg     wa
+        add     wa,(xsp+6)
+        ld      (xde+3),a
+        add     wa,7
+        cp      wa,127
+        j       uge,dof_vf_skip_y
+        ld      wa,qbc
+        ld      (xde),wa
+        inc     4,xde
+        ld      a,(xiz+)
+        ld      (xhl+),a
+        inc     1,c
+        cp      c,0x40
+        j       uge,dof_ret
+        j       dof_vf_adv
+dof_vf_skip_x:
+        inc     1,xiy
+dof_vf_skip_y:
+        inc     1,xiz
+dof_vf_adv:
+        inc     1,qc
+        dec     1,b
+        j       ne,dof_vf_loop
+        ret
+
+dof_vhf_entry:
+        ld      wa,(xsp+4)
+        sub     wa,8
+        ld      (xsp+4),wa
+dof_vhf_loop:
+        ld      a,(xix+)
+        exts    wa
+        neg     wa
+        add     wa,(xsp+4)
+        ld      (xde+2),a
+        add     wa,7
+        cp      wa,167
+        j       uge,dof_vhf_skip_x
+        ld      a,(xiy+)
+        exts    wa
+        neg     wa
+        add     wa,(xsp+6)
+        ld      (xde+3),a
+        add     wa,7
+        cp      wa,127
+        j       uge,dof_vhf_skip_y
+        ld      wa,qbc
+        ld      (xde),wa
+        inc     4,xde
+        ld      a,(xiz+)
+        ld      (xhl+),a
+        inc     1,c
+        cp      c,0x40
+        j       uge,dof_ret
+        j       dof_vhf_adv
+dof_vhf_skip_x:
+        inc     1,xiy
+dof_vhf_skip_y:
+        inc     1,xiz
+dof_vhf_adv:
+        inc     1,qc
+        dec     1,b
+        j       ne,dof_vhf_loop
+        ret
+
+; ---------------------------------------------------------------------------
+; sn_u8 ngpc_draw_obj_fast(sn_u16 idx, const SnDrawObj *obj,
+;                          sn_s16 cam_x, sn_s16 cam_y, sn_u16 no_partial)
+;   Thin public wrapper around dof_emit_cells.
+;   After push XIZ (+4) and lda xsp,xsp-4 (+4 -> +8):
+;     (xsp+0)=ox, (xsp+2)=oy
+;     (xsp+12)=idx, (xsp+14)=obj, (xsp+18)=cam_x, (xsp+20)=cam_y, (xsp+22)=no_partial
+; ---------------------------------------------------------------------------
+_ngpc_draw_obj_fast:
+        push    xiz
+        lda     xsp,xsp-4
+        ld      bc,(xsp+12)             ; C = idx
+        cp      c,0x40
+        j       uge,dof_pub_ret
+        ld      xix,(xsp+14)            ; obj
+        ld      iy,(xix+4)              ; sid
+        extz    xiy
+        ld      xiz,_g_spr_obj_vram_base
+        add     xiz,xiy
+        add     xiz,xiy
+        ld      wa,(xiz)
+        cp      wa,0
+        j       eq,dof_pub_miss
+        ld      qc,a                    ; QC = vtile
+        ld      xiz,_g_nghz1_obj_frame_count
+        add     xiz,xiy
+        ld      b,(xiz)
+        cp      b,0
+        j       eq,dof_pub_ret
+        ld      wa,(xix+0)
+        sub     wa,(xsp+18)
+        ld      (xsp+0),wa
+        ld      wa,(xix+2)
+        sub     wa,(xsp+20)
+        ld      (xsp+2),wa
+        ld      wa,(xsp+22)
+        cp      wa,0
+        j       eq,dof_pub_emit
+        ld      a,c
+        add     a,b
+        cp      a,65
+        j       ult,dof_pub_emit
+        ld      wa,(xsp+0)
+        cp      wa,12
+        j       lt,dof_pub_emit
+        cp      wa,148
+        j       gt,dof_pub_emit
+        ld      wa,(xsp+2)
+        cp      wa,12
+        j       lt,dof_pub_emit
+        cp      wa,108
+        j       gt,dof_pub_emit
+        j       dof_pub_ret
+dof_pub_emit:
+        ld      w,(xix+6)
+        ld      a,0x19
+        bit     0,w
+        j       eq,dof_p_nh
+        or      a,0x80
+dof_p_nh:
+        bit     1,w
+        j       eq,dof_p_nv
+        or      a,0x40
+dof_p_nv:
+        ld      qb,a
+        ld      xiz,_g_nghz1_obj_frame_start
+        add     xiz,xiy
+        add     xiz,xiy
+        ld      wa,(xiz)
+        extz    xwa
+        ld      xix,_g_nghz1_obj_cell_dx
+        add     xix,xwa
+        ld      xiy,_g_nghz1_obj_cell_dy
+        add     xiy,xwa
+        ld      xiz,_g_nghz1_obj_cell_pal
+        add     xiz,xwa
+        ld      a,c
+        extz    wa
+        extz    xwa
+        ld      xhl,_g_shadow_pal
+        add     xhl,xwa
+        sll     2,xwa
+        ld      xde,_g_shadow_oam
+        add     xde,xwa
+        cal     dof_emit_cells
+dof_pub_ret:
+        ld      l,c
+        lda     xsp,xsp+4
+        pop     xiz
+        ret
+dof_pub_miss:
+        ld      l,0xFF
+        lda     xsp,xsp+4
+        pop     xiz
+        ret
+
+; ---------------------------------------------------------------------------
+; sn_u8 ngpc_draw_obj_list(sn_u16 idx, const SnDrawObj *objs,
+;                          const sn_u8 *vis_list, sn_u16 vis_cnt,
+;                          sn_s16 cam_x, sn_s16 cam_y)
+;   Inlined register-pipelined object list drawer (XDE=oam, XHL=pal, C=idx live).
+;   After push XIZ (+4) and lda xsp,xsp-6 (+6 -> +10):
+;     (xsp+0)=ox, (xsp+2)=oy, (xsp+4)=rem
+;     (xsp+14)=idx, (xsp+16)=objs, (xsp+20)=vis_list, (xsp+24)=vis_cnt,
+;     (xsp+26)=cam_x, (xsp+28)=cam_y
+; ---------------------------------------------------------------------------
+_ngpc_draw_obj_list:
+        push    xiz
+        lda     xsp,xsp-6
+        ld      bc,(xsp+14)             ; C = idx
+        ld      wa,(xsp+24)             ; vis_cnt
+        cp      wa,0
+        j       eq,dol_done
+        cp      c,0x40
+        j       uge,dol_done
+        ld      (xsp+4),wa              ; rem = vis_cnt
+
+        ; Compute XDE = g_shadow_oam + (idx << 2), XHL = g_shadow_pal + idx ONCE
+        ld      a,c
+        extz    wa
+        extz    xwa
+        ld      xhl,_g_shadow_pal
+        add     xhl,xwa
+        sll     2,xwa
+        ld      xde,_g_shadow_oam
+        add     xde,xwa
+
+dol_loop:
+        cp      c,0x40
+        j       uge,dol_done
+        ld      xix,(xsp+20)            ; vis_list
+        ld      a,(xix+)                ; oidx = *vis_list++
+        ld      (xsp+20),xix
+        extz    wa
+        extz    xwa
+        sll     3,xwa                   ; oidx * sizeof(SnDrawObj) == oidx * 8
+        ld      xix,(xsp+16)            ; objs
+        add     xix,xwa                 ; XIX = &objs[oidx]
+
+        ld      iy,(xix+4)              ; sid
+        extz    xiy
+        ld      xiz,_g_spr_obj_vram_base
+        add     xiz,xiy
+        add     xiz,xiy
+        ld      wa,(xiz)                ; vbase
+        cp      wa,0
+        j       eq,dol_next
+        ld      qc,a                    ; QC = vtile
+        ld      xiz,_g_nghz1_obj_frame_count
+        add     xiz,xiy
+        ld      b,(xiz)                 ; B = ocnt
+        cp      b,0
+        j       eq,dol_next
+
+        ; Compute ox, oy into (xsp+0), (xsp+2)
+        ld      wa,(xix+0)
+        sub     wa,(xsp+26)
+        ld      (xsp+0),wa
+        ld      wa,(xix+2)
+        sub     wa,(xsp+28)
+        ld      (xsp+2),wa
+
+        ; Build fl1 into QB
+        ld      w,(xix+6)
+        ld      a,0x19
+        bit     0,w
+        j       eq,dol_no_hf
+        or      a,0x80
+dol_no_hf:
+        bit     1,w
+        j       eq,dol_no_vf
+        or      a,0x40
+dol_no_vf:
+        ld      qb,a
+
+        ; Load cell pointers from ostart = g_nghz1_obj_frame_start[sid]
+        ld      xiz,_g_nghz1_obj_frame_start
+        add     xiz,xiy
+        add     xiz,xiy
+        ld      wa,(xiz)
+        extz    xwa
+        ld      xix,_g_nghz1_obj_cell_dx
+        add     xix,xwa
+        ld      xiy,_g_nghz1_obj_cell_dy
+        add     xiy,xwa
+        ld      xiz,_g_nghz1_obj_cell_pal
+        add     xiz,xwa
+
+        cal     dof_emit_cells
+
+dol_next:
+        ld      wa,(xsp+4)
+        dec     1,wa
+        ld      (xsp+4),wa
+        cp      wa,0
+        j       ne,dol_loop
+dol_done:
+        ld      l,c
+        lda     xsp,xsp+6
+        pop     xiz
+        ret
+
+; ---------------------------------------------------------------------------
+; sn_u8 ngpc_draw_obj_list_rot(sn_u16 idx, const SnDrawObj *objs,
+;                              const sn_u8 *vis_list, sn_u16 vis_cnt,
+;                              sn_u16 rot_off, sn_s16 cam_x, sn_s16 cam_y,
+;                              sn_u16 dyn_start_idx)
+;   Inlined register-pipelined rotated OAM-overflow drawer.
+;   After push XIZ (+4) and lda xsp,xsp-6 (+6 -> +10):
+;     (xsp+0)=ox, (xsp+2)=oy, (xsp+4)=rem
+;     (xsp+14)=idx, (xsp+16)=objs, (xsp+20)=vis_list, (xsp+24)=vis_cnt,
+;     (xsp+26)=rot_off, (xsp+28)=cam_x, (xsp+30)=cam_y, (xsp+32)=dyn_start_idx
+; ---------------------------------------------------------------------------
+_ngpc_draw_obj_list_rot:
+        push    xiz
+        lda     xsp,xsp-6
+        ld      bc,(xsp+14)             ; C = idx
+        ld      wa,(xsp+24)             ; vis_cnt
+        cp      wa,0
+        j       eq,dolr_done
+        cp      c,0x40
+        j       uge,dolr_done
+        ld      (xsp+4),wa              ; rem = vis_cnt
+
+        ; Compute XDE = g_shadow_oam + (idx << 2), XHL = g_shadow_pal + idx ONCE
+        ld      a,c
+        extz    wa
+        extz    xwa
+        ld      xhl,_g_shadow_pal
+        add     xhl,xwa
+        sll     2,xwa
+        ld      xde,_g_shadow_oam
+        add     xde,xwa
+
+dolr_loop:
+        cp      c,0x40
+        j       uge,dolr_done
+        ; oidx = vis_list[rot_off]; advance rot_off mod vis_cnt
+        ld      wa,(xsp+26)             ; rot_off
+        ld      iy,wa
+        inc     1,wa
+        cp      wa,(xsp+24)
+        j       ult,dolr_ro_ok
+        ld      wa,0
+dolr_ro_ok:
+        ld      (xsp+26),wa
+        extz    xiy
+        ld      xix,(xsp+20)            ; vis_list
+        add     xix,xiy
+        ld      a,(xix)                 ; oidx
+        extz    wa
+        extz    xwa
+        sll     3,xwa                   ; oidx * 8
+        ld      xix,(xsp+16)            ; objs
+        add     xix,xwa                 ; XIX = &objs[oidx]
+
+        ld      iy,(xix+4)              ; sid
+        extz    xiy
+        ld      xiz,_g_spr_obj_vram_base
+        add     xiz,xiy
+        add     xiz,xiy
+        ld      wa,(xiz)                ; vbase
+        cp      wa,0
+        j       eq,dolr_next
+        ld      qc,a                    ; QC = vtile
+        ld      xiz,_g_nghz1_obj_frame_count
+        add     xiz,xiy
+        ld      b,(xiz)                 ; B = ocnt
+        cp      b,0
+        j       eq,dolr_next
+
+        ; Compute ox, oy into (xsp+0), (xsp+2)
+        ld      wa,(xix+0)
+        sub     wa,(xsp+28)
+        ld      (xsp+0),wa
+        ld      wa,(xix+2)
+        sub     wa,(xsp+30)
+        ld      (xsp+2),wa
+
+        ; no_partial check when idx > dyn_start_idx
+        ld      a,c
+        extz    wa
+        cp      wa,(xsp+32)
+        j       ule,dolr_emit
+        ld      a,c
+        add     a,b
+        cp      a,65
+        j       ult,dolr_emit
+        ld      wa,(xsp+0)
+        cp      wa,12
+        j       lt,dolr_emit
+        cp      wa,148
+        j       gt,dolr_emit
+        ld      wa,(xsp+2)
+        cp      wa,12
+        j       lt,dolr_emit
+        cp      wa,108
+        j       gt,dolr_emit
+        j       dolr_next
+
+dolr_emit:
+        ld      w,(xix+6)
+        ld      a,0x19
+        bit     0,w
+        j       eq,dolr_no_hf
+        or      a,0x80
+dolr_no_hf:
+        bit     1,w
+        j       eq,dolr_no_vf
+        or      a,0x40
+dolr_no_vf:
+        ld      qb,a
+
+        ld      xiz,_g_nghz1_obj_frame_start
+        add     xiz,xiy
+        add     xiz,xiy
+        ld      wa,(xiz)
+        extz    xwa
+        ld      xix,_g_nghz1_obj_cell_dx
+        add     xix,xwa
+        ld      xiy,_g_nghz1_obj_cell_dy
+        add     xiy,xwa
+        ld      xiz,_g_nghz1_obj_cell_pal
+        add     xiz,xwa
+
+        cal     dof_emit_cells
+
+dolr_next:
+        ld      wa,(xsp+4)
+        dec     1,wa
+        ld      (xsp+4),wa
+        cp      wa,0
+        j       ne,dolr_loop
+dolr_done:
+        ld      l,c
+        lda     xsp,xsp+6
+        pop     xiz
+        ret
+
+; ---------------------------------------------------------------------------
+; void ngpc_spr_classify_objs(const SnDrawObj *objs, SnSprClassCtx *ctx)
+;   Executes spr_render_prepare Step 3 Pass 1 in pure registers.
+;   After push XIZ (+4):
+;     (xsp+8)=objs, (xsp+12)=ctx
+;   SnSprClassCtx offsets:
+;     +0:cam_x, +2:cam_y, +4:sonic_wx, +6:sonic_wy,
+;     +8:draw_cnt, +9:prio_cnt, +10:gen, +11:vis_crit_cnt,
+;     +12:vis_prio_cnt, +13:near_cnt, +14:far_cnt, +15:pad,
+;     +16:vis_unique_tiles, +18:miss_tiles, +20:crit_prio_miss_tiles,
+;     +22:miss_cnt, +24:crit_oam_total, +26:near_oam_total,
+;     +28:dyn_oam_total, +30:spr_count_lim
+; ---------------------------------------------------------------------------
+_ngpc_spr_classify_objs:
+        push    xiz
+        ld      xix,(xsp+8)             ; obj ptr
+        ld      xiy,(xsp+12)            ; ctx ptr
+        ld      c,0                     ; i = 0
+        ld      b,(xiy+8)               ; draw_cnt
+        cp      b,0
+        j       eq,sco_done
+sco_loop:
+        ; ox = obj->x - cam_x; cull if ox < -24 || ox > 184 -> (u16)(ox + 24) > 208
+        ld      wa,(xix+0)
+        sub     wa,(xiy+0)
+        add     wa,24
+        cp      wa,209
+        j       uge,sco_next
+
+        ; oy = obj->y - cam_y; min_oy = (hflip & 2) ? -40 : -24
+        ld      wa,(xix+2)
+        sub     wa,(xiy+2)
+        ld      l,(xix+6)
+        bit     1,l
+        j       ne,sco_vf_y
+        add     wa,24
+        cp      wa,193                  ; 120 + 48 + 24 + 1 = 193 (tall bottom-anchored sprites)
+        j       uge,sco_next
+        j       sco_y_ok
+sco_vf_y:
+        add     wa,40
+        cp      wa,209                  ; 120 + 48 + 40 + 1 = 209 (tall VFLIP sprites)
+        j       uge,sco_next
+sco_y_ok:
+        ld      de,(xix+4)              ; DE = sid
+        cp      de,(xiy+30)             ; sid >= NGHZ1_OBJ_SPR_COUNT?
+        j       uge,sco_next
+        extz    xde
+        ld      xhl,_g_nghz1_obj_frame_count
+        add     xhl,xde
+        ld      a,(xhl)                 ; A = ocnt
+        cp      a,0
+        j       eq,sco_next
+        extz    wa
+        ld      iz,wa                   ; IZ = ocnt (u16)
+
+        ; is_crit = (g_spr_crit_bits[sid >> 3] >> (sid & 7)) & 1 -> QIZ (zero loop!)
+        ld      wa,de
+        srl     3,wa
+        extz    xwa
+        ld      xhl,_g_spr_crit_bits
+        add     xhl,xwa
+        ld      l,(xhl)                 ; L = g_spr_crit_bits[sid >> 3]
+        ld      a,e                     ; E = low byte of sid (XDE still == sid)
+        and     a,7
+        cp      a,0
+        j       eq,sco_cm_ok
+        srl     a,l                     ; L >>= (sid & 7)
+sco_cm_ok:
+        and     l,1
+        ld      a,l
+        extz    wa
+        ld      qiz,wa                  ; QIZ = is_crit (0 or 1)
+
+        ; Seen stamp check: if (g_spr_seen_stamp[sid] != gen)
+        ld      xhl,_g_spr_seen_stamp
+        add     xhl,xde
+        ld      a,(xiy+10)              ; gen
+        cp      (xhl),a
+        j       eq,sco_classify
+        ld      (xhl),a
+        ld      wa,(xiy+16)             ; vis_unique_tiles += ocnt
+        add     wa,iz
+        ld      (xiy+16),wa
+
+        ld      xhl,_g_spr_obj_vram_base
+        add     xhl,xde
+        add     xhl,xde
+        ld      wa,(xhl)
+        cp      wa,0
+        j       ne,sco_classify
+        ld      wa,(xiy+18)             ; miss_tiles += ocnt
+        add     wa,iz
+        ld      (xiy+18),wa
+        incw    1,(xiy+22)              ; miss_cnt++
+        ld      wa,qiz
+        cp      a,0
+        j       ne,sco_cp_miss
+        cp      c,(xiy+9)               ; i < prio_cnt?
+        j       uge,sco_classify
+sco_cp_miss:
+        ld      wa,(xiy+20)             ; crit_prio_miss_tiles += ocnt
+        add     wa,iz
+        ld      (xiy+20),wa
+
+sco_classify:
+        ld      wa,qiz
+        cp      a,0
+        j       eq,sco_chk_prio
+        ; Critical bucket
+        ld      a,(xiy+11)              ; vis_crit_cnt
+        extz    wa
+        extz    xwa
+        ld      xhl,_g_spr_vis_crit
+        add     xhl,xwa
+        ld      (xhl),c
+        incb    1,(xiy+11)
+        ld      wa,(xiy+24)             ; crit_oam_total += ocnt
+        add     wa,iz
+        ld      (xiy+24),wa
+        j       sco_next
+
+sco_chk_prio:
+        cp      c,(xiy+9)               ; i < prio_cnt?
+        j       uge,sco_dyn
+        ld      a,(xiy+12)              ; vis_prio_cnt
+        extz    wa
+        extz    xwa
+        ld      xhl,_g_spr_vis_prio
+        add     xhl,xwa
+        ld      (xhl),c
+        incb    1,(xiy+12)
+        j       sco_next
+
+sco_dyn:
+        ld      wa,(xiy+28)             ; dyn_oam_total += ocnt
+        add     wa,iz
+        ld      (xiy+28),wa
+        ; Near Sonic check: |obj->x - sonic_wx| <= 56 && |obj->y - sonic_wy| <= 48
+        ld      wa,(xix+0)
+        sub     wa,(xiy+4)
+        add     wa,56
+        cp      wa,113
+        j       uge,sco_far
+        ld      wa,(xix+2)
+        sub     wa,(xiy+6)
+        add     wa,48
+        cp      wa,97
+        j       uge,sco_far
+        ld      a,(xiy+13)              ; near_cnt
+        extz    wa
+        extz    xwa
+        ld      xhl,_g_spr_vis_near
+        add     xhl,xwa
+        ld      (xhl),c
+        incb    1,(xiy+13)
+        ld      wa,(xiy+26)             ; near_oam_total += ocnt
+        add     wa,iz
+        ld      (xiy+26),wa
+        j       sco_next
+
+sco_far:
+        ld      a,(xiy+14)              ; far_cnt
+        extz    wa
+        extz    xwa
+        ld      xhl,_g_spr_vis_far
+        add     xhl,xwa
+        ld      (xhl),c
+        incb    1,(xiy+14)
+
+sco_next:
+        inc     8,xix
+        inc     1,c
+        cp      c,b
+        j       ult,sco_loop
+sco_done:
+        pop     xiz
+        ret
+
+; ---------------------------------------------------------------------------
+; sn_u16 ngpc_next_active_ia(const SnIaScanCtx *ctx, sn_u16 idx)
+;   Fast pure-register IA window scanner matching step_interactables X/Y cull.
+;   (xsp+4)=ctx, (xsp+8)=idx -> HL = next active idx (or ia_count if done)
+;   SnIaScanCtx offsets:
+;     +0:ia_x, +4:ia_y, +8:ia_type, +12:ia_flags, +16:ia_count,
+;     +18:max_x_wide, +20:min_x, +22:max_x, +24:min_y_n, +26:max_y_n,
+;     +28:min_y_w, +30:max_y_w
+; ---------------------------------------------------------------------------
+_ngpc_next_active_ia:
+        push    xiz
+        ld      xix,(xsp+8)             ; ctx
+        ld      iz,(xsp+12)             ; IZ = idx
+        cp      iz,(xix+16)             ; idx >= ia_count?
+        j       uge,nia_end
+        ; Set up running pointers XHL = &ia_x[idx], XDE = &ia_y[idx], XIY = &ia_type[idx]
+        ld      wa,iz
+        extz    xwa
+        ld      xiy,(xix+8)
+        add     xiy,xwa                 ; XIY = &ia_type[idx]
+        add     xwa,xwa
+        ld      xhl,(xix+0)
+        add     xhl,xwa                 ; XHL = &ia_x[idx]
+        ld      xde,(xix+4)
+        add     xde,xwa                 ; XDE = &ia_y[idx]
+nia_loop:
+        ld      wa,(xhl)                ; WA = ix = ia_x[idx]
+        cp      wa,(xix+18)             ; ix > max_x_wide?
+        j       gt,nia_end
+        ld      bc,(xde)                ; BC = iy_val = ia_y[idx]
+        ; Fast wide-Y rejection BEFORE touching ia_type or k_ia_flags!
+        cp      bc,(xix+28)             ; iy_val < min_y_w?
+        j       lt,nia_next
+        cp      bc,(xix+30)             ; iy_val > max_y_w?
+        j       gt,nia_next
+
+        ; Fast-path: if inside narrow [min_x..max_x] AND [min_y_n..max_y_n], always active!
+        cp      wa,(xix+20)             ; ix < min_x?
+        j       lt,nia_need_fl
+        cp      wa,(xix+22)             ; ix > max_x?
+        j       gt,nia_need_fl
+        cp      bc,(xix+24)             ; iy < min_y_n?
+        j       lt,nia_need_fl
+        cp      bc,(xix+26)             ; iy <= max_y_n?
+        j       le,nia_found
+
+nia_need_fl:
+        ; Failed narrow box -> must have wide flag (IA_F_WX/IA_F_WY); zero pushes/pops!
+        ld      a,(xiy)                 ; A = itype
+        cp      a,120
+        j       uge,nia_next
+        extz    wa
+        extz    xwa
+        ld      xbc,(xix+12)            ; k_ia_flags
+        add     xbc,xwa
+        ld      a,(xbc)                 ; A = flags
+        cp      a,0
+        j       eq,nia_next             ; non-wide IA outside narrow box -> reject!
+        ld      bc,(xhl)                ; reload ix
+        cp      bc,(xix+20)
+        j       lt,nia_outx
+        cp      bc,(xix+22)
+        j       le,nia_chky
+nia_outx:
+        bit     0,a                     ; IA_F_WX?
+        j       eq,nia_next
+nia_chky:
+        bit     1,a                     ; IA_F_WY?
+        j       ne,nia_found            ; already passed [min_y_w..max_y_w]!
+        ld      bc,(xde)                ; reload iy_val
+        cp      bc,(xix+24)
+        j       lt,nia_next
+        cp      bc,(xix+26)
+        j       le,nia_found
+nia_next:
+        inc     2,xhl
+        inc     2,xde
+        inc     1,xiy
+        inc     1,iz
+        cp      iz,(xix+16)
+        j       ult,nia_loop
+nia_end:
+        ld      hl,(xix+16)
+        pop     xiz
+        ret
+nia_found:
+        ld      hl,iz
+        pop     xiz
+        ret
+
+; ---------------------------------------------------------------------------
+; sn_u8 ngpc_emit_hud_oam(const sn_u8 *hud_vals)
+;   Emits the fixed 12..14-sprite Essential HUD directly to g_shadow_oam/pal[0..].
+;   hud_vals[0..7] = { hud_base, r2, r1, r0, m, s10, s1, lives_d }
+;   Returns final sprite idx (12, 13, or 14) in L.
+; ---------------------------------------------------------------------------
+_ngpc_emit_hud_oam:
+        ld      xix,(xsp+4)             ; hud_vals
+        ld      xde,_g_shadow_oam
+        ld      xhl,_g_shadow_pal
+        ld      b,(xix+0)               ; B = hud_base (0xE0)
+        ld      w,0x19                  ; fl1 = SPR_FRONT | 1
+        ld      c,0                     ; idx
+
+        ; Mini ring icon at (6, 4), tile hud_base+11, pal 3
+        ld      a,b
+        add     a,11
+        ld      (xde),wa
+        ld      (xde+2),6
+        ld      (xde+3),4
+        inc     4,xde
+        ld      (xhl),3
+        inc     1,xhl
+        inc     1,c
+
+        ; Ring digits (1, 2, or 3 digits at x=16, 24, 32, y=4)
+        ld      a,(xix+1)               ; r2
+        cp      a,0
+        j       eq,eh_r_no2
+        add     a,b
+        ld      (xde),wa
+        ld      (xde+2),16
+        ld      (xde+3),4
+        inc     4,xde
+        ld      (xhl),3
+        inc     1,xhl
+        inc     1,c
+        ld      a,(xix+2)               ; r1
+        add     a,b
+        ld      (xde),wa
+        ld      (xde+2),24
+        ld      (xde+3),4
+        inc     4,xde
+        ld      (xhl),3
+        inc     1,xhl
+        inc     1,c
+        ld      a,(xix+3)               ; r0
+        add     a,b
+        ld      (xde),wa
+        ld      (xde+2),32
+        ld      (xde+3),4
+        inc     4,xde
+        ld      (xhl),3
+        inc     1,xhl
+        inc     1,c
+        j       eh_time
+eh_r_no2:
+        ld      a,(xix+2)               ; r1
+        cp      a,0
+        j       eq,eh_r_1dig
+        add     a,b
+        ld      (xde),wa
+        ld      (xde+2),16
+        ld      (xde+3),4
+        inc     4,xde
+        ld      (xhl),3
+        inc     1,xhl
+        inc     1,c
+        ld      a,(xix+3)               ; r0
+        add     a,b
+        ld      (xde),wa
+        ld      (xde+2),24
+        ld      (xde+3),4
+        inc     4,xde
+        ld      (xhl),3
+        inc     1,xhl
+        inc     1,c
+        j       eh_time
+eh_r_1dig:
+        ld      a,(xix+3)               ; r0
+        add     a,b
+        ld      (xde),wa
+        ld      (xde+2),16
+        ld      (xde+3),4
+        inc     4,xde
+        ld      (xhl),3
+        inc     1,xhl
+        inc     1,c
+
+eh_time:
+        ; Timer M:SS at (122,4), (130,4), (138,4), (146,4), pal 3
+        ld      a,(xix+4)               ; m
+        add     a,b
+        ld      (xde),wa
+        ld      (xde+2),122
+        ld      (xde+3),4
+        ld      a,b
+        add     a,10                    ; ':'
+        ld      (xde+4),wa
+        ld      (xde+6),130
+        ld      (xde+7),4
+        ld      a,(xix+5)               ; s10
+        add     a,b
+        ld      (xde+8),wa
+        ld      (xde+10),138
+        ld      (xde+11),4
+        ld      a,(xix+6)               ; s1
+        add     a,b
+        ld      (xde+12),wa
+        ld      (xde+14),146
+        ld      (xde+15),4
+        ld      (xhl),3
+        ld      (xhl+1),3
+        ld      (xhl+2),3
+        ld      (xhl+3),3
+
+        ; 5-tile Sonic life icon (tiles 0xCB..0xCF) + lives digit
+        ld      a,0xCB
+        ld      (xde+16),wa
+        ld      (xde+18),4
+        ld      (xde+19),100
+        ld      a,0xCC
+        ld      (xde+20),wa
+        ld      (xde+22),12
+        ld      (xde+23),100
+        ld      a,0xCD
+        ld      (xde+24),wa
+        ld      (xde+26),4
+        ld      (xde+27),108
+        ld      a,0xCE
+        ld      (xde+28),wa
+        ld      (xde+30),12
+        ld      (xde+31),108
+        ld      a,0xCF
+        ld      (xde+32),wa
+        ld      (xde+34),10
+        ld      (xde+35),108
+        ld      a,(xix+7)               ; lives_d
+        add     a,b
+        ld      (xde+36),wa
+        ld      (xde+38),22
+        ld      (xde+39),106
+        ld      (xhl+4),0
+        ld      (xhl+5),0
+        ld      (xhl+6),0
+        ld      (xhl+7),0
+        ld      (xhl+8),1
+        ld      (xhl+9),3
+
+        add     c,10
+        ld      l,c
+        ret
+
+; ---------------------------------------------------------------------------
+; void ngpc_xtra_kinematics(sn_u16 *part_u70, const sn_u16 *part_u76,
+;                           sn_s32 *pqx, sn_s32 *pqy)
+;   Forward kinematics for Super Egg Robo parts 1..17 in pure registers.
+;   After push XIZ (+4):
+;     (xsp+8)=part_u70, (xsp+12)=part_u76, (xsp+16)=pqx, (xsp+20)=pqy
+; ---------------------------------------------------------------------------
+_ngpc_xtra_kinematics:
+        push    xiz
+        ld      iz,1                    ; i = 1..17
+xk_loop:
+        ; pi = g_xtra_parent[i] -> QIZ (u16)
+        ld      hl,iz
+        extz    xhl
+        ld      xwa,_g_xtra_parent
+        add     xhl,xwa
+        ld      a,(xhl)
+        extz    wa
+        ld      qiz,wa                  ; QIZ = pi
+
+        ; parent_u70 = part_u70[pi] -> DE; pa10 = parent_u70 >> 6
+        extz    xwa
+        add     xwa,xwa
+        ld      xhl,(xsp+8)             ; part_u70
+        add     xhl,xwa
+        ld      de,(xhl)                ; DE = parent_u70
+
+        ; Update part_u70[i] = part_u76[i] + parent_u70
+        ld      wa,iz
+        extz    xwa
+        add     xwa,xwa
+        ld      xhl,(xsp+12)            ; part_u76
+        add     xhl,xwa
+        ld      bc,(xhl)
+        add     bc,de                   ; BC = part_u76[i] + parent_u70
+        ld      xhl,(xsp+8)             ; part_u70
+        add     xhl,xwa
+        ld      (xhl),bc
+
+        ; Lookup s = SIN(pa10) >> 6 (in IX), c = COS(pa10) >> 6 (in IY)
+        srl     6,de
+        and     de,0x03FF
+        extz    xde
+        add     xde,xde
+        ld      xhl,_g_sn_sine_table
+        add     xhl,xde
+        ld      ix,(xhl)
+        sra     6,ix                    ; IX = s
+        add     xhl,512
+        ld      iy,(xhl)
+        sra     6,iy                    ; IY = c
+
+        ; Load ox = (s8)g_xtra_ox[i], oy = (s8)g_xtra_oy[i]
+        ld      hl,iz
+        extz    xhl
+        ld      xwa,_g_xtra_oy
+        add     xwa,xhl
+        ld      a,(xwa)
+        exts    wa
+        ld      bc,wa                   ; BC = oy
+        ld      xwa,_g_xtra_ox
+        add     xwa,xhl
+        ld      a,(xwa)
+        exts    wa                      ; WA = ox
+
+        cp      wa,0
+        j       ne,xk_full_rot
+        ; Fast path (12 of 17 parts have ox == 0): dx = -(oy * s), dy = oy * c
+        ld      hl,bc
+        muls    xhl,ix                  ; HL = oy * s
+        neg     hl
+        ld      de,hl                   ; DE = dx
+        ld      hl,bc
+        muls    xhl,iy                  ; HL = oy * c (HL = dy)
+        j       xk_store_pos
+
+xk_full_rot:
+        ; dx = ox * c - oy * s, dy = ox * s + oy * c
+        push    wa                      ; save ox
+        ld      hl,wa
+        muls    xhl,iy                  ; HL = ox * c
+        ld      de,hl
+        ld      hl,bc
+        muls    xhl,ix                  ; HL = oy * s
+        sub     de,hl                   ; DE = dx
+        pop     wa                      ; restore ox
+        ld      hl,wa
+        muls    xhl,ix                  ; HL = ox * s
+        push    hl
+        ld      hl,bc
+        muls    xhl,iy                  ; HL = oy * c
+        pop     wa
+        add     hl,wa                   ; HL = dy
+
+xk_store_pos:
+        ; DE = dx (s16), HL = dy (s16); compute pqx[i] = pqx[pi] + dx, pqy[i] = pqy[pi] + dy
+        push    hl                      ; save dy (+2 bytes on stack!)
+        ld      wa,qiz                  ; pi
+        extz    xwa
+        sll     2,xwa
+        ld      xbc,(xsp+18)            ; pqx (+2 after push hl)
+        add     xbc,xwa
+        ld      xhl,(xbc)               ; pqx[pi]
+        exts    xde                     ; (s32)dx
+        add     xhl,xde
+        ld      wa,iz                   ; i
+        extz    xwa
+        sll     2,xwa
+        ld      xbc,(xsp+18)            ; pqx
+        add     xbc,xwa
+        ld      (xbc),xhl               ; pqx[i]
+
+        pop     de                      ; DE = dy (s16) (back to +0)
+        ld      wa,qiz                  ; pi
+        extz    xwa
+        sll     2,xwa
+        ld      xbc,(xsp+20)            ; pqy (no push now)
+        add     xbc,xwa
+        ld      xhl,(xbc)               ; pqy[pi]
+        exts    xde                     ; (s32)dy
+        add     xhl,xde
+        ld      wa,iz                   ; i
+        extz    xwa
+        sll     2,xwa
+        ld      xbc,(xsp+20)            ; pqy
+        add     xbc,xwa
+        ld      (xbc),xhl               ; pqy[i]
+
+        inc     1,iz
+        cp      iz,18
+        j       ult,xk_loop
+        pop     xiz
+        ret
+
+; ---------------------------------------------------------------------------
+; sn_u8 ngpc_emit_ring_span(sn_u16 idx, const sn_u16 *ring_x,
+;                           const sn_u16 *ring_y, const sn_u8 *rbits,
+;                           sn_u16 first, sn_u16 vis_count, sn_u16 cur_off,
+;                           sn_s16 cam_x, sn_s16 cam_y, sn_u16 ring_tlo)
+;   After push XIZ (+4):
+;     (xsp+8)=idx, (xsp+10)=ring_x, (xsp+14)=ring_y, (xsp+18)=rbits,
+;     (xsp+22)=first, (xsp+24)=vis_count, (xsp+26)=cur_off,
+;     (xsp+28)=cam_x, (xsp+30)=cam_y, (xsp+32)=ring_tlo
+; ---------------------------------------------------------------------------
+_ngpc_emit_ring_span:
+        push    xiz
+        ld      bc,(xsp+8)              ; C = idx
+        ld      iz,(xsp+24)             ; IZ = remaining step count = vis_count
+        cp      iz,0
+        j       eq,ers_done
+ers_loop:
+        cp      c,61
+        j       uge,ers_done
+        ; ridx = first + cur_off; advance cur_off mod vis_count
+        ld      wa,(xsp+26)             ; cur_off
+        ld      hl,wa
+        add     hl,(xsp+22)             ; HL = ridx
+        inc     1,wa
+        cp      wa,(xsp+24)
+        j       ult,ers_off_ok
+        ld      wa,0
+ers_off_ok:
+        ld      (xsp+26),wa
+        ld      qiz,hl                  ; save ridx in QIZ
+
+        ; Check Y bounds: ry = ring_y[ridx], rsy = ry - cam_y - 16; visible iff -15 <= rsy <= 119 -> (rsy+15) < 135
+        extz    xhl
+        add     xhl,xhl
+        ld      xde,(xsp+14)            ; ring_y
+        add     xhl,xde
+        ld      iy,(xhl)                ; ry
+        sub     iy,(xsp+30)             ; ry - cam_y
+        sub     iy,16                   ; rsy = ry - cam_y - 16
+        ld      wa,iy
+        add     wa,15
+        cp      wa,135
+        j       uge,ers_next
+
+        ; Check ring_bits[ridx >> 3] & (1 << (ridx & 7))
+        ld      wa,qiz                  ; ridx
+        ld      d,a
+        and     d,7                     ; bit index 0..7
+        srl     3,wa                    ; rbyte = ridx >> 3
+        cp      wa,64                   ; SN_RING_BITS_BYTES
+        j       uge,ers_not_col
+        extz    xwa
+        ld      xhl,(xsp+18)            ; rbits
+        add     xhl,xwa
+        ld      l,(xhl)
+        ld      a,d
+        cp      a,0
+        j       eq,ers_m_ok
+        srl     a,l
+ers_m_ok:
+        bit     0,l
+        j       ne,ers_next
+ers_not_col:
+        ; Load rsx = ring_x[ridx] - cam_x - 8
+        ld      hl,qiz
+        extz    xhl
+        add     xhl,xhl
+        ld      xde,(xsp+10)            ; ring_x
+        add     xhl,xde
+        ld      ix,(xhl)
+        sub     ix,(xsp+28)
+        sub     ix,8                    ; IX = rsx
+
+        ; Call _ngpc_put_ring16(idx, rsx, rsy, ring_tlo)
+        push    xiz
+        ld      wa,(xsp+36)             ; ring_tlo (+4 after push xiz)
+        push    wa
+        push    iy                      ; rsy
+        push    ix                      ; rsx
+        ld      a,c
+        extz    wa
+        push    wa                      ; idx
+        cal     _ngpc_put_ring16
+        lda     xsp,xsp+8
+        pop     xiz
+        ld      c,l                     ; update idx
+ers_next:
+        dec     1,iz
+        cp      iz,0
+        j       ne,ers_loop
+ers_done:
+        ld      l,c
+        pop     xiz
+        ret
+
+; ---------------------------------------------------------------------------
+; sn_s16 ngpc_dual_raycast_y_rot(SnTerrainCtx *ctx, sn_s16 y, sn_s16 x1, sn_s16 x2,
+;                                sn_u16 flags, sn_s16 dir, sn_u8 *out_rot, sn_s32 *out_other)
+;   After push XIZ (+4) + sub XSP,4 (+8):
+;     (xsp+0)=rot1, (xsp+1)=rot2, (xsp+2)=v1
+;     (xsp+12)=ctx, (xsp+16)=y, (xsp+18)=x1, (xsp+20)=x2,
+;     (xsp+22)=flags, (xsp+24)=dir, (xsp+26)=out_rot, (xsp+30)=out_other
+; ---------------------------------------------------------------------------
+_ngpc_dual_raycast_y_rot:
+        push    xiz
+        lda     xsp,xsp-4
+        ldb     (xsp+0),0
+        ldb     (xsp+1),0
+
+        ; Call 1: _ngpc_raycast_3tile_y_rot(ctx, y, x1, flags, dir, &rot1)
+        lda     xwa,xsp+0
+        push    xwa                     ; +4
+        ld      wa,(xsp+28)             ; dir (24+4)
+        push    wa                      ; +6
+        ld      wa,(xsp+28)             ; flags (22+6)
+        push    wa                      ; +8
+        ld      wa,(xsp+26)             ; x1 (18+8)
+        push    wa                      ; +10
+        ld      wa,(xsp+26)             ; y (16+10)
+        push    wa                      ; +12
+        ld      xwa,(xsp+24)            ; ctx (12+12)
+        push    xwa                     ; +16
+        cal     _ngpc_raycast_3tile_y_rot
+        lda     xsp,xsp+16
+        ld      iz,hl                   ; IZ = d1
+        ld      xde,(xsp+12)
+        ld      a,(xde+0x1C)
+        ld      (xsp+2),a               ; v1
+
+        ; Call 2: _ngpc_raycast_3tile_y_rot(ctx, y, x2, flags, dir, &rot2)
+        lda     xwa,xsp+1
+        push    xwa                     ; +4
+        ld      wa,(xsp+28)             ; dir (24+4)
+        push    wa                      ; +6
+        ld      wa,(xsp+28)             ; flags (22+6)
+        push    wa                      ; +8
+        ld      wa,(xsp+28)             ; x2 (20+8)
+        push    wa                      ; +10
+        ld      wa,(xsp+26)             ; y (16+10)
+        push    wa                      ; +12
+        ld      xwa,(xsp+24)            ; ctx (12+12)
+        push    xwa                     ; +16
+        cal     _ngpc_raycast_3tile_y_rot
+        lda     xsp,xsp+16              ; HL = d2
+
+        cp      iz,hl
+        j       ge,dry_pick2
+        ld      xde,(xsp+12)
+        ld      a,(xsp+2)
+        ld      (xde+0x1C),a
+        ld      xde,(xsp+26)
+        or      xde,xde
+        j       eq,dry_1_no
+        ld      a,(xsp+0)
+        ld      (xde),a
+dry_1_no:
+        ld      xde,(xsp+30)
+        or      xde,xde
+        j       eq,dry_1_ret
+        exts    xhl
+        ld      (xde),xhl
+dry_1_ret:
+        ld      hl,iz
+        lda     xsp,xsp+4
+        pop     xiz
+        ret
+
+dry_pick2:
+        ld      xde,(xsp+26)
+        or      xde,xde
+        j       eq,dry_2_no
+        ld      a,(xsp+1)
+        ld      (xde),a
+dry_2_no:
+        ld      xde,(xsp+30)
+        or      xde,xde
+        j       eq,dry_2_ret
+        ld      wa,iz
+        exts    xwa
+        ld      (xde),xwa
+dry_2_ret:
+        lda     xsp,xsp+4
+        pop     xiz
+        ret
+
+; ---------------------------------------------------------------------------
+; sn_s16 ngpc_dual_raycast_x_rot(SnTerrainCtx *ctx, sn_s16 x, sn_s16 y1, sn_s16 y2,
+;                                sn_u16 flags, sn_s16 dir, sn_u8 *out_rot, sn_s32 *out_other)
+; ---------------------------------------------------------------------------
+_ngpc_dual_raycast_x_rot:
+        push    xiz
+        lda     xsp,xsp-4
+        ldb     (xsp+0),0
+        ldb     (xsp+1),0
+
+        ; Call 1: _ngpc_raycast_3tile_x_rot(ctx, x, y1, flags, dir, &rot1)
+        lda     xwa,xsp+0
+        push    xwa                     ; +4
+        ld      wa,(xsp+28)             ; dir
+        push    wa                      ; +6
+        ld      wa,(xsp+28)             ; flags
+        push    wa                      ; +8
+        ld      wa,(xsp+26)             ; y1
+        push    wa                      ; +10
+        ld      wa,(xsp+26)             ; x
+        push    wa                      ; +12
+        ld      xwa,(xsp+24)            ; ctx
+        push    xwa                     ; +16
+        cal     _ngpc_raycast_3tile_x_rot
+        lda     xsp,xsp+16
+        ld      iz,hl                   ; IZ = d1
+        ld      xde,(xsp+12)
+        ld      a,(xde+0x1C)
+        ld      (xsp+2),a               ; v1
+
+        ; Call 2: _ngpc_raycast_3tile_x_rot(ctx, x, y2, flags, dir, &rot2)
+        lda     xwa,xsp+1
+        push    xwa                     ; +4
+        ld      wa,(xsp+28)             ; dir
+        push    wa                      ; +6
+        ld      wa,(xsp+28)             ; flags
+        push    wa                      ; +8
+        ld      wa,(xsp+28)             ; y2
+        push    wa                      ; +10
+        ld      wa,(xsp+26)             ; x
+        push    wa                      ; +12
+        ld      xwa,(xsp+24)            ; ctx
+        push    xwa                     ; +16
+        cal     _ngpc_raycast_3tile_x_rot
+        lda     xsp,xsp+16              ; HL = d2
+
+        cp      iz,hl
+        j       ge,drx_pick2
+        ld      xde,(xsp+12)
+        ld      a,(xsp+2)
+        ld      (xde+0x1C),a
+        ld      xde,(xsp+26)
+        or      xde,xde
+        j       eq,drx_1_no
+        ld      a,(xsp+0)
+        ld      (xde),a
+drx_1_no:
+        ld      xde,(xsp+30)
+        or      xde,xde
+        j       eq,drx_1_ret
+        exts    xhl
+        ld      (xde),xhl
+drx_1_ret:
+        ld      hl,iz
+        lda     xsp,xsp+4
+        pop     xiz
+        ret
+
+drx_pick2:
+        ld      xde,(xsp+26)
+        or      xde,xde
+        j       eq,drx_2_no
+        ld      a,(xsp+1)
+        ld      (xde),a
+drx_2_no:
+        ld      xde,(xsp+30)
+        or      xde,xde
+        j       eq,drx_2_ret
+        ld      wa,iz
+        exts    xwa
+        ld      (xde),xwa
+drx_2_ret:
+        lda     xsp,xsp+4
         pop     xiz
         ret
 

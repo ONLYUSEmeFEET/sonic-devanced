@@ -463,6 +463,39 @@ void main(void)
         HW_WATCHDOG = WATCHDOG_CLEAR;
         wait_vblank();
     }
+#elif SN_FPS_SOAK_BUILD
+    wait_vblank();
+    HW_WIN_X = 0u;
+    HW_WIN_Y = 0u;
+    HW_WIN_W = 0u;
+    HW_WIN_H = 0u;
+    sn_sfx_init();
+    sn_bgm_set_enabled(1u);
+    k2ge_stream_init();
+    spr_render_init();
+    ui_overlay_init();
+    {
+        sn_u8 ok = sn_fps_soak_run_all(
+            &g_terrain, &g_player, &g_view_cam, &g_world,
+            &g_boss1, &g_boss2, &g_boss3, &g_boss4, &g_boss5, &g_boss6, &g_boss7, &g_boss_xtra,
+            &g_vblank_flag, &g_vblank_ticks
+        );
+        wait_vblank();
+        HW_WIN_X = 0u;
+        HW_WIN_Y = 0u;
+        HW_WIN_W = SCREEN_W;
+        HW_WIN_H = SCREEN_H;
+        HW_SPR_OFS_Y = 0u;
+        HW_BG_CTL = 0x80u;
+        k2ge_stream_clear_scr1();
+        ui_overlay_clear();
+        spr_render_hide_all();
+        HW_PAL_BG[0] = ok ? 0x00F0u : 0x000Fu;
+    }
+    for (;;) {
+        HW_WATCHDOG = WATCHDOG_CLEAR;
+        wait_vblank();
+    }
 #endif
 
     /* Load persistent SNDV v3 Flash Save before opening display */
@@ -993,13 +1026,6 @@ void main(void)
                 {
                     sn_s16 vx = g_view_cam.vx;
                     sn_s16 vy = g_view_cam.vy;
-                    sn_s16 fg_vx = vx;
-                    if (g_cur_act->act_index == SN_ACT_Z7_2) {
-                        fg_vx = (sn_s16)(vx + sn_boss_xtra_scroll_x(&g_boss_xtra));
-                        if (fg_vx >= 2760) {
-                            fg_vx = (sn_s16)(fg_vx - 2688);
-                        }
-                    }
                     if (g_cur_act->water_level > 0) {
                         HW_PAL_BG[0] = (g_player.water_level > 0 &&
                                         (g_player.underwater || (vy + 60 > g_player.water_level)))
@@ -1013,17 +1039,29 @@ void main(void)
                         sn_u16 tr2;
                         spr_render_commit();
                         tr1 = ras_now();
-                        k2ge_stream_update(fg_vx, vy);
+                        if (g_cur_act->act_index == SN_ACT_Z7_2) {
+                            k2ge_stream_update_moon(vx, sn_boss_xtra_scroll_x(&g_boss_xtra), vy);
+                        } else {
+                            k2ge_stream_update(vx, vy);
+                        }
                         tr2 = ras_now();
                         if (tr1 >= tr0 && (sn_u16)(tr1 - tr0) > g_perf_ds) g_perf_ds = (sn_u16)(tr1 - tr0);
                         if (tr2 >= tr1 && (sn_u16)(tr2 - tr1) > g_perf_dk) g_perf_dk = (sn_u16)(tr2 - tr1);
                     } else {
                         spr_render_commit();
-                        k2ge_stream_update(fg_vx, vy);
+                        if (g_cur_act->act_index == SN_ACT_Z7_2) {
+                            k2ge_stream_update_moon(vx, sn_boss_xtra_scroll_x(&g_boss_xtra), vy);
+                        } else {
+                            k2ge_stream_update(vx, vy);
+                        }
                     }
 #else
                     spr_render_commit();
-                    k2ge_stream_update(fg_vx, vy);
+                    if (g_cur_act->act_index == SN_ACT_Z7_2) {
+                        k2ge_stream_update_moon(vx, sn_boss_xtra_scroll_x(&g_boss_xtra), vy);
+                    } else {
+                        k2ge_stream_update(vx, vy);
+                    }
 #endif
                 }
                 sn_sfx_update();

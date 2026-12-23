@@ -256,6 +256,10 @@ typedef struct SnEntityWorld {
     SnDrawObj     draw_objs[SN_MAX_DRAW_OBJS];
     SnPlatState   plats[SN_MAX_PLATS];
     sn_u8         scatter_active;     /* live count of active scattered rings for O(1) idle skip */
+    sn_u8         enemy_active;       /* live count of active enemies for O(1) idle skip */
+    sn_u8         proj_active;        /* live count of active enemy projectiles for O(1) idle skip */
+    sn_u8         part_active;        /* live count of active particles for O(1) idle skip */
+    sn_u8         plat_active;        /* live count of active dynamic platforms for O(1) idle skip */
     sn_u8         draw_count;
     sn_u8         prio_draw_count;    /* high-priority prefix (Boss) that never flickers */
 

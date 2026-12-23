@@ -111,13 +111,15 @@ sn_u8 sn_bgm_current(void) { return s_host_cur_bgm; }
 #define Z80_CMD_BGM_RESUME 0x83u
 #define Z80_CMD_MUTE_ALL   0x84u
 
-/* BSS-only TLCS-900 stream cursors (zero .data, ~42 bytes total RAM!) */
+/* BSS-only TLCS-900 stream cursors (zero .data, ~43 bytes total RAM!) */
+extern void ngpc_copy_bytes(volatile void *dst, const void *src, sn_u16 byte_count);
 sn_u8         g_sn_bgm_enabled;
 static sn_u8  s_audio_ready;
 static sn_u8  s_cur_bgm;
 static sn_u8  s_pending_bgm;
 static sn_u8  s_bgm_streaming;
 static sn_u8  s_bgm_paused;
+static sn_u8  s_bgm_rr;
 static const sn_u8 *s_cur_blob;
 static sn_u8  s_ch_done[4];
 static sn_u16 s_ch_base[4];
@@ -138,27 +140,20 @@ static void z80_send_cmd(sn_u8 cmd) {
     }
 }
 
-static void bgm_fill_channel(sn_u8 ch, sn_u8 count) {
-    volatile u8 *ring_base;
-    const sn_u8 *src;
-    sn_u8 wr;
+static void bgm_fill_channel_wrap(sn_u8 ch, sn_u8 count) {
+    volatile u8 *ring_base = Z80_RING_CH0 + ((u16)ch << 8);
+    const sn_u8 *src = s_cur_blob + s_ch_base[ch];
+    sn_u16 len = s_ch_len[ch];
+    sn_u16 loop_off = s_ch_loop[ch];
+    sn_u16 pos = s_ch_pos[ch];
+    sn_u8 wr = Z80_RING_WR[ch];
     sn_u8 i;
-    sn_u16 pos;
-
-    if (s_ch_done[ch]) {
-        return;
-    }
-
-    ring_base = Z80_RING_CH0 + ((u16)ch << 8);
-    src = s_cur_blob + s_ch_base[ch];
-    wr = Z80_RING_WR[ch];
-    pos = s_ch_pos[ch];
 
     for (i = 0u; i < count; ++i) {
         sn_u8 b;
-        if (pos >= s_ch_len[ch]) {
-            if (s_ch_loop[ch] != 0xFFFFu && s_ch_loop[ch] < s_ch_len[ch]) {
-                pos = s_ch_loop[ch];
+        if (pos >= len) {
+            if (loop_off != 0xFFFFu && loop_off < len) {
+                pos = loop_off;
             } else {
                 ring_base[wr] = 0x00u; /* OP_END for one-shot tracks */
                 wr = (sn_u8)(wr + 1u);
@@ -169,8 +164,8 @@ static void bgm_fill_channel(sn_u8 ch, sn_u8 count) {
         b = src[pos];
         pos++;
         /* Never send trailing OP_END on looping channels; wrap immediately at loop_off */
-        if (b == 0x00u && s_ch_loop[ch] != 0xFFFFu && pos >= s_ch_len[ch]) {
-            pos = s_ch_loop[ch];
+        if (b == 0x00u && loop_off != 0xFFFFu && pos >= len) {
+            pos = loop_off;
             b = src[pos];
             pos++;
         }
@@ -180,6 +175,32 @@ static void bgm_fill_channel(sn_u8 ch, sn_u8 count) {
 
     s_ch_pos[ch] = pos;
     Z80_RING_WR[ch] = wr;
+}
+
+static void bgm_fill_channel(sn_u8 ch, sn_u8 count) {
+    sn_u8 wr;
+    sn_u16 pos;
+    sn_u16 next_pos;
+
+    if (s_ch_done[ch]) {
+        return;
+    }
+
+    wr = Z80_RING_WR[ch];
+    pos = s_ch_pos[ch];
+    next_pos = (sn_u16)(pos + (sn_u16)count);
+
+    /* Fast hardware LDIR path when contiguous inside both track and 256-byte page ring */
+    if (next_pos < s_ch_len[ch] && ((sn_u16)wr + (sn_u16)count) <= 256u) {
+        const sn_u8 *src = s_cur_blob + s_ch_base[ch] + pos;
+        volatile u8 *dst = (volatile u8 *)(0x7A00UL + ((u32)ch << 8) + (u32)wr);
+        ngpc_copy_bytes(dst, src, (sn_u16)count);
+        s_ch_pos[ch] = next_pos;
+        Z80_RING_WR[ch] = (sn_u8)(wr + count);
+        return;
+    }
+
+    bgm_fill_channel_wrap(ch, count);
 }
 
 void sn_sfx_init(void) {
@@ -391,23 +412,29 @@ void sn_sfx_mute(void) {
 }
 
 /*
- * Called once per VBlank (~< 0.02% TLCS-900 CPU average):
- * Checks the 4 Z80 ring buffers and tops up 32 bytes only when free >= 48.
+ * Called once per VBlank (~< 0.01% TLCS-900 CPU):
+ * Tops up at most 1 Z80 ring buffer per VBlank (round-robin) using hardware LDIR so
+ * 4-channel refills never stack into a single VBlank raster spike.
  */
 void sn_sfx_update(void) {
+    sn_u8 k;
     sn_u8 ch;
     if (!s_audio_ready || !s_bgm_streaming || s_bgm_paused) {
         return;
     }
-    for (ch = 0u; ch < 4u; ++ch) {
+    ch = s_bgm_rr;
+    for (k = 0u; k < 4u; ++k) {
         if (!s_ch_done[ch]) {
             sn_u8 rd = Z80_RING_RD[ch];
             sn_u8 wr = Z80_RING_WR[ch];
             sn_u8 free_b = (sn_u8)(rd - wr - 1u);
             if (free_b >= 48u) {
                 bgm_fill_channel(ch, 32u);
+                s_bgm_rr = (sn_u8)((ch + 1u) & 3u);
+                return;
             }
         }
+        ch = (sn_u8)((ch + 1u) & 3u);
     }
 }
 

@@ -259,6 +259,8 @@ static void b3_check_hit(SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w) {
     sn_s16 ey;
     sn_s16 px;
     sn_s16 py;
+    sn_s16 dx;
+    sn_s16 dy;
     if (b->invuln != 0u || p->dead_timer > 0u) {
         return;
     }
@@ -266,6 +268,15 @@ static void b3_check_hit(SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w) {
     ey = (sn_s16)(b->qy >> 8);
     px = (sn_s16)(p->qWorldX >> 8);
     py = (sn_s16)(p->qWorldY >> 8);
+    /* Lossless AABB early-out: max player hb1 is [-23..23, -14..16], pod is [-20..20, -20..22] */
+    dx = (sn_s16)(px - ex);
+    if (dx < -44 || dx > 44) {
+        return;
+    }
+    dy = (sn_s16)(py - ey);
+    if (dy < -38 || dy > 38) {
+        return;
+    }
 
     if (sn_player_hb1_active(p)) {
         if (b3_hb_overlap(ex, ey, -20, -20, 20, 22,
@@ -389,6 +400,13 @@ static void b3_step_pipes(SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w) {
         if (i <= 1u && p->dead_timer == 0u && !p->ia_override) {
             sn_u8 pipe_tag = (sn_u8)(i + 1u);
             sn_u8 was_stood = (sn_u8)((p->on_platform == 2u && b->stood_pipe == pipe_tag) ? 1u : 0u);
+            sn_s16 px = (sn_s16)(p->qWorldX >> 8);
+            sn_s16 py = (sn_s16)(p->qWorldY >> 8);
+            if (!was_stood && (px < (sn_s16)(wx - 20) || px > (sn_s16)(wx + 76) ||
+                               py < (sn_s16)(wy - 60) || py > (sn_s16)(wy + 30))) {
+                continue;
+            }
+            {
             sn_u8 hit;
             if (was_stood) {
                 p->on_platform = 0u;
@@ -398,8 +416,6 @@ static void b3_step_pipes(SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w) {
             if ((p->in_air || was_stood) && p->qSpeedAirY < 0) {
                 sn_s16 ox = (sn_s16)(p->off_x ? p->off_x : 6);
                 sn_s16 oy = (sn_s16)(p->off_y ? p->off_y : 14);
-                sn_s16 px = (sn_s16)(p->qWorldX >> 8);
-                sn_s16 py = (sn_s16)(p->qWorldY >> 8);
                 sn_s16 st = (sn_s16)(wy - 30);
                 sn_s16 mid_y = (sn_s16)(wy - 15);
                 if (px + ox >= wx && px - ox <= (sn_s16)(wx + 56) &&
@@ -436,6 +452,7 @@ static void b3_step_pipes(SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w) {
                     p->pushing = 0u;
                     p->in_air = 1u;
                 }
+            }
             }
         }
     }
@@ -475,13 +492,19 @@ static void b3_step_spike_ball(SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w, 
         bx = (sn_s16)(b->ball_qx >> 8);
         by = (sn_s16)(b->ball_qy >> 8);
         if (p->dead_timer == 0u) {
-            if (b3_hb_overlap(bx, by, -20, -20, 20, 22,
-                              (sn_s16)(p->qWorldX >> 8), (sn_s16)(p->qWorldY >> 8),
-                              sn_player_hb0_l(p), sn_player_hb0_t(p),
-                              sn_player_hb0_r(p), sn_player_hb0_b(p))) {
-                sn_entities_hurt_player(w, p, bx);
-                b->egg_face = 1u;
-                b->face_timer = 36u;
+            sn_s16 px = (sn_s16)(p->qWorldX >> 8);
+            sn_s16 py = (sn_s16)(p->qWorldY >> 8);
+            sn_s16 dx = (sn_s16)(px - bx);
+            sn_s16 dy = (sn_s16)(py - by);
+            if (dx >= -30 && dx <= 30 && dy >= -38 && dy <= 38) {
+                if (b3_hb_overlap(bx, by, -20, -20, 20, 22,
+                                  px, py,
+                                  sn_player_hb0_l(p), sn_player_hb0_t(p),
+                                  sn_player_hb0_r(p), sn_player_hb0_b(p))) {
+                    sn_entities_hurt_player(w, p, bx);
+                    b->egg_face = 1u;
+                    b->face_timer = 36u;
+                }
             }
         }
         sn_entities_add_draw(w, bx, by, OBJ_SPR_BOSS3_SPIKEBALL, (b->anim_tick & 4u) ? 1u : 0u);

@@ -3,12 +3,70 @@
 #include "../../build/gen_assets/nghz_act1_gfx.h"
 #include "../../build/gen_assets/nghz_act1_entities.h"
 
+typedef struct SnSprClassCtx {
+    sn_s16 cam_x;                /* +0  */
+    sn_s16 cam_y;                /* +2  */
+    sn_s16 sonic_wx;             /* +4  */
+    sn_s16 sonic_wy;             /* +6  */
+    sn_u8  draw_cnt;             /* +8  */
+    sn_u8  prio_cnt;             /* +9  */
+    sn_u8  gen;                  /* +10 */
+    sn_u8  vis_crit_cnt;         /* +11 */
+    sn_u8  vis_prio_cnt;         /* +12 */
+    sn_u8  near_cnt;             /* +13 */
+    sn_u8  far_cnt;              /* +14 */
+    sn_u8  pad;                  /* +15 */
+    sn_u16 vis_unique_tiles;     /* +16 */
+    sn_u16 miss_tiles;           /* +18 */
+    sn_u16 crit_prio_miss_tiles; /* +20 */
+    sn_u16 miss_cnt;             /* +22 */
+    sn_u16 crit_oam_total;       /* +24 */
+    sn_u16 near_oam_total;       /* +26 */
+    sn_u16 dyn_oam_total;        /* +28 */
+    sn_u16 spr_count_lim;        /* +30 */
+} SnSprClassCtx;
+
 /* Hardware TLCS-900/H LDIRW copy, OAM metacell & ring emitters (src/ngpc/ngpc_fast_asm.asm) */
-extern void  ngpc_copy_words(volatile void *dst, const void *src, sn_u16 word_count);
-extern sn_u8 ngpc_put_metacells(sn_u16 spr_idx, sn_s16 ox, sn_s16 oy,
-                                const sn_s8 *cdx, const sn_s8 *cdy, const sn_u8 *cpal,
-                                sn_u16 count, sn_u16 vtile_fl1);
-extern sn_u8 ngpc_put_ring16(sn_u16 idx, sn_s16 rsx, sn_s16 rsy, sn_u16 ring_tlo);
+extern void   ngpc_copy_words(volatile void *dst, const void *src, sn_u16 word_count);
+extern sn_u8  ngpc_put_metacells(sn_u16 spr_idx, sn_s16 ox, sn_s16 oy,
+                                 const sn_s8 *cdx, const sn_s8 *cdy, const sn_u8 *cpal,
+                                 sn_u16 count, sn_u16 vtile_fl1);
+extern sn_u8  ngpc_put_ring16(sn_u16 idx, sn_s16 rsx, sn_s16 rsy, sn_u16 ring_tlo);
+#if !defined(__GNUC__) && !defined(_MSC_VER) && !defined(SN_HOST_BUILD) && !defined(SN_HOST_TEST)
+extern void   ngpc_zero_bytes(void *dst, sn_u16 byte_count);
+extern sn_u16 ngpc_bsearch_u16(const sn_u16 *arr, sn_u16 count, sn_s16 key);
+extern sn_u8  ngpc_draw_obj_fast(sn_u16 idx, const SnDrawObj *obj,
+                                 sn_s16 cam_x, sn_s16 cam_y, sn_u16 no_partial);
+extern sn_u8  ngpc_draw_obj_list(sn_u16 idx, const SnDrawObj *objs,
+                                 const sn_u8 *vis_list, sn_u16 vis_cnt,
+                                 sn_s16 cam_x, sn_s16 cam_y);
+extern sn_u8  ngpc_draw_obj_list_rot(sn_u16 idx, const SnDrawObj *objs,
+                                     const sn_u8 *vis_list, sn_u16 vis_cnt,
+                                     sn_u16 rot_off, sn_s16 cam_x, sn_s16 cam_y,
+                                     sn_u16 dyn_start_idx);
+extern void   ngpc_spr_classify_objs(const SnDrawObj *objs, SnSprClassCtx *ctx);
+extern sn_u8  ngpc_emit_ring_span(sn_u16 idx, const sn_u16 *ring_x, const sn_u16 *ring_y,
+                                  const sn_u8 *rbits, sn_u16 first, sn_u16 vis_count,
+                                  sn_u16 cur_off, sn_s16 cam_x, sn_s16 cam_y, sn_u16 ring_tlo);
+extern sn_u8  ngpc_emit_hud_oam(const sn_u8 *hud_vals);
+#else
+static void   ngpc_zero_bytes(void *dst, sn_u16 byte_count);
+static sn_u16 ngpc_bsearch_u16(const sn_u16 *arr, sn_u16 count, sn_s16 key);
+static sn_u8  ngpc_draw_obj_fast(sn_u16 idx, const SnDrawObj *obj,
+                                 sn_s16 cam_x, sn_s16 cam_y, sn_u16 no_partial);
+static sn_u8  ngpc_draw_obj_list(sn_u16 idx, const SnDrawObj *objs,
+                                 const sn_u8 *vis_list, sn_u16 vis_cnt,
+                                 sn_s16 cam_x, sn_s16 cam_y);
+static sn_u8  ngpc_draw_obj_list_rot(sn_u16 idx, const SnDrawObj *objs,
+                                     const sn_u8 *vis_list, sn_u16 vis_cnt,
+                                     sn_u16 rot_off, sn_s16 cam_x, sn_s16 cam_y,
+                                     sn_u16 dyn_start_idx);
+static void   ngpc_spr_classify_objs(const SnDrawObj *objs, SnSprClassCtx *ctx);
+static sn_u8  ngpc_emit_ring_span(sn_u16 idx, const sn_u16 *ring_x, const sn_u16 *ring_y,
+                                  const sn_u8 *rbits, sn_u16 first, sn_u16 vis_count,
+                                  sn_u16 cur_off, sn_s16 cam_x, sn_s16 cam_y, sn_u16 ring_tlo);
+static sn_u8  ngpc_emit_hud_oam(const sn_u8 *hud_vals);
+#endif
 
 /*
  * High-speed K2GE sprite renderer for Sonic Devanced (160x152):
@@ -31,29 +89,27 @@ static sn_u8  s_pending_super_pal;
 static const sn_u16 *s_normal_spr_pals;
 static sn_u16 s_pending_obj_ids[24];
 static sn_u8  s_pending_obj_cnt;
-static sn_u16 s_obj_vram_base[NGHZ1_OBJ_SPR_COUNT];
+sn_u16        g_spr_obj_vram_base[NGHZ1_OBJ_SPR_COUNT];
+sn_u8         g_spr_crit_bits[(NGHZ1_OBJ_SPR_COUNT + 7u) >> 3];
 static sn_u16 s_cached_obj_ids[64];
 static sn_u8  s_cached_obj_cnt;
-static sn_u8  s_seen_stamp[NGHZ1_OBJ_SPR_COUNT];
+sn_u8         g_spr_seen_stamp[NGHZ1_OBJ_SPR_COUNT];
 static sn_u8  s_seen_gen;
 static sn_u8  s_obj_vram_used;
 static sn_u16 s_vram_pool_gen;
 static sn_u8  s_oam_rot;
 static sn_u8  s_prev_spr_count;
-static sn_u8  s_vis_crit[SN_MAX_DRAW_OBJS];
-static sn_u8  s_vis_prio[SN_MAX_DRAW_OBJS];
-static sn_u8  s_vis_near[SN_MAX_DRAW_OBJS];
-static sn_u8  s_vis_far[SN_MAX_DRAW_OBJS];
+sn_u8         g_spr_vis_crit[SN_MAX_DRAW_OBJS];
+sn_u8         g_spr_vis_prio[SN_MAX_DRAW_OBJS];
+sn_u8         g_spr_vis_near[SN_MAX_DRAW_OBJS];
+sn_u8         g_spr_vis_far[SN_MAX_DRAW_OBJS];
+static SnSprClassCtx s_spr_cls;
 
 /* Cached BCD HUD digits (updated only when rings/timer/lives change) */
 static sn_u16 s_hud_ring_val;
-static sn_u8  s_hud_r2;
-static sn_u8  s_hud_r1;
-static sn_u8  s_hud_r0;
 static sn_u16 s_hud_sec_val;
-static sn_u8  s_hud_m;
-static sn_u8  s_hud_s10;
-static sn_u8  s_hud_s1;
+static sn_u8  s_hud_vals[8];
+static sn_s8  s_prev_look_dir;
 #if SN_DEBUG_BUILD
 static sn_u8  s_perf_on;
 static sn_u8  s_perf_d2;
@@ -128,9 +184,9 @@ static void update_hud_ring_bcd(sn_u16 val) {
     s_hud_ring_val = val;
     while (val >= 100u) { val = (sn_u16)(val - 100u); h++; }
     while (val >= 10u)  { val = (sn_u16)(val - 10u);  t++; }
-    s_hud_r2 = h;
-    s_hud_r1 = t;
-    s_hud_r0 = (sn_u8)val;
+    s_hud_vals[1] = h;
+    s_hud_vals[2] = t;
+    s_hud_vals[3] = (sn_u8)val;
 }
 
 static void update_hud_sec_bcd(sn_u16 sec) {
@@ -140,9 +196,9 @@ static void update_hud_sec_bcd(sn_u16 sec) {
     while (sec >= 60u && m < 9u) { sec = (sn_u16)(sec - 60u); m++; }
     if (sec >= 60u) sec = 59u;
     while (sec >= 10u) { sec = (sn_u16)(sec - 10u); s10++; }
-    s_hud_m = m;
-    s_hud_s10 = s10;
-    s_hud_s1 = (sn_u8)sec;
+    s_hud_vals[4] = m;
+    s_hud_vals[5] = s10;
+    s_hud_vals[6] = (sn_u8)sec;
 }
 
 /* Extracted from canonical SA1 ui/icon_lives/Sonic.png (16x16, flipped right, K2GE PAL 0 + PAL 1) */
@@ -248,42 +304,19 @@ static void upload_all_ring_frames(void) {
 }
 
 static void reset_obj_vram_cache(void) {
-    sn_u8 i;
-    for (i = 0u; i < s_cached_obj_cnt; ++i) {
-        s_obj_vram_base[s_cached_obj_ids[i]] = 0u;
+    if (s_cached_obj_cnt > 0u) {
+        ngpc_zero_bytes(g_spr_obj_vram_base, (sn_u16)(NGHZ1_OBJ_SPR_COUNT << 1));
     }
     s_cached_obj_cnt = 0u;
     s_obj_vram_used = 0u;
     s_pending_obj_cnt = 0u;
 }
 
-static sn_u16 alloc_obj_sprite_queued(sn_u16 spr_id) {
-    sn_u16 base;
-    sn_u8  count;
-
-    if (spr_id >= NGHZ1_OBJ_SPR_COUNT) {
-        return 0u;
-    }
-    count = g_nghz1_obj_frame_count[spr_id];
-    if (count == 0u || s_pending_obj_cnt >= 24u || s_cached_obj_cnt >= 64u ||
-        (sn_u16)s_obj_vram_used + (sn_u16)count > SN_OBJ_VRAM_POOL_CAP) {
-        return 0u;
-    }
-
-    base = (sn_u16)(NGHZ1_OBJ_VRAM_BASE + (sn_u16)s_obj_vram_used);
-    s_obj_vram_base[spr_id] = base;
-    s_cached_obj_ids[s_cached_obj_cnt++] = spr_id;
-    s_obj_vram_used = (sn_u8)(s_obj_vram_used + count);
-    s_pending_obj_ids[s_pending_obj_cnt++] = spr_id;
-    s_vram_pool_gen++;
-    return base;
-}
-
 static void commit_pending_obj_tiles(void) {
     sn_u8 i;
     for (i = 0u; i < s_pending_obj_cnt; ++i) {
         sn_u16 spr_id = s_pending_obj_ids[i];
-        sn_u16 base   = s_obj_vram_base[spr_id];
+        sn_u16 base   = g_spr_obj_vram_base[spr_id];
         sn_u16 start  = g_nghz1_obj_frame_start[spr_id];
         sn_u8  count  = g_nghz1_obj_frame_count[spr_id];
         if (base != 0u && count > 0u) {
@@ -296,6 +329,8 @@ static void commit_pending_obj_tiles(void) {
     }
     s_pending_obj_cnt = 0u;
 }
+
+static sn_u8 is_critical_hazard_spr(sn_u16 sid);
 
 void spr_render_init(void) {
     sn_u8 i;
@@ -320,12 +355,21 @@ void spr_render_init(void) {
     s_oam_rot = 0u;
     s_seen_gen = 0u;
     s_cached_obj_cnt = 0u;
+    for (si = 0u; si < (sn_u16)((NGHZ1_OBJ_SPR_COUNT + 7u) >> 3); ++si) {
+        g_spr_crit_bits[si] = 0u;
+    }
     for (si = 0u; si < NGHZ1_OBJ_SPR_COUNT; ++si) {
-        s_seen_stamp[si] = 0u;
-        s_obj_vram_base[si] = 0u;
+        g_spr_seen_stamp[si] = 0u;
+        g_spr_obj_vram_base[si] = 0u;
+        if (is_critical_hazard_spr(si)) {
+            g_spr_crit_bits[si >> 3] |= k_bit_mask[si & 7u];
+        }
     }
     s_hud_ring_val = 0xFFFFu;
     s_hud_sec_val = 0xFFFFu;
+    s_hud_vals[0] = (sn_u8)(NGHZ1_HUD_VRAM_BASE & 0xFFu);
+    s_hud_vals[7] = 3u;
+    s_prev_look_dir = 0;
     update_hud_ring_bcd(0u);
     update_hud_sec_bcd(0u);
     reset_obj_vram_cache();
@@ -397,74 +441,30 @@ static sn_u8 draw_scatter_rings(sn_u8 idx, const SnEntityWorld *world, sn_s16 ca
     return idx;
 }
 
-static sn_u8 draw_one_obj(sn_u8 idx, const SnDrawObj *obj, sn_s16 cam_x, sn_s16 cam_y, sn_u8 no_partial) {
-    sn_u16 vbase;
-    sn_u16 ostart;
-    sn_u8  ocnt;
-    sn_u16 sid = obj->spr_id;
-    sn_s16 ox = obj->x - cam_x;
-    sn_s16 oy = obj->y - cam_y;
-    sn_u8  hf = (sn_u8)(obj->hflip & 0x01u);
-    sn_u8  vf = (sn_u8)(obj->hflip & 0x02u);
-    sn_u8  fl1 = (sn_u8)(SPR_FRONT | 1u);
-
-    if (idx >= SPR_MAX || sid >= NGHZ1_OBJ_SPR_COUNT) {
-        return idx;
-    }
-    ocnt = g_nghz1_obj_frame_count[sid];
-    if (ocnt == 0u) {
-        return idx;
-    }
-    /* Avoid slicing a fully on-screen multi-tile object (e.g. CPZ bubble or flipper) in half at OAM 64 */
-    if (no_partial && (sn_u16)idx + (sn_u16)ocnt > SPR_MAX &&
-        ox >= 12 && ox <= 148 && oy >= 12 && oy <= 108) {
-        return idx;
-    }
-    vbase = s_obj_vram_base[sid];
-    if (vbase == 0u) {
-        vbase = alloc_obj_sprite_queued(sid);
-        if (vbase == 0u) {
-            return idx;
-        }
-    }
-    if (hf) {
-        fl1 = (sn_u8)(fl1 | SPR_HFLIP);
-    }
-    if (vf) {
-        fl1 = (sn_u8)(fl1 | SPR_VFLIP);
-    }
-    ostart = g_nghz1_obj_frame_start[sid];
-    if (!vf) {
-        return ngpc_put_metacells(
-            (sn_u16)idx, ox, oy,
-            g_nghz1_obj_cell_dx + ostart,
-            g_nghz1_obj_cell_dy + ostart,
-            g_nghz1_obj_cell_pal + ostart,
-            (sn_u16)ocnt,
-            (sn_u16)((vbase & 0xFFu) | ((sn_u16)fl1 << 8))
-        );
-    }
-    {
-        sn_u8 i;
-        sn_u8 *oam = g_shadow_oam + ((u16)idx << 2);
-        sn_u8 *pal_p = g_shadow_pal + idx;
-        const sn_s8 *cdx = g_nghz1_obj_cell_dx + ostart;
-        const sn_s8 *cdy = g_nghz1_obj_cell_dy + ostart;
-        const sn_u8 *cpal = g_nghz1_obj_cell_pal + ostart;
-        sn_u8 vtile = (sn_u8)(vbase & 0xFFu);
-        for (i = 0u; i < ocnt && idx < SPR_MAX; ++i) {
-            sn_s16 dx = (sn_s16)(*cdx++);
-            sn_s16 dy = (sn_s16)(*cdy++);
-            sn_s16 px = hf ? (ox - 8 - dx) : (ox + dx);
-            sn_s16 py = oy - 8 - dy;
-            sn_u8  cp = *cpal++;
-            if (px > -8 && px < 160 && py > -8 && py < 120) {
-                PUT_SPR_HI(oam, pal_p, idx, px, py, vtile, cp, fl1);
+static void prealloc_vis_list(const SnDrawObj *objs, const sn_u8 *vis, sn_u8 cnt) {
+    sn_u8 i;
+    sn_u8 used = s_obj_vram_used;
+    sn_u8 ccnt = s_cached_obj_cnt;
+    sn_u8 pcnt = s_pending_obj_cnt;
+    for (i = 0u; i < cnt; ++i) {
+        sn_u16 sid = objs[vis[i]].spr_id;
+        if (sid < NGHZ1_OBJ_SPR_COUNT && g_spr_obj_vram_base[sid] == 0u) {
+            sn_u8 oc = g_nghz1_obj_frame_count[sid];
+            if (oc != 0u && pcnt < 24u && ccnt < 64u &&
+                (sn_u16)used + (sn_u16)oc <= SN_OBJ_VRAM_POOL_CAP) {
+                g_spr_obj_vram_base[sid] = (sn_u16)(NGHZ1_OBJ_VRAM_BASE + (sn_u16)used);
+                s_cached_obj_ids[ccnt++] = sid;
+                used = (sn_u8)(used + oc);
+                s_pending_obj_ids[pcnt++] = sid;
             }
-            vtile++;
         }
     }
-    return idx;
+    if (pcnt != s_pending_obj_cnt) {
+        s_obj_vram_used = used;
+        s_cached_obj_cnt = ccnt;
+        s_pending_obj_cnt = pcnt;
+        s_vram_pool_gen++;
+    }
 }
 
 void spr_render_hide_all(void) {
@@ -491,6 +491,8 @@ void spr_render_hide_gameplay(void) {
 
 void spr_render_invalidate_obj_cache(void) {
     reset_obj_vram_cache();
+    ngpc_zero_bytes(g_spr_seen_stamp, NGHZ1_OBJ_SPR_COUNT);
+    s_seen_gen = 0u;
     upload_life_icon();
 }
 
@@ -618,7 +620,10 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
                 look_dir = (p->stage_flags & SN_STG_GRAVITY_INV) ? -1 : 1;
             }
         }
-        sn_camera_set_look_dir(look_dir);
+        if (look_dir != s_prev_look_dir) {
+            s_prev_look_dir = look_dir;
+            sn_camera_set_look_dir(look_dir);
+        }
     }
     s_oam_rot++;
     s_pending_sonic_frame = sonic_frame;
@@ -627,8 +632,7 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
                                    (act && act->spr_pals == g_moon_spr_pals)) ? 1u : 0u);
     ring_tlo = (sn_u8)((NGHZ1_RING_VRAM_BASE & 0xFFu) + (((anim_tick >> 3) & 3u) << 2));
 
-    /* 1. Fixed 12..14-sprite Essential HUD (in front on K2GE; never exceeds 14 slots so
-     * Player at step 2 always fits within 14 + 31 = 45 <= 64 and can never be evicted). */
+    /* 1. Fixed 12..14-sprite Essential HUD (in front on K2GE; ASM fast emit) */
     if (p->ring_count != s_hud_ring_val) {
         update_hud_ring_bcd(p->ring_count);
     }
@@ -636,31 +640,8 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
         update_hud_sec_bcd(p->timer_secs);
     }
     lives_d = (p->lives <= 9u) ? p->lives : 9u;
-
-    PUT_SPR_HI(oam, pal_p, idx, 6u,   4u,   (sn_u8)(hud_base + 11u),       3u, hud_fl1);
-    if (s_hud_r2 > 0u) {
-        PUT_SPR_HI(oam, pal_p, idx, 16u,  4u, (sn_u8)(hud_base + s_hud_r2), 3u, hud_fl1);
-        PUT_SPR_HI(oam, pal_p, idx, 24u,  4u, (sn_u8)(hud_base + s_hud_r1), 3u, hud_fl1);
-        PUT_SPR_HI(oam, pal_p, idx, 32u,  4u, (sn_u8)(hud_base + s_hud_r0), 3u, hud_fl1);
-    } else if (s_hud_r1 > 0u) {
-        PUT_SPR_HI(oam, pal_p, idx, 16u,  4u, (sn_u8)(hud_base + s_hud_r1), 3u, hud_fl1);
-        PUT_SPR_HI(oam, pal_p, idx, 24u,  4u, (sn_u8)(hud_base + s_hud_r0), 3u, hud_fl1);
-    } else {
-        PUT_SPR_HI(oam, pal_p, idx, 16u,  4u, (sn_u8)(hud_base + s_hud_r0), 3u, hud_fl1);
-    }
-
-    PUT_SPR_HI(oam, pal_p, idx, 122u, 4u,   (sn_u8)(hud_base + s_hud_m),   3u, hud_fl1);
-    PUT_SPR_HI(oam, pal_p, idx, 130u, 4u,   (sn_u8)(hud_base + 10u),       3u, hud_fl1);
-    PUT_SPR_HI(oam, pal_p, idx, 138u, 4u,   (sn_u8)(hud_base + s_hud_s10), 3u, hud_fl1);
-    PUT_SPR_HI(oam, pal_p, idx, 146u, 4u,   (sn_u8)(hud_base + s_hud_s1),  3u, hud_fl1);
-
-    /* Canonical SA1 16x16 dual-palette Sonic head life icon (5 tiles: 4 PAL 0 + 1 PAL 1 muzzle) */
-    PUT_SPR_HI(oam, pal_p, idx, 4u,   100u, (sn_u8)((SN_LIFE_VRAM_BASE + 0u) & 0xFFu), 0u, hud_fl1);
-    PUT_SPR_HI(oam, pal_p, idx, 12u,  100u, (sn_u8)((SN_LIFE_VRAM_BASE + 1u) & 0xFFu), 0u, hud_fl1);
-    PUT_SPR_HI(oam, pal_p, idx, 4u,   108u, (sn_u8)((SN_LIFE_VRAM_BASE + 2u) & 0xFFu), 0u, hud_fl1);
-    PUT_SPR_HI(oam, pal_p, idx, 12u,  108u, (sn_u8)((SN_LIFE_VRAM_BASE + 3u) & 0xFFu), 0u, hud_fl1);
-    PUT_SPR_HI(oam, pal_p, idx, 10u,  108u, (sn_u8)((SN_LIFE_VRAM_BASE + 4u) & 0xFFu), 1u, hud_fl1);
-    PUT_SPR_HI(oam, pal_p, idx, 22u,  106u, (sn_u8)(hud_base + lives_d),               3u, hud_fl1);
+    s_hud_vals[7] = lives_d;
+    idx = ngpc_emit_hud_oam(s_hud_vals);
 
     /* 2. Dual-layer 6-color Sonic / Super Sonic ALWAYS drawn first among gameplay sprites.
      * Blink on anim_tick (not invuln_timer) so held invuln_timer during Moon Zone
@@ -757,31 +738,21 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
         }
     }
 
-    /* 3. Dynamic Stage Objects, Badniks, Boss, and VFX (4-tier priority + thrash-free VRAM eviction) */
+    /* 3. Dynamic Stage Objects, Badniks, Boss, and VFX (ASM Pass 1 classify + ASM fast draw) */
     if (world && world->draw_count > 0u) {
-        const SnDrawObj *obj = world->draw_objs;
-        sn_u16 vis_unique_tiles = 0u;
-        sn_u16 miss_tiles = 0u;
-        sn_u16 crit_prio_miss_tiles = 0u;
-        sn_u16 miss_cnt = 0u;
-        sn_u16 crit_oam_total = 0u;
-        sn_u16 near_oam_total = 0u;
-        sn_u16 dyn_oam_total = 0u;
         sn_u8  draw_cnt = world->draw_count;
         sn_u8  prio_cnt = world->prio_draw_count;
-        sn_u8  vis_crit_cnt = 0u;
-        sn_u8  vis_prio_cnt = 0u;
-        sn_u8  near_cnt = 0u;
-        sn_u8  far_cnt = 0u;
+        sn_u8  vis_crit_cnt;
+        sn_u8  vis_prio_cnt;
+        sn_u8  near_cnt;
+        sn_u8  far_cnt;
         sn_u8  dyn_start_idx;
         sn_u8  gen;
+        sn_u8  r_idx;
 
         s_seen_gen++;
         if (s_seen_gen == 0u) {
-            sn_u16 si;
-            for (si = 0u; si < NGHZ1_OBJ_SPR_COUNT; ++si) {
-                s_seen_stamp[si] = 0u;
-            }
+            ngpc_zero_bytes(g_spr_seen_stamp, NGHZ1_OBJ_SPR_COUNT);
             s_seen_gen = 1u;
         }
         gen = s_seen_gen;
@@ -793,127 +764,89 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
             prio_cnt = draw_cnt;
         }
 
-        /* Single pointer-walk pass: cull off-screen objects, measure VRAM footprint, classify priority */
-        for (i = 0u; i < draw_cnt; ++i, ++obj) {
-            sn_s16 ox = obj->x - cam_x;
-            sn_s16 oy = obj->y - cam_y;
-            sn_s16 min_oy = (obj->hflip & 0x02u) ? -40 : -24;
-            sn_u16 sid;
-            sn_u8  ocnt;
-            sn_u8  is_crit;
-            if (ox < -24 || ox > 184 || oy < min_oy || oy > 168) {
-                continue;
-            }
-            sid = obj->spr_id;
-            if (sid >= NGHZ1_OBJ_SPR_COUNT) {
-                continue;
-            }
-            ocnt = g_nghz1_obj_frame_count[sid];
-            if (ocnt == 0u) {
-                continue;
-            }
-            is_crit = is_critical_hazard_spr(sid);
-            if (s_seen_stamp[sid] != gen) {
-                s_seen_stamp[sid] = gen;
-                vis_unique_tiles = (sn_u16)(vis_unique_tiles + (sn_u16)ocnt);
-                if (s_obj_vram_base[sid] == 0u) {
-                    miss_tiles = (sn_u16)(miss_tiles + (sn_u16)ocnt);
-                    miss_cnt++;
-                    if (is_crit || i < prio_cnt) {
-                        crit_prio_miss_tiles = (sn_u16)(crit_prio_miss_tiles + (sn_u16)ocnt);
-                    }
-                }
-            }
-            if (is_crit) {
-                s_vis_crit[vis_crit_cnt++] = i;
-                crit_oam_total = (sn_u16)(crit_oam_total + (sn_u16)ocnt);
-            } else if (i < prio_cnt) {
-                s_vis_prio[vis_prio_cnt++] = i;
-            } else {
-                sn_s16 dxs = obj->x - sonic_wx;
-                sn_s16 dys = obj->y - sonic_wy;
-                dyn_oam_total = (sn_u16)(dyn_oam_total + (sn_u16)ocnt);
-                if (dxs >= -56 && dxs <= 56 && dys >= -48 && dys <= 48) {
-                    s_vis_near[near_cnt++] = i;
-                    near_oam_total = (sn_u16)(near_oam_total + (sn_u16)ocnt);
-                } else {
-                    s_vis_far[far_cnt++] = i;
-                }
-            }
-        }
+        s_spr_cls.cam_x = cam_x;
+        s_spr_cls.cam_y = cam_y;
+        s_spr_cls.sonic_wx = sonic_wx;
+        s_spr_cls.sonic_wy = sonic_wy;
+        s_spr_cls.draw_cnt = draw_cnt;
+        s_spr_cls.prio_cnt = prio_cnt;
+        s_spr_cls.gen = gen;
+        ngpc_zero_bytes(&s_spr_cls.vis_crit_cnt, 19u);
+        s_spr_cls.spr_count_lim = NGHZ1_OBJ_SPR_COUNT;
+        ngpc_spr_classify_objs(world->draw_objs, &s_spr_cls);
 
-        /* Evict stale VRAM entries only when needed; guard against every-frame thrash when
-         * visible working set itself exceeds SN_OBJ_VRAM_POOL_CAP unless a critical/boss sprite misses. */
-        if (((sn_u16)s_obj_vram_used + miss_tiles > SN_OBJ_VRAM_POOL_CAP) ||
-            ((sn_u16)s_cached_obj_cnt + miss_cnt > 64u) ||
-            ((sn_u16)s_pending_obj_cnt + miss_cnt > 24u)) {
-            if (vis_unique_tiles <= SN_OBJ_VRAM_POOL_CAP || crit_prio_miss_tiles > 0u) {
-                reset_obj_vram_cache();
+        vis_crit_cnt = s_spr_cls.vis_crit_cnt;
+        vis_prio_cnt = s_spr_cls.vis_prio_cnt;
+        near_cnt = s_spr_cls.near_cnt;
+        far_cnt = s_spr_cls.far_cnt;
+
+        /* Evict stale VRAM entries only when needed; guard against every-frame thrash */
+        {
+            sn_u8 did_reset = 0u;
+            if (((sn_u16)s_obj_vram_used + s_spr_cls.miss_tiles > SN_OBJ_VRAM_POOL_CAP) ||
+                ((sn_u16)s_cached_obj_cnt + s_spr_cls.miss_cnt > 64u) ||
+                ((sn_u16)s_pending_obj_cnt + s_spr_cls.miss_cnt > 24u)) {
+                if (s_spr_cls.vis_unique_tiles <= SN_OBJ_VRAM_POOL_CAP || s_spr_cls.crit_prio_miss_tiles > 0u) {
+                    reset_obj_vram_cache();
+                    did_reset = 1u;
+                }
+            }
+            if (did_reset || s_spr_cls.miss_cnt > 0u) {
+                if (vis_crit_cnt > 0u) prealloc_vis_list(world->draw_objs, g_spr_vis_crit, vis_crit_cnt);
+                if (vis_prio_cnt > 0u) prealloc_vis_list(world->draw_objs, g_spr_vis_prio, vis_prio_cnt);
+                if (near_cnt > 0u)     prealloc_vis_list(world->draw_objs, g_spr_vis_near, near_cnt);
+                if (far_cnt > 0u)      prealloc_vis_list(world->draw_objs, g_spr_vis_far, far_cnt);
             }
         }
 
         /* 3a. Critical incoming hazards, projectiles, and Moon Zone capsules drawn first */
         if (vis_crit_cnt > 0u && idx < SPR_MAX) {
-            if ((sn_u16)idx + crit_oam_total <= SPR_MAX) {
-                for (i = 0u; i < vis_crit_cnt && idx < SPR_MAX; ++i) {
-                    idx = draw_one_obj(idx, &world->draw_objs[s_vis_crit[i]], cam_x, cam_y, 0u);
-                }
+            if ((sn_u16)idx + s_spr_cls.crit_oam_total <= SPR_MAX) {
+                idx = ngpc_draw_obj_list((sn_u16)idx, world->draw_objs, g_spr_vis_crit, (sn_u16)vis_crit_cnt, cam_x, cam_y);
             } else {
                 sn_u8 rot_off = (sn_u8)(s_oam_rot & 7u);
                 while (rot_off >= vis_crit_cnt) {
                     rot_off = (sn_u8)(rot_off - vis_crit_cnt);
                 }
-                for (i = 0u; i < vis_crit_cnt && idx < SPR_MAX; ++i) {
-                    sn_u8 oidx = s_vis_crit[rot_off];
-                    rot_off++;
-                    if (rot_off >= vis_crit_cnt) {
-                        rot_off = 0u;
-                    }
-                    idx = draw_one_obj(idx, &world->draw_objs[oidx], cam_x, cam_y, 0u);
-                }
+                idx = ngpc_draw_obj_list_rot(
+                    (sn_u16)idx, world->draw_objs, g_spr_vis_crit,
+                    (sn_u16)vis_crit_cnt, (sn_u16)rot_off, cam_x, cam_y, 0xFFu
+                );
             }
         }
 
         /* 3b. Active Boss core / weakpoint drawn next in priority order */
-        for (i = 0u; i < vis_prio_cnt && idx < SPR_MAX; ++i) {
-            idx = draw_one_obj(idx, &world->draw_objs[s_vis_prio[i]], cam_x, cam_y, 0u);
+        if (vis_prio_cnt > 0u && idx < SPR_MAX) {
+            idx = ngpc_draw_obj_list((sn_u16)idx, world->draw_objs, g_spr_vis_prio, (sn_u16)vis_prio_cnt, cam_x, cam_y);
         }
 
-        /* 3b-moon. In Moon Zone, capsule scattered rings are Super Sonic's lifebar:
-         * draw them ahead of decorative secondary boss parts & dash aura. */
+        /* 3b-moon. In Moon Zone, capsule scattered rings are Super Sonic's lifebar */
         if (s_pending_super_pal && world->scatter_active > 0u) {
             idx = draw_scatter_rings(idx, world, cam_x, cam_y, ring_tlo);
         }
 
         /* 3c. Secondary boss parts, interactables, badniks, and VFX: near-Sonic first, rotate only on overflow */
         dyn_start_idx = idx;
-        if ((sn_u16)idx + dyn_oam_total <= SPR_MAX) {
-            for (i = 0u; i < near_cnt && idx < SPR_MAX; ++i) {
-                idx = draw_one_obj(idx, &world->draw_objs[s_vis_near[i]], cam_x, cam_y, 0u);
+        if ((sn_u16)idx + s_spr_cls.dyn_oam_total <= SPR_MAX) {
+            if (near_cnt > 0u && idx < SPR_MAX) {
+                idx = ngpc_draw_obj_list((sn_u16)idx, world->draw_objs, g_spr_vis_near, (sn_u16)near_cnt, cam_x, cam_y);
             }
-            for (i = 0u; i < far_cnt && idx < SPR_MAX; ++i) {
-                idx = draw_one_obj(idx, &world->draw_objs[s_vis_far[i]], cam_x, cam_y, 0u);
+            if (far_cnt > 0u && idx < SPR_MAX) {
+                idx = ngpc_draw_obj_list((sn_u16)idx, world->draw_objs, g_spr_vis_far, (sn_u16)far_cnt, cam_x, cam_y);
             }
         } else {
             if (near_cnt > 0u) {
-                if ((sn_u16)idx + near_oam_total <= SPR_MAX) {
-                    for (i = 0u; i < near_cnt && idx < SPR_MAX; ++i) {
-                        idx = draw_one_obj(idx, &world->draw_objs[s_vis_near[i]], cam_x, cam_y, 0u);
-                    }
+                if ((sn_u16)idx + s_spr_cls.near_oam_total <= SPR_MAX) {
+                    idx = ngpc_draw_obj_list((sn_u16)idx, world->draw_objs, g_spr_vis_near, (sn_u16)near_cnt, cam_x, cam_y);
                 } else {
                     sn_u8 rot_off = (sn_u8)(s_oam_rot & 7u);
                     while (rot_off >= near_cnt) {
                         rot_off = (sn_u8)(rot_off - near_cnt);
                     }
-                    for (i = 0u; i < near_cnt && idx < SPR_MAX; ++i) {
-                        sn_u8 oidx = s_vis_near[rot_off];
-                        rot_off++;
-                        if (rot_off >= near_cnt) {
-                            rot_off = 0u;
-                        }
-                        idx = draw_one_obj(idx, &world->draw_objs[oidx], cam_x, cam_y,
-                                           (sn_u8)(idx > dyn_start_idx));
-                    }
+                    idx = ngpc_draw_obj_list_rot(
+                        (sn_u16)idx, world->draw_objs, g_spr_vis_near,
+                        (sn_u16)near_cnt, (sn_u16)rot_off, cam_x, cam_y, (sn_u16)dyn_start_idx
+                    );
                 }
             }
             if (far_cnt > 0u && idx < SPR_MAX) {
@@ -924,15 +857,10 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
                         rot_off = (sn_u8)(rot_off - far_cnt);
                     }
                 }
-                for (i = 0u; i < far_cnt && idx < SPR_MAX; ++i) {
-                    sn_u8 oidx = s_vis_far[rot_off];
-                    rot_off++;
-                    if (rot_off >= far_cnt) {
-                        rot_off = 0u;
-                    }
-                    idx = draw_one_obj(idx, &world->draw_objs[oidx], cam_x, cam_y,
-                                       (sn_u8)(idx > dyn_start_idx));
-                }
+                idx = ngpc_draw_obj_list_rot(
+                    (sn_u16)idx, world->draw_objs, g_spr_vis_far,
+                    (sn_u16)far_cnt, (sn_u16)rot_off, cam_x, cam_y, (sn_u16)dyn_start_idx
+                );
             }
         }
     }
@@ -987,67 +915,29 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
     }
 #endif
 
-    /* 5. Visible uncollected stage Gold Rings (drawn last, X binary searched + Y culled + OAM rotated) */
+    /* 5. Visible uncollected stage Gold Rings (drawn last, ASM X binary search + Y cull + OAM emit) */
     if (act && act->ring_count > 0u && idx <= (SPR_MAX - 4u)) {
         const sn_u16 *ring_x = act->ring_x;
-        const sn_u16 *ring_y = act->ring_y;
-        const sn_u8  *rbits = p->ring_bits;
         sn_u16 rcnt = act->ring_count;
-        min_rx = cam_x - 16;
-        max_rx = cam_x + 176;
-        min_ry = cam_y - 16;
-        max_ry = cam_y + 136;
-        lo = 0u;
-        hi = rcnt;
-        while (lo < hi) {
-            mid = (sn_u16)((lo + hi) >> 1);
-            if ((sn_s16)ring_x[mid] < min_rx) {
-                lo = mid + 1u;
-            } else {
-                hi = mid;
-            }
-        }
+        min_rx = cam_x - 7;
+        max_rx = cam_x + 167;
+        if (max_rx >= (sn_s16)ring_x[0] && min_rx <= (sn_s16)ring_x[rcnt - 1u]) {
+            first = ngpc_bsearch_u16(ring_x, rcnt, min_rx);
+            lo = ngpc_bsearch_u16(ring_x, rcnt, (sn_s16)(max_rx + 1));
+            vis_count = (lo > first) ? (sn_u16)(lo - first) : 0u;
 
-        first = lo;
-        vis_count = 0u;
-        while (lo < rcnt && (sn_s16)ring_x[lo] <= max_rx) {
-            vis_count++;
-            lo++;
-        }
-
-        if (vis_count > 0u) {
-            if (vis_count > 4u && (sn_u16)idx + (sn_u16)(vis_count << 2) > SPR_MAX) {
-                cur_off = (sn_u16)(s_oam_rot & 7u);
-                while (cur_off >= vis_count) {
-                    cur_off = (sn_u16)(cur_off - vis_count);
-                }
-            } else {
-                cur_off = 0u;
-            }
-            for (step = 0u; step < vis_count && idx <= (SPR_MAX - 4u); ++step) {
-                sn_u16 ridx = (sn_u16)(first + cur_off);
-                sn_u32 rbyte;
-                sn_s16 ry;
-                cur_off++;
-                if (cur_off >= vis_count) {
+            if (vis_count > 0u) {
+                if (vis_count > 4u && (sn_u16)idx + (sn_u16)(vis_count << 2) > SPR_MAX) {
+                    cur_off = (sn_u16)(s_oam_rot & 7u);
+                    while (cur_off >= vis_count) {
+                        cur_off = (sn_u16)(cur_off - vis_count);
+                    }
+                } else {
                     cur_off = 0u;
                 }
-                ry = (sn_s16)ring_y[ridx];
-                if (ry < min_ry || ry > max_ry) {
-                    continue;
-                }
-                /* Explicit u32 byte index prevents NgpCraft 0.1.0-alpha from omitting extz XWA after srl 3,WA */
-                rbyte = (sn_u32)(ridx >> 3);
-                if (rbyte < (sn_u32)SN_RING_BITS_BYTES &&
-                    (rbits[rbyte] & k_bit_mask[ridx & 7u])) {
-                    continue;
-                }
-                /* SA1 ring origin (rx, ry) is bottom-center ([rx-8..rx+8, ry-16..ry]). */
-                idx = draw_ring_16x16(
-                    idx,
-                    (sn_s16)ring_x[ridx] - cam_x - 8,
-                    ry - cam_y - 16,
-                    ring_tlo
+                idx = ngpc_emit_ring_span(
+                    (sn_u16)idx, ring_x, act->ring_y, p->ring_bits,
+                    first, vis_count, cur_off, cam_x, cam_y, (sn_u16)ring_tlo
                 );
             }
         }
@@ -1084,3 +974,187 @@ void spr_render_frame(const SnPlayerState *p, const SnEntityWorld *world, const 
     spr_render_prepare(p, world, act, anim_tick);
     spr_render_commit();
 }
+
+#if defined(__GNUC__) || defined(_MSC_VER) || defined(SN_HOST_BUILD) || defined(SN_HOST_TEST)
+static void ngpc_zero_bytes(void *dst, sn_u16 byte_count) {
+    sn_u8 *p = (sn_u8 *)dst;
+    sn_u16 i;
+    for (i = 0u; i < byte_count; ++i) p[i] = 0u;
+}
+
+static sn_u16 ngpc_bsearch_u16(const sn_u16 *arr, sn_u16 count, sn_s16 key) {
+    sn_u16 lo = 0u, hi = count;
+    while (lo < hi) {
+        sn_u16 mid = (sn_u16)((lo + hi) >> 1);
+        if ((sn_s16)arr[mid] < key) lo = (sn_u16)(mid + 1u);
+        else hi = mid;
+    }
+    return lo;
+}
+
+static sn_u8 ngpc_emit_hud_oam(const sn_u8 *hv) {
+    sn_u8 idx = 0u;
+    sn_u8 *oam = g_shadow_oam;
+    sn_u8 *pal = g_shadow_pal;
+    sn_u8 hb = hv[0];
+    sn_u8 fl = (sn_u8)(SPR_FRONT | 1u);
+    PUT_SPR_HI(oam, pal, idx, 6u, 4u, (sn_u8)(hb + 11u), 3u, fl);
+    if (hv[1] > 0u) {
+        PUT_SPR_HI(oam, pal, idx, 16u, 4u, (sn_u8)(hb + hv[1]), 3u, fl);
+        PUT_SPR_HI(oam, pal, idx, 24u, 4u, (sn_u8)(hb + hv[2]), 3u, fl);
+        PUT_SPR_HI(oam, pal, idx, 32u, 4u, (sn_u8)(hb + hv[3]), 3u, fl);
+    } else if (hv[2] > 0u) {
+        PUT_SPR_HI(oam, pal, idx, 16u, 4u, (sn_u8)(hb + hv[2]), 3u, fl);
+        PUT_SPR_HI(oam, pal, idx, 24u, 4u, (sn_u8)(hb + hv[3]), 3u, fl);
+    } else {
+        PUT_SPR_HI(oam, pal, idx, 16u, 4u, (sn_u8)(hb + hv[3]), 3u, fl);
+    }
+    PUT_SPR_HI(oam, pal, idx, 122u, 4u, (sn_u8)(hb + hv[4]), 3u, fl);
+    PUT_SPR_HI(oam, pal, idx, 130u, 4u, (sn_u8)(hb + 10u), 3u, fl);
+    PUT_SPR_HI(oam, pal, idx, 138u, 4u, (sn_u8)(hb + hv[5]), 3u, fl);
+    PUT_SPR_HI(oam, pal, idx, 146u, 4u, (sn_u8)(hb + hv[6]), 3u, fl);
+    PUT_SPR_HI(oam, pal, idx, 6u,  98u, (sn_u8)(SN_LIFE_VRAM_BASE & 0xFFu), 0u, fl);
+    PUT_SPR_HI(oam, pal, idx, 14u, 98u, (sn_u8)((SN_LIFE_VRAM_BASE + 1u) & 0xFFu), 0u, fl);
+    PUT_SPR_HI(oam, pal, idx, 6u, 106u, (sn_u8)((SN_LIFE_VRAM_BASE + 2u) & 0xFFu), 0u, fl);
+    PUT_SPR_HI(oam, pal, idx, 14u, 106u, (sn_u8)((SN_LIFE_VRAM_BASE + 3u) & 0xFFu), 0u, fl);
+    PUT_SPR_HI(oam, pal, idx, 12u, 106u, (sn_u8)((SN_LIFE_VRAM_BASE + 4u) & 0xFFu), 1u, fl);
+    PUT_SPR_HI(oam, pal, idx, 24u, 106u, (sn_u8)(hb + hv[7]), 3u, fl);
+    return idx;
+}
+
+static void ngpc_spr_classify_objs(const SnDrawObj *objs, SnSprClassCtx *ctx) {
+    sn_u8 i;
+    for (i = 0u; i < ctx->draw_cnt; ++i) {
+        const SnDrawObj *o = &objs[i];
+        sn_s16 ox = (sn_s16)(o->x - ctx->cam_x);
+        sn_s16 oy = (sn_s16)(o->y - ctx->cam_y);
+        sn_u16 sid = o->spr_id;
+        sn_u8 ocnt;
+        sn_u8 is_crit;
+        if (ox < -24 || ox > 184) continue;
+        if ((o->hflip & 2u) ? (oy < -40 || oy > 168) : (oy < -24 || oy > 168)) continue;
+        if (sid >= ctx->spr_count_lim) continue;
+        ocnt = g_nghz1_obj_frame_count[sid];
+        if (ocnt == 0u) continue;
+        is_crit = (sn_u8)((g_spr_crit_bits[sid >> 3] >> (sid & 7u)) & 1u);
+        if (g_spr_seen_stamp[sid] != ctx->gen) {
+            g_spr_seen_stamp[sid] = ctx->gen;
+            ctx->vis_unique_tiles = (sn_u16)(ctx->vis_unique_tiles + ocnt);
+            if (g_spr_obj_vram_base[sid] == 0u) {
+                ctx->miss_tiles = (sn_u16)(ctx->miss_tiles + ocnt);
+                ctx->miss_cnt++;
+                if (is_crit || i < ctx->prio_cnt) {
+                    ctx->crit_prio_miss_tiles = (sn_u16)(ctx->crit_prio_miss_tiles + ocnt);
+                }
+            }
+        }
+        if (is_crit) {
+            g_spr_vis_crit[ctx->vis_crit_cnt++] = i;
+            ctx->crit_oam_total = (sn_u16)(ctx->crit_oam_total + ocnt);
+        } else if (i < ctx->prio_cnt) {
+            g_spr_vis_prio[ctx->vis_prio_cnt++] = i;
+        } else {
+            sn_s16 dx = (sn_s16)(o->x - ctx->sonic_wx);
+            sn_s16 dy = (sn_s16)(o->y - ctx->sonic_wy);
+            ctx->dyn_oam_total = (sn_u16)(ctx->dyn_oam_total + ocnt);
+            if (dx >= -56 && dx <= 56 && dy >= -48 && dy <= 48) {
+                g_spr_vis_near[ctx->near_cnt++] = i;
+                ctx->near_oam_total = (sn_u16)(ctx->near_oam_total + ocnt);
+            } else {
+                g_spr_vis_far[ctx->far_cnt++] = i;
+            }
+        }
+    }
+}
+
+static sn_u8 ngpc_draw_obj_fast(sn_u16 idx16, const SnDrawObj *obj, sn_s16 cam_x, sn_s16 cam_y, sn_u16 no_partial) {
+    sn_u8 idx = (sn_u8)idx16;
+    sn_u16 sid = obj->spr_id;
+    sn_s16 ox = (sn_s16)(obj->x - cam_x);
+    sn_s16 oy = (sn_s16)(obj->y - cam_y);
+    sn_u8 hf = (sn_u8)(obj->hflip & 1u);
+    sn_u8 vf = (sn_u8)(obj->hflip & 2u);
+    sn_u8 fl1 = (sn_u8)(SPR_FRONT | 1u | (hf ? SPR_HFLIP : 0u) | (vf ? SPR_VFLIP : 0u));
+    sn_u8 ocnt;
+    sn_u16 vbase;
+    sn_u16 ostart;
+    if (idx >= SPR_MAX || sid >= NGHZ1_OBJ_SPR_COUNT) return idx;
+    ocnt = g_nghz1_obj_frame_count[sid];
+    if (ocnt == 0u) return idx;
+    if (no_partial && (sn_u16)idx + (sn_u16)ocnt > SPR_MAX &&
+        ox >= 12 && ox <= 148 && oy >= 12 && oy <= 108) return idx;
+    vbase = g_spr_obj_vram_base[sid];
+    if (vbase == 0u) return 0xFFu;
+    ostart = g_nghz1_obj_frame_start[sid];
+    if (!vf) {
+        return ngpc_put_metacells(
+            (sn_u16)idx, ox, oy,
+            g_nghz1_obj_cell_dx + ostart, g_nghz1_obj_cell_dy + ostart,
+            g_nghz1_obj_cell_pal + ostart, (sn_u16)ocnt,
+            (sn_u16)((vbase & 0xFFu) | ((sn_u16)fl1 << 8))
+        );
+    }
+    {
+        sn_u8 i;
+        sn_u8 *oam = g_shadow_oam + ((u16)idx << 2);
+        sn_u8 *pal_p = g_shadow_pal + idx;
+        sn_u8 vtile = (sn_u8)(vbase & 0xFFu);
+        for (i = 0u; i < ocnt && idx < SPR_MAX; ++i) {
+            sn_s16 dx = (sn_s16)g_nghz1_obj_cell_dx[ostart + i];
+            sn_s16 dy = (sn_s16)g_nghz1_obj_cell_dy[ostart + i];
+            sn_s16 px = hf ? (sn_s16)(ox - 8 - dx) : (sn_s16)(ox + dx);
+            sn_s16 py = (sn_s16)(oy - 8 - dy);
+            if (px > -8 && px < 160 && py > -8 && py < 120) {
+                PUT_SPR_HI(oam, pal_p, idx, px, py, vtile, g_nghz1_obj_cell_pal[ostart + i], fl1);
+            }
+            vtile++;
+        }
+    }
+    return idx;
+}
+
+static sn_u8 ngpc_draw_obj_list(sn_u16 idx, const SnDrawObj *objs, const sn_u8 *vis_list,
+                                sn_u16 vis_cnt, sn_s16 cam_x, sn_s16 cam_y) {
+    sn_u16 i;
+    sn_u8 cur = (sn_u8)idx;
+    for (i = 0u; i < vis_cnt && cur < SPR_MAX; ++i) {
+        sn_u8 r = ngpc_draw_obj_fast((sn_u16)cur, &objs[vis_list[i]], cam_x, cam_y, 0u);
+        if (r != 0xFFu) cur = r;
+    }
+    return cur;
+}
+
+static sn_u8 ngpc_draw_obj_list_rot(sn_u16 idx, const SnDrawObj *objs, const sn_u8 *vis_list,
+                                    sn_u16 vis_cnt, sn_u16 rot_off, sn_s16 cam_x, sn_s16 cam_y,
+                                    sn_u16 dyn_start_idx) {
+    sn_u16 i;
+    sn_u16 off = rot_off;
+    sn_u8 cur = (sn_u8)idx;
+    for (i = 0u; i < vis_cnt && cur < SPR_MAX; ++i) {
+        sn_u8 r = ngpc_draw_obj_fast((sn_u16)cur, &objs[vis_list[off]], cam_x, cam_y,
+                                     (sn_u16)(cur > dyn_start_idx ? 1u : 0u));
+        if (r != 0xFFu) cur = r;
+        off++;
+        if (off >= vis_cnt) off = 0u;
+    }
+    return cur;
+}
+
+static sn_u8 ngpc_emit_ring_span(sn_u16 idx, const sn_u16 *ring_x, const sn_u16 *ring_y,
+                                 const sn_u8 *rbits, sn_u16 first, sn_u16 vis_count,
+                                 sn_u16 cur_off, sn_s16 cam_x, sn_s16 cam_y, sn_u16 ring_tlo) {
+    sn_u16 step;
+    sn_u16 off = cur_off;
+    sn_u8 cur = (sn_u8)idx;
+    for (step = 0u; step < vis_count && cur <= (SPR_MAX - 4u); ++step) {
+        sn_u16 ridx = (sn_u16)(first + off);
+        sn_s16 rsy = (sn_s16)((sn_s16)ring_y[ridx] - cam_y - 16);
+        off++;
+        if (off >= vis_count) off = 0u;
+        if (rsy <= -16 || rsy >= 120) continue;
+        if ((ridx >> 3) < SN_RING_BITS_BYTES && (rbits[ridx >> 3] & (sn_u8)(1u << (ridx & 7u)))) continue;
+        cur = ngpc_put_ring16((sn_u16)cur, (sn_s16)((sn_s16)ring_x[ridx] - cam_x - 8), rsy, ring_tlo);
+    }
+    return cur;
+}
+#endif

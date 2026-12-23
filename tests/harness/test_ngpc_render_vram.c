@@ -256,7 +256,15 @@ static void test_bug1_boot_menu_vram_font_integrity(void) {
           "Bug 1: Pause resume restores Sonic life icon into VRAM 459..463");
 
     /* 6. Returning to menu (or Act Clear) after dynamic object allocation reloads 442..463 */
-    alloc_obj_sprite_queued(OBJ_SPR_AIZ_PLAT_HORZ);
+    {
+        SnDrawObj tmp_obj;
+        sn_u8 tmp_idx = 0u;
+        tmp_obj.x = 0;
+        tmp_obj.y = 0;
+        tmp_obj.spr_id = OBJ_SPR_AIZ_PLAT_HORZ;
+        tmp_obj.hflip = 0u;
+        prealloc_vis_list(&tmp_obj, &tmp_idx, 1u);
+    }
     ui_overlay_draw_menu(&menu, 0x05u, 1u);
     CHECK(verify_ui_font_tiles_intact(),
           "Bug 1: menu re-entry after dynamic object VRAM alloc restores clean font tiles 442..463");
@@ -489,8 +497,8 @@ static void test_u16_spr_id_and_supersonic(void) {
     spr_render_prepare(&p, &w, act, 0u);
     spr_render_commit();
 
-    base_invinc = s_obj_vram_base[OBJ_SPR_ITEM_INVINC];
-    base_xtra = s_obj_vram_base[OBJ_SPR_XTRA_TORSO_0];
+    base_invinc = g_spr_obj_vram_base[OBJ_SPR_ITEM_INVINC];
+    base_xtra = g_spr_obj_vram_base[OBJ_SPR_XTRA_TORSO_0];
     CHECK(base_invinc >= NGHZ1_OBJ_VRAM_BASE && base_xtra > base_invinc,
           "u16 spr_id: spr_id >= 255 allocates distinct VRAM bases cleanly");
     CHECK(g_mock_tile_data[((u32)base_xtra << 3) + 0u] ==
@@ -499,7 +507,7 @@ static void test_u16_spr_id_and_supersonic(void) {
 
     /* Verify reset_obj_vram_cache clears high spr_id >= 255 entries cleanly */
     spr_render_invalidate_obj_cache();
-    CHECK(s_obj_vram_base[OBJ_SPR_ITEM_INVINC] == 0u && s_obj_vram_base[OBJ_SPR_XTRA_TORSO_0] == 0u,
+    CHECK(g_spr_obj_vram_base[OBJ_SPR_ITEM_INVINC] == 0u && g_spr_obj_vram_base[OBJ_SPR_XTRA_TORSO_0] == 0u,
           "u16 spr_id: cache reset clears cached_obj_ids >= 255");
 
     /* Verify Super Sonic frame + golden PAL 0 switching and restore */
@@ -599,10 +607,10 @@ static void test_moon_priority_blink_and_vram_eviction(void) {
 
     for (s = 0u; s < s_prev_spr_count; ++s) {
         sn_u16 tile = (sn_u16)(256u + g_shadow_oam[((u16)s << 2) + 0u]);
-        if (s_obj_vram_base[OBJ_SPR_XTRA_LASER] && tile == s_obj_vram_base[OBJ_SPR_XTRA_LASER]) saw_laser = 1;
-        if (s_obj_vram_base[OBJ_SPR_XTRA_ROCK_LG] && tile == s_obj_vram_base[OBJ_SPR_XTRA_ROCK_LG]) saw_rock = 1;
-        if (s_obj_vram_base[OBJ_SPR_XTRA_CAPSULE] && tile == s_obj_vram_base[OBJ_SPR_XTRA_CAPSULE]) saw_cap = 1;
-        if (s_obj_vram_base[OBJ_SPR_XTRA_HEAD_0] && tile == s_obj_vram_base[OBJ_SPR_XTRA_HEAD_0]) saw_head = 1;
+        if (g_spr_obj_vram_base[OBJ_SPR_XTRA_LASER] && tile == g_spr_obj_vram_base[OBJ_SPR_XTRA_LASER]) saw_laser = 1;
+        if (g_spr_obj_vram_base[OBJ_SPR_XTRA_ROCK_LG] && tile == g_spr_obj_vram_base[OBJ_SPR_XTRA_ROCK_LG]) saw_rock = 1;
+        if (g_spr_obj_vram_base[OBJ_SPR_XTRA_CAPSULE] && tile == g_spr_obj_vram_base[OBJ_SPR_XTRA_CAPSULE]) saw_cap = 1;
+        if (g_spr_obj_vram_base[OBJ_SPR_XTRA_HEAD_0] && tile == g_spr_obj_vram_base[OBJ_SPR_XTRA_HEAD_0]) saw_head = 1;
     }
     CHECK(saw_laser && saw_rock && saw_cap && saw_head,
           "OAM priority: Moon Zone laser, rock, capsule, and boss head all remain visible under load");
@@ -611,18 +619,25 @@ static void test_moon_priority_blink_and_vram_eviction(void) {
     spr_render_invalidate_obj_cache();
     {
         sn_u16 sid;
+        SnDrawObj tmp_obj;
+        sn_u8 tmp_idx = 0u;
+        tmp_obj.x = 0;
+        tmp_obj.y = 0;
+        tmp_obj.hflip = 0u;
         for (sid = 0u; sid < NGHZ1_OBJ_SPR_COUNT && s_cached_obj_cnt < 64u; ++sid) {
             if (g_nghz1_obj_frame_count[sid] == 1u && sid != OBJ_SPR_XTRA_CHARGE) {
-                (void)alloc_obj_sprite_queued(sid);
+                tmp_obj.spr_id = sid;
+                prealloc_vis_list(&tmp_obj, &tmp_idx, 1u);
                 s_pending_obj_cnt = 0u;
             }
         }
         /* Fill remaining cache slots up to 64 with small sprites if needed */
         for (sid = 0u; sid < NGHZ1_OBJ_SPR_COUNT && s_cached_obj_cnt < 64u; ++sid) {
-            if (s_obj_vram_base[sid] == 0u && g_nghz1_obj_frame_count[sid] > 0u &&
+            if (g_spr_obj_vram_base[sid] == 0u && g_nghz1_obj_frame_count[sid] > 0u &&
                 g_nghz1_obj_frame_count[sid] <= 2u && sid != OBJ_SPR_XTRA_CHARGE &&
                 (sn_u16)s_obj_vram_used + (sn_u16)g_nghz1_obj_frame_count[sid] <= SN_OBJ_VRAM_POOL_CAP) {
-                (void)alloc_obj_sprite_queued(sid);
+                tmp_obj.spr_id = sid;
+                prealloc_vis_list(&tmp_obj, &tmp_idx, 1u);
                 s_pending_obj_cnt = 0u;
             }
         }
@@ -630,7 +645,7 @@ static void test_moon_priority_blink_and_vram_eviction(void) {
         sn_entities_add_draw(&w, 140, 170, OBJ_SPR_XTRA_CHARGE, 0u);
         spr_render_prepare(&p, &w, act, 2u);
         spr_render_commit();
-        CHECK(s_obj_vram_base[OBJ_SPR_XTRA_CHARGE] >= NGHZ1_OBJ_VRAM_BASE,
+        CHECK(g_spr_obj_vram_base[OBJ_SPR_XTRA_CHARGE] >= NGHZ1_OBJ_VRAM_BASE,
               "VRAM eviction: stale cache evicts cleanly at 64-entry or 107-tile cap so new sprite allocates");
     }
 }
