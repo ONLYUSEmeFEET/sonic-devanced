@@ -193,6 +193,8 @@ void sn_entities_init(SnEntityWorld *w, const SnActDesc *act) {
     w->prev_py_q = 0;
     w->prev_pos_valid = 0u;
     w->fall_block_stood = 0xFFFFu;
+    w->z7_fall_omitted_lo = 0u;
+    w->z7_fall_omitted_hi = 0u;
     w->pb_egg_state = 0u;
     w->pb_egg_timer = 0u;
     w->pb_egg_wx = 0;
@@ -286,6 +288,8 @@ void sn_entities_on_respawn(SnEntityWorld *w) {
     w->prev_py_q = 0;
     w->prev_pos_valid = 0u;
     w->fall_block_stood = 0xFFFFu;
+    w->z7_fall_omitted_lo = 0u;
+    w->z7_fall_omitted_hi = 0u;
     w->pb_egg_state = 0u;
     w->pb_egg_timer = 0u;
     w->pb_egg_wx = 0;
@@ -4709,6 +4713,13 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                         if (w->fall_block_stood == iai) {
                             w->fall_block_stood = 0xFFFFu;
                         }
+                        if (act->act_index == SN_ACT_Z7_1 && iai < 32u) {
+                            if (iai < 16u) {
+                                w->z7_fall_omitted_lo &= (sn_u16)(~(1u << iai));
+                            } else {
+                                w->z7_fall_omitted_hi &= (sn_u16)(~(1u << (iai - 16u)));
+                            }
+                        }
                     } else {
                         plat_rem++;
                     }
@@ -5709,6 +5720,25 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                         vis = 0u;
                     }
 
+                    if (act->act_index == SN_ACT_Z7_1 && idx < 32u) {
+                        /* Render intact/waiting X-Zone fall blocks on SCR1 (0 OAM);
+                         * switch to 6-cell OAM only while actively falling (state == 2). */
+                        if (pl->state >= 2u) {
+                            if (idx < 16u) {
+                                w->z7_fall_omitted_lo |= (sn_u16)(1u << idx);
+                            } else {
+                                w->z7_fall_omitted_hi |= (sn_u16)(1u << (idx - 16u));
+                            }
+                        } else {
+                            if (idx < 16u) {
+                                w->z7_fall_omitted_lo &= (sn_u16)(~(1u << idx));
+                            } else {
+                                w->z7_fall_omitted_hi &= (sn_u16)(~(1u << (idx - 16u)));
+                            }
+                            vis = 0u;
+                        }
+                    }
+
                     if (vis) {
                         sn_u8 sag = pl->sag;
                         sn_s16 sag_dy;
@@ -5730,7 +5760,13 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                     if (res & 1u) {
                         stood_on_any = 1u;
                     }
-                    if (on_screen) {
+                    if (act->act_index == SN_ACT_Z7_1 && idx < 32u) {
+                        if (idx < 16u) {
+                            w->z7_fall_omitted_lo &= (sn_u16)(~(1u << idx));
+                        } else {
+                            w->z7_fall_omitted_hi &= (sn_u16)(~(1u << (idx - 16u)));
+                        }
+                    } else if (on_screen) {
                         sn_entities_add_draw(w, ix, (sn_s16)(iy - 4), OBJ_SPR_Z7_FALL_BLOCK, 0u);
                     }
                 }
@@ -5835,7 +5871,8 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
             }
 
             case SN_IA_GRIND_RAIL_START: {
-                /* ref: sa2-main (unverified) grind_rail.c: [ix..ix+u2*8] x [iy..iy+u3*8], flips layer ^= 1 onto rail */
+                /* SA1 grind_rail.c Task_GrindRailStart: [ix..ix+u2*8] x [iy..iy+u3*8],
+                 * flips layer ^= 1 onto the rail collision layer while letting Sonic land onto it. */
                 sn_s16 bw = (sn_s16)act->ia_d2[idx] * 8;
                 sn_s16 bh = (sn_s16)act->ia_d3[idx] * 8;
                 sn_s16 cur_vx = p->in_air ? p->qSpeedAirX : p->qSpeedGround;
@@ -5845,11 +5882,15 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                     px >= ix && px <= (sn_s16)(ix + bw) && py >= iy && py <= (sn_s16)(iy + bh)) {
                     p->grinding = 1u;
                     p->layer ^= 1u;
-                    p->in_air = 0u;
                     p->rolling = 0u;
+                    p->jumping = 0u;
                     p->facing_left = 0u;
                     if (p->qSpeedAirX < 0x0080) p->qSpeedAirX = 0x0080;
-                    p->qSpeedGround = p->qSpeedAirX;
+                    if (!p->in_air) {
+                        if (p->qSpeedGround < 0x00C0) p->qSpeedGround = 0x00C0;
+                        p->off_x = 6;
+                        p->off_y = 14;
+                    }
                 }
                 break;
             }
@@ -7806,6 +7847,39 @@ static void step_particles_and_shield(SnEntityWorld *w, const SnPlayerState *p) 
             sn_entities_add_draw(w, sx, sy, OBJ_SPR_EXPLOSION_3, 0u);
         }
     }
+    /* SA1 spindash_dust.c: dust/sparks behind Sonic while charging spindash;
+     * switches to tall sparks (aid 747) when charge > Q(2.0), plus extra burst at max rev (>= Q(6.0)). */
+    if (p->spindashing && !p->in_air) {
+        sn_u8  fl = p->facing_left ? 1u : 0u;
+        sn_s16 oy = (sn_s16)(p->off_y ? p->off_y : 9);
+        sn_s16 dx_s = p->facing_left ? 10 : -10;
+        sn_s16 sy = (p->stage_flags & SN_STG_GRAVITY_INV) ? (sn_s16)(py - oy) : (sn_s16)(py + oy + 1);
+        sn_u16 sd_spr;
+        if (p->stage_flags & SN_STG_GRAVITY_INV) {
+            fl = (sn_u8)(fl | 2u);
+        }
+        if (p->spindash_charge > 0x0200) {
+            sn_u8 fast = (p->spindash_charge >= 0x0780) ? (sn_u8)(w->stage_time & 1u) : (sn_u8)((w->stage_time >> 1) & 1u);
+            sd_spr = fast ? OBJ_SPR_SPINDASH_BIG_1 : OBJ_SPR_SPINDASH_BIG_0;
+            sn_entities_add_draw(w, (sn_s16)(px + dx_s), sy, sd_spr, fl);
+            if (p->spindash_charge >= 0x0780) {
+                sn_s16 ex_dx = p->facing_left ? 18 : -18;
+                sn_u16 ex_spr = ((w->stage_time & 2u) != 0u) ? OBJ_SPR_GRIND_SPARK_1 : OBJ_SPR_GRIND_SPARK_0;
+                sn_entities_add_draw(w, (sn_s16)(px + ex_dx), (sn_s16)(sy - 2), ex_spr, fl);
+            }
+        } else {
+            sd_spr = ((w->stage_time & 2u) != 0u) ? OBJ_SPR_SPINDASH_DUST_1 : OBJ_SPR_SPINDASH_DUST_0;
+            sn_entities_add_draw(w, (sn_s16)(px + dx_s), sy, sd_spr, fl);
+        }
+    }
+    /* SA1 grind_effect_1.c: spark spray under Sonic's shoes while grinding on rails */
+    if (p->grinding && !p->in_air) {
+        sn_u8  gfl = p->facing_left ? 1u : 0u;
+        sn_s16 goy = (sn_s16)(p->off_y ? p->off_y : 14);
+        sn_s16 gdx = p->facing_left ? 6 : -6;
+        sn_u16 gspr = ((w->stage_time & 2u) != 0u) ? OBJ_SPR_GRIND_SPARK_1 : OBJ_SPR_GRIND_SPARK_0;
+        sn_entities_add_draw(w, (sn_s16)(px + gdx), (sn_s16)(py + goy), gspr, gfl);
+    }
 }
 
 /* Public wrapper for SA1 Coll_Player_Platform used by bosses (Boss 3 pipes, Boss Capsule) */
@@ -8135,7 +8209,7 @@ void sn_entities_step(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx *tctx, sn
     }
     if (w->part_active != 0u || p->shield != SN_SHIELD_NONE ||
         p->attack_kind == SN_ATK_INSTASHIELD || p->attack_kind == SN_ATK_AIRDASH ||
-        p->invinc_timer > 0u) {
+        p->invinc_timer > 0u || p->spindashing || p->grinding) {
         step_particles_and_shield(w, p);
     }
     if (w->pb_egg_state != 0u || w->pb_cap_state != 0u || w->pb_cap_walk != 0u) {

@@ -2385,6 +2385,31 @@ def main() -> int:
             obj_cell_dy.append(cell["dy"])
             obj_cell_pal.append(cell["pal"])
             obj_tile_words.extend(cell["words"])
+
+    # Extract SA1 Spindash Dust/Sparks (aid 746 normal, aid 747 big/max-rev) and Rail Grind Sparks (aid 749)
+    # directly from sonicn.app + action_char4.bin onto shared PAL 8 (gold/orange/white across all zones).
+    vfx_specs = [
+        ("spindash_dust_0", 746, 0, 1, 8, "bottom", 24, 16), # 310: SA1_ANIM_SPINDASH_DUST_EFFECT f1
+        ("spindash_dust_1", 746, 0, 3, 8, "bottom", 24, 16), # 311: SA1_ANIM_SPINDASH_DUST_EFFECT f3
+        ("spindash_big_0",  747, 0, 0, 8, "bottom", 24, 28), # 312: SA1_ANIM_SPINDASH_DUST_EFFECT_BIG f0
+        ("spindash_big_1",  747, 0, 2, 8, "bottom", 24, 28), # 313: SA1_ANIM_SPINDASH_DUST_EFFECT_BIG f2
+        ("grind_spark_0",   749, 0, 3, 8, "bottom", 16, 16), # 314: SA1_ANIM_GRIND_EFFECT f3
+        ("grind_spark_1",   749, 0, 5, 8, "bottom", 20, 20), # 315: SA1_ANIM_GRIND_EFFECT f5
+    ]
+    for vname, aid, var, fi, pal_slot, anchor, dw, dh in vfx_specs:
+        vgrid, vpal16 = decode_sonicn_oam_sprite(app, app_code_off, chr4, aid, var, fi)
+        vgrid = downsample_grid_nearest(vgrid, dw, dh)
+        vofr = extract_single_layer_obj_frame(vgrid, vpal16, spr_pals[pal_slot], pal_slot, anchor)
+        vofr["name"] = vname
+        assert len(vofr["cells"]) > 0, f"Empty VFX sprite {vname}"
+        obj_frames.append(vofr)
+        obj_frame_start.append(len(obj_cell_dx))
+        obj_frame_count.append(len(vofr["cells"]))
+        for cell in vofr["cells"]:
+            obj_cell_dx.append(cell["dx"])
+            obj_cell_dy.append(cell["dy"])
+            obj_cell_pal.append(cell["pal"])
+            obj_tile_words.extend(cell["words"])
         # Render 3x preview of the extracted Chaos Emerald on dark and light backdrops
         em_prev = Image.new("RGBA", (48, 24), (32, 48, 88, 255))
         epx = em_prev.load()
@@ -3220,6 +3245,12 @@ extern const sn_u16 g_nghz1_ring_spawn_y[{len(ring_y_u16)}];
 #define OBJ_SPR_XTRA_ROCK_MD    307u
 #define OBJ_SPR_XTRA_ROCK_SM    308u
 #define OBJ_SPR_CHAOS_EMERALD   309u
+#define OBJ_SPR_SPINDASH_DUST_0 310u
+#define OBJ_SPR_SPINDASH_DUST_1 311u
+#define OBJ_SPR_SPINDASH_BIG_0  312u
+#define OBJ_SPR_SPINDASH_BIG_1  313u
+#define OBJ_SPR_GRIND_SPARK_0   314u
+#define OBJ_SPR_GRIND_SPARK_1   315u
 
 extern const sn_u16 g_nghz1_ia_x[{len(ia_x_u16)}];
 extern const sn_u16 g_nghz1_ia_y[{len(ia_y_u16)}];

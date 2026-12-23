@@ -164,7 +164,8 @@ static void test_z7_small_fall_block(void) {
     sn_s32 qy_before_fall;
     int f;
     int landed = 0;
-    int saw_draw = 0;
+    int saw_intact_draw = 0;
+    int saw_fall_draw = 0;
     int rode_32_ok = 1;
     int detached_at_33 = 0;
     sn_s16 detach_vy = 0;
@@ -190,7 +191,7 @@ static void test_z7_small_fall_block(void) {
         sn_entities_step(&w, &p, &tctx, (sn_u8)f);
         for (di = 0u; di < w.draw_count; ++di) {
             if (w.draw_objs[di].spr_id == OBJ_SPR_Z7_FALL_BLOCK) {
-                saw_draw = 1;
+                saw_intact_draw = 1;
             }
         }
         pl = find_plat_by_ia(&w, 0u);
@@ -203,8 +204,8 @@ static void test_z7_small_fall_block(void) {
     }
     CHECK(landed && pl != (SnPlatState *)0 && pl->state == 1u && pl->timer == 30u,
           "IA 104 landing sets pl->state=1 with 30-frame countdown delay");
-    CHECK(saw_draw,
-          "IA 104 emits OBJ_SPR_Z7_FALL_BLOCK (257u) draw object");
+    CHECK(saw_intact_draw == 0 && (w.z7_fall_omitted_lo & 1u) == 0u,
+          "Intact/waiting X-Zone IA 104 renders via SCR1 (0 OAM, omitted bit 0 clear)");
     if (!landed || !pl) {
         return;
     }
@@ -241,10 +242,19 @@ static void test_z7_small_fall_block(void) {
         p.cam_x = p.cam.x;
         p.cam_y = p.cam.y;
         sn_entities_step(&w, &p, &tctx, (sn_u8)f);
+        {
+            sn_u8 di;
+            for (di = 0u; di < w.draw_count; ++di) {
+                if (w.draw_objs[di].spr_id == OBJ_SPR_Z7_FALL_BLOCK) {
+                    saw_fall_draw = 1;
+                }
+            }
+        }
 
         if (f == 1) {
-            CHECK(pl->fall_vy == 0x2A && p.on_platform == 1u && p.in_air == 0u,
-                  "IA 104 applies +0x2A fall gravity on fall frame 1 while player rides");
+            CHECK(pl->fall_vy == 0x2A && p.on_platform == 1u && p.in_air == 0u &&
+                  (w.z7_fall_omitted_lo & 1u) != 0u,
+                  "IA 104 applies +0x2A fall gravity and switches from SCR1 to OAM on fall frame 1");
         } else if (f == 2) {
             CHECK(pl->fall_vy == 0x54,
                   "IA 104 accumulates +0x2A gravity on fall frame 2 (0x54)");
@@ -267,6 +277,8 @@ static void test_z7_small_fall_block(void) {
         sn_entities_step_post_player(&w, &p);
     }
 
+    CHECK(saw_fall_draw,
+          "Falling X-Zone IA 104 emits OBJ_SPR_Z7_FALL_BLOCK (257u) OAM draw object");
     CHECK(rode_32_ok && p.qWorldY > (qy_before_fall + SN_Q(50)),
           "IA 104 carries player downward for all <= 32 falling frames");
     CHECK(detached_at_33 && detach_vy == expected_detach_vy,
@@ -963,18 +975,22 @@ static void test_u16_spr_ids_and_shield_palettes(void) {
     sn_u8 pal_norm_item;
     sn_u8 pal_mag_item;
 
-    CHECK(NGHZ1_OBJ_SPR_COUNT == 310u && NGHZ1_SONIC_FRAME_COUNT == 80u,
-          "Widened tables contain 310 object sprites and 80 Sonic/Super Sonic frames");
+    CHECK(NGHZ1_OBJ_SPR_COUNT == 316u && NGHZ1_SONIC_FRAME_COUNT == 80u,
+          "Widened tables contain 316 object sprites and 80 Sonic/Super Sonic frames");
     CHECK(OBJ_SPR_ITEM_MAG_SHIELD == 255u && OBJ_SPR_ITEM_INVINC == 256u &&
           OBJ_SPR_Z7_FALL_BLOCK == 257u && OBJ_SPR_XTRA_TORSO_0 == 293u &&
-          OBJ_SPR_CHAOS_EMERALD == 309u,
-          "Key Zone 7, monitor, and Chaos Emerald sprite IDs match widened indices >= 255");
+          OBJ_SPR_CHAOS_EMERALD == 309u && OBJ_SPR_SPINDASH_DUST_0 == 310u &&
+          OBJ_SPR_GRIND_SPARK_1 == 315u,
+          "Key Zone 7, monitor, Chaos Emerald, and spindash/grind VFX IDs match widened indices >= 255");
 
     CHECK(g_nghz1_obj_frame_count[OBJ_SPR_ITEM_MAG_SHIELD] > 0u &&
           g_nghz1_obj_frame_count[OBJ_SPR_ITEM_INVINC] > 0u &&
           g_nghz1_obj_frame_count[OBJ_SPR_Z7_FALL_BLOCK] > 0u &&
           g_nghz1_obj_frame_count[OBJ_SPR_XTRA_TORSO_0] > 0u &&
-          g_nghz1_obj_frame_count[OBJ_SPR_CHAOS_EMERALD] == 4u,
+          g_nghz1_obj_frame_count[OBJ_SPR_CHAOS_EMERALD] == 4u &&
+          g_nghz1_obj_frame_count[OBJ_SPR_SPINDASH_DUST_0] > 0u &&
+          g_nghz1_obj_frame_count[OBJ_SPR_SPINDASH_BIG_0] > 0u &&
+          g_nghz1_obj_frame_count[OBJ_SPR_GRIND_SPARK_0] > 0u,
           "Key spr_id >= 255 entries have non-zero K2GE cell counts (Chaos Emerald = 4 cells)");
 
     for (sid = 255u; sid < NGHZ1_OBJ_SPR_COUNT; ++sid) {
@@ -982,7 +998,11 @@ static void test_u16_spr_ids_and_shield_palettes(void) {
             all_high_nonzero = 0;
         }
     }
-    CHECK(all_high_nonzero, "All 55 widened sprites (255..309) have non-zero cell counts");
+    CHECK(all_high_nonzero, "All 61 widened sprites (255..315) have non-zero cell counts");
+    CHECK(g_nghz1_obj_cell_pal[g_nghz1_obj_frame_start[OBJ_SPR_SPINDASH_DUST_0]] == 8u &&
+          g_nghz1_obj_cell_pal[g_nghz1_obj_frame_start[OBJ_SPR_SPINDASH_BIG_0]] == 8u &&
+          g_nghz1_obj_cell_pal[g_nghz1_obj_frame_start[OBJ_SPR_GRIND_SPARK_0]] == 8u,
+          "Spindash dust and grind spark VFX use shared PAL 8 across all zones");
 
     pal_norm_shield = g_nghz1_obj_cell_pal[g_nghz1_obj_frame_start[OBJ_SPR_SHIELD]];
     pal_mag_shield  = g_nghz1_obj_cell_pal[g_nghz1_obj_frame_start[OBJ_SPR_MAG_SHIELD]];

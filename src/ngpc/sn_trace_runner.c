@@ -277,6 +277,12 @@ sn_u8 sn_fps_soak_run_all(
         } else {
             k2ge_stream_load_parallax(soak_parallax_id(act));
             k2ge_stream_reset_view(vc->vx, vc->vy);
+            if (act->act_index == SN_ACT_Z7_1) {
+                k2ge_stream_sync_z7_fall_blocks(
+                    vc->vx, vc->vy,
+                    w->z7_fall_omitted_lo, w->z7_fall_omitted_hi
+                );
+            }
         }
         spr_render_frame(p, w, act, anim_tick);
         sn_sfx_update();
@@ -317,6 +323,12 @@ sn_u8 sn_fps_soak_run_all(
                 );
             } else {
                 k2ge_stream_update(vc->vx, vc->vy);
+                if (act->act_index == SN_ACT_Z7_1) {
+                    k2ge_stream_sync_z7_fall_blocks(
+                        vc->vx, vc->vy,
+                        w->z7_fall_omitted_lo, w->z7_fall_omitted_hi
+                    );
+                }
             }
             sn_sfx_update();
             t1 = soak_ras_now(vblank_ticks);

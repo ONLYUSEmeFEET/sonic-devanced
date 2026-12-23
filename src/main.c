@@ -398,6 +398,12 @@ static void start_act_at(sn_u8 act_index, sn_s16 spawn_x, sn_s16 spawn_y, sn_u16
     } else {
         k2ge_stream_load_parallax(parallax_id_for_act(g_cur_act));
         k2ge_stream_reset_view(g_view_cam.vx, g_view_cam.vy);
+        if (g_cur_act->act_index == SN_ACT_Z7_1) {
+            k2ge_stream_sync_z7_fall_blocks(
+                g_view_cam.vx, g_view_cam.vy,
+                g_world.z7_fall_omitted_lo, g_world.z7_fall_omitted_hi
+            );
+        }
     }
     spr_render_frame(&g_player, &g_world, g_cur_act, 0u);
     sn_sfx_update();
@@ -1156,6 +1162,12 @@ void main(void)
                             );
                         } else {
                             k2ge_stream_update(vx, vy);
+                            if (g_cur_act->act_index == SN_ACT_Z7_1) {
+                                k2ge_stream_sync_z7_fall_blocks(
+                                    vx, vy,
+                                    g_world.z7_fall_omitted_lo, g_world.z7_fall_omitted_hi
+                                );
+                            }
                         }
                         tr2 = ras_now();
                         if (tr1 >= tr0 && (sn_u16)(tr1 - tr0) > g_perf_ds) g_perf_ds = (sn_u16)(tr1 - tr0);
@@ -1173,6 +1185,12 @@ void main(void)
                             );
                         } else {
                             k2ge_stream_update(vx, vy);
+                            if (g_cur_act->act_index == SN_ACT_Z7_1) {
+                                k2ge_stream_sync_z7_fall_blocks(
+                                    vx, vy,
+                                    g_world.z7_fall_omitted_lo, g_world.z7_fall_omitted_hi
+                                );
+                            }
                         }
                     }
 #else
@@ -1188,6 +1206,12 @@ void main(void)
                         );
                     } else {
                         k2ge_stream_update(vx, vy);
+                        if (g_cur_act->act_index == SN_ACT_Z7_1) {
+                            k2ge_stream_sync_z7_fall_blocks(
+                                vx, vy,
+                                g_world.z7_fall_omitted_lo, g_world.z7_fall_omitted_hi
+                            );
+                        }
                     }
 #endif
                 }

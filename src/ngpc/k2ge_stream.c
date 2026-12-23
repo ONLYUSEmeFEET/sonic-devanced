@@ -2,6 +2,7 @@
 #include "../hw/ngpc_regs.h"
 #include "../core/sn_terrain.h"
 #include "../../build/gen_assets/nghz_act1_gfx.h"
+#include "../../build/gen_assets/nghz_act1_entities.h"
 #include "../../build/gen_assets/zone_parallax_bg.h"
 #include "../../build/gen_assets/title_screen_gfx.h"
 #include "../../build/gen_assets/sa1_menu_gfx.h"
@@ -20,6 +21,10 @@ extern void ngpc_copy_words(volatile void *dst, const void *src, sn_u16 word_cou
  *   - Inline LDIRW tile upload on miss inside TLCS-900/H ASM (zero C calls).
  */
 #define SN_FG_SLOT_END (NGHZ1_FG_CACHE_BASE + NGHZ1_FG_CACHE_SIZE)
+/* X-Zone uses only FG VRAM slots 1..100, leaving slots 250..255 free for
+ * zero-OAM intact IA 104 SmallFallBlock rendering on SCR1 (PAL 7 matches SPR PAL 13). */
+#define SN_Z7_FALL_VRAM_BASE 250u
+#define SN_Z7_FALL_SCR1_PAL  7u
 
 extern void ngpc_k2ge_clear_col(sn_u16 map_x, sn_u16 map_y, sn_u16 rows);
 extern void ngpc_k2ge_clear_row(sn_u16 map_x, sn_u16 map_y, sn_u16 cols);
@@ -499,6 +504,18 @@ void k2ge_stream_reset_view(sn_s16 cam_x, sn_s16 cam_y) {
         return;
     }
 
+    if (s_act->act_index == SN_ACT_Z7_1) {
+        sn_u16 fstart = g_nghz1_obj_frame_start[OBJ_SPR_Z7_FALL_BLOCK];
+        sn_u8  fcount = g_nghz1_obj_frame_count[OBJ_SPR_Z7_FALL_BLOCK];
+        if (fcount > 0u) {
+            ngpc_copy_words(
+                HW_TILE_DATA + ((u32)SN_Z7_FALL_VRAM_BASE << 3),
+                g_nghz1_obj_tiles + ((u32)fstart << 3),
+                (sn_u16)((sn_u16)fcount << 3)
+            );
+        }
+    }
+
     for (c = -1; c < 22; ++c) {
         draw_column(tx0 + c, ty0 - 1, rows + 2);
     }
@@ -551,4 +568,70 @@ void k2ge_stream_update(sn_s16 cam_x, sn_s16 cam_y) {
     HW_SCR1_OFS_Y = (u8)((sn_u16)(cam_y - (sn_s16)VIEW_WIN_Y) & 0xFFu);
     HW_SCR2_OFS_X = (u8)((sn_u16)(cam_x >> 2) & 0xFFu);
     HW_SCR2_OFS_Y = (u8)((sn_u16)(0 - (sn_s16)VIEW_WIN_Y) & 0xFFu);
+}
+
+void k2ge_stream_sync_z7_fall_blocks(sn_s16 cam_x, sn_s16 cam_y,
+                                     sn_u16 omit_lo, sn_u16 omit_hi) {
+    sn_u16 i;
+    sn_u16 ia_cnt;
+    sn_s16 vis_tx0;
+    sn_s16 vis_tx1;
+    sn_s16 vis_ty0;
+    sn_s16 vis_ty1;
+
+    if (!s_act || s_act->act_index != SN_ACT_Z7_1) {
+        return;
+    }
+    ia_cnt = s_act->ia_count;
+    if (ia_cnt > 32u) {
+        ia_cnt = 32u;
+    }
+    vis_tx0 = (sn_s16)((cam_x >> 3) - 1);
+    vis_tx1 = (sn_s16)((cam_x >> 3) + 21);
+    vis_ty0 = (sn_s16)((cam_y >> 3) - 1);
+    vis_ty1 = (sn_s16)((cam_y >> 3) + 16);
+
+    for (i = 0u; i < ia_cnt; ++i) {
+        sn_s16 tx0;
+        sn_s16 ty0;
+        sn_u8  omitted;
+        sn_u8  ry;
+        sn_u8  rx;
+        if (s_act->ia_type[i] != 104u) {
+            continue;
+        }
+        tx0 = (sn_s16)((sn_s16)(s_act->ia_x[i] >> 3) - 1);
+        ty0 = (sn_s16)((sn_s16)(s_act->ia_y[i] >> 3) - 2);
+        if ((sn_s16)(tx0 + 1) < vis_tx0 || tx0 > vis_tx1 ||
+            (sn_s16)(ty0 + 2) < vis_ty0 || ty0 > vis_ty1) {
+            continue;
+        }
+        if (i < 16u) {
+            omitted = (sn_u8)((omit_lo >> i) & 1u);
+        } else {
+            omitted = (sn_u8)((omit_hi >> (i - 16u)) & 1u);
+        }
+        for (ry = 0u; ry < 3u; ++ry) {
+            sn_s16 ty = (sn_s16)(ty0 + (sn_s16)ry);
+            sn_u16 row_base;
+            if (ty < vis_ty0 || ty > vis_ty1) {
+                continue;
+            }
+            row_base = (sn_u16)(((sn_u16)ty & 31u) << 5);
+            for (rx = 0u; rx < 2u; ++rx) {
+                sn_s16 tx = (sn_s16)(tx0 + (sn_s16)rx);
+                sn_u16 entry;
+                if (tx < vis_tx0 || tx > vis_tx1) {
+                    continue;
+                }
+                if (omitted) {
+                    entry = 0u;
+                } else {
+                    sn_u16 tid = (sn_u16)(SN_Z7_FALL_VRAM_BASE + (sn_u16)(ry << 1) + (sn_u16)rx);
+                    entry = SCR_ENTRY(tid, SN_Z7_FALL_SCR1_PAL, 0u, 0u);
+                }
+                HW_SCR1_MAP[row_base | ((sn_u16)tx & 31u)] = entry;
+            }
+        }
+    }
 }

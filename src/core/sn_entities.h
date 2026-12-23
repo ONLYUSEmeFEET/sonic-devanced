@@ -329,6 +329,8 @@ typedef struct SnEntityWorld {
     sn_s32        prev_py_q;          /* previous-frame player qWorldY for IA 109 ToggleGravity */
     sn_u8         prev_pos_valid;     /* 1 once prev_px_q/prev_py_q initialized */
     sn_u16        fall_block_stood;   /* IA idx of IA 104 SmallFallBlock player stands on, or 0xFFFF */
+    sn_u16        z7_fall_omitted_lo; /* X-Zone IA 104 bits 0..15 omitted from SCR1 (falling/fallen) */
+    sn_u16        z7_fall_omitted_hi; /* X-Zone IA 104 bits 16..31 omitted from SCR1 (falling/fallen) */
     /* Shared SA1 PostBossEggMobile & BossCapsule state (bosses_egg_mobile.c / bosses_misc.c) */
     sn_u8         pb_egg_state;       /* 0=off, 1=ascent, 2=turn, 3=escape */
     sn_u8         pb_egg_timer;       /* stunDelay / turnaround timer */

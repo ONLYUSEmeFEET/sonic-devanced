@@ -1579,6 +1579,137 @@ static void test_aiz_late_act_gimmicks_and_boss5_oam(void) {
     CHECK(sn_bgm_current() == SN_BGM_BOSS_5 && sn_bgm_is_paused() == 0u, "SN_BGM_BOSS_5 switches cleanly");
 }
 
+static void test_grind_rail_full_ride_and_sparks(void) {
+    /* NGHZ Act 1 Rail 1: IA 19 GrindRailStart at (3728, 728), IA 20 GrindRailEnd at (4248, 1248).
+     * Verify Sonic jumps onto the rail, lands in SN_FRAME_GRIND (not falling), emits rail sparks,
+     * rides the full 45-deg orange rail, exits cleanly at IA 20, and restores layer 1. */
+    const SnActDesc *act = sn_act_get(SN_ACT_NGHZ_1);
+    SnTerrainCtx tctx;
+    SnPlayerState p;
+    SnEntityWorld w;
+    int f;
+    int grind_frames = 0;
+    int fall_anim_while_grinding = 0;
+    int saw_grind_spark = 0;
+    int reached_rail_end = 0;
+
+    memset(&p, 0, sizeof(p));
+    tctx.map = act->coll_map;
+    sn_div12_caches_clear(&tctx);
+    sn_player_init(&p, &tctx, 3680, 740);
+    sn_entities_init(&w, act);
+
+    for (f = 0; f < 170; ++f) {
+        sn_u8 pad = SN_IN_RIGHT;
+        sn_u8 prs = 0u;
+        sn_u8 di;
+        if (f == 18) {
+            pad |= SN_IN_B;
+            prs = SN_IN_B;
+        } else if (f >= 19 && f <= 26) {
+            pad |= SN_IN_B;
+        }
+        sn_entities_begin_frame(&w);
+        sn_player_update_camera(&p, tctx.map);
+        sn_entities_step(&w, &p, &tctx, (sn_u8)f);
+        sn_player_step_after_cam(&p, &tctx, pad, prs, NULL, NULL, 0u);
+        sn_entities_step_post_player(&w, &p);
+
+        if (p.grinding && !p.in_air) {
+            grind_frames++;
+            if (p.anim_frame == SN_FRAME_AIR_FALL0 || p.anim_frame == SN_FRAME_AIR_FALL1) {
+                fall_anim_while_grinding++;
+            }
+        }
+        for (di = 0u; di < w.draw_count; ++di) {
+            if (w.draw_objs[di].spr_id == OBJ_SPR_GRIND_SPARK_0 ||
+                w.draw_objs[di].spr_id == OBJ_SPR_GRIND_SPARK_1) {
+                saw_grind_spark = 1;
+            }
+        }
+        if ((p.qWorldX >> 8) >= 4248 && !p.grinding) {
+            reached_rail_end = 1;
+            break;
+        }
+    }
+
+    CHECK(grind_frames >= 40 && fall_anim_while_grinding == 0,
+          "NGHZ1 rail grind holds SN_FRAME_GRIND across full rail (0 falling-anim frames)");
+    CHECK(saw_grind_spark,
+          "Rail grinding emits OBJ_SPR_GRIND_SPARK VFX under Sonic's shoes");
+    CHECK(reached_rail_end && p.layer == 1u,
+          "Sonic completes NGHZ1 rail through IA 20 GrindRailEnd and restores layer 1");
+}
+
+static void test_spindash_dust_and_max_rev_sparks(void) {
+    /* Verify retail SA1 spindash dust at low rev, tall sparks on rev, and extra spark burst at max charge. */
+    const SnActDesc *act = sn_act_get(SN_ACT_NGHZ_1);
+    SnTerrainCtx tctx;
+    SnPlayerState p;
+    SnEntityWorld w;
+    int saw_small_dust = 0;
+    int saw_big_spark = 0;
+    int saw_max_extra = 0;
+    int f;
+
+    memset(&p, 0, sizeof(p));
+    tctx.map = act->coll_map;
+    sn_div12_caches_clear(&tctx);
+    sn_player_init(&p, &tctx, act->spawn_x, act->spawn_y);
+    sn_entities_init(&w, act);
+
+    /* Settle on ground, crouch, then tap B to start spindash (charge 0x0000) */
+    for (f = 0; f < 10; ++f) {
+        sn_entities_begin_frame(&w);
+        sn_player_update_camera(&p, tctx.map);
+        sn_entities_step(&w, &p, &tctx, (sn_u8)f);
+        sn_player_step_after_cam(&p, &tctx, (f >= 4) ? SN_IN_DOWN : 0u,
+                                 (f == 8) ? SN_IN_B : 0u, NULL, NULL, 0u);
+        sn_entities_step_post_player(&w, &p);
+    }
+
+    /* Low charge (<= 0x0200): small spindash dust */
+    for (f = 10; f < 18; ++f) {
+        sn_u8 di;
+        sn_entities_begin_frame(&w);
+        sn_player_update_camera(&p, tctx.map);
+        sn_entities_step(&w, &p, &tctx, (sn_u8)f);
+        sn_player_step_after_cam(&p, &tctx, SN_IN_DOWN, 0u, NULL, NULL, 0u);
+        sn_entities_step_post_player(&w, &p);
+        for (di = 0u; di < w.draw_count; ++di) {
+            if (w.draw_objs[di].spr_id == OBJ_SPR_SPINDASH_DUST_0 ||
+                w.draw_objs[di].spr_id == OBJ_SPR_SPINDASH_DUST_1) {
+                saw_small_dust = 1;
+            }
+        }
+    }
+
+    /* Rev to max (charge == 0x0800 >= 0x0780): big spindash sparks + extra trailing spark burst */
+    for (f = 18; f < 30; ++f) {
+        sn_u8 di;
+        sn_u8 prs = ((f == 18) || (f == 20) || (f == 22) || (f == 24)) ? SN_IN_B : 0u;
+        sn_entities_begin_frame(&w);
+        sn_player_update_camera(&p, tctx.map);
+        sn_entities_step(&w, &p, &tctx, (sn_u8)f);
+        sn_player_step_after_cam(&p, &tctx, (sn_u8)(SN_IN_DOWN | prs), prs, NULL, NULL, 0u);
+        sn_entities_step_post_player(&w, &p);
+        for (di = 0u; di < w.draw_count; ++di) {
+            if (w.draw_objs[di].spr_id == OBJ_SPR_SPINDASH_BIG_0 ||
+                w.draw_objs[di].spr_id == OBJ_SPR_SPINDASH_BIG_1) {
+                saw_big_spark = 1;
+            }
+            if (w.draw_objs[di].spr_id == OBJ_SPR_GRIND_SPARK_0 ||
+                w.draw_objs[di].spr_id == OBJ_SPR_GRIND_SPARK_1) {
+                saw_max_extra = 1;
+            }
+        }
+    }
+
+    CHECK(saw_small_dust, "Low-charge spindash emits OBJ_SPR_SPINDASH_DUST behind Sonic");
+    CHECK(saw_big_spark, "Revved spindash emits tall OBJ_SPR_SPINDASH_BIG sparks behind Sonic");
+    CHECK(saw_max_extra, "Max-rev spindash (>= 0x0780) emits extra trailing spark burst");
+}
+
 int main(void) {
     test_view_cam_smoothness();
     test_score_arithmetic();
@@ -1605,6 +1736,8 @@ int main(void) {
     test_bgm_restart_act_unpauses();
     test_cpz_ferris_wheel_perf_and_oam_budget();
     test_aiz_late_act_gimmicks_and_boss5_oam();
+    test_grind_rail_full_ride_and_sparks();
+    test_spindash_dust_and_max_rev_sparks();
 
     if (g_fails > 0) {
         fprintf(stderr, "test_systemic_anomalies: %d failure(s)\n", g_fails);

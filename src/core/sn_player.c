@@ -1411,6 +1411,50 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
                 }
                 p->spindash_charge = q;
             }
+        } else if (p->grinding) {
+            /* SA1 player_sonic.c sub_80472B8 -> sub_8044434 (jump off) / sub_80449D8 (rail grind) */
+            p->rolling = 0u;
+            p->crouching = 0u;
+            p->looking_up = 0u;
+            p->facing_left = 0u;
+            if (pad_pressed & jump_mask) {
+                sn_s16 jspd = p->underwater ? (sn_s16)(0 - (PHYS_UW_JUMP_SPEED)) : (sn_s16)(0 - (PHYS_JUMP_SPEED));
+                sn_u8 jrot = (sn_u8)(p->rotation - 64u);
+                p->qSpeedAirX = (sn_s16)(p->qSpeedAirX + SN_MUL_S16_SHR8(jspd, SN_COS_24_8(jrot)));
+                p->qSpeedAirY = (sn_s16)(p->qSpeedAirY + SN_MUL_S16_SHR8(jspd, SN_SIN_24_8(jrot)));
+                p->in_air = 1u;
+                p->jumping = 1u;
+                just_jumped = 1u;
+                p->pushing = 0u;
+                p->spring_state = 0u;
+                p->rolling = 1u;
+                change_shift_offsets(p, PHYS_OFF_X, 9);
+                sn_player_clear_grinding(p);
+                p->attack_kind = SN_ATK_NONE;
+                p->attack_timer = 0u;
+                p->combo_stage = 0u;
+                p->combo_next = 0u;
+                p->ground_mode = 0u;
+                sn_sfx_play(SN_SFX_JUMP);
+            } else {
+                sn_s16 qg = p->qSpeedGround;
+                if ((pad_held & (SN_IN_DOWN | SN_IN_RIGHT)) != 0u) {
+                    if (((sn_u8)(p->rotation + 0x60u)) < 0xC0u) {
+                        sn_s32 s24 = (sn_s32)SN_SIN_24_8(p->rotation);
+                        qg = (sn_s16)(qg + (sn_s16)((s24 * 5L) >> 5));
+                    }
+                }
+                if ((pad_held & SN_IN_LEFT) != 0u) {
+                    qg = (sn_s16)(qg - 8);
+                }
+                qg = (sn_s16)(qg - 8);
+                if (qg < 0x00C0) {
+                    qg = 0x00C0;
+                } else if (qg > PHYS_MAX_SPEED) {
+                    qg = PHYS_MAX_SPEED;
+                }
+                p->qSpeedGround = qg;
+            }
         } else {
             /* Retail player_sonic.c 3-stage ground A combo (Roll -> Somersault -> Slide / Backjump) */
             if (!p->in_air && step_ground_combo(p, pad_pressed, atk_mask, jump_mask)) {
@@ -1738,7 +1782,10 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
                 p->spring_state = 0u;
                 p->on_platform = 0u;
                 p->rolling = 0u;
-                sn_player_clear_grinding(p);
+                if (p->grinding) {
+                    p->facing_left = 0u;
+                    if (p->qSpeedGround < 0x00C0) p->qSpeedGround = 0x00C0;
+                }
                 p->hurt_air = 0u;
                 p->airdash_used = 0u;
                 p->enemy_chain = 0u;
@@ -1796,7 +1843,10 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
                     p->spring_state = 0u;
                     p->on_platform = 0u;
                     p->rolling = 0u;
-                    sn_player_clear_grinding(p);
+                    if (p->grinding) {
+                        p->facing_left = 0u;
+                        if (p->qSpeedGround < 0x00C0) p->qSpeedGround = 0x00C0;
+                    }
                     p->hurt_air = 0u;
                     p->airdash_used = 0u;
                     p->enemy_chain = 0u;
@@ -1821,8 +1871,9 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
         } else if (phys_mode == 0u) {
             sn_s32 abs_vx = (p->qSpeedAirX < 0) ? -(sn_s32)p->qSpeedAirX : (sn_s32)p->qSpeedAirX;
             sn_s32 max_snap = (abs_vx >> 8) + 3;
+            sn_s32 snap_cap = p->grinding ? 14 : 11;
             fill_probe_box(p, &box);
-            if (max_snap > 11) max_snap = 11;
+            if (max_snap > snap_cap) max_snap = snap_cap;
             dist = sn_player_sensor_floor(tctx, &box, rot, (sn_s32 *)0);
             if (dist < -11) {
                 /* SA1 sub_80228C0: return without changing pos or rotation */
