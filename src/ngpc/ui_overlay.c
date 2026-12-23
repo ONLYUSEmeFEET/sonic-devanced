@@ -4,6 +4,7 @@
 #include "../core/sn_act.h"
 #include "../core/sn_player.h"
 #include "../../build/gen_assets/nghz_act1_gfx.h"
+#include "../../build/gen_assets/sa1_menu_gfx.h"
 
 /*
  * Resident 32-tile HUD + UI font at NGHZ1_HUD_VRAM_BASE (480..511):
@@ -24,9 +25,12 @@
 
 extern void ngpc_copy_words(volatile void *dst, const void *src, sn_u16 word_count);
 
-#define UI_TILE_FILL      (NGHZ1_HUD_VRAM_BASE + 31u)
-#define UI_DIG_FONT_BASE  442u /* 12 tiles: '0'..'9', ':', '/' with solid navy bg */
-#define UI_EXT_FONT_BASE  454u /* 10 tiles: F H I K Q V W X Y Z with solid navy bg */
+#define UI_TILE_FILL         (NGHZ1_HUD_VRAM_BASE + 31u)
+#define UI_EMERALD_TILE      441u /* 1 tile: SA1 8x8 mini Chaos Emerald reused across 7 SCR2 palettes */
+#define UI_DIG_FONT_BASE     442u /* 12 tiles: '0'..'9', ':', '/' with solid navy bg */
+#define UI_EXT_FONT_BASE     454u /* 10 tiles: F H I K Q V W X Y Z with solid navy bg */
+#define UI_PAL_EMERALD_EMPTY 3u   /* HW_PAL_SCR2[12..15]: dim uncollected emerald socket */
+#define UI_PAL_EMERALD_BASE  4u   /* HW_PAL_SCR2[16..43]: 7 SA1 emerald colors (bits 0..6) */
 
 static sn_u8  s_ext_font_loaded;
 static sn_u16 s_ext_font_gen;
@@ -71,11 +75,18 @@ static void load_ext_font(void) {
     sn_u8 c;
     volatile u16 *dst;
 
+    /* Always keep SCR2 palettes 3..10 synced to the 1 empty + 7 SA1 Chaos Emerald colors
+     * (k2ge_stream_load_parallax reuses SCR2 palettes 4..11 during gameplay). */
+    ngpc_copy_words(HW_PAL_SCR2 + 12u, g_sa1_menu_emerald_pals, 32u);
+
     if (s_ext_font_loaded && s_ext_font_gen == spr_render_vram_gen()) {
         return;
     }
 
     spr_render_invalidate_obj_cache();
+
+    /* Load single 8x8 mini Chaos Emerald badge into temp overlay slot 441 (0 permanent VRAM) */
+    ngpc_copy_words(HW_TILE_DATA + ((u32)UI_EMERALD_TILE << 3), g_sa1_menu_emerald_tile, 8u);
 
     for (g = 0u; g < 12u; ++g) {
         dst = HW_TILE_DATA + (((u32)UI_DIG_FONT_BASE + (u32)g) << 3);
@@ -258,19 +269,18 @@ static const char *act_short_label(sn_u8 act_index) {
     return "MOON ZONE";
 }
 
+static void draw_emerald_badge(sn_u8 x, sn_u8 y, sn_u8 bit_idx, sn_u8 collected) {
+    sn_u8 pal = (collected && bit_idx < SA1_MENU_EMERALD_COUNT)
+        ? (sn_u8)(UI_PAL_EMERALD_BASE + bit_idx)
+        : UI_PAL_EMERALD_EMPTY;
+    HW_SCR2_MAP[((sn_u16)y << 5) | (sn_u16)x] = SCR_ENTRY(UI_EMERALD_TILE, pal, 0u, 0u);
+}
+
 static void draw_emerald_slots(sn_u8 x, sn_u8 y, sn_u8 emeralds_mask) {
     sn_u8 i;
-    char  ch[2];
-    ch[1] = '\0';
     draw_text_pal(x, y, "EMRLD:", 0u);
-    for (i = 0u; i < 7u; ++i) {
-        if ((emeralds_mask & (sn_u8)(1u << i)) != 0u) {
-            ch[0] = (char)('1' + i);
-            draw_text_pal((sn_u8)(x + 6u + i), y, ch, 2u);
-        } else {
-            ch[0] = '-';
-            draw_text_pal((sn_u8)(x + 6u + i), y, ch, 0u);
-        }
+    for (i = 0u; i < SA1_MENU_EMERALD_COUNT; ++i) {
+        draw_emerald_badge((sn_u8)(x + 6u + i), y, i, (sn_u8)((emeralds_mask & (sn_u8)(1u << i)) != 0u));
     }
 }
 
@@ -357,10 +367,12 @@ static void draw_menu_course(const SnMenuFlow *menu, sn_u8 emeralds_mask,
             const SnActDesc *ad = sn_act_get(a);
             if (ad->emerald_bit < 7u) {
                 sn_u16 bit = (sn_u16)(1u << a);
-                if ((act_emeralds_mask & bit) != 0u) {
-                    draw_text_pal(13u, y, "EMRLD", 2u);
+                sn_u8  got = (sn_u8)((act_emeralds_mask & bit) != 0u);
+                draw_emerald_badge(13u, y, ad->emerald_bit, got);
+                if (got) {
+                    draw_text_pal(15u, y, "GET", 2u);
                 } else {
-                    draw_text_pal(13u, y, "-----", 0u);
+                    draw_text_pal(15u, y, "---", 0u);
                 }
             }
         }
@@ -628,8 +640,8 @@ void ui_overlay_draw_pause(sn_u8 cursor, sn_u8 control_swap, sn_u8 bgm_enabled,
     HW_SCR_PRIO = 0x80u;
 #if SN_DEBUG_BUILD
     draw_box(2u, 3u, 16u, 13u, 0u);
-    draw_text_pal(3u, 4u, time_attack_mode ? "PAUSED - TA" : "PAUSED", 1u);
-    draw_text_pal(10u, 4u, act_short_label(act_index), 1u);
+    draw_text_pal(3u, 4u, time_attack_mode ? "PAUSED" : "PAUSE", 1u);
+    draw_text_pal(9u, 4u, act_short_label(act_index), 1u);
     draw_text_pal(3u, 5u, "SCORE:", 2u);
     draw_u32(10u, 5u, score, 2u);
     draw_emerald_slots(3u, 6u, emeralds_mask);
@@ -706,7 +718,11 @@ void ui_overlay_draw_act_clear(sn_u8 act_index, sn_u16 ring_count, sn_u16 timer_
     draw_u32(10u, 9u, score, 2u);
 
     if (emerald_awarded) {
-        draw_text_pal(2u, 11u, "GOT CHAOS EMERALD", 2u);
+        const SnActDesc *ad = sn_act_get(act_index);
+        draw_text_pal(2u, 11u, "GOT CHAOS EMRLD", 2u);
+        if (ad && ad->emerald_bit < SA1_MENU_EMERALD_COUNT) {
+            draw_emerald_badge(17u, 11u, ad->emerald_bit, 1u);
+        }
     } else if (act_index == SN_ACT_Z7_2) {
         draw_text_pal(4u, 11u, "TRUE ENDING", 2u);
     } else if (act_index == SN_ACT_Z7_1 && !moon_unlocked) {

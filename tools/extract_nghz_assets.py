@@ -2371,7 +2371,7 @@ def main() -> int:
                     em_cells.append({
                         "dx": tx * 8 - 8,
                         "dy": ty * 8 - 16,
-                        "pal": 7,
+                        "pal": 11,  # Boss-only Eggman slot; spr_render swaps in act's SA1 emerald color
                         "words": words,
                     })
         assert len(em_cells) == 4, f"Expected 4 cells for Chaos Emerald, got {len(em_cells)}"
@@ -3596,6 +3596,11 @@ extern const sn_u8  g_nghz2_enemy_d3[{len(a2_en_d3_u8)}];
     )
 
     print(f"[extract] Previews rendered (spawn active FG tiles={u0}, run active FG tiles={u1})")
+    try:
+        import sprite_studio
+        sprite_studio.apply_saved_overrides(("nghz_gfx", "nghz_ent"))
+    except Exception as exc:
+        print(f"[extract] Warning: sprite_studio override pass skipped: {exc}")
     return 0
 
 

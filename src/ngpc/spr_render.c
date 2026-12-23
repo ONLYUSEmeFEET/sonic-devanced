@@ -2,6 +2,7 @@
 #include "../hw/ngpc_regs.h"
 #include "../../build/gen_assets/nghz_act1_gfx.h"
 #include "../../build/gen_assets/nghz_act1_entities.h"
+#include "../../build/gen_assets/sa1_menu_gfx.h"
 
 typedef struct SnSprClassCtx {
     sn_s16 cam_x;                /* +0  */
@@ -86,6 +87,8 @@ static sn_u8  s_pending_sonic_frame;
 static sn_u8  s_super_mode;
 static sn_u8  s_super_pal_loaded;
 static sn_u8  s_pending_super_pal;
+static sn_u8  s_emerald_pal_loaded;
+static sn_u8  s_pending_emerald_pal;
 static const sn_u16 *s_normal_spr_pals;
 static sn_u16 s_pending_obj_ids[24];
 static sn_u8  s_pending_obj_cnt;
@@ -350,6 +353,8 @@ void spr_render_init(void) {
     s_super_mode = 0u;
     s_super_pal_loaded = 0u;
     s_pending_super_pal = 0u;
+    s_emerald_pal_loaded = 0xFFu;
+    s_pending_emerald_pal = 0xFFu;
     s_normal_spr_pals = g_nghz1_spr_pals;
     s_pending_obj_cnt = 0u;
     s_oam_rot = 0u;
@@ -389,7 +394,8 @@ static sn_u8 is_critical_hazard_spr(sn_u16 sid) {
                        sid == OBJ_SPR_XTRA_LASER ||
                        sid == OBJ_SPR_XTRA_CHARGE ||
                        sid == OBJ_SPR_XTRA_ROCK_LG ||
-                       sid == OBJ_SPR_XTRA_ROCK_MD);
+                       sid == OBJ_SPR_XTRA_ROCK_MD ||
+                       sid == OBJ_SPR_CHAOS_EMERALD);
     }
     if (sid >= OBJ_SPR_BOSS6_SPIKE) {
         return (sn_u8)(sid == OBJ_SPR_BOSS6_SPIKE ||
@@ -408,8 +414,7 @@ static sn_u8 is_critical_hazard_spr(sn_u16 sid) {
         sid == OBJ_SPR_CPZ_HANABII_PRJ || sid == OBJ_SPR_CPZ_SLOT_PRJ ||
         sid == OBJ_SPR_IMZ_SNOWBALL || sid == OBJ_SPR_IMZ_DRISAME_ICE ||
         sid == OBJ_SPR_IMZ_KURAA_ZAP || sid == OBJ_SPR_IMZ_PEN_PROJ ||
-        sid == OBJ_SPR_AIZ_BOULDER || sid == OBJ_SPR_Z6_PLASMA_0 || sid == OBJ_SPR_Z6_PLASMA_1 ||
-        sid == OBJ_SPR_CHAOS_EMERALD) {
+        sid == OBJ_SPR_AIZ_BOULDER || sid == OBJ_SPR_Z6_PLASMA_0 || sid == OBJ_SPR_Z6_PLASMA_1) {
         return 1u;
     }
     return 0u;
@@ -494,6 +499,7 @@ void spr_render_invalidate_obj_cache(void) {
     reset_obj_vram_cache();
     ngpc_zero_bytes(g_spr_seen_stamp, NGHZ1_OBJ_SPR_COUNT);
     s_seen_gen = 0u;
+    s_emerald_pal_loaded = 0xFFu;
     upload_life_icon();
 }
 
@@ -631,6 +637,7 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
     s_normal_spr_pals = (act && act->spr_pals) ? act->spr_pals : g_nghz1_spr_pals;
     s_pending_super_pal = (sn_u8)((s_super_mode || sonic_frame >= SN_FRAME_SUPER_FLY0 ||
                                    (act && act->spr_pals == g_moon_spr_pals)) ? 1u : 0u);
+    s_pending_emerald_pal = 0xFFu;
     ring_tlo = (sn_u8)((NGHZ1_RING_VRAM_BASE & 0xFFu) + (((anim_tick >> 3) & 3u) << 2));
 
     /* 1. Fixed 12..14-sprite Essential HUD (in front on K2GE; ASM fast emit) */
@@ -800,8 +807,17 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
             }
         }
 
-        /* 3a. Critical incoming hazards, projectiles, and Moon Zone capsules drawn first */
+        /* 3a. Critical incoming hazards, projectiles, Hidden Chaos Emerald, and Moon Zone capsules */
         if (vis_crit_cnt > 0u && idx < SPR_MAX) {
+            if (act && act->emerald_bit < SA1_MENU_EMERALD_COUNT) {
+                sn_u8 ci;
+                for (ci = 0u; ci < vis_crit_cnt; ++ci) {
+                    if (world->draw_objs[g_spr_vis_crit[ci]].spr_id == OBJ_SPR_CHAOS_EMERALD) {
+                        s_pending_emerald_pal = act->emerald_bit;
+                        break;
+                    }
+                }
+            }
             if ((sn_u16)idx + s_spr_cls.crit_oam_total <= SPR_MAX) {
                 idx = ngpc_draw_obj_list((sn_u16)idx, world->draw_objs, g_spr_vis_crit, (sn_u16)vis_crit_cnt, cam_x, cam_y);
             } else {
@@ -962,6 +978,15 @@ void spr_render_commit(void) {
         const sn_u16 *pal0 = s_pending_super_pal ? g_supersonic_pal_a : s_normal_spr_pals;
         ngpc_copy_words(HW_PAL_SPR, pal0, 4u);
         s_super_pal_loaded = s_pending_super_pal;
+    }
+    if (s_pending_emerald_pal != s_emerald_pal_loaded) {
+        s_emerald_pal_loaded = s_pending_emerald_pal;
+        if (s_emerald_pal_loaded < SA1_MENU_EMERALD_COUNT) {
+            ngpc_copy_words(HW_PAL_SPR + 44u,
+                            g_sa1_emerald_spr_pals + ((sn_u16)s_emerald_pal_loaded << 2), 4u);
+        } else {
+            ngpc_copy_words(HW_PAL_SPR + 44u, s_normal_spr_pals + 44u, 4u);
+        }
     }
     upload_sonic_frame(s_pending_sonic_frame);
     if (s_pending_obj_cnt > 0u) {

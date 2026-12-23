@@ -193,7 +193,13 @@ def extract_banner_18x2(zf: zipfile.ZipFile, stem: str, max_src_w: int) -> Tuple
 
 
 def extract_mini_emerald(zf: zipfile.ZipFile) -> Tuple[List[int], List[int]]:
-    """Extract an 8x8 Chaos Emerald mini badge from sa1/ui/special_stage/ChaosEmerald.png."""
+    """Extract an 8x8 Chaos Emerald mini badge from sa1/ui/special_stage/ChaosEmerald.png.
+
+    Index mapping for opaque SCR2 UI boxes (no SCR1 gameplay bleed-through):
+      1 = solid UI panel background (0x0410 navy)
+      2 = vivid emerald body facet (per-emerald SA1 color)
+      3 = bright specular facet highlight
+    """
     im = Image.open(io.BytesIO(zf.read("sa2-main/graphics/sa1/ui/special_stage/ChaosEmerald.png")))
     # First 32x32 frame in the 32x96 strip; crop tight non-zero bbox and scale cleanly to 8x8
     raw = im.load()
@@ -212,15 +218,13 @@ def extract_mini_emerald(zf: zipfile.ZipFile) -> Tuple[List[int], List[int]]:
         for x in range(8):
             r, g, b, a = px[x, y]
             if a < 96:
-                idx64.append(0)
+                idx64.append(1)  # solid navy UI box background
             else:
                 luma = r * 2 + g * 4 + b
                 if y <= 2 and luma >= 900:
                     idx64.append(3)  # bright specular facet
-                elif luma >= 450:
-                    idx64.append(2)  # vivid mid facet
                 else:
-                    idx64.append(1)  # dark bevel
+                    idx64.append(2)  # vivid emerald body facet
     return encode_k2ge_tile(tuple(idx64)), idx64
 
 
@@ -248,10 +252,30 @@ def main() -> int:
     ]
     # Banner palette: transparent, deep navy shadow, SA1 gold accent, pure white face
     banner_pal = (0x0000, 0x0310, 0x00CF, 0x0FFF)
-    # Mini emerald palettes: collected (vivid emerald) and uncollected (dim slate outline)
+    # Mini emerald SCR2 palettes (8 slots = 1 empty socket + 7 authentic SA1 Chaos Emeralds):
+    #   Index 1 = 0x0410 navy panel bg, Index 2 = vivid emerald color, Index 3 = bright facet.
+    #   SA1 order: bit 0 Z1A1 Red, bit 1 Z2A2 Blue, bit 2 Z3A1 Yellow, bit 3 Z4A1 Green,
+    #              bit 4 Z4A2 Cyan, bit 5 Z5A2 Purple, bit 6 Z6A2 White.
     emerald_pals = [
-        (0x0000, 0x0040, 0x02E2, 0x0FFF),  # Collected emerald
-        (0x0000, 0x0211, 0x0433, 0x0655),  # Empty slot outline
+        (0x0000, 0x0410, 0x0632, 0x0754),  # 0 (PAL 3): Empty uncollected slot
+        (0x0000, 0x0410, 0x002F, 0x09AF),  # 1 (PAL 4): bit 0 Z1A1 Red
+        (0x0000, 0x0410, 0x0F51, 0x0FD9),  # 2 (PAL 5): bit 1 Z2A2 Blue
+        (0x0000, 0x0410, 0x00DF, 0x0BFF),  # 3 (PAL 6): bit 2 Z3A1 Yellow
+        (0x0000, 0x0410, 0x02E2, 0x0BFB),  # 4 (PAL 7): bit 3 Z4A1 Green
+        (0x0000, 0x0410, 0x0FE2, 0x0FFB),  # 5 (PAL 8): bit 4 Z4A2 Cyan / Light Blue
+        (0x0000, 0x0410, 0x0E3A, 0x0FBF),  # 6 (PAL 9): bit 5 Z5A2 Purple
+        (0x0000, 0x0410, 0x0CCB, 0x0FFF),  # 7 (PAL 10): bit 6 Z6A2 White
+    ]
+    # In-stage collectible OBJ_SPR_CHAOS_EMERALD sprite palettes (loaded into boss-only PAL 11):
+    #   Index 1 = dark bevel outline, Index 2 = vivid emerald body, Index 3 = crisp white specular.
+    emerald_spr_pals = [
+        (0x0000, 0x0006, 0x002F, 0x0FFF),  # bit 0 Z1A1 Red
+        (0x0000, 0x0600, 0x0F40, 0x0FFF),  # bit 1 Z2A2 Blue
+        (0x0000, 0x0058, 0x00EF, 0x0FFF),  # bit 2 Z3A1 Yellow
+        (0x0000, 0x0040, 0x02E2, 0x0FFF),  # bit 3 Z4A1 Green
+        (0x0000, 0x0750, 0x0FE2, 0x0FFF),  # bit 4 Z4A2 Cyan / Light Blue
+        (0x0000, 0x0604, 0x0E3A, 0x0FFF),  # bit 5 Z5A2 Purple
+        (0x0000, 0x0655, 0x0CCB, 0x0FFF),  # bit 6 Z6A2 White
     ]
 
     char_tile_words: List[int] = []
@@ -294,12 +318,13 @@ def main() -> int:
 
     flat_char_pals = [c for p in char_pals for c in p]
     flat_em_pals = [c for p in emerald_pals for c in p]
+    flat_em_spr_pals = [c for p in emerald_spr_pals for c in p]
     flat_banner_maps = [v for bm in banner_maps for v in bm]
 
     # Render 3x visual verification sheet
     PREV_DIR.mkdir(parents=True, exist_ok=True)
-    pw, ph = 160, 28 + len(ZONE_BANNERS) * 20
-    prev = Image.new("RGB", (pw, ph), (16, 24, 64))
+    pw, ph = 184, 34 + len(ZONE_BANNERS) * 20
+    prev = Image.new("RGB", (pw, ph), (0, 17, 68))
     ppx = prev.load()
     for ci in range(4):
         prgb = [kpal.k2ge_to_rgb8(c) for c in char_pals[ci]]
@@ -308,17 +333,16 @@ def main() -> int:
                 v = char_previews[ci][y * 16 + x]
                 if v != 0:
                     ppx[8 + ci * 24 + x, 6 + y] = prgb[v]
-    em_rgb = [kpal.k2ge_to_rgb8(c) for c in emerald_pals[0]]
-    em_dim = [kpal.k2ge_to_rgb8(c) for c in emerald_pals[1]]
-    for y in range(8):
-        for x in range(8):
-            v = em_flat[y * 8 + x]
-            if v != 0:
-                ppx[116 + x, 10 + y] = em_rgb[v]
-                ppx[128 + x, 10 + y] = em_dim[v]
+    for ei, epal in enumerate(emerald_pals):
+        ergb = [kpal.k2ge_to_rgb8(c) for c in epal]
+        ex0 = 104 + ei * 9
+        for y in range(8):
+            for x in range(8):
+                v = em_flat[y * 8 + x]
+                ppx[ex0 + x, 10 + y] = ergb[v]
     b_rgb = [kpal.k2ge_to_rgb8(c) for c in banner_pal]
     for bi, bflat in enumerate(banner_previews):
-        by0 = 28 + bi * 20
+        by0 = 32 + bi * 20
         for y in range(16):
             for x in range(BANNER_W_TILES * 8):
                 v = bflat[y * (BANNER_W_TILES * 8) + x]
@@ -337,6 +361,7 @@ def main() -> int:
 
 #define SA1_MENU_CHAR_COUNT      4u
 #define SA1_MENU_CHAR_TILES      16u  /* 4 chars x 4 tiles (16x16 each) */
+#define SA1_MENU_EMERALD_COUNT   7u   /* 7 authentic SA1 Chaos Emerald colors */
 #define SA1_MENU_BANNER_COUNT    {len(ZONE_BANNERS)}u
 #define SA1_MENU_BANNER_W        {BANNER_W_TILES}u
 #define SA1_MENU_BANNER_H        {BANNER_H_TILES}u
@@ -346,6 +371,7 @@ def main() -> int:
 extern const sn_u16 g_sa1_menu_char_pals[{len(flat_char_pals)}];
 extern const sn_u16 g_sa1_menu_char_tiles[{len(char_tile_words)}];
 extern const sn_u16 g_sa1_menu_emerald_pals[{len(flat_em_pals)}];
+extern const sn_u16 g_sa1_emerald_spr_pals[{len(flat_em_spr_pals)}];
 extern const sn_u16 g_sa1_menu_emerald_tile[{len(em_words)}];
 extern const sn_u16 g_sa1_menu_banner_pal[4];
 extern const sn_u16 g_sa1_menu_banner_tiles[{len(banner_tile_words)}];
@@ -367,6 +393,7 @@ extern const sn_u16 g_sa1_menu_banner_maps[{len(flat_banner_maps)}];
         fmt_u16("g_sa1_menu_char_pals", flat_char_pals, 4),
         fmt_u16("g_sa1_menu_char_tiles", char_tile_words, 16),
         fmt_u16("g_sa1_menu_emerald_pals", flat_em_pals, 4),
+        fmt_u16("g_sa1_emerald_spr_pals", flat_em_spr_pals, 4),
         fmt_u16("g_sa1_menu_emerald_tile", em_words, 8),
         fmt_u16("g_sa1_menu_banner_pal", list(banner_pal), 4),
         fmt_u16("g_sa1_menu_banner_tiles", banner_tile_words, 16),
@@ -374,18 +401,23 @@ extern const sn_u16 g_sa1_menu_banner_maps[{len(flat_banner_maps)}];
         CHIP1_PRAGMA_END,
     ]
     c_path.write_text("\n\n".join(c_parts) + "\n", encoding="utf-8", newline="\n")
+    total_b = 2 * (
+        len(flat_char_pals) + len(char_tile_words) + len(flat_em_pals) + len(flat_em_spr_pals)
+        + len(em_words) + 4 + len(banner_tile_words) + len(flat_banner_maps)
+    )
     provenance.stamp(
         c_path,
         sources,
         generator="tools/extract_sa1_menus.py",
-        notes=[f"chip1:f_const2 total={2*(len(flat_char_pals)+len(char_tile_words)+len(flat_em_pals)+len(em_words)+4+len(banner_tile_words)+len(flat_banner_maps))} B"],
+        notes=[f"chip1:f_const2 total={total_b} B"],
     )
 
-    total_b = 2 * (
-        len(flat_char_pals) + len(char_tile_words) + len(flat_em_pals) + len(em_words)
-        + 4 + len(banner_tile_words) + len(flat_banner_maps)
-    )
-    print(f"[sa1_menus] 4 char portraits (16 tiles), 1 mini emerald, {len(ZONE_BANNERS)} zone banners ({len(banner_uniq)} uniq tiles) -> {total_b} B [chip1:f_const2]")
+    print(f"[sa1_menus] 4 char portraits (16 tiles), 1 mini emerald (7+1 pals), {len(ZONE_BANNERS)} zone banners ({len(banner_uniq)} uniq tiles) -> {total_b} B [chip1:f_const2]")
+    try:
+        import sprite_studio
+        sprite_studio.apply_saved_overrides(("sa1_menu",))
+    except Exception as exc:
+        print(f"[sa1_menus] Warning: sprite_studio override pass skipped: {exc}")
     return 0
 
 

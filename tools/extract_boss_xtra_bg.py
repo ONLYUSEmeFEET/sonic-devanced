@@ -417,7 +417,7 @@ def main() -> int:
     prov = provenance.format_header(
         "tools/extract_boss_xtra_bg.py",
         sources,
-        notes=f"Moon Zone Giant Super Egg Robo SCR1 ({pw}x{ph} px, {tile_count} tiles, 16 pals, Chip 1 f_const2)",
+        notes=[f"Moon Zone Giant Super Egg Robo SCR1 ({pw}x{ph} px, {tile_count} tiles, 16 pals, Chip 1 f_const2)"],
     )
 
     h_text = f"""{prov}
@@ -535,6 +535,11 @@ const sn_u16 g_boss_xtra_scr1_map[{map_w * map_h}u] = {{
         f"{tile_count}/255 unique SCR1 tiles, anchor=({anchor_ox},{anchor_oy}), "
         f"Chip1 size={total_bytes} B -> {prev_out}"
     )
+    try:
+        import sprite_studio
+        sprite_studio.apply_saved_overrides(("boss_xtra",))
+    except Exception as exc:
+        print(f"[extract_boss_xtra_bg] Warning: sprite_studio override pass skipped: {exc}")
     return 0
 
 

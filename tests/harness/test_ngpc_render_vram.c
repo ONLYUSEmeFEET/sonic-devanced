@@ -639,12 +639,132 @@ static void test_moon_priority_blink_and_vram_eviction(void) {
     }
 }
 
+static void test_7color_chaos_emeralds_menus_and_stage(void) {
+    static const sn_u8 k_em_acts[7] = {
+        SN_ACT_NGHZ_1, SN_ACT_SBZ_2, SN_ACT_CPZ_1, SN_ACT_IMZ_1,
+        SN_ACT_IMZ_2, SN_ACT_AIZ_2, SN_ACT_Z6_2
+    };
+    SnMenuFlow menu;
+    SnPlayerState p;
+    SnEntityWorld w;
+    sn_u8 i;
+    int all_7_menu_pals_ok = 1;
+    int all_7_empty_ok = 1;
+    int all_7_stage_pals_ok = 1;
+    int shield_pal7_untouched = 1;
+
+    /* 1. Menus: Main Menu + Pause Menu + Act Clear + Course Select reuse 1 tile across 7 SCR2 palettes */
+    spr_render_init();
+    ui_overlay_init();
+    sn_menu_flow_init(&menu, 0u, 1u);
+    sn_menu_flow_enter_screen(&menu, SN_MENU_MAIN);
+    ui_overlay_draw_menu(&menu, 0x7Fu, 0xFFFFu, NULL, 1u);
+
+    /* Verify HW_PAL_SCR2[12..43] loaded with empty socket (PAL 3) + 7 distinct emerald hues (PAL 4..10) */
+    for (i = 0u; i < 32u; ++i) {
+        if (g_mock_pal_scr2[12u + i] != g_sa1_menu_emerald_pals[i]) {
+            all_7_menu_pals_ok = 0;
+        }
+    }
+    /* Verify all 7 slots on Main Menu row 16 cols 9..15 use tile 441 with palettes 4..10 */
+    for (i = 0u; i < 7u; ++i) {
+        u16 e = g_mock_scr2_map[(16u << 5) | (9u + i)];
+        u16 tid = (u16)((e & 0xFFu) | ((e & 0x100u)));
+        u8  pal = (u8)((e >> 9) & 0xFu);
+        if (tid != UI_EMERALD_TILE || pal != (u8)(UI_PAL_EMERALD_BASE + i)) {
+            all_7_menu_pals_ok = 0;
+        }
+    }
+    CHECK(all_7_menu_pals_ok,
+          "Menus: single mini emerald tile (441) renders all 7 SA1 colors via SCR2 PAL 4..10");
+
+    /* Uncollected slots use dim socket PAL 3 */
+    ui_overlay_draw_menu(&menu, 0x00u, 0x0000u, NULL, 1u);
+    for (i = 0u; i < 7u; ++i) {
+        u16 e = g_mock_scr2_map[(16u << 5) | (9u + i)];
+        u8  pal = (u8)((e >> 9) & 0xFu);
+        if (pal != UI_PAL_EMERALD_EMPTY) {
+            all_7_empty_ok = 0;
+        }
+    }
+    CHECK(all_7_empty_ok,
+          "Menus: uncollected emerald slots use dim empty socket SCR2 PAL 3");
+
+    /* Pause Menu and Act Clear emerald acquisition badge */
+    ui_overlay_draw_act_clear(SN_ACT_AIZ_2, 50u, 60u, 0u, 1u, 0u, 12340u, 0x20u, 0u, 0u, 0xFFFFu, 0u);
+    {
+        u16 acq = g_mock_scr2_map[(11u << 5) | 17u];
+        u16 tid = (u16)((acq & 0xFFu) | (acq & 0x100u));
+        u8  pal = (u8)((acq >> 9) & 0xFu);
+        CHECK(tid == UI_EMERALD_TILE && pal == (u8)(UI_PAL_EMERALD_BASE + 5u),
+              "Act Clear: Z5A2 emerald acquisition shows Purple mini emerald badge (PAL 9)");
+    }
+
+    /* Course Select per-act emerald badge for Z1A1 (Red, PAL 4) */
+    sn_menu_flow_enter_screen(&menu, SN_MENU_COURSE_SELECT);
+    menu.course_cursor = 0u;
+    ui_overlay_draw_menu(&menu, 0x01u, (sn_u16)(1u << SN_ACT_NGHZ_1), NULL, 1u);
+    {
+        u16 cs = g_mock_scr2_map[(6u << 5) | 13u];
+        u16 tid = (u16)((cs & 0xFFu) | (cs & 0x100u));
+        u8  pal = (u8)((cs >> 9) & 0xFu);
+        CHECK(tid == UI_EMERALD_TILE && pal == (u8)(UI_PAL_EMERALD_BASE + 0u),
+              "Course Select: Z1A1 collected badge renders Red mini emerald (PAL 4)");
+    }
+
+    /* 2. In-stage OBJ_SPR_CHAOS_EMERALD swaps PAL 11 to act's emerald hue without touching PAL 7 */
+    CHECK(g_nghz1_obj_cell_pal[g_nghz1_obj_frame_start[OBJ_SPR_CHAOS_EMERALD]] == 11u,
+          "OBJ_SPR_CHAOS_EMERALD uses boss-only PAL 11 (never recolors shared green Normal Shield PAL 7)");
+
+    memset(&p, 0, sizeof(p));
+    p.qWorldX = SN_Q(100);
+    p.qWorldY = SN_Q(100);
+    sn_camera_set_active_view(20, 40);
+
+    for (i = 0u; i < 7u; ++i) {
+        const SnActDesc *act = sn_act_get(k_em_acts[i]);
+        sn_u8 k;
+        /* Seed HW_PAL_SPR from act->spr_pals (as k2ge_stream_set_act does) */
+        for (k = 0u; k < 64u; ++k) {
+            g_mock_pal_spr[k] = act->spr_pals[k];
+        }
+        spr_render_invalidate_obj_cache();
+        sn_entities_init(&w, act);
+        sn_entities_begin_frame(&w);
+        sn_entities_add_draw(&w, 100, 100, OBJ_SPR_CHAOS_EMERALD, 0u);
+        spr_render_frame(&p, &w, act, 0u);
+
+        for (k = 0u; k < 4u; ++k) {
+            if (g_mock_pal_spr[44u + k] != g_sa1_emerald_spr_pals[i * 4u + k]) {
+                all_7_stage_pals_ok = 0;
+            }
+        }
+        if (g_mock_pal_spr[28u + 2u] != 0x00A0u) {
+            shield_pal7_untouched = 0;
+        }
+
+        /* Once emerald leaves screen or is collected, PAL 11 restores Eggman palette cleanly */
+        sn_entities_begin_frame(&w);
+        spr_render_frame(&p, &w, act, 1u);
+        for (k = 0u; k < 4u; ++k) {
+            if (g_mock_pal_spr[44u + k] != act->spr_pals[44u + k]) {
+                all_7_stage_pals_ok = 0;
+            }
+        }
+    }
+    CHECK(all_7_stage_pals_ok,
+          "In-stage: all 7 emerald acts load matching SA1 color into PAL 11 and restore Eggman offscreen");
+    CHECK(shield_pal7_untouched,
+          "In-stage: shared green Normal Shield PAL 7 (0x00A0) stays 100% untouched across all 7 acts");
+}
+
 int main(void) {
     test_bug1_boot_menu_vram_font_integrity();
     test_bug2_ring_collection_disappearance();
     test_bug3_menu_banner_no_flicker();
     test_u16_spr_id_and_supersonic();
     test_moon_priority_blink_and_vram_eviction();
+    test_7color_chaos_emeralds_menus_and_stage();
     if (g_fail > 0) {
         fprintf(stderr, "test_ngpc_render_vram: %d failure(s)\n", g_fail);
         return 1;

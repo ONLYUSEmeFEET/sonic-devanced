@@ -135,7 +135,8 @@ $CoreSources = @(
     "build/gen_assets/z7_act1_entities.c",
     "build/gen_assets/z7_act2_coll.c",
     "build/gen_assets/z7_act2_gfx.c",
-    "build/gen_assets/z7_act2_entities.c"
+    "build/gen_assets/z7_act2_entities.c",
+    "build/gen_assets/sa1_menu_gfx.c"
 )
 
 $IncFlags = @("-I.", "-Isrc", "-Isrc/core", "-Isrc/audio", "-Isrc/ngpc", "-Ibuild", "-Ibuild/gen_assets")
