@@ -88,6 +88,7 @@ typedef struct SnViewCam {
 #define SN_BV_CLAMP_MAX_X  0x08u  /* Clamp vx + SN_VIEW_W <= focus_x (map right edge) */
 #define SN_BV_ARENA_Y      0x10u  /* Allow vy to pan smoothly across [cam->min_y..cam->max_y-SN_VIEW_H] */
 #define SN_BV_FOCUS_Y      0x20u  /* Center vy on focus_y (for boss intro/cutscene framing) */
+#define SN_BV_MOON_FRAMING 0x40u  /* Moon Zone dual-BG midpoint framing (Super Sonic + SCR1 giant boss) */
 
 void sn_camera_set_boss_view(sn_u8 mode, sn_s16 focus_x, sn_s16 focus_y);
 void sn_camera_set_look_dir(sn_s8 dir); /* -1 = look up, +1 = look down, 0 = neutral */

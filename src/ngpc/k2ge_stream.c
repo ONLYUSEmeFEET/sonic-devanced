@@ -5,6 +5,7 @@
 #include "../../build/gen_assets/zone_parallax_bg.h"
 #include "../../build/gen_assets/title_screen_gfx.h"
 #include "../../build/gen_assets/sa1_menu_gfx.h"
+#include "../../build/gen_assets/boss_xtra_scr1.h"
 
 extern void ngpc_copy_words(volatile void *dst, const void *src, sn_u16 word_count);
 
@@ -36,6 +37,91 @@ static sn_s16 s_prev_tx;
 static sn_s16 s_prev_ty;
 static sn_s16 s_moon_prev_sx;
 static sn_u16 s_moon_wrap_acc;
+static sn_u8  s_moon_boss_flash_cur;
+
+void k2ge_stream_init_moon_boss(void) {
+    sn_u16 i;
+    sn_u16 ty;
+    sn_u16 tx;
+    sn_u16 row;
+
+    k2ge_stream_load_parallax(SN_BG_Z7_MOON);
+    /* Keep rows 16..23 as continuous lunar surface and clear rows 24..31 to pure black space
+     * so vertical camera pan never wraps bright lunar ground onto the upper sky. */
+    for (row = 24u; row < SCR_MAP_H; ++row) {
+        sn_u16 base = (sn_u16)(row << 5);
+        for (i = 0u; i < SCR_MAP_W; ++i) {
+            HW_SCR2_MAP[base + i] = 0u;
+        }
+    }
+
+    HW_PAL_BG[0] = 0x0000u;
+    HW_SCR_PRIO  = 0x00u; /* SCR1 Giant Super Egg Robo in front of SCR2 Earth + lunar floor */
+
+    ngpc_copy_words(HW_PAL_SCR1, g_boss_xtra_scr1_pals, BOSS_XTRA_SCR1_PAL_WORDS);
+    ngpc_copy_words(HW_TILE_DATA + 8u, g_boss_xtra_scr1_tiles,
+                    (sn_u16)(BOSS_XTRA_SCR1_TILE_COUNT << 3));
+
+    k2ge_stream_clear_scr1();
+    for (ty = 0u; ty < BOSS_XTRA_SCR1_MAP_H; ++ty) {
+        sn_u16 dst_row = (sn_u16)(ty << 5);
+        sn_u16 src_row = (sn_u16)(ty * BOSS_XTRA_SCR1_MAP_W);
+        for (tx = 0u; tx < BOSS_XTRA_SCR1_MAP_W; ++tx) {
+            HW_SCR1_MAP[dst_row + tx] = g_boss_xtra_scr1_map[src_row + tx];
+        }
+    }
+
+    /* Park SCR1 over transparent empty columns (96..255) until first live boss update */
+    HW_SCR1_OFS_X = 96u;
+    HW_SCR1_OFS_Y = 0u;
+    HW_SCR2_OFS_X = 0u;
+    HW_SCR2_OFS_Y = (u8)((sn_u16)(0 - (sn_s16)VIEW_WIN_Y) & 0xFFu);
+    s_moon_boss_flash_cur = 0u;
+}
+
+void k2ge_stream_update_moon_boss(sn_s16 boss_scr_x, sn_s16 boss_scr_y,
+                                  sn_s16 scroll_x, sn_s16 view_y,
+                                  sn_u8 hurt_flash, sn_u8 boss_visible) {
+    sn_s16 sy2;
+    sn_s16 bx_left;
+    sn_s16 by_top;
+
+    /* SCR2: smooth Earth + lunar floor scroll (zero HBlank interrupts).
+     * Keep lunar horizon slightly behind the boss's knees (~y=88) so both Super Sonic
+     * and the Giant Super Egg Robo stand solidly on the cratered lunar plain with Earth
+     * framed cleanly in space above them. */
+    sy2 = (sn_s16)(view_y - 150);
+    if (sy2 < -32) {
+        sy2 = -32;
+    } else if (sy2 > 32) {
+        sy2 = 32;
+    }
+    HW_SCR2_OFS_X = (u8)((sn_u16)(scroll_x >> 2) & 0xFFu);
+    HW_SCR2_OFS_Y = (u8)((sn_u16)(sy2 - (sn_s16)VIEW_WIN_Y) & 0xFFu);
+
+    /* SCR1: hardware-scrolled Giant Super Egg Robo (0 OAM sprites, zero wrap artifacts) */
+    bx_left = (sn_s16)(boss_scr_x - BOSS_XTRA_SCR1_OX);
+    by_top  = (sn_s16)(boss_scr_y - BOSS_XTRA_SCR1_OY);
+    if (boss_visible != 0u &&
+        bx_left > (0 - BOSS_XTRA_SCR1_PX_W) && bx_left < 160 &&
+        by_top  > (0 - BOSS_XTRA_SCR1_PX_H) && by_top  < 120) {
+        HW_SCR1_OFS_X = (u8)((sn_u16)(0 - bx_left) & 0xFFu);
+        HW_SCR1_OFS_Y = (u8)((sn_u16)(0 - ((sn_s16)VIEW_WIN_Y + by_top)) & 0xFFu);
+    } else {
+        HW_SCR1_OFS_X = 96u;
+        HW_SCR1_OFS_Y = 0u;
+    }
+
+    /* VBlank SCR1 hurt-flash palette swap (zero tile re-uploads) */
+    if (hurt_flash != s_moon_boss_flash_cur) {
+        s_moon_boss_flash_cur = hurt_flash;
+        ngpc_copy_words(
+            HW_PAL_SCR1,
+            hurt_flash ? g_boss_xtra_scr1_pals_flash : g_boss_xtra_scr1_pals,
+            BOSS_XTRA_SCR1_PAL_WORDS
+        );
+    }
+}
 
 void k2ge_stream_reset_moon(sn_s16 view_x, sn_s16 scroll_x, sn_s16 view_y) {
     k2ge_stream_reset_view((sn_s16)(view_x + scroll_x), view_y);

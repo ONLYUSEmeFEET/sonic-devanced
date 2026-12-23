@@ -103,6 +103,10 @@ sn_u8  sn_boss_xtra_is_cleared(const SnBossXtra *b);
 sn_s16 sn_boss_xtra_scroll_x(const SnBossXtra *b);
 sn_u32 sn_boss_xtra_results_bonus(const SnBossXtra *b);
 sn_u16 sn_boss_xtra_results_timer(const SnBossXtra *b);
+sn_s16 sn_boss_xtra_torso_x(const SnBossXtra *b);
+sn_s16 sn_boss_xtra_torso_y(const SnBossXtra *b);
+sn_u8  sn_boss_xtra_is_hurt_flash(const SnBossXtra *b);
+sn_u8  sn_boss_xtra_is_visible(const SnBossXtra *b);
 
 #ifdef __cplusplus
 }

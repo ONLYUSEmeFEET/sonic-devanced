@@ -22,7 +22,11 @@ void k2ge_stream_load_stage_intro_banner(sn_u8 act_index);
 void k2ge_stream_clear_scr1(void);
 void k2ge_stream_reset_view(sn_s16 cam_x, sn_s16 cam_y);
 void k2ge_stream_reset_moon(sn_s16 view_x, sn_s16 scroll_x, sn_s16 view_y);
+void k2ge_stream_init_moon_boss(void);
 void k2ge_stream_update(sn_s16 cam_x, sn_s16 cam_y);
 void k2ge_stream_update_moon(sn_s16 view_x, sn_s16 scroll_x, sn_s16 view_y);
+void k2ge_stream_update_moon_boss(sn_s16 boss_scr_x, sn_s16 boss_scr_y,
+                                  sn_s16 scroll_x, sn_s16 view_y,
+                                  sn_u8 hurt_flash, sn_u8 boss_visible);
 
 #endif /* SN_K2GE_STREAM_H */

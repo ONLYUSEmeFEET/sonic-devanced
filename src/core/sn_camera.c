@@ -442,11 +442,27 @@ void sn_view_cam_update(
         vc->anchor_x = target_anchor;
         if ((bv_mode & SN_BV_LOCK_X) != 0u) {
             tx = lo_x;
+        } else if ((bv_mode & SN_BV_MOON_FRAMING) != 0u) {
+            sn_s16 min_px = (sn_s16)(px - (SN_VIEW_W - 14));
+            sn_s16 max_px = (sn_s16)(px - 14);
+            tx = (sn_s16)(bv_fx - 120);
+            if (tx < min_px) tx = min_px;
+            if (tx > max_px) tx = max_px;
+            CAM_CLAMP16(tx, tx, lo_x, hi_x);
         } else {
             CAM_CLAMP16(tx, (sn_s16)(px - vc->anchor_x), lo_x, hi_x);
         }
         vc->vx = tx;
-        CAM_CLAMP16(vc->vy, (sn_s16)(py - y_anchor), lo_y, hi_y);
+        if ((bv_mode & SN_BV_MOON_FRAMING) != 0u) {
+            sn_s16 min_py = (sn_s16)(py - (SN_VIEW_H - 14));
+            sn_s16 max_py = (sn_s16)(py - 14);
+            ty = (sn_s16)(bv_fy - 56);
+            if (ty < min_py) ty = min_py;
+            if (ty > max_py) ty = max_py;
+            CAM_CLAMP16(vc->vy, ty, lo_y, hi_y);
+        } else {
+            CAM_CLAMP16(vc->vy, (sn_s16)(py - y_anchor), lo_y, hi_y);
+        }
         vc->initialized = 1u;
         return;
     }
@@ -462,6 +478,14 @@ void sn_view_cam_update(
 
     if ((bv_mode & SN_BV_LOCK_X) != 0u) {
         tx = lo_x;
+    } else if ((bv_mode & SN_BV_MOON_FRAMING) != 0u) {
+        /* Frame both Super Sonic (>=14px margin) and SCR1 Giant Super Egg Robo on right */
+        sn_s16 min_px = (sn_s16)(px - (SN_VIEW_W - 14));
+        sn_s16 max_px = (sn_s16)(px - 14);
+        tx = (sn_s16)(bv_fx - 120);
+        if (tx < min_px) tx = min_px;
+        if (tx > max_px) tx = max_px;
+        CAM_CLAMP16(tx, tx, lo_x, hi_x);
     } else if ((bv_mode & SN_BV_FOCUS_X) != 0u) {
         sn_s16 mid_x = (sn_s16)(px + (sn_s16)((bv_fx - px) >> 1));
         sn_s16 min_px = (sn_s16)(px - (SN_VIEW_W - 20));
@@ -479,7 +503,14 @@ void sn_view_cam_update(
     CAM_CLAMP16(vc->vx, (sn_s16)(vc->vx + dx), lo_x, hi_x);
 
     /* Vertical deadzone + smooth tracking inside [lo_y .. hi_y] */
-    if ((bv_mode & SN_BV_FOCUS_Y) != 0u) {
+    if ((bv_mode & SN_BV_MOON_FRAMING) != 0u) {
+        sn_s16 min_py = (sn_s16)(py - (SN_VIEW_H - 14));
+        sn_s16 max_py = (sn_s16)(py - 14);
+        ty = (sn_s16)(bv_fy - 56);
+        if (ty < min_py) ty = min_py;
+        if (ty > max_py) ty = max_py;
+        CAM_CLAMP16(ty, ty, lo_y, hi_y);
+    } else if ((bv_mode & SN_BV_FOCUS_Y) != 0u) {
         CAM_CLAMP16(ty, (sn_s16)(bv_fy - (SN_VIEW_H >> 1)), lo_y, hi_y);
     } else {
         CAM_CLAMP16(ty, (sn_s16)(py - y_anchor + vc->look_y), lo_y, hi_y);
@@ -492,7 +523,7 @@ void sn_view_cam_update(
         }
     }
     dy = (sn_s16)(ty - vc->vy);
-    if (vc->look_y != 0 || prev_look != 0 || (bv_mode & SN_BV_FOCUS_Y) != 0u) {
+    if (vc->look_y != 0 || prev_look != 0 || (bv_mode & (SN_BV_FOCUS_Y | SN_BV_MOON_FRAMING)) != 0u) {
         dead_y = 0;
         step_y = 6;
     } else if ((bv_mode & SN_BV_ARENA_Y) != 0u) {

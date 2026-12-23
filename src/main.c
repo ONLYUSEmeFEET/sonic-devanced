@@ -380,13 +380,25 @@ static void start_act_at(sn_u8 act_index, sn_s16 spawn_x, sn_s16 spawn_y, sn_u16
     HW_SPR_OFS_Y = VIEW_WIN_Y;
     ui_overlay_clear();
     spr_render_hide_all();
-    k2ge_stream_load_parallax(parallax_id_for_act(g_cur_act));
     spr_render_invalidate_obj_cache();
     k2ge_stream_set_act(g_cur_act);
     sn_view_cam_reset(&g_view_cam);
     sn_view_cam_update(&g_view_cam, &g_player.cam, (sn_s16)(g_player.qWorldX >> 8), (sn_s16)(g_player.qWorldY >> 8), g_player.facing_left, g_player.in_air);
     sn_camera_set_active_view(g_view_cam.vx, g_view_cam.vy);
-    k2ge_stream_reset_view(g_view_cam.vx, g_view_cam.vy);
+    if (g_cur_act->act_index == SN_ACT_Z7_2) {
+        k2ge_stream_init_moon_boss();
+        k2ge_stream_update_moon_boss(
+            (sn_s16)(sn_boss_xtra_torso_x(&g_boss_xtra) - g_view_cam.vx),
+            (sn_s16)(sn_boss_xtra_torso_y(&g_boss_xtra) - g_view_cam.vy),
+            sn_boss_xtra_scroll_x(&g_boss_xtra),
+            g_view_cam.vy,
+            sn_boss_xtra_is_hurt_flash(&g_boss_xtra),
+            sn_boss_xtra_is_visible(&g_boss_xtra)
+        );
+    } else {
+        k2ge_stream_load_parallax(parallax_id_for_act(g_cur_act));
+        k2ge_stream_reset_view(g_view_cam.vx, g_view_cam.vy);
+    }
     spr_render_frame(&g_player, &g_world, g_cur_act, 0u);
     sn_sfx_update();
     wait_vblank();
@@ -845,11 +857,22 @@ void main(void)
                 HW_SPR_OFS_Y = VIEW_WIN_Y;
                 g_vblank_ticks = 0u;
                 ui_overlay_clear();
-                k2ge_stream_load_parallax(parallax_id_for_act(g_cur_act));
                 sn_camera_get_active_view(&rvx, &rvy);
-                (void)rvy;
-                HW_SCR2_OFS_X = (u8)((sn_u16)(rvx >> 2) & 0xFFu);
-                HW_SCR2_OFS_Y = (u8)((sn_u16)(0 - (sn_s16)VIEW_WIN_Y) & 0xFFu);
+                if (g_cur_act->act_index == SN_ACT_Z7_2) {
+                    k2ge_stream_init_moon_boss();
+                    k2ge_stream_update_moon_boss(
+                        (sn_s16)(sn_boss_xtra_torso_x(&g_boss_xtra) - rvx),
+                        (sn_s16)(sn_boss_xtra_torso_y(&g_boss_xtra) - rvy),
+                        sn_boss_xtra_scroll_x(&g_boss_xtra),
+                        rvy,
+                        sn_boss_xtra_is_hurt_flash(&g_boss_xtra),
+                        sn_boss_xtra_is_visible(&g_boss_xtra)
+                    );
+                } else {
+                    k2ge_stream_load_parallax(parallax_id_for_act(g_cur_act));
+                    HW_SCR2_OFS_X = (u8)((sn_u16)(rvx >> 2) & 0xFFu);
+                    HW_SCR2_OFS_Y = (u8)((sn_u16)(0 - (sn_s16)VIEW_WIN_Y) & 0xFFu);
+                }
                 spr_render_invalidate_obj_cache();
                 spr_render_frame(&g_player, &g_world, g_cur_act, anim_tick);
                 sn_sfx_update();
@@ -1123,7 +1146,14 @@ void main(void)
                         spr_render_commit();
                         tr1 = ras_now();
                         if (g_cur_act->act_index == SN_ACT_Z7_2) {
-                            k2ge_stream_update_moon(vx, sn_boss_xtra_scroll_x(&g_boss_xtra), vy);
+                            k2ge_stream_update_moon_boss(
+                                (sn_s16)(sn_boss_xtra_torso_x(&g_boss_xtra) - vx),
+                                (sn_s16)(sn_boss_xtra_torso_y(&g_boss_xtra) - vy),
+                                sn_boss_xtra_scroll_x(&g_boss_xtra),
+                                vy,
+                                sn_boss_xtra_is_hurt_flash(&g_boss_xtra),
+                                sn_boss_xtra_is_visible(&g_boss_xtra)
+                            );
                         } else {
                             k2ge_stream_update(vx, vy);
                         }
@@ -1133,7 +1163,14 @@ void main(void)
                     } else {
                         spr_render_commit();
                         if (g_cur_act->act_index == SN_ACT_Z7_2) {
-                            k2ge_stream_update_moon(vx, sn_boss_xtra_scroll_x(&g_boss_xtra), vy);
+                            k2ge_stream_update_moon_boss(
+                                (sn_s16)(sn_boss_xtra_torso_x(&g_boss_xtra) - vx),
+                                (sn_s16)(sn_boss_xtra_torso_y(&g_boss_xtra) - vy),
+                                sn_boss_xtra_scroll_x(&g_boss_xtra),
+                                vy,
+                                sn_boss_xtra_is_hurt_flash(&g_boss_xtra),
+                                sn_boss_xtra_is_visible(&g_boss_xtra)
+                            );
                         } else {
                             k2ge_stream_update(vx, vy);
                         }
@@ -1141,7 +1178,14 @@ void main(void)
 #else
                     spr_render_commit();
                     if (g_cur_act->act_index == SN_ACT_Z7_2) {
-                        k2ge_stream_update_moon(vx, sn_boss_xtra_scroll_x(&g_boss_xtra), vy);
+                        k2ge_stream_update_moon_boss(
+                            (sn_s16)(sn_boss_xtra_torso_x(&g_boss_xtra) - vx),
+                            (sn_s16)(sn_boss_xtra_torso_y(&g_boss_xtra) - vy),
+                            sn_boss_xtra_scroll_x(&g_boss_xtra),
+                            vy,
+                            sn_boss_xtra_is_hurt_flash(&g_boss_xtra),
+                            sn_boss_xtra_is_visible(&g_boss_xtra)
+                        );
                     } else {
                         k2ge_stream_update(vx, vy);
                     }

@@ -1204,37 +1204,32 @@ static void xtra_step_boss_parts(SnBossXtra *b, SnPlayerState *p, SnEntityWorld 
     b->probe_qx[2] = s_xtra_pqx[17];
     b->probe_qy[2] = s_xtra_pqy[17];
 
-    /* Emit priority boss core (Head weakpoint + Torso + Active attacking Fist <= 23 cells)
-     * so HUD + Super Sonic + Boss Core + incoming hazards stay inside the 64-sprite K2GE OAM cap.
-     * Secondary limbs and joints follow prio_end so they never evict weakpoints, lasers, rocks, or rings. */
+    /* DV-010/DV-011: Full connected Giant Super Egg Robo body (head, torso, thighs, shins,
+     * and thruster boots) renders on K2GE SCR1 (0 OAM sprites, VBlank palette hurt flash).
+     * Keep ONLY dynamic articulated fists, elbow joints, and eye charge orb in OAM, freeing
+     * ~23 OAM sprites for Super Sonic, ground lasers, rocks, capsules, and scattered rings. */
     {
         sn_s16 tx = (sn_s16)(s_xtra_pqx[0] >> 8);
+        sn_s16 ty = (sn_s16)(s_xtra_pqy[0] >> 8);
+        if (b->results_active == 0u && tx >= (sn_s16)(p->cam.x - 40)) {
+            sn_camera_set_boss_view(SN_BV_MOON_FRAMING, tx, ty);
+        }
         xtra_update_draw_x_bounds(p);
         if (tx >= s_xtra_draw_lo_x && tx <= s_xtra_draw_hi_x) {
-            sn_u16 torso_spr = ((b->stage_time & 4uL) != 0uL) ? OBJ_SPR_XTRA_TORSO_1 : OBJ_SPR_XTRA_TORSO_0;
-            sn_u16 head_spr = (st == 11u) ? OBJ_SPR_XTRA_HEAD_1 : OBJ_SPR_XTRA_HEAD_0;
             sn_u16 arm_spr = ((b->stage_time & 4uL) != 0uL) ? OBJ_SPR_XTRA_ARM_1 : OBJ_SPR_XTRA_ARM_0;
-            sn_u8 flash_hide = (sn_u8)((b->invuln != 0u && (b->stage_time & 2uL) == 0uL) ? 1u : 0u);
             sn_u8 back_arm_active = (sn_u8)((st == 6u || st == 7u) ? 1u : 0u);
             sn_s16 fl_y = (s_xtra_foot_fl > 200) ? s_xtra_foot_fl : (sn_s16)(b->base_y + 6);
             sn_s16 max_arm_y = (sn_s16)(fl_y - 7);
-            sn_s16 max_leg_y = (sn_s16)(fl_y - 8);
             sn_s16 f_arm_y = (front_fy > max_arm_y) ? max_arm_y : front_fy;
             sn_s16 b_arm_y = (back_fy > max_arm_y) ? max_arm_y : back_fy;
-            sn_s16 f_leg_y = (sn_s16)((s_xtra_pqy[14] >> 8) + s_xtra_f_sole - 8);
-            sn_s16 b_leg_y = (sn_s16)((s_xtra_pqy[17] >> 8) + s_xtra_b_sole - 8);
-            if (f_leg_y > max_leg_y) f_leg_y = max_leg_y;
-            if (b_leg_y > max_leg_y) b_leg_y = max_leg_y;
 
-            /* Priority core: weakpoint head, main torso, and active attacking fist */
-            if (flash_hide == 0u) {
-                sn_entities_add_draw(w, (sn_s16)(s_xtra_pqx[1] >> 8), (sn_s16)(s_xtra_pqy[1] >> 8), head_spr, 0u);
-            }
-            sn_entities_add_draw(w, tx, (sn_s16)(s_xtra_pqy[0] >> 8), torso_spr, 0u);
+            /* Priority dynamic boss attacks: active attacking fist + secondary fist (8 cells total) */
             if (back_arm_active != 0u) {
                 sn_entities_add_draw(w, back_fx, b_arm_y, arm_spr, 0u);
+                sn_entities_add_draw(w, front_fx, f_arm_y, arm_spr, 0u);
             } else {
                 sn_entities_add_draw(w, front_fx, f_arm_y, arm_spr, 0u);
+                sn_entities_add_draw(w, back_fx, b_arm_y, arm_spr, 0u);
             }
             sn_entities_mark_prio_end(w);
 
@@ -1243,15 +1238,9 @@ static void xtra_step_boss_parts(SnBossXtra *b, SnPlayerState *p, SnEntityWorld 
                 sn_entities_add_draw(w, (sn_s16)((s_xtra_pqx[1] >> 8) - 14), (sn_s16)((s_xtra_pqy[1] >> 8) - 8), OBJ_SPR_XTRA_CHARGE, 0u);
             }
 
-            /* Secondary limbs: draw thruster feet at foot joints [14]/[17] flush with lunar surface */
-            sn_entities_add_draw(w, (sn_s16)(s_xtra_pqx[14] >> 8), f_leg_y, OBJ_SPR_XTRA_LEG, 0u);
-            if (st == 8u || st == 9u) {
-                sn_entities_add_draw(w, back_fx, b_arm_y, arm_spr, 0u);
-            } else if (back_arm_active != 0u) {
-                sn_entities_add_draw(w, front_fx, f_arm_y, arm_spr, 0u);
-            } else {
-                sn_entities_add_draw(w, (sn_s16)(s_xtra_pqx[17] >> 8), b_leg_y, OBJ_SPR_XTRA_LEG, 0u);
-            }
+            /* Articulated elbow bearing joints connecting fists back to SCR1 shoulder turbine (2 cells) */
+            sn_entities_add_draw(w, (sn_s16)(s_xtra_pqx[4] >> 8), (sn_s16)(s_xtra_pqy[4] >> 8), OBJ_SPR_XTRA_ARM_JOINT, 0u);
+            sn_entities_add_draw(w, (sn_s16)(s_xtra_pqx[9] >> 8), (sn_s16)(s_xtra_pqy[9] >> 8), OBJ_SPR_XTRA_ARM_JOINT, 0u);
         } else {
             sn_entities_mark_prio_end(w);
         }
@@ -2030,4 +2019,20 @@ sn_u32 sn_boss_xtra_results_bonus(const SnBossXtra *b) {
 
 sn_u16 sn_boss_xtra_results_timer(const SnBossXtra *b) {
     return b->results_timer;
+}
+
+sn_s16 sn_boss_xtra_torso_x(const SnBossXtra *b) {
+    return (sn_s16)(b->probe_qx[0] >> 8);
+}
+
+sn_s16 sn_boss_xtra_torso_y(const SnBossXtra *b) {
+    return (sn_s16)(b->probe_qy[0] >> 8);
+}
+
+sn_u8 sn_boss_xtra_is_hurt_flash(const SnBossXtra *b) {
+    return (sn_u8)((b->invuln != 0u && (b->stage_time & 2uL) != 0uL) ? 1u : 0u);
+}
+
+sn_u8 sn_boss_xtra_is_visible(const SnBossXtra *b) {
+    return (sn_u8)((b->results_active == 0u && b->cleared == 0u) ? 1u : 0u);
 }

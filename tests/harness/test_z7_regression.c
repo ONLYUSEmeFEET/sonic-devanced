@@ -685,6 +685,7 @@ static void test_moon_super_sonic(void) {
     int decay_ok = 1;
 
     /* 1. Initial Moon Zone Super Sonic state */
+    act = sn_act_get(SN_ACT_Z7_2);
     setup_act(SN_ACT_Z7_2, &act, &tctx, &p, &w, act->spawn_x, act->spawn_y);
     sn_boss_xtra_init(&bx, &p, act);
     CHECK(p.ring_count == 50u && p.is_super == 1u && p.anim_frame == SN_FRAME_SUPER_FLY0,
@@ -776,6 +777,7 @@ static void test_boss_xtra_super_egg_robo_and_oam(void) {
     sn_u8 h;
     sn_u16 rings_at_defeat;
 
+    act = sn_act_get(SN_ACT_Z7_2);
     setup_act(SN_ACT_Z7_2, &act, &tctx, &p, &w, act->spawn_x, act->spawn_y);
     sn_boss_xtra_init(&bx, &p, act);
 
@@ -844,8 +846,42 @@ static void test_boss_xtra_super_egg_robo_and_oam(void) {
         bx.state = saved_st;
         bx.next_state = saved_nst;
     }
-    CHECK(max_xtra_cells <= 33u && max_xtra_cells >= 16u,
-          "Super Egg Robo priority OAM stays strictly within 16..33/36 cells");
+    CHECK(max_xtra_cells <= 12u && max_xtra_cells >= 4u,
+          "Super Egg Robo OAM drops to 4..12 cells (body/head/legs on SCR1, >=20 OAM sprites freed)");
+
+    /* 2b. Verify SCR1 Giant Boss getters and SN_BV_MOON_FRAMING dual-BG midpoint camera */
+    {
+        SnViewCam vc;
+        SnCamera moon_cam = p.cam;
+        sn_s16 tx = sn_boss_xtra_torso_x(&bx);
+        sn_s16 ty = sn_boss_xtra_torso_y(&bx);
+        sn_s16 saved_cam_x;
+        sn_s16 saved_cam_y;
+        sn_s16 px_test;
+        sn_s16 py_test = ty;
+        /* Place virtual 240x160 GBA camera in standard combat framing (boss ~192 px right of cam.x) */
+        moon_cam.x = (tx > 192) ? (sn_s16)(tx - 192) : 0;
+        moon_cam.y = (ty > 80) ? (sn_s16)(ty - 80) : 0;
+        saved_cam_x = moon_cam.x;
+        saved_cam_y = moon_cam.y;
+        px_test = (sn_s16)(moon_cam.x + 80);
+        sn_view_cam_reset(&vc);
+        sn_camera_set_boss_view(SN_BV_MOON_FRAMING, tx, ty);
+        sn_view_cam_update(&vc, &moon_cam, px_test, py_test, 0u, 1u);
+        CHECK(moon_cam.x == saved_cam_x && moon_cam.y == saved_cam_y,
+              "SN_BV_MOON_FRAMING never mutates virtual SnCamera simulation bounds");
+        CHECK(px_test >= (sn_s16)(vc.vx + 14) && px_test <= (sn_s16)(vc.vx + SN_VIEW_W - 14),
+              "SN_BV_MOON_FRAMING keeps Super Sonic inside 160x120 with >=14px horizontal margin");
+        CHECK(tx >= vc.vx && tx <= (sn_s16)(vc.vx + SN_VIEW_W),
+              "SN_BV_MOON_FRAMING frames SCR1 Giant Super Egg Robo inside 160x120");
+        CHECK(sn_boss_xtra_is_visible(&bx) == 1u && sn_boss_xtra_is_hurt_flash(&bx) == 0u,
+              "SCR1 Giant Super Egg Robo reports visible=1 and hurt_flash=0 during active combat");
+        bx.invuln = 16u;
+        bx.stage_time = 2uL;
+        CHECK(sn_boss_xtra_is_hurt_flash(&bx) == 1u,
+              "SCR1 Giant Super Egg Robo reports hurt_flash=1 on invuln flash ticks");
+        bx.invuln = 0u;
+    }
 
     /* 3. Capsule dash destroys capsule and spawns 8 scattered rings */
     if (cap_spawned) {
