@@ -16,7 +16,7 @@ Simulation stays tied to the GBA SA1 oracle. Presentation may be lightened to fi
 
 | ID | Feature | Tier | Sim source | Presentation reductions | Status | Verified by |
 |---|---|---|---|---|---|---|
-| DV-001 | Special stages replaced by act-end ring check: `rings >= SN_EMERALD_RING_REQ` (`50u` in `src/core/sn_player.h`) at the goal post, non-boss acts only, max one emerald per act (`act_emeralds_mask` in SNDV v3), awarded sequentially in bits 0..6. SA1 `IA__SPECIAL_SPRING` (ID 102) removed from NGPC layouts | C | Original design | 7 special-stage springs removed in Z1-Z6 (logged in manifests and provenance headers) | Implemented | `test_emerald_ring_check.c`, `test_aiz_regression.c`, `test_z6_regression.c`, `provenance.py --audit`, trace/device gates |
+| DV-001 | Special stages replaced by 7 direct collectible Hidden Chaos Emeralds at all 7 retail SA1 `IA__SPECIAL_SPRING` (ID 102) alcove coordinates (`Z1A1`, `Z2A2`, `Z3A1`, `Z4A1`, `Z4A2`, `Z5A2`, `Z6A2`). No ring requirement on touch; banked to `SNDV v3` flash on act clear (restored on death/restart); replaced by a 1-UP monitor on revisit once banked | C | Original design on retail SA1 IA 102 coordinates | Uses ROM/sa2-main `ChaosEmerald.png` (`OBJ_SPR_CHAOS_EMERALD`, 4 cells, PAL 7) with gentle bob, sparkle VFX, and 7-slot emerald tracker on Pause and Act Clear | Implemented | `test_emerald_ring_check.c`, `verify_all_zones_objects.py` (14/14, 0 exclusions), `provenance.py --audit`, trace/device gates |
 | DV-002 | Display: 160x120 LetterBox window derived from virtual 240x160 camera | C | GBA camera (Tier A) | View cropped to 160x120; live HUD omits Score to preserve the 64-sprite budget during Boss 1/4, exposing `SCORE` in the SCR2 Pause Menu (0 OAM sprites) | Implemented | Trace diff (camera) |
 | DV-003 | Menus: SonicN flow order (Title -> Main Menu -> Character Select -> Zone/Act, plus Options and saved-progress `CONTINUE`), NGPC-native SCR2 drawing (`src/ngpc/sn_menu_flow.c`, `src/ngpc/ui_overlay.c`); debug selectors gated behind `#if SN_DEBUG_BUILD` | B/C | SonicN flow | Lightened SCR2 panel layout and 8x8 tile font; Pause Menu exposes `SCORE` and `BGM ON/OFF` | Implemented | `test_menu_flow.c` |
 | DV-004 | Tiny Chao Garden via `tcg_ngpc` module | A (TCG GBA) | `tcg_ngpc` | Owned by `tcg_ngpc` | Deferred P5 | `tcg_ngpc` gates |
@@ -48,17 +48,17 @@ Simulation stays tied to the GBA SA1 oracle. Presentation may be lightened to fi
 
 ## Phase 6 Game Flow and Exemption Details
 
-### DV-001 Ring-Check Emerald and Special-Stage Object Removal
-- **Threshold constant:** `SN_EMERALD_RING_REQ` (`50u`) defined once in `src/core/sn_player.h` and evaluated in `sn_player_try_award_act_emerald`.
-- **Award rules:** Checked strictly at `SN_IA_STAGE_GOAL` on non-boss acts (`has_boss == 0u`). Boss acts never award emeralds. Each act can award at most one emerald (tracked in `act_emeralds_mask`, SNDV v3 offset `0x16..0x17`), awarded sequentially into bits `0..6` of `emeralds_mask` (capped at 7 emeralds, `0x7Fu`), and persisted via `sn_save_v2_write`.
-- **Removed SA1 special-stage entry objects:** Verified against `sa2-main/include/constants/sa1/interactables.h` and `special_spring.c` that `IA__SPECIAL_SPRING` (ID `102`) is the sole special-stage entry interactable in SA1. Filtered in `tools/extract_nghz_assets.py`, `tools/extract_sbz_assets.py`, `tools/extract_cpz_assets.py`, `tools/extract_imz_assets.py`, `tools/extract_aiz_assets.py`, and `tools/extract_z6_assets.py`, with removed positions recorded in generated manifests (`build/gen_assets/*_manifest.json`) and `PROVENANCE` header notes:
-  - `nghz_act1`: IA `102` @ `(10912, 488)`
-  - `sbz_act2`: IA `102` @ `(3696, 296)`
-  - `cpz_act1`: IA `102` @ `(5104, 296)`
-  - `imz_act1`: IA `102` @ `(3040, 584)`
-  - `imz_act2`: IA `102` @ `(6032, 728)`
-  - `aiz_act2`: IA `102` @ `(6800, 200)` (`aiz_act1` has 0)
-  - `z6_act2`: IA `102` @ `(6216, 248)` (`z6_act1` has 0)
+### DV-001 Direct Collectible Hidden Chaos Emeralds (IA 102 Restoration)
+- **Retail alcove coordinates restored (0 exclusions in `verify_all_zones_objects.py`):** All 7 SA1 `IA__SPECIAL_SPRING` (ID `102`) coordinates are kept verbatim in the generated NGPC act layouts and mapped 1:1 to Chaos Emerald bits `0..6` via `SnActDesc.emerald_bit`:
+  - Bit 0 (`0x01`): `nghz_act1` (Z1A1) @ `(10912, 488)`
+  - Bit 1 (`0x02`): `sbz_act2` (Z2A2) @ `(3696, 296)`
+  - Bit 2 (`0x04`): `cpz_act1` (Z3A1) @ `(5104, 296)`
+  - Bit 3 (`0x08`): `imz_act1` (Z4A1) @ `(3040, 584)`
+  - Bit 4 (`0x10`): `imz_act2` (Z4A2) @ `(6032, 728)`
+  - Bit 5 (`0x20`): `aiz_act2` (Z5A2) @ `(6800, 200)`
+  - Bit 6 (`0x40`): `z6_act2` (Z6A2) @ `(6216, 248)`
+- **Pickup, banking, and revisit rules:** Touching an unbanked `SN_IA_HIDDEN_EMERALD` (no ring requirement) sets `p->emerald_awarded = 1u`, marks `p->emeralds_mask` and `p->act_emeralds_mask`, spawns sparkle VFX, and plays `SN_SFX_EMERALD`. Progress is committed to `SNDV v3` flash only on act clear (`STATE_ACT_CLEAR`); dying or restarting before clearing restores the banked mask from `g_save` and respawns the emerald. Revisiting an act whose emerald is already banked replaces the emerald with a breakable 1-UP monitor (`OBJ_SPR_ITEMBOX_1UP`). The legacy 50-ring goal-post trigger (`sn_player_try_award_act_emerald`) is retired.
+- **Sprite and UI:** `OBJ_SPR_CHAOS_EMERALD` (`309u`, 16x16 = 4 K2GE cells, PAL 7) is extracted in memory from `sa2-main/graphics/sa1/ui/special_stage/ChaosEmerald.png`. Pause Menu and Act Clear display all 7 emerald slots.
 - **Time bonus table (Tier A extracted):** `tools/extract_time_bonus.py` decodes the SA1 Europe ROM `CreateStageResults` Thumb ladder (`0x057520..0x0575CF`) into `src/core/sn_time_bonus_table.h`, registered in `tools/provenance.py` (`TRACKED_GENERATED_FILES`) and verified by `tests/harness/test_time_bonus.c`.
 
 ### DV-003 and DV-005 Menu Backbone

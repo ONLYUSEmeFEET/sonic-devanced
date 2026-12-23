@@ -300,35 +300,32 @@ sn_u32 sn_calc_time_bonus(sn_u16 timer_secs) {
     return SN_TIME_BONUS_DEFAULT;
 }
 
-/* DV-001: Ring-check Chaos Emerald award at a non-boss act goal post.
- * Rules: non-boss act only, rings >= SN_EMERALD_RING_REQ, max one emerald per
- * act (tracked in act_emeralds_mask), awarded sequentially in bits 0..6. */
-sn_u8 sn_player_try_award_act_emerald(SnPlayerState *p, sn_u8 act_index, sn_u8 has_boss) {
+/* DV-001: Direct collectible Hidden Chaos Emerald pickup at the 7 retail SA1 IA 102
+ * coordinates (Z1A1, Z2A2, Z3A1, Z4A1, Z4A2, Z5A2, Z6A2). No ring requirement on touch;
+ * banked into SNDV v3 flash only on act clear (restored from save on death/restart). */
+sn_u8 sn_player_collect_hidden_emerald(SnPlayerState *p, sn_u8 act_index, sn_u8 emerald_bit) {
     sn_u16 act_bit;
-    sn_u8  i;
+    sn_u8  em_bit;
 
-    if (has_boss != 0u) {
-        return 0u;
-    }
-    if (p->ring_count < SN_EMERALD_RING_REQ) {
-        return 0u;
-    }
-    if (act_index >= 16u) {
+    if (act_index >= 16u || emerald_bit >= 7u) {
         return 0u;
     }
     act_bit = (sn_u16)(1u << act_index);
     if ((p->act_emeralds_mask & act_bit) != 0u) {
         return 0u;
     }
-    for (i = 0u; i < 7u; ++i) {
-        sn_u8 em_bit = (sn_u8)(1u << i);
-        if ((p->emeralds_mask & em_bit) == 0u) {
-            p->emeralds_mask = (sn_u8)((p->emeralds_mask | em_bit) & SN_EMERALD_ALL_MASK);
-            p->act_emeralds_mask = (sn_u16)(p->act_emeralds_mask | act_bit);
-            p->emerald_awarded = 1u;
-            return 1u;
-        }
-    }
+    em_bit = (sn_u8)(1u << emerald_bit);
+    p->emeralds_mask = (sn_u8)((p->emeralds_mask | em_bit) & SN_EMERALD_ALL_MASK);
+    p->act_emeralds_mask = (sn_u16)(p->act_emeralds_mask | act_bit);
+    p->emerald_awarded = 1u;
+    return 1u;
+}
+
+/* Retired legacy 50-ring goal-post trigger (replaced by the 7 direct Hidden Chaos Emeralds). */
+sn_u8 sn_player_try_award_act_emerald(SnPlayerState *p, sn_u8 act_index, sn_u8 has_boss) {
+    (void)p;
+    (void)act_index;
+    (void)has_boss;
     return 0u;
 }
 

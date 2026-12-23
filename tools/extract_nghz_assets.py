@@ -27,10 +27,12 @@ Outputs (generated locally under build/, never committed to public Git):
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import pathlib
 import struct
 import sys
+import zipfile
 from collections import Counter
 from typing import Dict, List, Sequence, Tuple
 
@@ -1092,30 +1094,32 @@ def render_k2ge_preview(
     return len(active_fg_tids)
 
 
-# DV-001: SA1 special-stage entry interactable IDs removed from NGPC layouts.
-# Verified in sa2-main/include/constants/sa1/interactables.h and special_spring.c:
-# IA__SPECIAL_SPRING = 102 is the sole special-stage entry interactable in SA1.
-DV001_REMOVED_IA_IDS = (102,)
+# DV-001: Retail SA1 IA__SPECIAL_SPRING (ID 102) coordinates are restored across
+# Z1A1, Z2A2, Z3A1, Z4A1, Z4A2, Z5A2, and Z6A2 as direct collectible Hidden Chaos Emeralds.
+DV001_REMOVED_IA_IDS = ()
 
 
 def filter_dv001_interactables(ias):
-    """Filter out SA1 special-stage entry objects (DV-001).
+    """Preserve all retail SA1 interactables including IA 102 Hidden Chaos Emeralds (DV-001).
 
     Returns (kept_ias, removed_records, provenance_notes).
     """
     kept = []
     removed = []
+    emeralds = []
     for e in ias:
         ia_id = int(e[2][0])
         if ia_id in DV001_REMOVED_IA_IDS:
             removed.append({"ia_id": ia_id, "x": int(e[0]), "y": int(e[1])})
         else:
             kept.append(e)
-    if removed:
-        pos_list = ", ".join(f"IA {r['ia_id']} @ ({r['x']},{r['y']})" for r in removed)
-        notes = [f"DV-001 removed special-stage entry objects ({len(removed)}): {pos_list}"]
+            if ia_id == 102:
+                emeralds.append({"ia_id": ia_id, "x": int(e[0]), "y": int(e[1])})
+    if emeralds:
+        pos_list = ", ".join(f"IA {r['ia_id']} @ ({r['x']},{r['y']})" for r in emeralds)
+        notes = [f"DV-001 hidden Chaos Emerald placements ({len(emeralds)}): {pos_list}"]
     else:
-        notes = ["DV-001 removed special-stage entry objects (0): none in act"]
+        notes = ["DV-001 hidden Chaos Emerald placements (0): none in act"]
     return kept, removed, notes
 
 
@@ -2308,6 +2312,98 @@ def main() -> int:
             obj_cell_pal.append(cell["pal"])
             obj_tile_words.extend(cell["words"])
 
+    # Extract SA1 Chaos Emerald sprite strictly in memory from sa2-main.zip (DV-001, OBJ_SPR_CHAOS_EMERALD = 309)
+    sa2_zip_path = REPO_ROOT / "reference" / "sonic_advance" / "sa2-main.zip"
+    if not sa2_zip_path.is_file():
+        raise FileNotFoundError(f"Missing sa2-main.zip for ChaosEmerald.png: {sa2_zip_path}")
+    with zipfile.ZipFile(sa2_zip_path, "r") as zf_em:
+        em_im = Image.open(io.BytesIO(zf_em.read("sa2-main/graphics/sa1/ui/special_stage/ChaosEmerald.png")))
+        em_px = em_im.load()
+        # Band 0 (y=0..31): find exact non-zero bbox (retail 22x16 emerald at (9,8)..(30,23))
+        em_xs = [x for y in range(32) for x in range(em_im.width) if em_px[x, y] != 0]
+        em_ys = [y for y in range(32) for x in range(em_im.width) if em_px[x, y] != 0]
+        bx0, bx1 = min(em_xs), max(em_xs) + 1
+        by0, by1 = min(em_ys), max(em_ys) + 1
+        src_w, src_h = bx1 - bx0, by1 - by0
+        # Map 22x16 -> 16x16 preserving dark faceted outline (ci=1), emerald body (ci=2), and bright gleam (ci=3)
+        em_grid = [[0] * 16 for _ in range(16)]
+        for dy_i in range(16):
+            sy0 = by0 + (dy_i * src_h) // 16
+            sy1 = max(sy0 + 1, by0 + ((dy_i + 1) * src_h) // 16)
+            for dx_i in range(16):
+                sx0 = bx0 + (dx_i * src_w) // 16
+                sx1 = max(sx0 + 1, bx0 + ((dx_i + 1) * src_w) // 16)
+                vals = [em_px[sx, sy] for sy in range(sy0, sy1) for sx in range(sx0, sx1) if em_px[sx, sy] != 0]
+                if not vals:
+                    continue
+                if 6 in vals or 5 in vals:
+                    em_grid[dy_i][dx_i] = 3
+                elif 1 in vals and all(v <= 2 for v in vals):
+                    em_grid[dy_i][dx_i] = 1
+                else:
+                    em_grid[dy_i][dx_i] = 2
+        # Reinforce 1px dark silhouette rim on outer non-zero border pixels where source had dark edge
+        em_out = [row[:] for row in em_grid]
+        for dy_i in range(16):
+            for dx_i in range(16):
+                if em_grid[dy_i][dx_i] == 2:
+                    is_edge = (
+                        dy_i == 0 or dy_i == 15 or dx_i == 0 or dx_i == 15
+                        or em_grid[dy_i - 1][dx_i] == 0 or em_grid[dy_i + 1][dx_i] == 0
+                        or em_grid[dy_i][dx_i - 1] == 0 or em_grid[dy_i][dx_i + 1] == 0
+                    )
+                    if is_edge:
+                        em_out[dy_i][dx_i] = 1
+        em_cells = []
+        for ty in range(2):
+            for tx in range(2):
+                words = []
+                any_nz = False
+                for ly in range(8):
+                    w16 = 0
+                    for lx in range(8):
+                        ci = em_out[ty * 8 + ly][tx * 8 + lx]
+                        if ci:
+                            any_nz = True
+                        w16 |= (ci & 3) << (14 - lx * 2)
+                    words.append(w16)
+                if any_nz:
+                    em_cells.append({
+                        "dx": tx * 8 - 8,
+                        "dy": ty * 8 - 16,
+                        "pal": 7,
+                        "words": words,
+                    })
+        assert len(em_cells) == 4, f"Expected 4 cells for Chaos Emerald, got {len(em_cells)}"
+        em_ofr = {"name": "chaos_emerald", "cells": em_cells}
+        assert len(obj_frames) == 309, f"Expected OBJ_SPR_CHAOS_EMERALD at 309, got {len(obj_frames)}"
+        obj_frames.append(em_ofr)
+        obj_frame_start.append(len(obj_cell_dx))
+        obj_frame_count.append(len(em_cells))
+        for cell in em_cells:
+            obj_cell_dx.append(cell["dx"])
+            obj_cell_dy.append(cell["dy"])
+            obj_cell_pal.append(cell["pal"])
+            obj_tile_words.extend(cell["words"])
+        # Render 3x preview of the extracted Chaos Emerald on dark and light backdrops
+        em_prev = Image.new("RGBA", (48, 24), (32, 48, 88, 255))
+        epx = em_prev.load()
+        for py_i in range(24):
+            for px_i in range(24, 48):
+                epx[px_i, py_i] = (180, 210, 240, 255)
+        for ox_base in (12, 36):
+            for cell in em_cells:
+                cpal = spr_pals[cell["pal"]]
+                bx = ox_base + cell["dx"]
+                by = 20 + cell["dy"]
+                for ly in range(8):
+                    for lx in range(8):
+                        ci = (cell["words"][ly] >> (14 - lx * 2)) & 3
+                        if ci != 0 and 0 <= bx + lx < 48 and 0 <= by + ly < 24:
+                            r, g, b = k2ge_to_rgb8(cpal[ci])
+                            epx[bx + lx, by + ly] = (r, g, b, 255)
+        em_prev.resize((144, 72), Image.NEAREST).save(out_prev / "chaos_emerald_3x.png")
+
     assert boss_total_cells <= 34, f"Boss 1 total cells {boss_total_cells} exceeds K2GE zero-flicker budget (34)!"
     print(f"[extract] Boss 1 (Egg Hammer Tank II): {boss_total_cells} total cells across 4 parts")
 
@@ -3123,6 +3219,7 @@ extern const sn_u16 g_nghz1_ring_spawn_y[{len(ring_y_u16)}];
 #define OBJ_SPR_XTRA_ROCK_LG    306u
 #define OBJ_SPR_XTRA_ROCK_MD    307u
 #define OBJ_SPR_XTRA_ROCK_SM    308u
+#define OBJ_SPR_CHAOS_EMERALD   309u
 
 extern const sn_u16 g_nghz1_ia_x[{len(ia_x_u16)}];
 extern const sn_u16 g_nghz1_ia_y[{len(ia_y_u16)}];
@@ -3427,7 +3524,7 @@ extern const sn_u8  g_nghz2_enemy_d3[{len(a2_en_d3_u8)}];
     chr8_path = retail_root / "system/apps/sonicn/action_char8.bin"
     coll_srcs = [(etc_path, sha_etc), (app_path, sha_app)]
     gfx_srcs = [(etc_path, sha_etc), (chr4_path, sha_chr4), (chr8_path, sha_chr8), (app_path, sha_app), kpal.DEFAULT_OVERRIDES_PATH]
-    ent_srcs = [(etc_path, sha_etc), (chr4_path, sha_chr4), (chr8_path, sha_chr8), (app_path, sha_app), kpal.DEFAULT_OVERRIDES_PATH]
+    ent_srcs = [(etc_path, sha_etc), (chr4_path, sha_chr4), (chr8_path, sha_chr8), (app_path, sha_app), kpal.DEFAULT_OVERRIDES_PATH, sa2_zip_path]
     for fn, srcs, notes in [
         ("nghz_act1_coll.h", coll_srcs, None),
         ("nghz_act1_coll.c", coll_srcs, None),

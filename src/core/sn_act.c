@@ -48,7 +48,7 @@ const SnActDesc g_sn_acts[SN_ACT_COUNT] = {
     {
         SN_ACT_NGHZ_1,
         SN_ZONE_NGHZ,
-        0x01u,
+        0u,
         0u,
         SN_BGM_NGHZ_1,
         NGHZ1_BG_BACKDROP_COLOR,
@@ -92,7 +92,7 @@ const SnActDesc g_sn_acts[SN_ACT_COUNT] = {
     {
         SN_ACT_NGHZ_2,
         SN_ZONE_NGHZ,
-        0x02u,
+        0xFFu,
         1u,
         SN_BGM_NGHZ_2,
         NGHZ1_BG_BACKDROP_COLOR,
@@ -136,7 +136,7 @@ const SnActDesc g_sn_acts[SN_ACT_COUNT] = {
     {
         SN_ACT_SBZ_1,
         SN_ZONE_SBZ,
-        0x04u,
+        0xFFu,
         0u,
         SN_BGM_SBZ_1,
         SBZ_BG_BACKDROP_COLOR,
@@ -180,7 +180,7 @@ const SnActDesc g_sn_acts[SN_ACT_COUNT] = {
     {
         SN_ACT_SBZ_2,
         SN_ZONE_SBZ,
-        0x08u,
+        1u,
         1u,
         SN_BGM_SBZ_2,
         SBZ_BG_BACKDROP_COLOR,
@@ -224,7 +224,7 @@ const SnActDesc g_sn_acts[SN_ACT_COUNT] = {
     {
         SN_ACT_CPZ_1,
         SN_ZONE_CPZ,
-        0x10u,
+        2u,
         0u,
         SN_BGM_CPZ_1,
         CPZ_BG_BACKDROP_COLOR,
@@ -268,7 +268,7 @@ const SnActDesc g_sn_acts[SN_ACT_COUNT] = {
     {
         SN_ACT_CPZ_2,
         SN_ZONE_CPZ,
-        0x20u,
+        0xFFu,
         1u,
         SN_BGM_CPZ_2,
         CPZ_BG_BACKDROP_COLOR,
@@ -312,7 +312,7 @@ const SnActDesc g_sn_acts[SN_ACT_COUNT] = {
     {
         SN_ACT_IMZ_1,
         SN_ZONE_IMZ,
-        0x40u,
+        3u,
         0u,
         SN_BGM_IMZ_1,
         IMZ_BG_BACKDROP_COLOR,
@@ -356,7 +356,7 @@ const SnActDesc g_sn_acts[SN_ACT_COUNT] = {
     {
         SN_ACT_IMZ_2,
         SN_ZONE_IMZ,
-        0x80u,
+        4u,
         1u,
         SN_BGM_IMZ_2,
         IMZ_BG_BACKDROP_COLOR,
@@ -400,7 +400,7 @@ const SnActDesc g_sn_acts[SN_ACT_COUNT] = {
     {
         SN_ACT_AIZ_1,
         SN_ZONE_AIZ,
-        0x00u,
+        0xFFu,
         0u,
         SN_BGM_AIZ_1,
         AIZ_BG_BACKDROP_COLOR,
@@ -444,7 +444,7 @@ const SnActDesc g_sn_acts[SN_ACT_COUNT] = {
     {
         SN_ACT_AIZ_2,
         SN_ZONE_AIZ,
-        0x00u,
+        5u,
         1u,
         SN_BGM_AIZ_2,
         AIZ_BG_BACKDROP_COLOR,
@@ -488,7 +488,7 @@ const SnActDesc g_sn_acts[SN_ACT_COUNT] = {
     {
         SN_ACT_Z6_1,
         SN_ZONE_Z6,
-        0x00u,
+        0xFFu,
         0u,
         SN_BGM_Z6_1,
         Z6_ACT1_BG_BACKDROP_COLOR,
@@ -532,7 +532,7 @@ const SnActDesc g_sn_acts[SN_ACT_COUNT] = {
     {
         SN_ACT_Z6_2,
         SN_ZONE_Z6,
-        0x00u,
+        6u,
         1u,
         SN_BGM_Z6_2,
         Z6_ACT2_BG_BACKDROP_COLOR,
@@ -576,7 +576,7 @@ const SnActDesc g_sn_acts[SN_ACT_COUNT] = {
     {
         SN_ACT_Z7_1,
         SN_ZONE_Z7,
-        0x00u,
+        0xFFu,
         1u,
         SN_BGM_Z7_1,
         Z7_ACT1_BG_BACKDROP_COLOR,
@@ -620,7 +620,7 @@ const SnActDesc g_sn_acts[SN_ACT_COUNT] = {
     {
         SN_ACT_Z7_2,
         SN_ZONE_Z7,
-        0x00u,
+        0xFFu,
         1u,
         SN_BGM_Z7_2,
         Z7_ACT2_BG_BACKDROP_COLOR,

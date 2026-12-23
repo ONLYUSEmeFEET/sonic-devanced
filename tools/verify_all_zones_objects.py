@@ -6,7 +6,7 @@ across ALL extracted acts (Zones 1-7).
 Verifies:
   1. 100% object parity between canonical GBA SA1 map CSVs (sa2-main.zip) and
      extracted build/gen_assets/*_entities.c / *_gfx.c for:
-       - Interactables (x, y, type, d0..d3) [allowing ONLY DV-001 IA 102 removal]
+       - Interactables (x, y, type, d0..d3) [100% SA1 parity including all 7 IA 102 Hidden Chaos Emeralds]
        - Itemboxes (x, y, kind)
        - Enemies (x, y, type)
        - Rings (x, y)
@@ -51,8 +51,8 @@ ACT_MAP = [
     ("z7_a2", "z7_act2",   "z7_act2",  "sa2-main/data/sa1/maps/zone_7/act_2"),
 ]
 
-# DV-001: Special-stage spring (IA 102) is intentionally removed from NGPC acts
-DV001_EXCLUDED_IAS = {102}
+# DV-001: All 7 retail SA1 IA 102 coordinates are restored as Hidden Chaos Emeralds
+DV001_EXCLUDED_IAS: set[int] = set()
 
 
 def parse_c_array(txt: str, suffix: str, count_limit: int | None = None) -> List[int]:
@@ -145,8 +145,8 @@ def main() -> int:
             rn_y = parse_c_array(gfx_txt, "ring_spawn_y", rn_cnt)
             ext_rings = sorted(zip(rn_x, rn_y))
 
-            # Canonical SA1 CSVs (hard-fail if missing; exclude only DV-001 SPECIAL_SPRING)
-            sa1_ias = parse_sa1_csv_coords(zf, f"{sa1_dir}/entities/interactables.csv", {"SPECIAL_SPRING"})
+            # Canonical SA1 CSVs (hard-fail if missing; 0 exclusions - all 7 IA 102 emeralds restored)
+            sa1_ias = parse_sa1_csv_coords(zf, f"{sa1_dir}/entities/interactables.csv")
             sa1_items = parse_sa1_csv_coords(zf, f"{sa1_dir}/entities/itemboxes.csv")
             sa1_enemies = parse_sa1_csv_coords(zf, f"{sa1_dir}/entities/enemies.csv")
             sa1_rings = parse_sa1_csv_coords(zf, f"{sa1_dir}/entities/rings.csv")

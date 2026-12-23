@@ -211,37 +211,25 @@ static void test_z6_metadata_and_dv001(void) {
     CHECK(a2->boss_trigger_x == 9744 && a2->boss_cam_x == 9968 && a2->boss_cam_y == 1792 &&
           a2->boss_spawn_x == 10112 && a2->boss_floor_y == 2356,
           "Z6A2 Boss 6 descriptor bounds match verified SA1 values");
-    CHECK(a1->ia_count == 382u && a2->ia_count == 523u,
-          "Z6A1 has 382 IAs and Z6A2 has 523 IAs after DV-001 IA 102 removal");
+    CHECK(a1->ia_count == 382u && a2->ia_count == 524u,
+          "Z6A1 has 382 IAs and Z6A2 has 524 IAs with restored DV-001 IA 102 Hidden Chaos Emerald");
 
     for (i = 0u; i < a1->ia_count; ++i) {
-        if (a1->ia_type[i] == SN_IA_SPECIAL_SPRING) found_102++;
+        if (a1->ia_type[i] == SN_IA_HIDDEN_EMERALD) found_102++;
         if (a1->ia_type[i] == SN_IA_STAGE_GOAL && goal_idx < 0) goal_idx = (int)i;
     }
     for (i = 0u; i < a2->ia_count; ++i) {
-        if (a2->ia_type[i] == SN_IA_SPECIAL_SPRING) found_102++;
+        if (a2->ia_type[i] == SN_IA_HIDDEN_EMERALD) found_102++;
     }
-    CHECK(found_102 == 0u,
-          "DV-001: 0 IA 102 special-stage springs remain in Z6A1/Z6A2");
+    CHECK(found_102 == 1u && a1->emerald_bit == 0xFFu && a2->emerald_bit == 6u,
+          "DV-001: Z6A2 restores 1 retail IA 102 Hidden Chaos Emerald (bit 6); Z6A1 has 0");
     CHECK(goal_idx >= 0, "Z6A1 contains SN_IA_STAGE_GOAL");
 
     if (goal_idx >= 0) {
         sn_s16 gx = (sn_s16)a1->ia_x[goal_idx];
         sn_s16 gy = (sn_s16)a1->ia_y[goal_idx];
 
-        /* 49 rings at Z6A1 goal: clears act, no emerald */
-        setup_act(SN_ACT_Z6_1, &a1, &tctx, &p, &w, (sn_s16)(gx + 2), gy);
-        p.ring_count = 49u;
-        p.qWorldX = SN_Q(gx + 2);
-        p.qWorldY = SN_Q(gy);
-        p.cam_x = (sn_s16)(gx - 80);
-        p.cam_y = (sn_s16)(gy - 80);
-        sn_entities_begin_frame(&w);
-        sn_entities_step(&w, &p, &tctx, 0u);
-        CHECK(p.act_cleared == 1u && p.emerald_awarded == 0u && p.emeralds_mask == 0u,
-              "DV-001: Z6A1 goal with 49 rings clears act without awarding emerald");
-
-        /* 50 rings at Z6A1 goal: awards emerald bit 0 and marks SN_ACT_Z6_1 bit */
+        /* Z6A1 goal clears act without awarding emerald (legacy 50-ring rule retired) */
         setup_act(SN_ACT_Z6_1, &a1, &tctx, &p, &w, (sn_s16)(gx + 2), gy);
         p.ring_count = 50u;
         p.qWorldX = SN_Q(gx + 2);
@@ -250,24 +238,22 @@ static void test_z6_metadata_and_dv001(void) {
         p.cam_y = (sn_s16)(gy - 80);
         sn_entities_begin_frame(&w);
         sn_entities_step(&w, &p, &tctx, 0u);
-        CHECK(p.act_cleared == 1u && p.emerald_awarded == 1u &&
-              p.emeralds_mask == 0x01u && p.act_emeralds_mask == (sn_u16)(1u << SN_ACT_Z6_1),
-              "DV-001: Z6A1 goal with 50 rings awards emerald and sets Z6A1 act bit");
-
-        /* Repeat Z6A1 clear with 99 rings grants no duplicate emerald */
-        setup_act(SN_ACT_Z6_1, &a1, &tctx, &p, &w, (sn_s16)(gx + 2), gy);
-        p.ring_count = 99u;
-        p.emeralds_mask = 0x01u;
-        p.act_emeralds_mask = (sn_u16)(1u << SN_ACT_Z6_1);
-        p.qWorldX = SN_Q(gx + 2);
-        p.qWorldY = SN_Q(gy);
-        p.cam_x = (sn_s16)(gx - 80);
-        p.cam_y = (sn_s16)(gy - 80);
-        sn_entities_begin_frame(&w);
-        sn_entities_step(&w, &p, &tctx, 0u);
-        CHECK(p.act_cleared == 1u && p.emerald_awarded == 0u && p.emeralds_mask == 0x01u,
-              "DV-001: repeat Z6A1 clear grants no duplicate emerald");
+        CHECK(p.act_cleared == 1u && p.emerald_awarded == 0u && p.emeralds_mask == 0u,
+              "DV-001: Z6A1 goal clears act without awarding emerald (retired 50-ring rule)");
     }
+
+    /* Z6A2 direct Hidden Chaos Emerald pickup at (6216, 248) awards bit 6 with 0 rings */
+    setup_act(SN_ACT_Z6_2, &a2, &tctx, &p, &w, 6216, 240);
+    p.ring_count = 0u;
+    p.qWorldX = SN_Q(6216);
+    p.qWorldY = SN_Q(240);
+    p.cam_x = 6136;
+    p.cam_y = 188;
+    sn_entities_begin_frame(&w);
+    sn_entities_step(&w, &p, &tctx, 0u);
+    CHECK(p.emerald_awarded == 1u && p.emeralds_mask == 0x40u &&
+          p.act_emeralds_mask == (sn_u16)(1u << SN_ACT_Z6_2),
+          "DV-001: Z6A2 Hidden Chaos Emerald touch awards bit 6 with 0 rings");
 
     /* Z6A2 is a boss act: never awards emerald */
     memset(&p, 0, sizeof(p));

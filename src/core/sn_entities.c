@@ -3054,6 +3054,76 @@ static sn_u8 step_imz_interactable(SnEntityWorld *w, SnPlayerState *p, SnTerrain
     }
 }
 
+/* Isolated DV-001 Hidden Chaos Emerald (IA 102) helper so step_sbz_interactable stays compact */
+static void step_ia_hidden_emerald(SnEntityWorld *w, SnPlayerState *p, const SnActDesc *act,
+                                   sn_u16 idx, sn_s16 ix, sn_s16 iy,
+                                   sn_s16 px, sn_s16 py, sn_s16 dx, sn_s16 dy,
+                                   sn_u8 on_screen, sn_u8 anim_tick) {
+    sn_u32 byte_idx = (sn_u32)(idx >> 3);
+    sn_u8  mask;
+    sn_u16 act_bit;
+    sn_u8  banked;
+
+    if (byte_idx >= SN_BITS_IA_BYTES) {
+        return;
+    }
+    mask = (sn_u8)(1u << (idx & 7u));
+    if ((w->checkpoint_hit[byte_idx] & mask) != 0u) {
+        return;
+    }
+    act_bit = (act->act_index < 16u) ? (sn_u16)(1u << act->act_index) : 0u;
+    banked = (sn_u8)((act->emerald_bit >= 7u) || ((p->act_emeralds_mask & act_bit) != 0u));
+    if (banked) {
+        sn_s16 pox = (sn_s16)(p->off_x ? p->off_x : 6);
+        sn_s16 poy = (sn_s16)(p->off_y ? p->off_y : 14);
+        sn_s16 mdy = (sn_s16)(py - (iy - 14));
+        sn_u8  hb_hit;
+        sn_u8  atk_hit;
+        sn_u8  air_stomp;
+
+        if (on_screen) {
+            sn_entities_add_draw(w, ix, (sn_s16)(iy + 4), OBJ_SPR_ITEMBOX_1UP, 0u);
+        }
+        hb_hit = (sn_u8)(px + pox >= (sn_s16)(ix - 13) && px - pox <= (sn_s16)(ix + 13) &&
+                         py + poy >= (sn_s16)(iy - 24) && py - poy <= (sn_s16)(iy + 4));
+        atk_hit = (sn_u8)(sn_player_is_attacking(p) &&
+                          ((!p->in_air && dx >= -24 && dx <= 24 && mdy >= -24 && mdy <= 18) ||
+                           (p->in_air && (hb_hit || (dx >= -18 && dx <= 18 && mdy >= -22 && mdy <= 18)))));
+        air_stomp = (sn_u8)(p->in_air && hb_hit && p->qSpeedAirY >= 0 && py <= (sn_s16)(iy - 10));
+        if (!p->hurt_air && p->dead_timer == 0u && (atk_hit || air_stomp)) {
+            w->checkpoint_hit[byte_idx] |= mask;
+            sn_entities_spawn_particle(w, ix, (sn_s16)(iy - 12), OBJ_SPR_EXPLOSION, 16u);
+            sn_sfx_play(SN_SFX_POP);
+            if (p->in_air && p->qSpeedAirY > 0) {
+                p->qSpeedAirY = (sn_s16)(-p->qSpeedAirY);
+            }
+            if (p->lives < 9u) {
+                p->lives++;
+            }
+            sn_sfx_play(SN_SFX_1UP);
+        }
+    } else {
+        sn_s16 bob = (sn_s16)(SN_SIN_24_8((sn_u8)(anim_tick << 2)) >> 7);
+        sn_s16 ey = (sn_s16)(iy - 4 + bob);
+        if (on_screen) {
+            sn_entities_add_draw(w, ix, ey, OBJ_SPR_CHAOS_EMERALD, 0u);
+            if ((anim_tick & 15u) == 0u) {
+                sn_s16 spx = (sn_s16)(ix + ((anim_tick & 16u) ? 6 : -6));
+                sn_entities_spawn_particle(w, spx, (sn_s16)(ey - 10), OBJ_SPR_SUPER_SPARKLE, 10u);
+            }
+        }
+        if (!p->hurt_air && p->dead_timer == 0u &&
+            dx >= -16 && dx <= 16 && dy >= -24 && dy <= 10) {
+            w->checkpoint_hit[byte_idx] |= mask;
+            (void)sn_player_collect_hidden_emerald(p, act->act_index, act->emerald_bit);
+            sn_entities_spawn_particle(w, ix, (sn_s16)(ey - 8), OBJ_SPR_SUPER_SPARKLE, 16u);
+            sn_entities_spawn_particle(w, (sn_s16)(ix - 8), (sn_s16)(ey - 12), OBJ_SPR_SUPER_SPARKLE, 14u);
+            sn_entities_spawn_particle(w, (sn_s16)(ix + 8), (sn_s16)(ey - 12), OBJ_SPR_SUPER_SPARKLE, 14u);
+            sn_sfx_play(SN_SFX_EMERALD);
+        }
+    }
+}
+
 /* Isolated Zone 2 (Secret Base) & shared tube/track interactable dispatcher */
 static sn_u8 step_sbz_interactable(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx *tctx, sn_u16 idx,
                                    sn_u8 itype, sn_s16 ix, sn_s16 iy,
@@ -3376,33 +3446,9 @@ static sn_u8 step_sbz_interactable(SnEntityWorld *w, SnPlayerState *p, SnTerrain
             }
             break;
 
-        case SN_IA_SPECIAL_SPRING: {
-            /* Retail special_spring.c: high bounce + one-time 10-Ring Chaos Emerald bonus */
-            sn_u8 sp_used = 0u;
-            if ((idx >> 3) < 64u) {
-                sn_u8 mask = (sn_u8)(1u << (idx & 7u));
-                sp_used = (sn_u8)((w->checkpoint_hit[idx >> 3] & mask) != 0u);
-                if (on_screen) {
-                    sn_entities_add_draw(w, ix, iy, OBJ_SPR_SBZ_SPEC_SPRING, 0u);
-                }
-                if (dx >= -16 && dx <= 16 && dy >= -26 && dy <= 8 && (!p->in_air || p->qSpeedAirY >= 0)) {
-                    p->qSpeedAirY = -0x0900;
-                    p->in_air = 1u;
-                    p->jumping = 0u;
-                    p->on_platform = 0u;
-                    p->spring_state = 2u;
-                    p->rolling = 0u;
-                    sn_sfx_play(SN_SFX_SPRING);
-                    if (!sp_used) {
-                        w->checkpoint_hit[idx >> 3] |= mask;
-                        sn_player_add_rings(p, 10u);
-                        sn_entities_spawn_particle(w, ix, (sn_s16)(iy - 20), OBJ_SPR_SHIELD, 18u);
-                        sn_sfx_play(SN_SFX_EMERALD);
-                    }
-                }
-            }
+        case SN_IA_HIDDEN_EMERALD:
+            step_ia_hidden_emerald(w, p, act, idx, ix, iy, px, py, dx, dy, on_screen, anim_tick);
             break;
-        }
 
         case SN_IA_LAVA: {
             /* ref: sa2-main (unverified) lava.c: d0!=0 instant death, d0==0 normal damage unless invincible */
@@ -6075,11 +6121,7 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                 if (!p->act_cleared && px >= ix) {
                     p->act_cleared = 1u;
                     w->goal_spin_timer = 90u;
-                    if (sn_player_try_award_act_emerald(p, act->act_index, act->has_boss)) {
-                        sn_sfx_play(SN_SFX_EMERALD);
-                    } else {
-                        sn_sfx_play(SN_SFX_GOAL_CLEAR);
-                    }
+                    sn_sfx_play(SN_SFX_GOAL_CLEAR);
                 }
                 break;
 

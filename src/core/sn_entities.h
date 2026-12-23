@@ -112,6 +112,7 @@ extern "C" {
 #define SN_IA_CONVEYOR_BELT_OBJ     99u
 #define SN_IA_BOOSTER_STEEP         100u
 #define SN_IA_SPECIAL_SPRING        102u
+#define SN_IA_HIDDEN_EMERALD        102u
 #define SN_IA_PROPELLER             103u
 #define SN_IA_SMALL_FALL_BLOCK      104u
 #define SN_IA_LAVA                  105u

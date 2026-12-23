@@ -21,9 +21,11 @@ void ui_overlay_draw_splash(sn_u8 blink_on);
 #endif
 void ui_overlay_draw_menu(const SnMenuFlow *menu, sn_u8 emeralds_mask, sn_u8 blink_on);
 void ui_overlay_draw_pause(sn_u8 cursor, sn_u8 control_swap, sn_u8 bgm_enabled,
-                           sn_u8 perf_hud, sn_u8 act_index, sn_u32 score);
+                           sn_u8 perf_hud, sn_u8 act_index, sn_u32 score,
+                           sn_u8 emeralds_mask);
 void ui_overlay_draw_act_clear(sn_u8 act_index, sn_u16 ring_count, sn_u16 timer_secs,
-                               sn_u8 emerald_awarded, sn_u8 moon_unlocked, sn_u32 score);
+                               sn_u8 emerald_awarded, sn_u8 moon_unlocked, sn_u32 score,
+                               sn_u8 emeralds_mask);
 void ui_overlay_draw_game_over(sn_u8 is_time_over, sn_u32 score);
 
 #endif /* SN_UI_OVERLAY_H */

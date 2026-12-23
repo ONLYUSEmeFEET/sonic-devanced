@@ -159,8 +159,8 @@ typedef struct SnPlayerState {
     sn_u32 score;           /* cumulative stage score (0..999999) */
     sn_u32 next_1up_score;  /* 50000, 100000, ... */
     sn_u8  act_cleared;       /* 1 once Goal Ring crossed */
-    sn_u8  emerald_awarded;   /* 1 if DV-001 ring-check awarded an emerald on this act */
-    sn_u8  emeralds_mask;     /* bitmask of earned Chaos Emeralds (bits 0..6, awarded in sequence) */
+    sn_u8  emerald_awarded;   /* 1 if DV-001 Hidden Chaos Emerald collected during this act run */
+    sn_u8  emeralds_mask;     /* bitmask of earned Chaos Emeralds (bits 0..6, one per retail IA 102 act) */
     sn_u16 act_emeralds_mask; /* per-act emerald already-awarded bitmask (matches SNDV v3 0x16..0x17) */
     sn_u8  timer_sub;       /* 0..59 sub-second frame counter */
     sn_u16 timer_secs;      /* elapsed act seconds (avoids 32-bit div in VBlank) */
@@ -218,6 +218,7 @@ void sn_player_add_rings(SnPlayerState *p, sn_u16 amount);
 void sn_player_add_score(SnPlayerState *p, sn_u16 points);
 void sn_player_add_score32(SnPlayerState *p, sn_u32 points);
 sn_u32 sn_calc_time_bonus(sn_u16 timer_secs);
+sn_u8  sn_player_collect_hidden_emerald(SnPlayerState *p, sn_u8 act_index, sn_u8 emerald_bit);
 sn_u8  sn_player_try_award_act_emerald(SnPlayerState *p, sn_u8 act_index, sn_u8 has_boss);
 int  sn_player_is_attacking(const SnPlayerState *p);
 /* SA1 sprPlayer->hitboxes[0] (body) and hitboxes[1] (attack) helpers (value-returning for NgpCraft safety) */

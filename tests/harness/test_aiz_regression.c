@@ -73,32 +73,21 @@ static void test_aiz_metadata_and_dv001(void) {
           "AIZ2 Boss 5 descriptor bounds match verified SA1 values");
 
     for (i = 0u; i < a1->ia_count; ++i) {
-        if (a1->ia_type[i] == SN_IA_SPECIAL_SPRING) found_102++;
+        if (a1->ia_type[i] == SN_IA_HIDDEN_EMERALD) found_102++;
         if (a1->ia_type[i] == SN_IA_STAGE_GOAL && goal_idx < 0) goal_idx = (int)i;
     }
     for (i = 0u; i < a2->ia_count; ++i) {
-        if (a2->ia_type[i] == SN_IA_SPECIAL_SPRING) found_102++;
+        if (a2->ia_type[i] == SN_IA_HIDDEN_EMERALD) found_102++;
     }
-    CHECK(found_102 == 0u, "DV-001: 0 IA 102 special-stage springs remain in AIZ1/AIZ2");
+    CHECK(found_102 == 1u && a1->emerald_bit == 0xFFu && a2->emerald_bit == 5u,
+          "DV-001: AIZ2 restores 1 retail IA 102 Hidden Chaos Emerald (bit 5); AIZ1 has 0");
     CHECK(goal_idx >= 0, "AIZ1 contains SN_IA_STAGE_GOAL");
 
     if (goal_idx >= 0) {
         sn_s16 gx = (sn_s16)a1->ia_x[goal_idx];
         sn_s16 gy = (sn_s16)a1->ia_y[goal_idx];
 
-        /* 49 rings at AIZ1 goal post: clears act, no emerald */
-        setup_act(SN_ACT_AIZ_1, &a1, &tctx, &p, &w, (sn_s16)(gx + 2), gy);
-        p.ring_count = 49u;
-        p.qWorldX = SN_Q(gx + 2);
-        p.qWorldY = SN_Q(gy);
-        p.cam_x = (sn_s16)(gx - 80);
-        p.cam_y = (sn_s16)(gy - 80);
-        sn_entities_begin_frame(&w);
-        sn_entities_step(&w, &p, &tctx, 0u);
-        CHECK(p.act_cleared == 1u && p.emerald_awarded == 0u && p.emeralds_mask == 0u,
-              "DV-001: AIZ1 goal with 49 rings clears act without awarding emerald");
-
-        /* 50 rings at AIZ1 goal post: awards emerald bit 0 and marks SN_ACT_AIZ_1 bit */
+        /* AIZ1 goal post clears act without awarding emerald (legacy 50-ring rule retired) */
         setup_act(SN_ACT_AIZ_1, &a1, &tctx, &p, &w, (sn_s16)(gx + 2), gy);
         p.ring_count = 50u;
         p.qWorldX = SN_Q(gx + 2);
@@ -107,31 +96,22 @@ static void test_aiz_metadata_and_dv001(void) {
         p.cam_y = (sn_s16)(gy - 80);
         sn_entities_begin_frame(&w);
         sn_entities_step(&w, &p, &tctx, 0u);
-        CHECK(p.act_cleared == 1u && p.emerald_awarded == 1u &&
-              p.emeralds_mask == 0x01u && p.act_emeralds_mask == (sn_u16)(1u << SN_ACT_AIZ_1),
-              "DV-001: AIZ1 goal with 50 rings awards emerald and sets AIZ1 act bit");
-
-        /* Repeat AIZ1 clear with 99 rings grants no duplicate emerald */
-        setup_act(SN_ACT_AIZ_1, &a1, &tctx, &p, &w, (sn_s16)(gx + 2), gy);
-        p.ring_count = 99u;
-        p.emeralds_mask = 0x01u;
-        p.act_emeralds_mask = (sn_u16)(1u << SN_ACT_AIZ_1);
-        p.qWorldX = SN_Q(gx + 2);
-        p.qWorldY = SN_Q(gy);
-        p.cam_x = (sn_s16)(gx - 80);
-        p.cam_y = (sn_s16)(gy - 80);
-        sn_entities_begin_frame(&w);
-        sn_entities_step(&w, &p, &tctx, 0u);
-        CHECK(p.act_cleared == 1u && p.emerald_awarded == 0u && p.emeralds_mask == 0x01u,
-              "DV-001: repeat AIZ1 clear grants no duplicate emerald");
+        CHECK(p.act_cleared == 1u && p.emerald_awarded == 0u && p.emeralds_mask == 0u,
+              "DV-001: AIZ1 goal clears act without awarding emerald (retired 50-ring rule)");
     }
 
-    /* AIZ2 is a boss act: never awards emerald */
-    memset(&p, 0, sizeof(p));
-    p.ring_count = 100u;
-    CHECK(sn_player_try_award_act_emerald(&p, SN_ACT_AIZ_2, a2->has_boss) == 0u &&
-          p.emerald_awarded == 0u && p.emeralds_mask == 0u,
-          "DV-001: AIZ2 boss act rejects emerald award even with 100 rings");
+    /* AIZ2 direct Hidden Chaos Emerald pickup at (6800, 200) awards bit 5 with 0 rings */
+    setup_act(SN_ACT_AIZ_2, &a2, &tctx, &p, &w, 6800, 192);
+    p.ring_count = 0u;
+    p.qWorldX = SN_Q(6800);
+    p.qWorldY = SN_Q(192);
+    p.cam_x = 6720;
+    p.cam_y = 140;
+    sn_entities_begin_frame(&w);
+    sn_entities_step(&w, &p, &tctx, 0u);
+    CHECK(p.emerald_awarded == 1u && p.emeralds_mask == 0x20u &&
+          p.act_emeralds_mask == (sn_u16)(1u << SN_ACT_AIZ_2),
+          "DV-001: AIZ2 Hidden Chaos Emerald touch awards bit 5 with 0 rings");
 }
 
 static void test_aiz_mid_late_gimmicks(void) {

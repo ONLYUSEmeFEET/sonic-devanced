@@ -614,8 +614,17 @@ static void test_imz_bubbles_and_diag_spring(void) {
         SnPlayerState p;
         SnEntityWorld w;
         sn_u8 i;
+        sn_u16 j;
+        sn_u16 bubble_idx = 0xFFFFu;
         int f;
         int saw_bubble = 0;
+
+        for (j = 0u; j < act->ia_count; ++j) {
+            if (act->ia_type[j] == SN_IA_AIR_BUBBLES && act->ia_x[j] == 3776u) {
+                bubble_idx = j;
+                break;
+            }
+        }
 
         memset(&p, 0, sizeof(p));
         tctx.map = act->coll_map;
@@ -643,7 +652,7 @@ static void test_imz_bubbles_and_diag_spring(void) {
             sn_entities_begin_frame(&w);
             sn_entities_step(&w, &p, &tctx, (sn_u8)f);
             for (i = 0u; i < SN_MAX_PLATS; ++i) {
-                if (w.plats[i].active && w.plats[i].ia_idx == 29u) {
+                if (w.plats[i].active && w.plats[i].ia_idx == bubble_idx) {
                     saw_bubble = 1;
                 }
             }

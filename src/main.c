@@ -808,10 +808,10 @@ void main(void)
                 if (redraw) {
 #if SN_DEBUG_BUILD
                     ui_overlay_draw_pause(pause_cursor, g_player.control_swap, g_menu.bgm_enabled,
-                                          g_perf_hud, g_act_idx, g_player.score);
+                                          g_perf_hud, g_act_idx, g_player.score, g_player.emeralds_mask);
 #else
                     ui_overlay_draw_pause(pause_cursor, g_player.control_swap, g_menu.bgm_enabled,
-                                          0u, g_act_idx, g_player.score);
+                                          0u, g_act_idx, g_player.score, g_player.emeralds_mask);
 #endif
                 }
                 sn_sfx_update();
@@ -830,10 +830,10 @@ void main(void)
             spr_render_hide_all();
 #if SN_DEBUG_BUILD
             ui_overlay_draw_pause(pause_cursor, g_player.control_swap, g_menu.bgm_enabled,
-                                  g_perf_hud, g_act_idx, g_player.score);
+                                  g_perf_hud, g_act_idx, g_player.score, g_player.emeralds_mask);
 #else
             ui_overlay_draw_pause(pause_cursor, g_player.control_swap, g_menu.bgm_enabled,
-                                  0u, g_act_idx, g_player.score);
+                                  0u, g_act_idx, g_player.score, g_player.emeralds_mask);
 #endif
             sn_sfx_update();
         } else {
@@ -875,10 +875,13 @@ void main(void)
 #if SN_DEBUG_BUILD
                 if (g_perf_hud) t1 = ras_now();
 #endif
-                /* Always reset stage rings/entities & active boss HP/intro cleanly whenever Sonic respawns from death */
+                /* Always reset stage rings/entities, unbanked emerald state, & active boss HP/intro on respawn */
                 if (was_dead > 0u && g_player.dead_timer == 0u && !g_player.game_over) {
                     g_player.ring_count = g_respawn_rings;
                     g_player.water_level = g_cur_act->water_level;
+                    g_player.emeralds_mask = g_save.emeralds_mask;
+                    g_player.act_emeralds_mask = g_save.act_emeralds_mask;
+                    g_player.emerald_awarded = 0u;
                     sn_view_cam_reset(&g_view_cam);
                     sn_entities_on_respawn(&g_world);
                     sn_boss_z1_init(&g_boss1, g_cur_act);
@@ -985,7 +988,8 @@ void main(void)
                     spr_render_hide_all();
                     ui_overlay_draw_act_clear(
                         g_act_idx, g_player.ring_count, g_player.timer_secs,
-                        g_player.emerald_awarded, moon_open, g_player.score
+                        g_player.emerald_awarded, moon_open, g_player.score,
+                        g_save.emeralds_mask
                     );
                     sn_sfx_update();
                     entered_overlay = 1u;

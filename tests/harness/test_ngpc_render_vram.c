@@ -245,7 +245,7 @@ static void test_bug1_boot_menu_vram_font_integrity(void) {
           "Bug 1: gameplay start restores Sonic life icon into VRAM 459..463");
 
     /* 4. Pausing gameplay restores clean UI font tiles 442..463 */
-    ui_overlay_draw_pause(0u, 0u, 1u, 0u, SN_ACT_AIZ_1, 12340UL);
+    ui_overlay_draw_pause(0u, 0u, 1u, 0u, SN_ACT_AIZ_1, 12340UL, 0x55u);
     CHECK(verify_ui_font_tiles_intact(),
           "Bug 1: Pause overlay reloads clean UI font tiles 442..463");
 

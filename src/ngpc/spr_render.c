@@ -408,7 +408,8 @@ static sn_u8 is_critical_hazard_spr(sn_u16 sid) {
         sid == OBJ_SPR_CPZ_HANABII_PRJ || sid == OBJ_SPR_CPZ_SLOT_PRJ ||
         sid == OBJ_SPR_IMZ_SNOWBALL || sid == OBJ_SPR_IMZ_DRISAME_ICE ||
         sid == OBJ_SPR_IMZ_KURAA_ZAP || sid == OBJ_SPR_IMZ_PEN_PROJ ||
-        sid == OBJ_SPR_AIZ_BOULDER || sid == OBJ_SPR_Z6_PLASMA_0 || sid == OBJ_SPR_Z6_PLASMA_1) {
+        sid == OBJ_SPR_AIZ_BOULDER || sid == OBJ_SPR_Z6_PLASMA_0 || sid == OBJ_SPR_Z6_PLASMA_1 ||
+        sid == OBJ_SPR_CHAOS_EMERALD) {
         return 1u;
     }
     return 0u;

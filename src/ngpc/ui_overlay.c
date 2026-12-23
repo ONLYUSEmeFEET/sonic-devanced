@@ -452,8 +452,25 @@ void ui_overlay_draw_menu(const SnMenuFlow *menu, sn_u8 emeralds_mask, sn_u8 bli
     s_drawn_menu_key = menu_key;
 }
 
+static void draw_emerald_slots(sn_u8 x, sn_u8 y, sn_u8 emeralds_mask) {
+    sn_u8 i;
+    char  ch[2];
+    ch[1] = '\0';
+    draw_text_pal(x, y, "EMRLD:", 0u);
+    for (i = 0u; i < 7u; ++i) {
+        if ((emeralds_mask & (sn_u8)(1u << i)) != 0u) {
+            ch[0] = (char)('1' + i);
+            draw_text_pal((sn_u8)(x + 6u + i), y, ch, 2u);
+        } else {
+            ch[0] = '-';
+            draw_text_pal((sn_u8)(x + 6u + i), y, ch, 0u);
+        }
+    }
+}
+
 void ui_overlay_draw_pause(sn_u8 cursor, sn_u8 control_swap, sn_u8 bgm_enabled,
-                           sn_u8 perf_hud, sn_u8 act_index, sn_u32 score) {
+                           sn_u8 perf_hud, sn_u8 act_index, sn_u32 score,
+                           sn_u8 emeralds_mask) {
     load_ext_font();
     if (s_drawn_menu_key != 0xFDu) {
         clear_scr2_keep_font();
@@ -481,24 +498,25 @@ void ui_overlay_draw_pause(sn_u8 cursor, sn_u8 control_swap, sn_u8 bgm_enabled,
     else                       draw_text_pal(3u, 4u, "PAUSED - MOON", 1u);
     draw_text_pal(3u, 5u, "SCORE:", 2u);
     draw_u32(10u, 5u, score, 2u);
-    draw_text(4u, 7u, (cursor == 0u) ? "> RESUME" : "  RESUME");
-    draw_text(4u, 8u, (cursor == 1u) ? "> RESTART ACT" : "  RESTART ACT");
+    draw_emerald_slots(3u, 6u, emeralds_mask);
+    draw_text(4u, 8u, (cursor == 0u) ? "> RESUME" : "  RESUME");
+    draw_text(4u, 9u, (cursor == 1u) ? "> RESTART ACT" : "  RESTART ACT");
     if (control_swap) {
-        draw_text(4u, 9u, (cursor == 2u) ? "> CTRL A-JMP" : "  CTRL A-JMP");
+        draw_text(4u, 10u, (cursor == 2u) ? "> CTRL A-JMP" : "  CTRL A-JMP");
     } else {
-        draw_text(4u, 9u, (cursor == 2u) ? "> CTRL B-JMP" : "  CTRL B-JMP");
+        draw_text(4u, 10u, (cursor == 2u) ? "> CTRL B-JMP" : "  CTRL B-JMP");
     }
     if (bgm_enabled) {
-        draw_text(4u, 10u, (cursor == 3u) ? "> BGM ON" : "  BGM ON");
+        draw_text(4u, 11u, (cursor == 3u) ? "> BGM ON" : "  BGM ON");
     } else {
-        draw_text(4u, 10u, (cursor == 3u) ? "> BGM OFF" : "  BGM OFF");
+        draw_text(4u, 11u, (cursor == 3u) ? "> BGM OFF" : "  BGM OFF");
     }
     if (perf_hud) {
-        draw_text(4u, 11u, (cursor == 4u) ? "> PERF ON" : "  PERF ON");
+        draw_text(4u, 12u, (cursor == 4u) ? "> PERF ON" : "  PERF ON");
     } else {
-        draw_text(4u, 11u, (cursor == 4u) ? "> PERF OFF" : "  PERF OFF");
+        draw_text(4u, 12u, (cursor == 4u) ? "> PERF OFF" : "  PERF OFF");
     }
-    draw_text(4u, 13u, (cursor == 5u) ? "> TITLE" : "  TITLE");
+    draw_text(4u, 14u, (cursor == 5u) ? "> TITLE" : "  TITLE");
 #else
     (void)perf_hud;
     draw_box(2u, 2u, 16u, 14u, 0u);
@@ -518,24 +536,26 @@ void ui_overlay_draw_pause(sn_u8 cursor, sn_u8 control_swap, sn_u8 bgm_enabled,
     else                       draw_text_pal(3u, 3u, "PAUSED - MOON", 1u);
     draw_text_pal(3u, 4u, "SCORE:", 2u);
     draw_u32(10u, 4u, score, 2u);
-    draw_text(4u, 6u,  (cursor == 0u) ? "> RESUME" : "  RESUME");
-    draw_text(4u, 8u,  (cursor == 1u) ? "> RESTART ACT" : "  RESTART ACT");
+    draw_emerald_slots(3u, 5u, emeralds_mask);
+    draw_text(4u, 7u,  (cursor == 0u) ? "> RESUME" : "  RESUME");
+    draw_text(4u, 9u,  (cursor == 1u) ? "> RESTART ACT" : "  RESTART ACT");
     if (control_swap) {
-        draw_text(4u, 10u, (cursor == 2u) ? "> CTRL A-JMP" : "  CTRL A-JMP");
+        draw_text(4u, 11u, (cursor == 2u) ? "> CTRL A-JMP" : "  CTRL A-JMP");
     } else {
-        draw_text(4u, 10u, (cursor == 2u) ? "> CTRL B-JMP" : "  CTRL B-JMP");
+        draw_text(4u, 11u, (cursor == 2u) ? "> CTRL B-JMP" : "  CTRL B-JMP");
     }
     if (bgm_enabled) {
-        draw_text(4u, 12u, (cursor == 3u) ? "> BGM ON" : "  BGM ON");
+        draw_text(4u, 13u, (cursor == 3u) ? "> BGM ON" : "  BGM ON");
     } else {
-        draw_text(4u, 12u, (cursor == 3u) ? "> BGM OFF" : "  BGM OFF");
+        draw_text(4u, 13u, (cursor == 3u) ? "> BGM OFF" : "  BGM OFF");
     }
     draw_text(4u, 14u, (cursor == 4u) ? "> TITLE" : "  TITLE");
 #endif
 }
 
 void ui_overlay_draw_act_clear(sn_u8 act_index, sn_u16 ring_count, sn_u16 timer_secs,
-                               sn_u8 emerald_awarded, sn_u8 moon_unlocked, sn_u32 score) {
+                               sn_u8 emerald_awarded, sn_u8 moon_unlocked, sn_u32 score,
+                               sn_u8 emeralds_mask) {
     sn_u32 time_bonus = sn_calc_time_bonus(timer_secs);
     sn_u32 rc32 = (sn_u32)ring_count;
     sn_u32 ring_bonus = (rc32 << 6) + (rc32 << 5) + (rc32 << 2);
@@ -577,28 +597,25 @@ void ui_overlay_draw_act_clear(sn_u8 act_index, sn_u16 ring_count, sn_u16 timer_
         draw_text_pal(2u, 3u, "MOON ZONE CLEAR", 1u);
     }
 
-    draw_text(3u, 6u, "TIME:");
-    draw_u32(10u, 6u, time_bonus, 0u);
+    draw_text(3u, 5u, "TIME:");
+    draw_u32(10u, 5u, time_bonus, 0u);
 
-    draw_text(3u, 8u, "RING:");
-    draw_u32(10u, 8u, ring_bonus, 0u);
+    draw_text(3u, 7u, "RING:");
+    draw_u32(10u, 7u, ring_bonus, 0u);
 
-    draw_text_pal(3u, 10u, "SCORE:", 2u);
-    draw_u32(10u, 10u, score, 2u);
+    draw_text_pal(3u, 9u, "SCORE:", 2u);
+    draw_u32(10u, 9u, score, 2u);
 
-    if (!is_boss_act) {
-        if (emerald_awarded) {
-            draw_text_pal(3u, 12u, "CHAOS EMERALD", 2u);
-        } else {
-            draw_text(3u, 12u, "50 RING:EMRLD");
-        }
+    if (emerald_awarded) {
+        draw_text_pal(2u, 11u, "GOT CHAOS EMERALD", 2u);
     } else if (act_index == 13u) {
-        draw_text_pal(4u, 12u, "TRUE ENDING", 2u);
-    } else if (moon_unlocked) {
-        draw_text_pal(3u, 12u, "MOON ZONE OPEN", 2u);
-    } else {
-        draw_text_pal(3u, 12u, "BOSS DEFEATED", 1u);
+        draw_text_pal(4u, 11u, "TRUE ENDING", 2u);
+    } else if (moon_unlocked && act_index == 12u) {
+        draw_text_pal(3u, 11u, "MOON ZONE OPEN", 2u);
+    } else if (is_boss_act) {
+        draw_text_pal(3u, 11u, "BOSS DEFEATED", 1u);
     }
+    draw_emerald_slots(3u, 13u, emeralds_mask);
 
     if (act_index == 0u || act_index == 2u || act_index == 4u || act_index == 6u || act_index == 8u || act_index == 10u) {
         draw_text_pal(5u, 15u, "B: NEXT ACT", 1u);

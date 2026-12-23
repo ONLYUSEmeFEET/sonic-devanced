@@ -927,24 +927,26 @@ static void test_u16_spr_ids_and_shield_palettes(void) {
     sn_u8 pal_norm_item;
     sn_u8 pal_mag_item;
 
-    CHECK(NGHZ1_OBJ_SPR_COUNT == 309u && NGHZ1_SONIC_FRAME_COUNT == 80u,
-          "Widened tables contain 309 object sprites and 80 Sonic/Super Sonic frames");
+    CHECK(NGHZ1_OBJ_SPR_COUNT == 310u && NGHZ1_SONIC_FRAME_COUNT == 80u,
+          "Widened tables contain 310 object sprites and 80 Sonic/Super Sonic frames");
     CHECK(OBJ_SPR_ITEM_MAG_SHIELD == 255u && OBJ_SPR_ITEM_INVINC == 256u &&
-          OBJ_SPR_Z7_FALL_BLOCK == 257u && OBJ_SPR_XTRA_TORSO_0 == 293u,
-          "Key Zone 7 and deferred monitor sprite IDs match widened indices >= 255");
+          OBJ_SPR_Z7_FALL_BLOCK == 257u && OBJ_SPR_XTRA_TORSO_0 == 293u &&
+          OBJ_SPR_CHAOS_EMERALD == 309u,
+          "Key Zone 7, monitor, and Chaos Emerald sprite IDs match widened indices >= 255");
 
     CHECK(g_nghz1_obj_frame_count[OBJ_SPR_ITEM_MAG_SHIELD] > 0u &&
           g_nghz1_obj_frame_count[OBJ_SPR_ITEM_INVINC] > 0u &&
           g_nghz1_obj_frame_count[OBJ_SPR_Z7_FALL_BLOCK] > 0u &&
-          g_nghz1_obj_frame_count[OBJ_SPR_XTRA_TORSO_0] > 0u,
-          "Key spr_id >= 255 entries have non-zero K2GE cell counts");
+          g_nghz1_obj_frame_count[OBJ_SPR_XTRA_TORSO_0] > 0u &&
+          g_nghz1_obj_frame_count[OBJ_SPR_CHAOS_EMERALD] == 4u,
+          "Key spr_id >= 255 entries have non-zero K2GE cell counts (Chaos Emerald = 4 cells)");
 
     for (sid = 255u; sid < NGHZ1_OBJ_SPR_COUNT; ++sid) {
         if (g_nghz1_obj_frame_count[sid] == 0u) {
             all_high_nonzero = 0;
         }
     }
-    CHECK(all_high_nonzero, "All 54 widened sprites (255..308) have non-zero cell counts");
+    CHECK(all_high_nonzero, "All 55 widened sprites (255..309) have non-zero cell counts");
 
     pal_norm_shield = g_nghz1_obj_cell_pal[g_nghz1_obj_frame_start[OBJ_SPR_SHIELD]];
     pal_mag_shield  = g_nghz1_obj_cell_pal[g_nghz1_obj_frame_start[OBJ_SPR_MAG_SHIELD]];
