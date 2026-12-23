@@ -18,11 +18,11 @@ static void build_legacy_record(sn_u8 version, sn_u8 *rec) {
     memset(rec, 0x00, SN_SAVE_RECORD_SIZE);
     rec[0] = 'S'; rec[1] = 'N'; rec[2] = 'D'; rec[3] = 'V';
     rec[4] = version;
-    rec[5] = 4u;    /* unlocked_act = CPZ1 */
-    rec[6] = 0x03u; /* zone1 + zone2 cleared */
-    rec[7] = 0x07u; /* 3 emeralds */
-    rec[8] = 1u;    /* control_swap */
-    rec[10] = 42u; rec[11] = 0u; /* best_time_act1 = 42 */
+    rec[5] = 4u;
+    rec[6] = 0x03u;
+    rec[7] = 0x07u;
+    rec[8] = 1u;
+    rec[10] = 42u; rec[11] = 0u;
     rec[0x1C] = 'C'; rec[0x1D] = 'H'; rec[0x1E] = 'A'; rec[0x1F] = 'O';
     rec[248] = 0x01u; rec[249] = 0x00u; rec[250] = 0x00u; rec[251] = 0x00u;
     crc = sn_save_v2_crc16(rec, 252u);
@@ -37,6 +37,7 @@ int main(void) {
     sn_u8 rec_v3[SN_SAVE_RECORD_SIZE];
     sn_u8 rec_bad[SN_SAVE_RECORD_SIZE];
     SnSaveData s1, s2;
+    SnTimeAttackSave ta1, ta2;
     sn_u16 i;
 
     /* 1. Legacy v1 and v2 records must be rejected */
@@ -46,18 +47,21 @@ int main(void) {
     build_legacy_record(SN_SAVE_VERSION_V2, rec);
     check(sn_save_v2_validate_record(rec) == 0u, "v2 record rejected");
 
-    /* 2. Build a full v3 record and verify clean round-trip */
+    /* 2. Full v3 record with OPTION flags packed in rec[0x08] bits 3..5 and untouched 0x18..0xFF TCG contract */
     sn_save_v2_defaults(&s1);
     s1.valid = 1u;
     s1.unlocked_act = 7u;
     s1.zone1_cleared = 1u;
     s1.zone2_cleared = 1u;
     s1.zone3_cleared = 1u;
-    s1.zones_cleared_hi = 0x38u; /* zones 4, 5, 6 cleared bits */
+    s1.zones_cleared_hi = 0x38u;
     s1.emeralds_mask = 0x55u;
-    s1.act_emeralds_mask = 0x02A5u; /* per-act emerald bitmask (LE at 0x16..0x17) */
+    s1.act_emeralds_mask = 0x02A5u;
     s1.control_swap = 1u;
-    s1.active_char = 2u; /* Knuckles */
+    s1.active_char = 2u;
+    s1.difficulty_easy = 1u;
+    s1.time_limit_off = 1u;
+    s1.bgm_off = 1u;
     s1.best_time_act1 = 42u;
     s1.best_time_act2 = 63u;
     s1.best_time_sbz1 = 77u;
@@ -65,7 +69,7 @@ int main(void) {
     s1.best_time_cpz1 = 91u;
     s1.best_time_cpz2 = 104u;
     s1.ring_bank = 12345UL;
-    s1.chao_flags = 0x05u; /* CHAO_PRESENT | EGG_PRESENT */
+    s1.chao_flags = 0x05u;
     memcpy(s1.chao_raw, "SHADOW\0", 7);
     s1.chao_raw[7] = 0x05u;
     for (i = 8u; i < SN_SAVE_CHAO_BYTES; ++i) {
@@ -78,33 +82,64 @@ int main(void) {
     sn_save_v2_pack(&s1, 0x12345678UL, rec_v3);
     check(sn_save_v2_validate_record(rec_v3) == 1u, "v3 packed record validates");
     check(rec_v3[4] == SN_SAVE_VERSION_V3, "v3 version byte == 3");
+    check(rec_v3[0x08] == (1u | (2u << 1) | 0x08u | 0x10u | 0x20u),
+          "v3 OPTION flags packed cleanly in rec[0x08] bits 3..5");
     check(rec_v3[0x16] == 0xA5u && rec_v3[0x17] == 0x02u, "v3 act_emeralds_mask LE at 0x16..0x17");
     check(rec_v3[0x1C] == 'C' && rec_v3[0x1D] == 'H' && rec_v3[0x1E] == 'A' && rec_v3[0x1F] == 'O',
-          "v3 CHAO magic at 0x1C..0x1F");
+          "v3 CHAO magic untouched at 0x1C..0x1F");
 
     sn_save_v2_unpack(rec_v3, &s2);
-    check(s2.valid == 1u, "v3 valid flag set");
-    check(s2.unlocked_act == 7u, "v3 unlocked_act preserved");
-    check(s2.zone1_cleared == 1u && s2.zone2_cleared == 1u && s2.zone3_cleared == 1u,
-          "v3 zones 1-3 cleared preserved");
-    check(s2.zones_cleared_hi == 0x38u, "v3 zones_cleared_hi preserved");
-    check(s2.emeralds_mask == 0x55u, "v3 emeralds_mask preserved");
-    check(s2.act_emeralds_mask == 0x02A5u, "v3 act_emeralds_mask preserved");
-    check(s2.control_swap == 1u && s2.active_char == 2u, "v3 control_swap + active_char preserved");
+    check(s2.valid == 1u && s2.unlocked_act == 7u, "v3 valid + unlocked_act preserved");
+    check(s2.zone1_cleared == 1u && s2.zone2_cleared == 1u && s2.zone3_cleared == 1u && s2.zones_cleared_hi == 0x38u,
+          "v3 zone clear flags preserved");
+    check(s2.emeralds_mask == 0x55u && s2.act_emeralds_mask == 0x02A5u, "v3 emeralds preserved");
+    check(s2.control_swap == 1u && s2.active_char == 2u &&
+          s2.difficulty_easy == 1u && s2.time_limit_off == 1u && s2.bgm_off == 1u,
+          "v3 control_swap, active_char, difficulty_easy, time_limit_off, bgm_off preserved");
     check(s2.best_time_act1 == 42u && s2.best_time_cpz2 == 104u, "v3 best_times preserved");
     check(s2.ring_bank == 12345UL && s2.chao_flags == 0x05u, "v3 ring_bank + chao_flags preserved");
     check(memcmp(s2.chao_raw, s1.chao_raw, SN_SAVE_CHAO_BYTES) == 0, "v3 ChaoExport128 preserved");
     check(memcmp(s2.garden_raw, s1.garden_raw, SN_SAVE_GARDEN_BYTES) == 0, "v3 garden_raw preserved");
 
-    /* 3. Tampered v3 CRC must fail validation */
+    /* 3. DELETE DATA wipe clears progression/options while preserving TCG CHAO + ring_bank */
+    sn_save_v2_wipe_progression(&s2);
+    check(s2.unlocked_act == 0u && s2.emeralds_mask == 0u && s2.act_emeralds_mask == 0u &&
+          s2.difficulty_easy == 0u && s2.time_limit_off == 0u && s2.bgm_off == 0u,
+          "wipe_progression resets progression and options");
+    check(s2.ring_bank == 12345UL && s2.chao_flags == 0x05u &&
+          memcmp(s2.chao_raw, s1.chao_raw, SN_SAVE_CHAO_BYTES) == 0 &&
+          memcmp(s2.garden_raw, s1.garden_raw, SN_SAVE_GARDEN_BYTES) == 0,
+          "wipe_progression preserves shared TCG ring_bank and CHAO payload 100% untouched");
+
+    /* 4. Tampered v3 CRC must fail validation */
     memcpy(rec_bad, rec_v3, SN_SAVE_RECORD_SIZE);
     rec_bad[0x16] ^= 0x01u;
     check(sn_save_v2_validate_record(rec_bad) == 0u, "v3 tampered act_emeralds_mask fails CRC");
 
-    /* 4. Sequence wrap-around check (0xFFFFFFFF -> 0 is newer; equal is not newer) */
+    /* 5. Sequence wrap-around check */
     check(sn_save_v2_seq_newer(0UL, 0xFFFFFFFFUL) == 1u, "seq 0 newer than 0xFFFFFFFF");
     check(sn_save_v2_seq_newer(0xFFFFFFFFUL, 0UL) == 0u, "seq 0xFFFFFFFF not newer than 0");
     check(sn_save_v2_seq_newer(5UL, 5UL) == 0u, "equal seq not newer");
+
+    /* 6. SNTA v1 12-stage Time Attack record codec & personal best submit */
+    sn_ta_save_defaults(&ta1);
+    check(ta1.valid == 0u && ta1.best_secs[0] == SN_TA_TIME_UNSET && ta1.best_secs[11] == SN_TA_TIME_UNSET,
+          "SNTA defaults start uncleared across all 12 stages");
+    check(sn_ta_save_submit(&ta1, 0u, 52u, 37u) == 1u, "SNTA first submit Z1A1 sets personal best");
+    check(sn_ta_save_submit(&ta1, 0u, 55u, 10u) == 0u, "SNTA slower submit rejected");
+    check(sn_ta_save_submit(&ta1, 0u, 52u, 12u) == 1u, "SNTA faster centiseconds beats record");
+    check(sn_ta_save_submit(&ta1, 11u, 148u, 95u) == 1u, "SNTA submit Z6A2 sets stage 11 best");
+    check(sn_ta_save_submit(&ta1, 12u, 10u, 0u) == 0u, "SNTA rejects out-of-range stage >= 12");
+
+    sn_ta_save_pack(&ta1, 42UL, rec);
+    check(sn_ta_save_validate_record(rec) == 1u, "SNTA v1 packed record validates");
+    sn_ta_save_unpack(rec, &ta2);
+    check(ta2.valid == 1u && ta2.best_secs[0] == 52u && ta2.best_cs[0] == 12u &&
+          ta2.best_secs[11] == 148u && ta2.best_cs[11] == 95u &&
+          ta2.best_secs[5] == SN_TA_TIME_UNSET,
+          "SNTA v1 unpack round-trips all 12 stage times cleanly");
+    rec[6] ^= 0x01u;
+    check(sn_ta_save_validate_record(rec) == 0u, "SNTA v1 tampered record fails CRC");
 
     return g_fail ? 1 : 0;
 }

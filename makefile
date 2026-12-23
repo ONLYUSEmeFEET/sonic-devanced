@@ -76,6 +76,7 @@ OBJS = \
     $(OBJ_DIR)/build/gen_assets/z7_audio_bank.rel \
     $(OBJ_DIR)/build/gen_assets/zone_parallax_bg.rel \
     $(OBJ_DIR)/build/gen_assets/title_screen_gfx.rel \
+    $(OBJ_DIR)/build/gen_assets/sa1_menu_gfx.rel \
     $(OBJ_DIR)/src/ngpc/sn_save_v2.rel \
     $(OBJ_DIR)/src/ngpc/sn_trace_runner.rel \
     $(OBJ_DIR)/src/ngpc/ngpc_flash_asm.rel \

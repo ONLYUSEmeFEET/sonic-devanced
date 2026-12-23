@@ -1265,7 +1265,7 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
                     p->timer_sub = 0u;
                     if (p->timer_secs < 600u) {
                         p->timer_secs++;
-                        if (p->timer_secs >= 600u) {
+                        if (p->timer_secs >= 600u && !p->time_limit_off) {
                             /* Retail 10:00 Time Over */
                             p->time_over = 1u;
                             p->in_air = 1u;

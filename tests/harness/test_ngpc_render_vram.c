@@ -226,7 +226,7 @@ static void test_bug1_boot_menu_vram_font_integrity(void) {
     /* 2. Simulate Splash -> spr_render_init() WITHOUT ui_overlay_init() -> Menu draw.
      * Even without ui_overlay_init(), spr_render_vram_gen() MUST detect that
      * spr_render_init() overwrote 459..463 and force load_ext_font() to reload V/W/X/Y/Z! */
-    ui_overlay_draw_menu(&menu, 0u, 1u);
+    ui_overlay_draw_menu(&menu, 0u, 0u, (const SnTimeAttackSave *)0, 1u);
     CHECK(verify_ui_font_tiles_intact(),
           "Bug 1: initial menu draw loads clean UI font tiles 442..463 (V/W/X/Y/Z intact)");
 
@@ -234,7 +234,7 @@ static void test_bug1_boot_menu_vram_font_integrity(void) {
     CHECK(verify_life_icon_tiles_intact(),
           "Bug 1: second spr_render_init (splash exit) writes life icon into 459..463");
 
-    ui_overlay_draw_menu(&menu, 0u, 1u);
+    ui_overlay_draw_menu(&menu, 0u, 0u, (const SnTimeAttackSave *)0, 1u);
     CHECK(verify_ui_font_tiles_intact(),
           "Bug 1: menu draw after spr_render_init reloads clean font tiles 442..463 (not clobbered by life icon)");
 
@@ -245,7 +245,7 @@ static void test_bug1_boot_menu_vram_font_integrity(void) {
           "Bug 1: gameplay start restores Sonic life icon into VRAM 459..463");
 
     /* 4. Pausing gameplay restores clean UI font tiles 442..463 */
-    ui_overlay_draw_pause(0u, 0u, 1u, 0u, SN_ACT_AIZ_1, 12340UL, 0x55u);
+    ui_overlay_draw_pause(0u, 0u, 1u, 0u, SN_ACT_AIZ_1, 12340UL, 0x55u, 0u);
     CHECK(verify_ui_font_tiles_intact(),
           "Bug 1: Pause overlay reloads clean UI font tiles 442..463");
 
@@ -265,7 +265,7 @@ static void test_bug1_boot_menu_vram_font_integrity(void) {
         tmp_obj.hflip = 0u;
         prealloc_vis_list(&tmp_obj, &tmp_idx, 1u);
     }
-    ui_overlay_draw_menu(&menu, 0x05u, 1u);
+    ui_overlay_draw_menu(&menu, 0x05u, 0u, (const SnTimeAttackSave *)0, 1u);
     CHECK(verify_ui_font_tiles_intact(),
           "Bug 1: menu re-entry after dynamic object VRAM alloc restores clean font tiles 442..463");
 }
@@ -368,45 +368,31 @@ static void test_bug3_menu_banner_no_flicker(void) {
     ui_overlay_init();
     ui_overlay_clear();
     g_scr2_copy_calls = 0;
-    ui_overlay_draw_menu(&menu, 0x05u, 1u);
+    ui_overlay_draw_menu(&menu, 0x05u, 0u, (const SnTimeAttackSave *)0, 1u);
 
-    CHECK(g_scr2_copy_calls == 20,
-          "Menu banner: initial Title draw clears 20 SCR2 rows via fast word-copy");
+    CHECK(g_scr2_copy_calls == 23,
+          "Menu banner: initial Title draw clears 20 SCR2 rows + 3 prompt rows via fast word-copy");
     CHECK(verify_ui_font_tiles_intact(),
           "Menu banner: V/W/X/Y/Z and digit font tiles 442..463 intact on Title");
-    CHECK(verify_scr2_text_at(3u, 2u, "SONIC DEVANCED", 1u),
-          "Menu banner: row 2 displays SONIC DEVANCED with palette 1");
-    CHECK(verify_scr2_text_at(4u, 12u, "PRESS START", 1u),
-          "Menu banner: initial blink_on=1 displays PRESS START");
+    CHECK(verify_scr2_text_at(4u, 16u, "PRESS START", 1u),
+          "Menu banner: initial blink_on=1 displays PRESS START over SA1 Title");
 
-    /* Snapshot rows 1..3 banner tiles and plant a sentinel at (1, 1) */
-    for (r = 0u; r < 3u; ++r) {
-        for (c = 0u; c < 20u; ++c) {
-            banner_snap[r * 20u + c] = g_mock_scr2_map[(((sn_u16)(r + 1u)) << 5) | c];
-        }
-    }
+    /* Run 128 Title frames including 4 PRESS START blink toggles */
     init_vram_gen = spr_render_vram_gen();
-    g_mock_scr2_map[(1u << 5) | 1u] = 0xBEEFu;
-
-    /* Run 128 Title frames including 4 PRESS START blink toggles and title Sonic anim */
-    g_scr2_copy_calls = 0;
     for (tick = 1u; tick <= 128u; ++tick) {
         sn_u8 blink_on = (sn_u8)((tick & 32u) ? 0u : 1u);
         sn_u8 frame = (sn_u8)((tick & 64u) ? (SN_FRAME_RUN0 + ((tick >> 2) & 3u)) : SN_FRAME_IDLE);
         if ((tick & 31u) == 0u) {
-            ui_overlay_draw_menu(&menu, 0x05u, blink_on);
-            CHECK(g_scr2_copy_calls == 0,
-                  "Menu banner: Title blink toggle never calls clear_scr2_keep_font()");
-            CHECK(g_mock_scr2_map[(1u << 5) | 1u] == 0xBEEFu,
-                  "Menu banner: Title blink toggle never clears or rewrites banner rows 1..3");
-            CHECK(verify_scr2_text_at(3u, 2u, "SONIC DEVANCED", 1u),
-                  "Menu banner: SONIC DEVANCED stays intact across blink toggles");
+            g_scr2_copy_calls = 0;
+            ui_overlay_draw_menu(&menu, 0x05u, 0u, (const SnTimeAttackSave *)0, blink_on);
+            CHECK(g_scr2_copy_calls == 3,
+                  "Menu banner: Title blink toggle only clears 3 prompt rows (never full 20-row clear)");
             if (blink_on) {
-                CHECK(verify_scr2_text_at(4u, 12u, "PRESS START", 1u),
+                CHECK(verify_scr2_text_at(4u, 16u, "PRESS START", 1u),
                       "Menu banner: PRESS START visible on blink_on=1");
             } else {
-                CHECK(g_mock_scr2_map[(12u << 5) | 4u] == SCR_ENTRY(UI_TILE_FILL, 0u, 0u, 0u),
-                      "Menu banner: PRESS START erased to box fill on blink_on=0");
+                CHECK(g_mock_scr2_map[(16u << 5) | 4u] == 0u,
+                      "Menu banner: PRESS START erased transparently on blink_on=0");
             }
         }
         spr_render_title_sonic(80, 50, frame, (sn_u8)tick);
@@ -417,44 +403,47 @@ static void test_bug3_menu_banner_no_flicker(void) {
     CHECK(verify_ui_font_tiles_intact(),
           "Menu banner: V/W/X/Y/Z font tiles remain intact after 128 Title frames");
 
-    /* Restore sentinel cell and verify rows 1..3 match initial snapshot identically */
-    g_mock_scr2_map[(1u << 5) | 1u] = banner_snap[1];
-    for (r = 0u; r < 3u; ++r) {
-        for (c = 0u; c < 20u; ++c) {
-            CHECK(g_mock_scr2_map[(((sn_u16)(r + 1u)) << 5) | c] == banner_snap[r * 20u + c],
-                  "Menu banner: rows 1..3 byte-identical after 128 Title frames");
-        }
-    }
-
-    /* Screen transition Title -> Main Menu MUST trigger full redraw and clear old banner */
+    /* Screen transition Title -> Main Menu MUST trigger full redraw and draw SONIC ADVANCE header */
     sn_menu_flow_enter_screen(&menu, SN_MENU_MAIN);
     g_scr2_copy_calls = 0;
-    ui_overlay_draw_menu(&menu, 0x05u, 1u);
+    ui_overlay_draw_menu(&menu, 0x05u, 0u, (const SnTimeAttackSave *)0, 1u);
     CHECK(g_scr2_copy_calls == 20,
           "Menu banner: Title -> Main Menu transition runs full SCR2 clear");
-    CHECK(verify_scr2_text_at(5u, 2u, "MAIN MENU", 1u),
-          "Menu banner: Main Menu header drawn after transition");
+    CHECK(verify_scr2_text_at(3u, 2u, "SONIC ADVANCE", 1u),
+          "Menu banner: SA1 Main Menu header drawn after transition");
 
-    /* Cursor movement on Main Menu MUST NOT clear SCR2 or rewrite banner rows 1..3 */
+    /* Snapshot rows 1..3 and verify cursor movement on Main Menu never clears SCR2 or rewrites header */
+    for (r = 0u; r < 3u; ++r) {
+        for (c = 0u; c < 20u; ++c) {
+            banner_snap[r * 20u + c] = g_mock_scr2_map[(((sn_u16)(r + 1u)) << 5) | c];
+        }
+    }
     g_mock_scr2_map[(1u << 5) | 1u] = 0xCAFEu;
     g_scr2_copy_calls = 0;
     menu.main_cursor = 1u;
-    ui_overlay_draw_menu(&menu, 0x05u, 1u);
+    ui_overlay_draw_menu(&menu, 0x05u, 0u, (const SnTimeAttackSave *)0, 1u);
     CHECK(g_scr2_copy_calls == 0,
           "Menu banner: Main Menu cursor move never clears SCR2");
     CHECK(g_mock_scr2_map[(1u << 5) | 1u] == 0xCAFEu,
           "Menu banner: Main Menu cursor move leaves top banner untouched");
     CHECK(verify_ui_font_tiles_intact(),
           "Menu banner: V/W/X/Y/Z font tiles stay intact across Main Menu updates");
+    g_mock_scr2_map[(1u << 5) | 1u] = banner_snap[1];
+    for (r = 0u; r < 3u; ++r) {
+        for (c = 0u; c < 20u; ++c) {
+            CHECK(g_mock_scr2_map[(((sn_u16)(r + 1u)) << 5) | c] == banner_snap[r * 20u + c],
+                  "Menu banner: rows 1..3 byte-identical after Main Menu cursor moves");
+        }
+    }
 
-    /* Transition back to Title restores SONIC DEVANCED cleanly */
+    /* Transition back to Title restores PRESS START cleanly */
     sn_menu_flow_enter_screen(&menu, SN_MENU_TITLE);
     g_scr2_copy_calls = 0;
-    ui_overlay_draw_menu(&menu, 0x05u, 1u);
-    CHECK(g_scr2_copy_calls == 20,
+    ui_overlay_draw_menu(&menu, 0x05u, 0u, (const SnTimeAttackSave *)0, 1u);
+    CHECK(g_scr2_copy_calls == 23,
           "Menu banner: Main Menu -> Title transition runs full SCR2 clear");
-    CHECK(verify_scr2_text_at(3u, 2u, "SONIC DEVANCED", 1u),
-          "Menu banner: SONIC DEVANCED restored cleanly on return to Title");
+    CHECK(verify_scr2_text_at(4u, 16u, "PRESS START", 1u),
+          "Menu banner: PRESS START restored cleanly on return to Title");
 }
 
 static void test_u16_spr_id_and_supersonic(void) {

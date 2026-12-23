@@ -3,10 +3,8 @@
 #include "../core/sn_terrain.h"
 #include "../../build/gen_assets/nghz_act1_gfx.h"
 #include "../../build/gen_assets/zone_parallax_bg.h"
-#include "k2ge_stream.h"
-#if SN_DEBUG_BUILD
 #include "../../build/gen_assets/title_screen_gfx.h"
-#endif
+#include "../../build/gen_assets/sa1_menu_gfx.h"
 
 extern void ngpc_copy_words(volatile void *dst, const void *src, sn_u16 word_count);
 
@@ -300,7 +298,6 @@ void k2ge_stream_load_parallax(sn_u8 zone_id) {
     }
 }
 
-#if SN_DEBUG_BUILD
 void k2ge_stream_load_title_splash(void) {
     sn_u16 i;
     sn_u16 ty;
@@ -322,7 +319,72 @@ void k2ge_stream_load_title_splash(void) {
     HW_SCR1_OFS_X = 0u;
     HW_SCR1_OFS_Y = 0u;
 }
-#endif
+
+void k2ge_stream_load_sa1_char_select(sn_u8 char_cursor) {
+    static const sn_u8 k_col_x[4] = { 2u, 7u, 11u, 16u };
+    sn_u16 i;
+    sn_u8  c;
+
+    (void)char_cursor;
+    for (i = 0u; i < 20u; ++i) {
+        HW_PAL_SCR1[i] = g_sa1_menu_char_pals[i];
+    }
+    ngpc_copy_words(HW_TILE_DATA + 8u, g_sa1_menu_char_tiles, (sn_u16)(SA1_MENU_CHAR_TILES * 8u));
+    k2ge_stream_clear_scr1();
+    for (c = 0u; c < 4u; ++c) {
+        sn_u16 base_tid = (sn_u16)(1u + ((sn_u16)c << 2));
+        /* Sonic (0) uses bright palette 0; locked characters (1..3) use dimmed greyscale palette 4 */
+        sn_u8  pal = (c == 0u) ? 0u : 4u;
+        sn_u8  cx = k_col_x[c];
+        HW_SCR1_MAP[(5u << 5) | cx]          = SCR_ENTRY(base_tid + 0u, pal, 0u, 0u);
+        HW_SCR1_MAP[(5u << 5) | (cx + 1u)]   = SCR_ENTRY(base_tid + 1u, pal, 0u, 0u);
+        HW_SCR1_MAP[(6u << 5) | cx]          = SCR_ENTRY(base_tid + 2u, pal, 0u, 0u);
+        HW_SCR1_MAP[(6u << 5) | (cx + 1u)]   = SCR_ENTRY(base_tid + 3u, pal, 0u, 0u);
+    }
+    HW_SCR1_OFS_X = 0u;
+    HW_SCR1_OFS_Y = 0u;
+}
+
+void k2ge_stream_load_stage_intro_banner(sn_u8 act_index) {
+    sn_u8  bid;
+    sn_u16 map_off;
+    sn_u8  ty;
+    sn_u8  tx;
+    sn_u16 next_slot = 1u;
+
+    if (act_index <= SN_ACT_NGHZ_2)      bid = 0u;
+    else if (act_index <= SN_ACT_SBZ_2)  bid = 1u;
+    else if (act_index <= SN_ACT_CPZ_2)  bid = 2u;
+    else if (act_index <= SN_ACT_IMZ_2)  bid = 3u;
+    else if (act_index <= SN_ACT_AIZ_2)  bid = 4u;
+    else if (act_index == SN_ACT_Z6_1)   bid = 5u;
+    else if (act_index == SN_ACT_Z6_2)   bid = 6u;
+    else if (act_index == SN_ACT_Z7_1)   bid = 7u;
+    else                                 bid = 8u;
+
+    HW_PAL_SCR1[0] = g_sa1_menu_banner_pal[0];
+    HW_PAL_SCR1[1] = g_sa1_menu_banner_pal[1];
+    HW_PAL_SCR1[2] = g_sa1_menu_banner_pal[2];
+    HW_PAL_SCR1[3] = g_sa1_menu_banner_pal[3];
+
+    k2ge_stream_clear_scr1();
+    map_off = (sn_u16)bid * SA1_MENU_BANNER_CELLS;
+    for (ty = 0u; ty < SA1_MENU_BANNER_H; ++ty) {
+        for (tx = 0u; tx < SA1_MENU_BANNER_W; ++tx) {
+            sn_u16 tid = g_sa1_menu_banner_maps[map_off + (sn_u16)ty * SA1_MENU_BANNER_W + tx];
+            if (tid > 0u) {
+                sn_u32 src_w = (sn_u32)(tid - 1u) << 3;
+                ngpc_copy_words(HW_TILE_DATA + ((u32)next_slot << 3),
+                                g_sa1_menu_banner_tiles + src_w, 8u);
+                HW_SCR1_MAP[((sn_u16)(6u + ty) << 5) | (sn_u16)(1u + tx)] =
+                    SCR_ENTRY(next_slot, 0u, 0u, 0u);
+                next_slot++;
+            }
+        }
+    }
+    HW_SCR1_OFS_X = 0u;
+    HW_SCR1_OFS_Y = 0u;
+}
 
 void k2ge_stream_clear_scr1(void) {
     sn_u16 i;

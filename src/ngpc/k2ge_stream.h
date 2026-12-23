@@ -16,9 +16,9 @@
 void k2ge_stream_init(void);
 void k2ge_stream_set_act(const SnActDesc *act);
 void k2ge_stream_load_parallax(sn_u8 zone_id);
-#if SN_DEBUG_BUILD
 void k2ge_stream_load_title_splash(void);
-#endif
+void k2ge_stream_load_sa1_char_select(sn_u8 char_cursor);
+void k2ge_stream_load_stage_intro_banner(sn_u8 act_index);
 void k2ge_stream_clear_scr1(void);
 void k2ge_stream_reset_view(sn_s16 cam_x, sn_s16 cam_y);
 void k2ge_stream_reset_moon(sn_s16 view_x, sn_s16 scroll_x, sn_s16 view_y);

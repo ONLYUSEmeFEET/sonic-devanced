@@ -151,6 +151,7 @@ typedef struct SnPlayerState {
 
     /* Controls & progression */
     sn_u8  control_swap;    /* 0 = NGPC default (B=Jump, A=Attack), 1 = swapped (A=Jump, B=Attack) */
+    sn_u8  time_limit_off;  /* 0 = SA1 default 10:00 limit ON, 1 = OPTION TIME LIMIT OFF */
     sn_u8  lives;           /* starts at 3, max 9 */
     sn_u8  dead_timer;      /* >0 while dying/respawning */
     sn_u8  game_over;       /* 1 once lives reach 0 after death */

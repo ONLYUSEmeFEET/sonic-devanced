@@ -4,28 +4,29 @@
 #include "../../build/sn_build_config.h"
 #include "../core/sn_types.h"
 #include "sn_menu_flow.h"
+#include "sn_save_v2.h"
 
 /*
  * SCR2 UI Overlay renderer for Sonic Devanced (160x120 LetterBox gameplay).
- * Keeps SCR2 completely blank during gameplay (Option A) and draws
- * SonicN-order menus (DV-003, DV-005), Pause Menu, and Act Clear tally on SCR2.
- * Uses resident HUD font (480..511) plus 22 temporary UI-only glyphs
- * (0-9, ':', '/' in 442..453 and F H I K Q V W X Y Z in 454..463) loaded once
- * per overlay activation while gameplay sprites are hidden.
+ * Draws SA1-parity single-player menus (DV-003, DV-005), Stage Intro Title Card,
+ * Pause Menu, Time Attack Records, and SA1 Stage Results on SCR2 while pairing
+ * with SCR1 SA1 artwork (title art, character portraits, zone title banners).
  */
 
 void ui_overlay_init(void);
 void ui_overlay_clear(void);
-#if SN_DEBUG_BUILD
-void ui_overlay_draw_splash(sn_u8 blink_on);
-#endif
-void ui_overlay_draw_menu(const SnMenuFlow *menu, sn_u8 emeralds_mask, sn_u8 blink_on);
+void ui_overlay_draw_menu(const SnMenuFlow *menu, sn_u8 emeralds_mask,
+                          sn_u16 act_emeralds_mask, const SnTimeAttackSave *ta,
+                          sn_u8 blink_on);
+void ui_overlay_draw_stage_intro(sn_u8 act_index, sn_u8 time_attack_mode);
 void ui_overlay_draw_pause(sn_u8 cursor, sn_u8 control_swap, sn_u8 bgm_enabled,
                            sn_u8 perf_hud, sn_u8 act_index, sn_u32 score,
-                           sn_u8 emeralds_mask);
+                           sn_u8 emeralds_mask, sn_u8 time_attack_mode);
 void ui_overlay_draw_act_clear(sn_u8 act_index, sn_u16 ring_count, sn_u16 timer_secs,
-                               sn_u8 emerald_awarded, sn_u8 moon_unlocked, sn_u32 score,
-                               sn_u8 emeralds_mask);
+                               sn_u8 timer_cs, sn_u8 emerald_awarded, sn_u8 moon_unlocked,
+                               sn_u32 score, sn_u8 emeralds_mask,
+                               sn_u8 time_attack_mode, sn_u8 ta_new_record,
+                               sn_u16 ta_best_secs, sn_u8 ta_best_cs);
 void ui_overlay_draw_game_over(sn_u8 is_time_over, sn_u32 score);
 
 #endif /* SN_UI_OVERLAY_H */
