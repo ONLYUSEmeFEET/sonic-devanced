@@ -992,7 +992,11 @@ static sn_u8 b5_check_collision(SnBossZ5 *b, SnPlayerState *p, SnEntityWorld *w,
         sn_s8 p1_r = sn_player_hb1_r(p);
         sn_s8 p1_b = sn_player_hb1_b(p);
         if (b5_rect_overlap(mk_x, mk_y, b0_l, b0_t, b0_r, b0_b, px, py, p1_l, p1_t, p1_r, p1_b)) {
-            p->qSpeedAirX = (sn_s16)(-p->qSpeedAirX);
+            if (p->active_char == SN_CHAR_ID_AMY) {
+                p->qSpeedAirX = (sn_s16)(p->qSpeedAirX >> 1);
+            } else {
+                p->qSpeedAirX = (sn_s16)(-p->qSpeedAirX);
+            }
             p->qSpeedAirY = (sn_s16)(-p->qSpeedAirY);
             if ((b->state == SN_B5_COMBAT_IDLE || b->state == SN_B5_COVER) && !p->in_air) {
                 if (b->state != SN_B5_COVER) {

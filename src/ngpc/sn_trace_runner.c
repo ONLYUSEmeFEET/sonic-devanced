@@ -586,7 +586,7 @@ static sn_u32 pack_move_state(const SnPlayerState *p) {
     if (p->ia_override)     ms |= MS_IA_OVERRIDE;
     if (p->act_cleared)     ms |= MS_GOAL_REACHED;
     if (p->attack_kind != SN_ATK_NONE && p->attack_kind != SN_ATK_INSTASHIELD &&
-        p->attack_kind != SN_ATK_TAILS_SWIPE) ms |= MS_SOME_ATTACK;
+        p->attack_kind != SN_ATK_TAILS_SWIPE && p->attack_kind < SN_ATK_AMY_HAMMER1) ms |= MS_SOME_ATTACK;
     if (p->hanging)         ms |= MS_IN_SCRIPTED;
     return ms;
 }

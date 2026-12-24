@@ -117,7 +117,7 @@ int main(void) {
     check(sn_menu_char_is_unlocked((sn_u8)SN_CHAR_SONIC) == 1u, "Sonic is unlocked");
     check(sn_menu_char_is_unlocked((sn_u8)SN_CHAR_TAILS) == 1u, "Tails is unlocked (DV-005)");
     check(sn_menu_char_is_unlocked((sn_u8)SN_CHAR_KNUCKLES) == 1u, "Knuckles is unlocked (DV-005)");
-    check(sn_menu_char_is_unlocked((sn_u8)SN_CHAR_AMY) == 0u, "Amy is locked (DV-005)");
+    check(sn_menu_char_is_unlocked((sn_u8)SN_CHAR_AMY) == 1u, "Amy is unlocked (DV-005)");
 
     sn_menu_flow_sync_save(&m, SN_ACT_Z7_1, 1u, 0u, 0u, 0u, 1u);
     sn_menu_flow_enter_screen(&m, SN_MENU_MAIN);
@@ -146,16 +146,16 @@ int main(void) {
           "Knuckles confirm enters Course Select capped at X-Zone (Moon Zone stays Sonic-only)");
     sn_menu_flow_step(&m, SN_IN_A); /* Back to Char Select (still on Knuckles) */
 
-    /* Locked Amy rejection + flash expiry */
+    /* Select Amy -> Course Select (Moon Zone stays Sonic-only even when moon_unlocked==1) */
     sn_menu_flow_step(&m, SN_IN_DOWN); /* Knuckles -> Amy */
-    act = sn_menu_flow_step(&m, SN_IN_B);
-    check(act == SN_MENU_ACT_NONE && m.sfx_event == (sn_u8)SN_MENU_SFX_REJECT &&
-          m.locked_flash_timer == SN_MENU_LOCKED_FLASH_FRAMES,
-          "Locked Amy rejected with flash timer");
-    for (i = 0; i < (int)SN_MENU_LOCKED_FLASH_FRAMES; ++i) {
-        sn_menu_flow_step(&m, 0u);
-    }
-    check(m.locked_flash_timer == 0u && m.redraw == 1u, "Locked flash timer expires cleanly");
+    sn_menu_flow_step(&m, SN_IN_B);
+    check(m.screen == (sn_u8)SN_MENU_COURSE_SELECT &&
+          m.selected_char == (sn_u8)SN_CHAR_AMY &&
+          sn_menu_course_max_act(&m) == SN_ACT_Z7_1 &&
+          m.course_cursor == SN_ACT_Z7_1,
+          "Amy confirm enters Course Select capped at X-Zone (Moon Zone stays Sonic-only)");
+    sn_menu_flow_step(&m, SN_IN_A); /* Back to Char Select (still on Amy) */
+    check(sn_menu_char_is_unlocked(99u) == 0u, "Out-of-range char_id rejected cleanly");
 
     /* Select Sonic -> Course Select (Moon Zone accessible when moon_unlocked==1) */
     sn_menu_flow_step(&m, SN_IN_DOWN); /* Wrap Amy -> Sonic */
@@ -220,9 +220,13 @@ int main(void) {
     sn_menu_flow_step(&m, SN_IN_RIGHT);
     check(m.selected_char == (sn_u8)SN_CHAR_KNUCKLES, "Debug Select CHAR RIGHT cycles TAILS -> KNUCKLES");
     sn_menu_flow_step(&m, SN_IN_RIGHT);
-    check(m.selected_char == (sn_u8)SN_CHAR_SONIC, "Debug Select CHAR RIGHT wraps KNUCKLES -> SONIC");
+    check(m.selected_char == (sn_u8)SN_CHAR_AMY, "Debug Select CHAR RIGHT cycles KNUCKLES -> AMY");
+    sn_menu_flow_step(&m, SN_IN_RIGHT);
+    check(m.selected_char == (sn_u8)SN_CHAR_SONIC, "Debug Select CHAR RIGHT wraps AMY -> SONIC");
     sn_menu_flow_step(&m, SN_IN_LEFT);
-    check(m.selected_char == (sn_u8)SN_CHAR_KNUCKLES, "Debug Select CHAR LEFT wraps SONIC -> KNUCKLES");
+    check(m.selected_char == (sn_u8)SN_CHAR_AMY, "Debug Select CHAR LEFT wraps SONIC -> AMY");
+    sn_menu_flow_step(&m, SN_IN_LEFT);
+    check(m.selected_char == (sn_u8)SN_CHAR_KNUCKLES, "Debug Select CHAR LEFT cycles AMY -> KNUCKLES");
     sn_menu_flow_step(&m, SN_IN_LEFT);
     check(m.selected_char == (sn_u8)SN_CHAR_TAILS, "Debug Select CHAR LEFT cycles KNUCKLES -> TAILS");
 

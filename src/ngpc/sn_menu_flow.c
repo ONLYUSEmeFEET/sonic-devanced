@@ -3,13 +3,8 @@
 #include "../core/sn_player.h"
 
 sn_u8 sn_menu_char_is_unlocked(sn_u8 char_id) {
-    /* DV-005: Sonic, Tails, and Knuckles playable; Amy shown visibly locked. */
-    if (char_id == (sn_u8)SN_CHAR_SONIC ||
-        char_id == (sn_u8)SN_CHAR_TAILS ||
-        char_id == (sn_u8)SN_CHAR_KNUCKLES) {
-        return 1u;
-    }
-    return 0u;
+    /* DV-005: All 4 SA1 characters (Sonic, Tails, Knuckles, Amy) are unlocked and playable. */
+    return (char_id < (sn_u8)SN_CHAR_COUNT) ? 1u : 0u;
 }
 
 sn_u8 sn_menu_zone_act1(sn_u8 zone_id) {
@@ -349,9 +344,7 @@ static SnMenuAction step_debug_select(SnMenuFlow *m, sn_u8 pressed, sn_u8 confir
         m->redraw       = 1u;
     } else if (pressed & SN_IN_LEFT) {
         if (m->debug_cursor == SN_DBG_ITEM_CHAR) {
-            if (m->selected_char == (sn_u8)SN_CHAR_KNUCKLES)      m->selected_char = (sn_u8)SN_CHAR_TAILS;
-            else if (m->selected_char == (sn_u8)SN_CHAR_TAILS)    m->selected_char = (sn_u8)SN_CHAR_SONIC;
-            else                                                  m->selected_char = (sn_u8)SN_CHAR_KNUCKLES;
+            m->selected_char = (m->selected_char == 0u) ? (sn_u8)(SN_CHAR_COUNT - 1u) : (sn_u8)(m->selected_char - 1u);
         } else {
             m->debug_zone = (m->debug_zone == 0u) ? (sn_u8)(SN_ZONE_COUNT - 1u) : (sn_u8)(m->debug_zone - 1u);
         }
@@ -359,9 +352,8 @@ static SnMenuAction step_debug_select(SnMenuFlow *m, sn_u8 pressed, sn_u8 confir
         m->redraw     = 1u;
     } else if (pressed & SN_IN_RIGHT) {
         if (m->debug_cursor == SN_DBG_ITEM_CHAR) {
-            if (m->selected_char == (sn_u8)SN_CHAR_SONIC)         m->selected_char = (sn_u8)SN_CHAR_TAILS;
-            else if (m->selected_char == (sn_u8)SN_CHAR_TAILS)    m->selected_char = (sn_u8)SN_CHAR_KNUCKLES;
-            else                                                  m->selected_char = (sn_u8)SN_CHAR_SONIC;
+            sn_u8 next = (sn_u8)(m->selected_char + 1u);
+            m->selected_char = (next >= (sn_u8)SN_CHAR_COUNT) ? 0u : next;
         } else {
             sn_u8 next = (sn_u8)(m->debug_zone + 1u);
             m->debug_zone = (next >= SN_ZONE_COUNT) ? 0u : next;
@@ -379,9 +371,8 @@ static SnMenuAction step_debug_select(SnMenuFlow *m, sn_u8 pressed, sn_u8 confir
             m->debug_zone = (next >= SN_ZONE_COUNT) ? 0u : next;
             m->redraw     = 1u;
         } else if (m->debug_cursor == SN_DBG_ITEM_CHAR) {
-            if (m->selected_char == (sn_u8)SN_CHAR_SONIC)         m->selected_char = (sn_u8)SN_CHAR_TAILS;
-            else if (m->selected_char == (sn_u8)SN_CHAR_TAILS)    m->selected_char = (sn_u8)SN_CHAR_KNUCKLES;
-            else                                                  m->selected_char = (sn_u8)SN_CHAR_SONIC;
+            sn_u8 next = (sn_u8)(m->selected_char + 1u);
+            m->selected_char = (next >= (sn_u8)SN_CHAR_COUNT) ? 0u : next;
             m->redraw        = 1u;
         } else if (m->debug_cursor == SN_DBG_ITEM_ACT1) {
             m->time_attack_mode = 0u;

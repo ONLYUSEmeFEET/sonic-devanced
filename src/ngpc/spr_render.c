@@ -7,6 +7,7 @@
 #include "../../build/gen_assets/sa1_ending_gfx.h"
 #include "../../build/gen_assets/knuckles_gfx.h"
 #include "../../build/gen_assets/tails_gfx.h"
+#include "../../build/gen_assets/amy_gfx.h"
 
 typedef struct SnSprClassCtx {
     sn_s16 cam_x;                /* +0  */
@@ -231,6 +232,8 @@ static void upload_life_icon(void) {
         src = g_knux_life_icon_tiles;
     } else if (s_active_char == (sn_u8)SN_CHAR_TAILS) {
         src = g_tails_life_icon_tiles;
+    } else if (s_active_char == (sn_u8)SN_CHAR_AMY) {
+        src = g_amy_life_icon_tiles;
     } else {
         src = &s_life_icon_tiles[0][0];
     }
@@ -302,6 +305,10 @@ static void upload_sonic_frame_ex(sn_u8 frame_idx, sn_u8 char_tag) {
         if (frame_idx >= TAILS_FRAME_COUNT) {
             frame_idx = 0u;
         }
+    } else if (char_tag == (sn_u8)SN_CHAR_AMY) {
+        if (frame_idx >= AMY_FRAME_COUNT) {
+            frame_idx = 0u;
+        }
     } else {
         char_tag = (sn_u8)SN_CHAR_SONIC;
         if (frame_idx >= NGHZ1_SONIC_FRAME_COUNT) {
@@ -329,6 +336,16 @@ static void upload_sonic_frame_ex(sn_u8 frame_idx, sn_u8 char_tag) {
             ngpc_copy_words(
                 HW_TILE_DATA + ((u32)NGHZ1_SONIC_VRAM_BASE << 3),
                 g_tails_tiles + ((u32)start << 3),
+                (sn_u16)((sn_u16)count << 3)
+            );
+        }
+    } else if (char_tag == (sn_u8)SN_CHAR_AMY) {
+        start = g_amy_frame_start[frame_idx];
+        count = g_amy_frame_count[frame_idx];
+        if (count > 0u) {
+            ngpc_copy_words(
+                HW_TILE_DATA + ((u32)NGHZ1_SONIC_VRAM_BASE << 3),
+                g_amy_tiles + ((u32)start << 3),
                 (sn_u16)((sn_u16)count << 3)
             );
         }
@@ -567,6 +584,8 @@ void spr_render_set_char(sn_u8 active_char) {
         c = (sn_u8)SN_CHAR_TAILS;
     } else if (active_char == (sn_u8)SN_CHAR_KNUCKLES) {
         c = (sn_u8)SN_CHAR_KNUCKLES;
+    } else if (active_char == (sn_u8)SN_CHAR_AMY) {
+        c = (sn_u8)SN_CHAR_AMY;
     }
     s_active_char = c;
     s_loaded_sonic_frame = 0xFFu;
@@ -957,6 +976,15 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
             cdx = g_tails_cell_dx + start;
             cdy = g_tails_cell_dy + start;
             cpal = g_tails_cell_pal + start;
+        } else if (s_active_char == (sn_u8)SN_CHAR_AMY && !s_pending_super_pal) {
+            if (sonic_frame >= AMY_FRAME_COUNT) {
+                sonic_frame = 0u;
+            }
+            start = g_amy_frame_start[sonic_frame];
+            count = g_amy_frame_count[sonic_frame];
+            cdx = g_amy_cell_dx + start;
+            cdy = g_amy_cell_dy + start;
+            cpal = g_amy_cell_pal + start;
         } else {
             if (sonic_frame >= NGHZ1_SONIC_FRAME_COUNT) {
                 sonic_frame = 0u;
@@ -1246,6 +1274,9 @@ void spr_render_commit(void) {
         } else if (s_active_char == (sn_u8)SN_CHAR_TAILS) {
             ngpc_copy_words(HW_PAL_SPR, g_tails_pal_a, 4u);
             ngpc_copy_words(HW_PAL_SPR + 4u, g_tails_pal_b, 4u);
+        } else if (s_active_char == (sn_u8)SN_CHAR_AMY) {
+            ngpc_copy_words(HW_PAL_SPR, g_amy_pal_a, 4u);
+            ngpc_copy_words(HW_PAL_SPR + 4u, g_amy_pal_b, 4u);
         } else {
             ngpc_copy_words(HW_PAL_SPR, s_normal_spr_pals, 8u);
         }

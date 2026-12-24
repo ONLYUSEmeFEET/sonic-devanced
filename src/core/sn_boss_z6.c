@@ -705,13 +705,13 @@ static void b6_check_body_collision(SnBossZ6 *b, SnPlayerState *p, SnEntityWorld
 
     px = (sn_s16)(p->qWorldX >> 8);
     py = (sn_s16)(p->qWorldY >> 8);
-    /* Lossless AABB early-out: max player hb1 is [-48..48, -35..16], boss is [-24..24, -32..24] */
+    /* Lossless AABB early-out: max player hb1 is [-48..48, -42..33], boss is [-24..24, -32..24] */
     dx = (sn_s16)(px - wx);
     if (dx < -74 || dx > 74) {
         return;
     }
     dy = (sn_s16)(py - wy);
-    if (dy < -60 || dy > 60) {
+    if (dy < -72 || dy > 72) {
         return;
     }
 
@@ -722,7 +722,11 @@ static void b6_check_body_collision(SnBossZ6 *b, SnPlayerState *p, SnEntityWorld
         sn_s8 p1_r = sn_player_hb1_r(p);
         sn_s8 p1_b = sn_player_hb1_b(p);
         if (b6_hb_overlap(wx, wy, -18, -32, 18, -12, px, py, p1_l, p1_t, p1_r, p1_b)) {
-            p->qSpeedAirX = (sn_s16)(-p->qSpeedAirX);
+            if (p->active_char == SN_CHAR_ID_AMY) {
+                p->qSpeedAirX = (sn_s16)(p->qSpeedAirX >> 1);
+            } else {
+                p->qSpeedAirX = (sn_s16)(-p->qSpeedAirX);
+            }
             p->qSpeedAirY = (sn_s16)(-p->qSpeedAirY);
             b->hits++;
             b->invuln = 32u;

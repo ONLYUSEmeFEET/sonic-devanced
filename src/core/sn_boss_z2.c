@@ -232,7 +232,11 @@ static sn_u8 b2_coll_player_boss2(const SnBossZ2 *b, SnPlayerState *p, SnEntityW
         sn_s8 p1_b = sn_player_hb1_b(p);
         if (b2_rect_overlap(wx, wy, b->hb0_l, b->hb0_t, b->hb0_r, b->hb0_b,
                             px, py, p1_l, p1_t, p1_r, p1_b)) {
-            p->qSpeedAirX = (sn_s16)(-p->qSpeedAirX);
+            if (p->active_char == SN_CHAR_ID_AMY) {
+                p->qSpeedAirX = (sn_s16)(p->qSpeedAirX >> 1);
+            } else {
+                p->qSpeedAirX = (sn_s16)(-p->qSpeedAirX);
+            }
             p->qSpeedAirY = (sn_s16)(-p->qSpeedAirY);
             return B2_HIT_ENEMY;
         }

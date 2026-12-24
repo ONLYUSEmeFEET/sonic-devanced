@@ -1,0 +1,12 @@
+# act=6
+# char=3
+# warp_x=4440
+# warp_y=1600
+# frames=260
+# Scenario: Amy IMZ Act 1 Underwater Hammer Jump + Underwater Giant Step + Underwater Step Slide + Underwater Air Swirl
+10-12:DOWN+B
+90-92:LEFT
+95-97:DOWN+A
+99-100:B
+190-200:A+LEFT
+205-206:DOWN+B

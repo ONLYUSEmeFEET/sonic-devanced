@@ -424,6 +424,8 @@ static void start_act_at(sn_u8 act_index, sn_s16 spawn_x, sn_s16 spawn_y, sn_u16
         g_player.active_char = SN_CHAR_ID_TAILS;
     } else if (g_save.active_char == (sn_u8)SN_CHAR_KNUCKLES) {
         g_player.active_char = SN_CHAR_ID_KNUCKLES;
+    } else if (g_save.active_char == (sn_u8)SN_CHAR_AMY) {
+        g_player.active_char = SN_CHAR_ID_AMY;
     } else {
         g_player.active_char = SN_CHAR_ID_SONIC;
     }

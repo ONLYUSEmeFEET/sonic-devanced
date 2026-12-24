@@ -519,6 +519,8 @@ static void draw_menu_debug(const SnMenuFlow *menu, sn_u8 full_redraw) {
         draw_text_pal(2u, 15u, (menu->debug_cursor == SN_DBG_ITEM_CHAR) ? "> CHAR: KNUX" : "  CHAR: KNUX", 1u);
     } else if (menu->selected_char == (sn_u8)SN_CHAR_TAILS) {
         draw_text_pal(2u, 15u, (menu->debug_cursor == SN_DBG_ITEM_CHAR) ? "> CHAR: TAILS" : "  CHAR: TAILS", 1u);
+    } else if (menu->selected_char == (sn_u8)SN_CHAR_AMY) {
+        draw_text_pal(2u, 15u, (menu->debug_cursor == SN_DBG_ITEM_CHAR) ? "> CHAR: AMY" : "  CHAR: AMY", 1u);
     } else {
         draw_text_pal(2u, 15u, (menu->debug_cursor == SN_DBG_ITEM_CHAR) ? "> CHAR: SONIC" : "  CHAR: SONIC", 1u);
     }
@@ -561,7 +563,7 @@ void ui_overlay_draw_menu(const SnMenuFlow *menu, sn_u8 emeralds_mask,
         draw_text_pal(2u, 10u, (menu->char_cursor == (sn_u8)SN_CHAR_SONIC) ? "> SONIC" : "  SONIC", 1u);
         draw_text_pal(2u, 11u, (menu->char_cursor == (sn_u8)SN_CHAR_TAILS) ? "> TAILS" : "  TAILS", 1u);
         draw_text_pal(2u, 12u, (menu->char_cursor == (sn_u8)SN_CHAR_KNUCKLES) ? "> KNUCKLES" : "  KNUCKLES", 1u);
-        draw_text(2u, 13u, (menu->char_cursor == (sn_u8)SN_CHAR_AMY) ? "> AMY      LOCK" : "  AMY      LOCK");
+        draw_text_pal(2u, 13u, (menu->char_cursor == (sn_u8)SN_CHAR_AMY) ? "> AMY" : "  AMY", 1u);
         if (menu->locked_flash_timer > 0u) {
             draw_text_pal(3u, 15u, "SLOT LOCKED", 2u);
         } else {
@@ -727,6 +729,8 @@ void ui_overlay_draw_act_clear(sn_u8 act_index, sn_u8 active_char, sn_u16 ring_c
         draw_text_pal(3u, 3u, "KNUX GOT THRU", 1u);
     } else if (active_char == (sn_u8)SN_CHAR_TAILS) {
         draw_text_pal(2u, 3u, "TAILS GOT THRU", 1u);
+    } else if (active_char == (sn_u8)SN_CHAR_AMY) {
+        draw_text_pal(3u, 3u, "AMY GOT THRU", 1u);
     } else {
         draw_text_pal(2u, 3u, "SONIC GOT THRU", 1u);
     }

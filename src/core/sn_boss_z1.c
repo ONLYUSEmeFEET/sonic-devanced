@@ -115,7 +115,11 @@ static sn_u8 b1_coll_player_boss1(const SnBossZ1 *b, SnPlayerState *p, SnEntityW
         p1_r = sn_player_hb1_r(p);
         p1_b = sn_player_hb1_b(p);
         if (b1_rect_overlap(wx, wy, hb0_l, -56, hb0_r, 0, px, py, p1_l, p1_t, p1_r, p1_b)) {
-            p->qSpeedAirX = (sn_s16)(-p->qSpeedAirX);
+            if (p->active_char == SN_CHAR_ID_AMY) {
+                p->qSpeedAirX = (sn_s16)(p->qSpeedAirX >> 1);
+            } else {
+                p->qSpeedAirX = (sn_s16)(-p->qSpeedAirX);
+            }
             p->qSpeedAirY = (sn_s16)(-p->qSpeedAirY);
             return B1_HIT_ENEMY;
         }

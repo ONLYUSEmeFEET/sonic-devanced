@@ -277,7 +277,11 @@ static sn_u8 b7_coll_player_enemy(SnPlayerState *p, SnEntityWorld *w,
         sn_s8 ar = (p->in_air && p->airdash_used != 0u) ?  14 : sn_player_hb1_r(p);
         sn_s8 ab = (p->in_air && p->airdash_used != 0u) ?  14 : sn_player_hb1_b(p);
         if (b7_hb_overlap_flip(wx, wy, l, t, r, bot, hflip, px, py, al, at, ar, ab)) {
-            p->qSpeedAirX = (sn_s16)(-p->qSpeedAirX);
+            if (p->active_char == SN_CHAR_ID_AMY) {
+                p->qSpeedAirX = (sn_s16)(p->qSpeedAirX >> 1);
+            } else {
+                p->qSpeedAirX = (sn_s16)(-p->qSpeedAirX);
+            }
             p->qSpeedAirY = (sn_s16)(-p->qSpeedAirY);
             return 1u;
         }

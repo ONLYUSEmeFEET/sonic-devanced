@@ -1445,6 +1445,33 @@ static sn_u8 stand_on_cpz_plat(SnPlayerState *p, sn_s16 px, sn_s16 py,
 }
 
 /* Compact helper: radial pinball bumper impulse matching retail bumpers.c */
+static sn_u8 coll_amy_hammer_rect(const SnPlayerState *p, sn_s16 sx, sn_s16 sy,
+                                  sn_s8 l, sn_s8 t, sn_s8 r, sn_s8 b) {
+    sn_s16 px;
+    sn_s16 py;
+    sn_s8 p1_l;
+    sn_s8 p1_t;
+    sn_s8 p1_r;
+    sn_s8 p1_b;
+    if (p->active_char != SN_CHAR_ID_AMY || !sn_player_hb1_active(p)) {
+        return 0u;
+    }
+    if (p->attack_kind != SN_ATK_AMY_HAMMER1 && p->attack_kind != SN_ATK_AMY_HAMMER2 &&
+        p->attack_kind != SN_ATK_AMY_AIR_HAMMER && p->attack_kind != SN_ATK_AMY_AIR_SWIRL) {
+        return 0u;
+    }
+    px = (sn_s16)(p->qWorldX >> 8);
+    py = (sn_s16)(p->qWorldY >> 8);
+    p1_l = sn_player_hb1_l(p);
+    p1_t = sn_player_hb1_t(p);
+    p1_r = sn_player_hb1_r(p);
+    p1_b = sn_player_hb1_b(p);
+    return (sn_u8)((sn_s16)(px + p1_r) >= (sn_s16)(sx + l) &&
+                   (sn_s16)(px + p1_l) <= (sn_s16)(sx + r) &&
+                   (sn_s16)(py + p1_b) >= (sn_s16)(sy + t) &&
+                   (sn_s16)(py + p1_t) <= (sn_s16)(sy + b));
+}
+
 static void apply_bumper_bounce(SnEntityWorld *w, SnPlayerState *p,
                                 sn_s16 bx, sn_s16 by, sn_s16 px, sn_s16 py, sn_s16 spd) {
     sn_s16 dx = (sn_s16)(px - bx);
@@ -1479,6 +1506,9 @@ static void apply_bumper_bounce(SnEntityWorld *w, SnPlayerState *p,
         p->knux_state = SN_KNUX_NONE;
         p->knux_timer = 0u;
         p->rolling = 1u;
+    } else if (p->active_char == SN_CHAR_ID_AMY) {
+        p->amy_air_mode = SN_AMY_AIR_NONE;
+        p->amy_step_stage = 0u;
     }
     p->jumping = 0u;
     p->on_platform = 0u;
@@ -5072,7 +5102,8 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                 /* Source: SA1 EU ROM Task_Spring_Normal_Up (0x08021AE5) hb (-12, -17, 12, -1) */
                 sn_u8 grav_inv = (sn_u8)((p->stage_flags & SN_STG_GRAVITY_INV) ? 1u : 0u);
                 sn_u8 sp_hit = coll_player_platform(p, ix, iy, -12, -17, 12, -1);
-                if (grav_inv ? ((sp_hit & 2u) != 0u) : ((sp_hit & 1u) != 0u)) {
+                sn_u8 amy_sp = coll_amy_hammer_rect(p, ix, iy, -12, -17, 12, -1);
+                if (amy_sp || (grav_inv ? ((sp_hit & 2u) != 0u) : ((sp_hit & 1u) != 0u))) {
                     sn_s16 acc = spring_accel(act->ia_d0[idx], act->ia_d1[idx]);
                     p->qSpeedAirY = grav_inv ? acc : (sn_s16)(-acc);
                     p->in_air = 1u;
@@ -5439,6 +5470,10 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                         p->rotation = 0u;
                         p->ground_mode = 0u;
                         p->qSpeedAirY = -0x0500;
+                        if (p->active_char == SN_CHAR_ID_AMY) {
+                            p->amy_air_mode = SN_AMY_AIR_HAMMER_JUMP;
+                            p->amy_step_stage = 0u;
+                        }
                         set_shift_offsets(p, 6, 14);
                         w->anim_ia_idx = idx;
                         w->anim_ia_timer = 14u;
@@ -7382,8 +7417,11 @@ static void defeat_enemy_slot(SnEntityWorld *w, SnPlayerState *p, SnActiveEnemy 
     }
     sn_entities_spawn_particle(w, ex, ey, OBJ_SPR_EXPLOSION, 16u);
     sn_sfx_play(SN_SFX_POP);
-    /* SA1 collision_3.c:501 Coll_Player_Enemy_Attack: invert downward air velocity (preserving jump-cut state) */
+    /* SA1 collision_3.c:501 Coll_Player_Enemy_Attack: invert downward air velocity (Amy halves airX) */
     if (p->in_air && p->qSpeedAirY > 0) {
+        if (p->active_char == SN_CHAR_ID_AMY) {
+            p->qSpeedAirX = (sn_s16)(p->qSpeedAirX >> 1);
+        }
         p->qSpeedAirY = (sn_s16)(-p->qSpeedAirY);
     }
 }
@@ -7602,6 +7640,7 @@ static void step_enemies(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx *tctx,
         dy = py - (e->y - 12);
         {
             sn_u8 hit_en = 0u;
+            sn_u8 hb1_hit = 0u;
             if (e->type == SN_ENEMY_LEON || e->type == SN_ENEMY_RHINOTANK ||
                 e->type == SN_ENEMY_MIRROR || e->type == SN_ENEMY_OCT || e->type == SN_ENEMY_MOLE) {
                 sn_s16 pox = (sn_s16)(p->off_x ? p->off_x : 6);
@@ -7620,17 +7659,43 @@ static void step_enemies(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx *tctx,
                 } else {
                     hw = 12; ht = -16; hb = 2;
                 }
+                if (p->active_char == SN_CHAR_ID_AMY && sn_player_hb1_active(p)) {
+                    sn_s8 p1_l = sn_player_hb1_l(p);
+                    sn_s8 p1_t = sn_player_hb1_t(p);
+                    sn_s8 p1_r = sn_player_hb1_r(p);
+                    sn_s8 p1_b = sn_player_hb1_b(p);
+                    if ((sn_s16)(px + p1_r) >= (sn_s16)(e->x - hw) &&
+                        (sn_s16)(px + p1_l) <= (sn_s16)(e->x + hw) &&
+                        (sn_s16)(py + p1_b) >= (sn_s16)(e->y + ht) &&
+                        (sn_s16)(py + p1_t) <= (sn_s16)(e->y + hb)) {
+                        hb1_hit = 1u;
+                        hit_en = 1u;
+                    }
+                }
                 if (p->attack_kind == SN_ATK_INSTASHIELD) {
                     pox = (sn_s16)(pox + 8);
                     poy = (sn_s16)(poy + 8);
                 }
-                if (px + pox >= (sn_s16)(e->x - hw) && px - pox <= (sn_s16)(e->x + hw) &&
+                if (!hit_en && px + pox >= (sn_s16)(e->x - hw) && px - pox <= (sn_s16)(e->x + hw) &&
                     py + poy >= (sn_s16)(e->y + ht) && py - poy <= (sn_s16)(e->y + hb)) {
                     hit_en = 1u;
                 }
             } else {
                 sn_s16 reach = (p->attack_kind == SN_ATK_INSTASHIELD) ? 24 : 16;
-                if (dx >= -reach && dx <= reach && dy >= -reach && dy <= reach) {
+                if (p->active_char == SN_CHAR_ID_AMY && sn_player_hb1_active(p)) {
+                    sn_s8 p1_l = sn_player_hb1_l(p);
+                    sn_s8 p1_t = sn_player_hb1_t(p);
+                    sn_s8 p1_r = sn_player_hb1_r(p);
+                    sn_s8 p1_b = sn_player_hb1_b(p);
+                    if ((sn_s16)(px + p1_r) >= (sn_s16)(e->x - 12) &&
+                        (sn_s16)(px + p1_l) <= (sn_s16)(e->x + 12) &&
+                        (sn_s16)(py + p1_b) >= (sn_s16)(e->y - 24) &&
+                        (sn_s16)(py + p1_t) <= (sn_s16)(e->y + 2)) {
+                        hb1_hit = 1u;
+                        hit_en = 1u;
+                    }
+                }
+                if (!hit_en && dx >= -reach && dx <= reach && dy >= -reach && dy <= reach) {
                     hit_en = 1u;
                 }
             }
@@ -7641,7 +7706,7 @@ static void step_enemies(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx *tctx,
                     (e->type == SN_ENEMY_MIRROR && e->state == 0u));
                 /* SA1 pierrot.c:98-127: spinning-ball shield hitbox (lower half) bounces spinning Sonic or hurts */
                 if (e->type == SN_ENEMY_PIERROT && py >= (sn_s16)(e->y - 10)) {
-                    if (sn_player_is_attacking(p)) {
+                    if (hb1_hit || sn_player_is_attacking(p)) {
                         sn_s16 abs_gx = (p->qSpeedGround < 0) ? (sn_s16)(-p->qSpeedGround) : p->qSpeedGround;
                         if (p->facing_left) {
                             p->qWorldX += (sn_s32)abs_gx;
@@ -7656,7 +7721,7 @@ static void step_enemies(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx *tctx,
                     } else if (p->invinc_timer == 0u) {
                         sn_entities_hurt_player(w, p, e->x);
                     }
-                } else if (sn_player_is_attacking(p) && !invuln_en) {
+                } else if ((hb1_hit || sn_player_is_attacking(p)) && !invuln_en) {
                     defeat_enemy_slot(w, p, e);
                     if (!e->active && en_rem > 0u) {
                         en_rem--;
@@ -8176,6 +8241,8 @@ static void step_post_boss(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx *tct
                 sw_hit = coll_player_platform(p, w->pb_cap_wx, w->pb_cap_wy, -10, -33, 10, -24);
                 if (sw_hit & 1u) {
                     p->on_platform = 2u;
+                } else if (coll_amy_hammer_rect(p, w->pb_cap_wx, w->pb_cap_wy, -10, -33, 10, -24)) {
+                    sw_hit = 1u;
                 }
             }
             if (sw_hit & 1u) {

@@ -415,7 +415,11 @@ static void b4_check_hit(SnBossZ4 *b, SnPlayerState *p, SnEntityWorld *w) {
                           px, py,
                           sn_player_hb1_l(p), sn_player_hb1_t(p),
                           sn_player_hb1_r(p), sn_player_hb1_b(p))) {
-            p->qSpeedAirX = (sn_s16)(-p->qSpeedAirX);
+            if (p->active_char == SN_CHAR_ID_AMY) {
+                p->qSpeedAirX = (sn_s16)(p->qSpeedAirX >> 1);
+            } else {
+                p->qSpeedAirX = (sn_s16)(-p->qSpeedAirX);
+            }
             p->qSpeedAirY = (sn_s16)(-p->qSpeedAirY);
             if (b->hp > 0u) {
                 b->hp--;

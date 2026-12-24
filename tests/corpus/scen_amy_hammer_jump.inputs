@@ -1,0 +1,10 @@
+# act=0
+# char=3
+# frames=300
+# Scenario: Amy NGHZ Act 1 run + crouch deceleration + Hammer Jump + Giant Step + Step Hammer Slide
+0-30:RIGHT
+35-55:DOWN
+65-67:DOWN+B
+155-157:DOWN+A
+159-160:B
+245-299:RIGHT

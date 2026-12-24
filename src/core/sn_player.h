@@ -161,6 +161,58 @@ extern "C" {
 #define SN_TFRAME_IDLE_BLINK0  103u
 #define SN_TFRAME_IDLE_BLINK1  104u
 
+/* Amy animation frame indices into g_amy_* sprite table (116 verified frames).
+ * Indices 0..31, 40..68, and 80..85 match SN_FRAME_* for shared animations. */
+#define SN_AFRAME_HAMMER1_0    32u
+#define SN_AFRAME_HAMMER1_1    33u
+#define SN_AFRAME_HAMMER1_2    34u
+#define SN_AFRAME_HAMMER1_3    35u
+#define SN_AFRAME_HAMMER1_4    36u
+#define SN_AFRAME_HAMMER1_5    37u
+#define SN_AFRAME_HAMMER1_6    38u
+#define SN_AFRAME_HAMMER1_7    39u
+#define SN_AFRAME_JUMP_UP0     69u
+#define SN_AFRAME_JUMP_UP1     70u
+#define SN_AFRAME_JUMP_UP2     71u
+#define SN_AFRAME_JUMP_APEX0   72u
+#define SN_AFRAME_JUMP_APEX1   73u
+#define SN_AFRAME_HJUMP0       74u
+#define SN_AFRAME_HJUMP1       75u
+#define SN_AFRAME_HJUMP2       76u
+#define SN_AFRAME_HJUMP3       77u
+#define SN_AFRAME_HJUMP4       78u
+#define SN_AFRAME_HJUMP5       79u
+#define SN_AFRAME_HAMMER2_0    86u
+#define SN_AFRAME_HAMMER2_1    87u
+#define SN_AFRAME_HAMMER2_2    88u
+#define SN_AFRAME_HAMMER2_3    89u
+#define SN_AFRAME_HAMMER2_4    90u
+#define SN_AFRAME_HAMMER2_5    91u
+#define SN_AFRAME_GSTEP0       92u
+#define SN_AFRAME_GSTEP1       93u
+#define SN_AFRAME_GSTEP2       94u
+#define SN_AFRAME_STEP_SLIDE0  95u
+#define SN_AFRAME_STEP_SLIDE1  96u
+#define SN_AFRAME_STEP_SLIDE2  97u
+#define SN_AFRAME_STEP_SKID0   98u
+#define SN_AFRAME_STEP_SKID1   99u
+#define SN_AFRAME_STEP_SKID2   100u
+#define SN_AFRAME_AIR_HAMMER0  101u
+#define SN_AFRAME_AIR_HAMMER1  102u
+#define SN_AFRAME_AIR_HAMMER2  103u
+#define SN_AFRAME_AIR_HAMMER3  104u
+#define SN_AFRAME_AIR_HAMMER4  105u
+#define SN_AFRAME_AIR_SWIRL0   106u
+#define SN_AFRAME_AIR_SWIRL1   107u
+#define SN_AFRAME_AIR_SWIRL2   108u
+#define SN_AFRAME_AIR_SWIRL3   109u
+#define SN_AFRAME_IDLE1        110u
+#define SN_AFRAME_IDLE2        111u
+#define SN_AFRAME_IDLE3        112u
+#define SN_AFRAME_IDLE4        113u
+#define SN_AFRAME_IDLE_BLINK0  114u
+#define SN_AFRAME_IDLE_BLINK1  115u
+
 /* Shield types */
 #define SN_SHIELD_NONE      0u
 #define SN_SHIELD_NORMAL    1u
@@ -176,7 +228,18 @@ extern "C" {
 #define SN_ATK_KNUX_PUNCH1   6u
 #define SN_ATK_KNUX_PUNCH2   7u
 #define SN_ATK_KNUX_UPPERCUT 8u
-#define SN_ATK_TAILS_SWIPE   9u
+#define SN_ATK_TAILS_SWIPE      9u
+#define SN_ATK_AMY_HAMMER1     10u
+#define SN_ATK_AMY_HAMMER2     11u
+#define SN_ATK_AMY_AIR_HAMMER  12u
+#define SN_ATK_AMY_AIR_SWIRL   13u
+#define SN_ATK_AMY_STEP_SLIDE  14u
+#define SN_ATK_AMY_STEP_SKID   15u
+
+/* Amy airborne movement modes (mirrors SA1 MOVESTATE_2000000 / MOVESTATE_4000000) */
+#define SN_AMY_AIR_NONE        0u
+#define SN_AMY_AIR_HAMMER_JUMP 1u
+#define SN_AMY_AIR_GSTEP       2u
 
 /* Knuckles mid-air/wall/swim ability states (mirrors SA1 Player.unk61) */
 #define SN_KNUX_NONE        0u
@@ -322,6 +385,8 @@ typedef struct SnPlayerState {
     sn_u8  tails_fly_state;  /* SA1 Player.unk61: 0=none, 1=flying/swim, 2..31=propeller boost */
     sn_u8  tails_fly_timer;  /* SA1 w.tf.flyingDuration: 0..240 (480 frames = 8.0s) */
     sn_u8  tails_turn_timer; /* 2f fly/swim turnaround anim timer (CHARSTATE_54 / 58) */
+    sn_u8  amy_air_mode;     /* SN_AMY_AIR_* (Hammer Jump / Giant Step mode) */
+    sn_u8  amy_step_stage;   /* SA1 Giant Step slide sub-state: 0=hop, 1=slide air, 2=slide ground */
     /* SA1 player_controls.c 11-frame D-pad history for GetAirDashDirection(10) */
     sn_u8  dpad_hist_held[11];
     sn_u8  dpad_hist_press[11];

@@ -1,0 +1,10 @@
+# act=0
+# char=3
+# frames=260
+# Scenario: Amy NGHZ Act 1 Ground Hammer 1 + Combo 2 lunge + Uncurled Jump + Mid-Air Super Hammer + Mid-Air Hammer Swirl
+5-6:B
+15-16:B
+85-95:A+RIGHT
+98-99:B
+165-175:A+RIGHT
+180-181:DOWN+B

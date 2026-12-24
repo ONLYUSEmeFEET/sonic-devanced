@@ -266,13 +266,13 @@ static void b3_check_hit(SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w) {
     ey = (sn_s16)(b->qy >> 8);
     px = (sn_s16)(p->qWorldX >> 8);
     py = (sn_s16)(p->qWorldY >> 8);
-    /* Lossless AABB early-out: max player hb1 is [-48..48, -35..16] (Tails swipe / Knux uppercut), pod is [-20..20, -20..22] */
+    /* Lossless AABB early-out: max player hb1 is [-48..48, -42..33], pod is [-20..20, -20..22] */
     dx = (sn_s16)(px - ex);
     if (dx < -70 || dx > 70) {
         return;
     }
     dy = (sn_s16)(py - ey);
-    if (dy < -58 || dy > 58) {
+    if (dy < -68 || dy > 68) {
         return;
     }
 
@@ -281,7 +281,11 @@ static void b3_check_hit(SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w) {
                           px, py,
                           sn_player_hb1_l(p), sn_player_hb1_t(p),
                           sn_player_hb1_r(p), sn_player_hb1_b(p))) {
-            p->qSpeedAirX = (sn_s16)(-p->qSpeedAirX);
+            if (p->active_char == SN_CHAR_ID_AMY) {
+                p->qSpeedAirX = (sn_s16)(p->qSpeedAirX >> 1);
+            } else {
+                p->qSpeedAirX = (sn_s16)(-p->qSpeedAirX);
+            }
             p->qSpeedAirY = (sn_s16)(-p->qSpeedAirY);
             if (b->hp > 0u) {
                 b->hp--;
