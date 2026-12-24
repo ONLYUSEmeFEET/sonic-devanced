@@ -56,6 +56,7 @@ const long  cart_reserved[4]  = { 0, 0, 0, 0 };
 #define STATE_ACT_CLEAR   3u
 #define STATE_GAME_OVER   4u
 #define STATE_STAGE_INTRO 5u
+#define STATE_ENDING      6u
 
 /* --------------------------------------------------------------------------
  * Global state (kept compact inside 11 KiB NGPC user RAM, zero .data)
@@ -77,6 +78,7 @@ static SnBossXtra      g_boss_xtra;
 static SnSaveData      g_save;
 static SnTimeAttackSave g_ta_save;
 static SnMenuFlow      g_menu;
+static SnEndingState   g_ending;
 static const SnActDesc *g_cur_act;
 static sn_u8           g_state;
 static sn_u8           g_act_idx;
@@ -276,6 +278,96 @@ static void enter_stage_intro(sn_u8 act_index)
     wait_vblank();
     HW_WIN_W = SCREEN_W;
     HW_WIN_H = SCREEN_H;
+}
+
+static void apply_ending_phase_visuals(void)
+{
+    sn_u8 kind = g_ending.kind;
+    sn_u8 phase = g_ending.phase;
+
+    if (kind == (sn_u8)SN_ENDING_NORMAL) {
+        if (phase == (sn_u8)SN_NEND_SWOOP_CATCH || phase == (sn_u8)SN_NEND_FLYBY) {
+            return; /* Sky BG and sprites already resident */
+        }
+        wait_vblank();
+        HW_WIN_W = 0u;
+        HW_WIN_H = 0u;
+        HW_WIN_Y = VIEW_WIN_Y;
+        HW_SPR_OFS_Y = VIEW_WIN_Y;
+        if (phase == (sn_u8)SN_NEND_FALLING) {
+            ui_overlay_clear();
+            k2ge_stream_load_ending_sky();
+            spr_render_ending_load_sky();
+            spr_render_ending_frame(&g_ending);
+        } else {
+            spr_render_hide_all();
+            k2ge_stream_clear_scr1();
+            HW_PAL_BG[0] = TITLE_BACKDROP_COLOR;
+            ui_overlay_draw_ending_emeralds(g_ending.active_char, g_ending.emeralds_mask, g_ending.blink_on);
+        }
+        sn_sfx_update();
+        wait_vblank();
+        HW_WIN_W = SCREEN_W;
+        HW_WIN_H = VIEW_WIN_H;
+        return;
+    }
+
+    if (phase == (sn_u8)SN_TEND_FINALE) {
+        /* Seamless sepia -> full-color reveal + crisp SCR2 finale card */
+        wait_vblank();
+        spr_render_hide_all();
+        k2ge_stream_ending_art_b_reveal_color();
+        k2ge_stream_clear_scr1_rows(12u, 3u);
+        ui_overlay_draw_true_ending_finale(g_ending.active_char, g_ending.blink_on);
+        sn_sfx_update();
+        return;
+    }
+
+    wait_vblank();
+    HW_WIN_W = 0u;
+    HW_WIN_H = 0u;
+    HW_WIN_Y = VIEW_WIN_Y;
+    HW_SPR_OFS_Y = VIEW_WIN_Y;
+    if (phase == (sn_u8)SN_TEND_SPACE_SPARKLE) {
+        ui_overlay_clear();
+        k2ge_stream_load_ending_space();
+        spr_render_ending_load_space();
+        spr_render_ending_frame(&g_ending);
+    } else if (phase == (sn_u8)SN_TEND_FEW_DAYS_CARD) {
+        spr_render_hide_all();
+        k2ge_stream_load_ending_few_days();
+    } else if (phase == (sn_u8)SN_TEND_TORNADO_FLYBY) {
+        ui_overlay_clear();
+        k2ge_stream_load_ending_sky();
+        spr_render_ending_load_sky();
+        spr_render_ending_frame(&g_ending);
+    } else if (phase == (sn_u8)SN_TEND_ART_A0) {
+        spr_render_hide_all();
+        k2ge_stream_load_ending_art(0u);
+    } else if (phase == (sn_u8)SN_TEND_ART_A1) {
+        spr_render_hide_all();
+        k2ge_stream_load_ending_art(1u);
+    } else {
+        spr_render_hide_all();
+        k2ge_stream_load_ending_art(2u);
+    }
+    sn_sfx_update();
+    wait_vblank();
+    HW_WIN_W = SCREEN_W;
+    HW_WIN_H = VIEW_WIN_H;
+}
+
+static void enter_ending(sn_u8 kind)
+{
+    g_state = STATE_ENDING;
+    g_keep_carry = 0u;
+    g_player.is_super = 0u;
+    spr_render_set_super(0u);
+    sn_ending_start(&g_ending, kind, g_save.active_char, g_save.emeralds_mask);
+    if (g_ending.bgm_request != SN_BGM_NONE) {
+        sn_bgm_restart(g_ending.bgm_request);
+    }
+    apply_ending_phase_visuals();
 }
 
 static void step_active_boss(void)
@@ -657,6 +749,48 @@ void main(void)
                     g_keep_carry = 0u;
                 }
             }
+        } else if (g_state == STATE_ENDING) {
+            /* ---- NORMAL & TRUE ENDING CUTSCENE ENGINE ---- */
+            sn_ending_step(&g_ending, pressed);
+            if (g_ending.done) {
+                sn_sfx_play(SN_SFX_MENU_SELECT);
+                wait_vblank();
+                HW_WIN_W = 0u;
+                HW_WIN_H = 0u;
+                spr_render_restore_gameplay_vram();
+                enter_menu(SN_MENU_TITLE);
+            } else {
+                if (g_ending.bgm_request != SN_BGM_NONE) {
+                    sn_bgm_restart(g_ending.bgm_request);
+                }
+                if (g_ending.phase_changed) {
+                    apply_ending_phase_visuals();
+                } else {
+                    sn_u8 is_sky = (sn_u8)(
+                        (g_ending.kind == (sn_u8)SN_ENDING_NORMAL && g_ending.phase <= (sn_u8)SN_NEND_FLYBY) ||
+                        (g_ending.kind == (sn_u8)SN_ENDING_TRUE && g_ending.phase == (sn_u8)SN_TEND_TORNADO_FLYBY)
+                    );
+                    wait_vblank();
+                    if (is_sky) {
+                        HW_SCR2_OFS_Y = (u8)((sn_u16)((sn_s16)g_ending.sky_scroll_y - (sn_s16)VIEW_WIN_Y) & 0xFFu);
+                        HW_SCR1_OFS_X = g_ending.cloud_scroll_x;
+                        HW_SCR1_OFS_Y = (u8)((sn_u16)((sn_s16)g_ending.cloud_scroll_y - (sn_s16)VIEW_WIN_Y) & 0xFFu);
+                        spr_render_ending_frame(&g_ending);
+                    } else if (g_ending.kind == (sn_u8)SN_ENDING_TRUE &&
+                               g_ending.phase == (sn_u8)SN_TEND_SPACE_SPARKLE) {
+                        spr_render_ending_frame(&g_ending);
+                    } else if (g_ending.redraw_ui) {
+                        if (g_ending.kind == (sn_u8)SN_ENDING_NORMAL &&
+                            g_ending.phase == (sn_u8)SN_NEND_EMERALDS) {
+                            ui_overlay_draw_ending_emeralds(g_ending.active_char, g_ending.emeralds_mask, g_ending.blink_on);
+                        } else if (g_ending.kind == (sn_u8)SN_ENDING_TRUE &&
+                                   g_ending.phase == (sn_u8)SN_TEND_FINALE) {
+                            ui_overlay_draw_true_ending_finale(g_ending.active_char, g_ending.blink_on);
+                        }
+                    }
+                    sn_sfx_update();
+                }
+            }
         } else if (g_state == STATE_MENU) {
             SnMenuAction mact = sn_menu_flow_step(&g_menu, pressed);
             sn_u8 title_frame;
@@ -730,6 +864,12 @@ void main(void)
                 } else {
                     start_boss_z7();
                 }
+            } else if (mact == SN_MENU_ACT_PLAY_NORMAL_END) {
+                g_time_attack = 0u;
+                enter_ending(SN_ENDING_NORMAL);
+            } else if (mact == SN_MENU_ACT_PLAY_TRUE_END) {
+                g_time_attack = 0u;
+                enter_ending(SN_ENDING_TRUE);
 #endif
             } else {
                 anim_tick++;
@@ -762,17 +902,17 @@ void main(void)
                     g_keep_next1up = g_player.next_1up_score;
                     g_keep_lives = g_player.lives;
                     g_keep_carry = 1u;
-                    sn_scene_play(sn_scene_for_act_clear(g_act_idx));
                     if (g_act_idx < SN_ACT_Z7_1) {
+                        sn_scene_play(sn_scene_for_act_clear(g_act_idx));
                         enter_stage_intro((sn_u8)(g_act_idx + 1u));
                     } else if (g_act_idx == SN_ACT_Z7_1) {
                         if (sn_moon_zone_try_enter(g_save.emeralds_mask, g_save.zones_cleared_hi)) {
                             enter_stage_intro(SN_ACT_Z7_2);
                         } else {
-                            enter_menu(SN_MENU_MAIN);
+                            enter_ending(SN_ENDING_NORMAL);
                         }
                     } else {
-                        enter_menu(SN_MENU_MAIN);
+                        enter_ending(SN_ENDING_TRUE);
                     }
                 }
             }

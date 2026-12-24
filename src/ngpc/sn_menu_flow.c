@@ -377,6 +377,14 @@ static SnMenuAction step_debug_select(SnMenuFlow *m, sn_u8 pressed, sn_u8 confir
             m->time_attack_mode = 0u;
             m->action = (sn_u8)SN_MENU_ACT_START_BOSS;
             return SN_MENU_ACT_START_BOSS;
+        } else if (m->debug_cursor == SN_DBG_ITEM_NORMAL_END) {
+            m->time_attack_mode = 0u;
+            m->action = (sn_u8)SN_MENU_ACT_PLAY_NORMAL_END;
+            return SN_MENU_ACT_PLAY_NORMAL_END;
+        } else if (m->debug_cursor == SN_DBG_ITEM_TRUE_END) {
+            m->time_attack_mode = 0u;
+            m->action = (sn_u8)SN_MENU_ACT_PLAY_TRUE_END;
+            return SN_MENU_ACT_PLAY_TRUE_END;
         } else {
             m->screen    = (sn_u8)SN_MENU_MAIN;
             m->sfx_event = (sn_u8)SN_MENU_SFX_BACK;

@@ -68,6 +68,12 @@ int main(void) {
           "SOUND TEST opens at BGM 1 / SFX 1");
     sn_menu_flow_step(&m, SN_IN_RIGHT);
     check(m.st_bgm_id == 2u, "SOUND TEST RIGHT increments BGM ID");
+    sn_menu_flow_step(&m, SN_IN_LEFT);
+    sn_menu_flow_step(&m, SN_IN_LEFT);
+    check(m.st_bgm_id == SN_ST_BGM_MAX && SN_ST_BGM_MAX == 31u,
+          "SOUND TEST BGM LEFT wraps 1 -> 31 (exposing SA1 ending BGM tracks 29..31)");
+    sn_menu_flow_step(&m, SN_IN_RIGHT);
+    sn_menu_flow_step(&m, SN_IN_RIGHT);
     act = sn_menu_flow_step(&m, SN_IN_B);
     check(act == SN_MENU_ACT_PLAY_BGM && m.st_bgm_id == 2u, "SOUND TEST B plays BGM");
     sn_menu_flow_step(&m, SN_IN_DOWN);
@@ -176,6 +182,16 @@ int main(void) {
     act = sn_menu_flow_step(&m, SN_IN_B);
     check(act == SN_MENU_ACT_START_ACT && m.launch_act == SN_ACT_Z7_1,
           "Debug Select launches X-Zone directly");
+
+    /* Debug Select ending preview shortcuts (NORM ENDING & TRUE ENDING) */
+    sn_menu_flow_step(&m, SN_IN_DOWN); /* ACT1 -> ACT2 */
+    sn_menu_flow_step(&m, SN_IN_DOWN); /* ACT2 -> BOSS */
+    sn_menu_flow_step(&m, SN_IN_DOWN); /* BOSS -> NORM ENDING */
+    act = sn_menu_flow_step(&m, SN_IN_B);
+    check(act == SN_MENU_ACT_PLAY_NORMAL_END, "Debug Select NORM ENDING emits SN_MENU_ACT_PLAY_NORMAL_END");
+    sn_menu_flow_step(&m, SN_IN_DOWN); /* NORM ENDING -> TRUE ENDING */
+    act = sn_menu_flow_step(&m, SN_IN_B);
+    check(act == SN_MENU_ACT_PLAY_TRUE_END, "Debug Select TRUE ENDING emits SN_MENU_ACT_PLAY_TRUE_END");
 
     printf("Result: %d/%d passed\n", g_pass, g_pass + g_fail);
     return (g_fail == 0) ? 0 : 1;

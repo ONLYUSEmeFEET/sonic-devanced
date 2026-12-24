@@ -69,15 +69,11 @@ static const sn_u8 s_ext_glyphs[10][8] = {
     { 0x7E, 0x06, 0x0C, 0x18, 0x30, 0x60, 0x7E, 0x00 }  /* 9: Z */
 };
 
-static void load_ext_font(void) {
+static void load_ext_font_tiles_only(void) {
     sn_u8 g;
     sn_u8 r;
     sn_u8 c;
     volatile u16 *dst;
-
-    /* Always keep SCR2 palettes 3..10 synced to the 1 empty + 7 SA1 Chaos Emerald colors
-     * (k2ge_stream_load_parallax reuses SCR2 palettes 4..11 during gameplay). */
-    ngpc_copy_words(HW_PAL_SCR2 + 12u, g_sa1_menu_emerald_pals, 32u);
 
     if (s_ext_font_loaded && s_ext_font_gen == spr_render_vram_gen()) {
         return;
@@ -115,6 +111,13 @@ static void load_ext_font(void) {
     }
     s_ext_font_gen = spr_render_vram_gen();
     s_ext_font_loaded = 1u;
+}
+
+static void load_ext_font(void) {
+    /* Always keep SCR2 palettes 3..10 synced to the 1 empty + 7 SA1 Chaos Emerald colors
+     * (k2ge_stream_load_parallax reuses SCR2 palettes 4..11 during gameplay). */
+    ngpc_copy_words(HW_PAL_SCR2 + 12u, g_sa1_menu_emerald_pals, 32u);
+    load_ext_font_tiles_only();
 }
 
 static sn_u16 char_to_tile(char c) {
@@ -456,7 +459,7 @@ static void draw_menu_sound_test(const SnMenuFlow *menu, sn_u8 full_redraw) {
     draw_text_pal(2u, 9u, (menu->st_cursor == SN_ST_ITEM_BGM) ? "> BGM:" : "  BGM:",
                   (menu->st_cursor == SN_ST_ITEM_BGM) ? 1u : 0u);
     draw_u8_2d(10u, 9u, menu->st_bgm_id, 2u);
-    draw_text_pal(12u, 9u, "/28", 0u);
+    draw_text_pal(12u, 9u, "/31", 0u);
 
     draw_text_pal(2u, 11u, (menu->st_cursor == SN_ST_ITEM_SFX) ? "> SFX:" : "  SFX:",
                   (menu->st_cursor == SN_ST_ITEM_SFX) ? 1u : 0u);
@@ -508,7 +511,11 @@ static void draw_menu_debug(const SnMenuFlow *menu, sn_u8 full_redraw) {
     else if (zone_id == 4u) draw_text(2u, 13u, (menu->debug_cursor == SN_DBG_ITEM_BOSS) ? "> BOSS: M-KNUX" : "  BOSS: M-KNUX");
     else if (zone_id == 5u) draw_text(2u, 13u, (menu->debug_cursor == SN_DBG_ITEM_BOSS) ? "> BOSS: SNAKE" : "  BOSS: SNAKE");
     else                    draw_text(2u, 13u, (menu->debug_cursor == SN_DBG_ITEM_BOSS) ? "> BOSS: EGG X" : "  BOSS: EGG X");
-    draw_text(2u, 15u, (menu->debug_cursor == SN_DBG_ITEM_BACK) ? "> BACK" : "  BACK");
+    draw_text_pal(2u, 14u, (menu->debug_cursor == SN_DBG_ITEM_NORMAL_END) ? "> NORM ENDING" : "  NORM ENDING",
+                  (menu->debug_cursor == SN_DBG_ITEM_NORMAL_END) ? 1u : 0u);
+    draw_text_pal(2u, 15u, (menu->debug_cursor == SN_DBG_ITEM_TRUE_END) ? "> TRUE ENDING" : "  TRUE ENDING",
+                  (menu->debug_cursor == SN_DBG_ITEM_TRUE_END) ? 2u : 0u);
+    draw_text(2u, 16u, (menu->debug_cursor == SN_DBG_ITEM_BACK) ? "> BACK" : "  BACK");
 }
 #endif
 
@@ -737,7 +744,7 @@ void ui_overlay_draw_act_clear(sn_u8 act_index, sn_u16 ring_count, sn_u16 timer_
     if (act_index == SN_ACT_Z7_1 && moon_unlocked) {
         draw_text_pal(4u, 15u, "B: MOON ZONE", 2u);
     } else if (act_index >= SN_ACT_Z7_1) {
-        draw_text_pal(5u, 15u, "B: MAIN MENU", 1u);
+        draw_text_pal(5u, 15u, "B: ENDING", 1u);
     } else {
         draw_text_pal(5u, 15u, "B: NEXT ACT", 1u);
     }
@@ -761,4 +768,68 @@ void ui_overlay_draw_game_over(sn_u8 is_time_over, sn_u32 score) {
 
     draw_text(4u, 12u, "B: RETRY ACT");
     draw_text(4u, 13u, "A: MAIN MENU");
+}
+
+void ui_overlay_draw_ending_emeralds(sn_u8 active_char, sn_u8 emeralds_mask, sn_u8 blink_on) {
+    sn_u8 i;
+    sn_u8 cnt = 0u;
+    char  cnt_str[4];
+
+    load_ext_font();
+    if (s_drawn_menu_key != 0xF9u) {
+        clear_scr2_keep_font();
+        s_drawn_menu_key = 0xF9u;
+    }
+    HW_SCR_PRIO = 0x80u;
+    HW_SCR2_OFS_X = 0u;
+    HW_SCR2_OFS_Y = (u8)((sn_u16)(0 - (sn_s16)VIEW_WIN_Y) & 0xFFu);
+
+    for (i = 0u; i < 7u; ++i) {
+        if (emeralds_mask & (sn_u8)(1u << i)) {
+            cnt++;
+        }
+    }
+    cnt_str[0] = (char)('0' + cnt);
+    cnt_str[1] = '/';
+    cnt_str[2] = '7';
+    cnt_str[3] = '\0';
+
+    /* Drawn inside 160x120 LetterBox rows 1..13 (20x15 visible rows) */
+    draw_box(1u, 1u, 18u, 13u, 0u);
+    draw_text_pal(2u, 2u, "CONGRATULATIONS", 1u);
+    if (active_char == (sn_u8)SN_CHAR_TAILS) {
+        draw_text_pal(4u, 4u, "TAILS CLEAR", 0u);
+    } else if (active_char == (sn_u8)SN_CHAR_KNUCKLES) {
+        draw_text_pal(3u, 4u, "KNUCKLES CLEAR", 0u);
+    } else if (active_char == (sn_u8)SN_CHAR_AMY) {
+        draw_text_pal(5u, 4u, "AMY CLEAR", 0u);
+    } else {
+        draw_text_pal(4u, 4u, "SONIC CLEAR", 0u);
+    }
+    draw_text_pal(3u, 6u, "COLLECT ALL 7", 2u);
+    draw_text_pal(3u, 7u, "CHAOS EMERALDS", 2u);
+    draw_emerald_slots(2u, 9u, emeralds_mask);
+    draw_text_pal(15u, 9u, cnt_str, 1u);
+
+    draw_box(2u, 12u, 16u, 1u, 0u);
+    if (blink_on) {
+        draw_text_pal(4u, 12u, "PRESS OPTION", 1u);
+    }
+}
+
+void ui_overlay_draw_true_ending_finale(sn_u8 active_char, sn_u8 blink_on) {
+    (void)active_char;
+    /* Preserve HW_PAL_SCR2[16..63] for dual-plane ART_B v1 illustration above rows 12..14 */
+    load_ext_font_tiles_only();
+    s_drawn_menu_key = 0xF8u;
+    HW_SCR_PRIO = 0x00u; /* SCR1 rows 0..11 in front; SCR1 rows 12..14 cleared to show SCR2 finale card */
+    HW_SCR2_OFS_X = 0u;
+    HW_SCR2_OFS_Y = (u8)((sn_u16)(0 - (sn_s16)VIEW_WIN_Y) & 0xFFu);
+
+    draw_box(0u, 12u, 20u, 3u, 0u);
+    draw_text_pal(2u, 12u, "CONGRATULATIONS", 1u);
+    draw_text_pal(6u, 13u, "THE END", 0u);
+    if (blink_on) {
+        draw_text_pal(4u, 14u, "PRESS OPTION", 2u);
+    }
 }

@@ -42,6 +42,9 @@ extern "C" {
 #define SN_BGM_EXTRA_CLEAR    26u
 #define SN_BGM_BOSS_WRECKER   27u
 #define SN_BGM_BOSS_DRILLSTER 28u
+#define SN_BGM_ENDING_TORNADO 29u
+#define SN_BGM_ENDING_DAYS    30u
+#define SN_BGM_STAFF_CREDITS  31u
 
 /* Resident Z80 T6W28 PSG Sound Effects (1..18) */
 #define SN_SFX_NONE          0u

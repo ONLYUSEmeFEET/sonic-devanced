@@ -1,8 +1,10 @@
 #include "spr_render.h"
+#include "sn_menu_flow.h"
 #include "../hw/ngpc_regs.h"
 #include "../../build/gen_assets/nghz_act1_gfx.h"
 #include "../../build/gen_assets/nghz_act1_entities.h"
 #include "../../build/gen_assets/sa1_menu_gfx.h"
+#include "../../build/gen_assets/sa1_ending_gfx.h"
 
 typedef struct SnSprClassCtx {
     sn_s16 cam_x;                /* +0  */
@@ -509,6 +511,167 @@ void spr_render_set_super(sn_u8 is_super) {
 
 sn_u16 spr_render_vram_gen(void) {
     return s_vram_pool_gen;
+}
+
+void spr_render_bump_vram_gen(void) {
+    s_vram_pool_gen++;
+}
+
+void spr_render_restore_gameplay_vram(void) {
+    sn_u16 i;
+    spr_render_hide_all();
+    s_loaded_sonic_frame = 0xFFu;
+    s_super_mode = 0u;
+    s_super_pal_loaded = 0u;
+    s_pending_super_pal = 0u;
+    s_emerald_pal_loaded = 0xFFu;
+    s_pending_emerald_pal = 0xFFu;
+    s_normal_spr_pals = g_nghz1_spr_pals;
+    for (i = 0u; i < (sn_u16)(NGHZ1_SPR_PAL_COUNT * 4u); ++i) {
+        HW_PAL_SPR[i] = g_nghz1_spr_pals[i];
+    }
+    upload_hud_font();
+    upload_all_ring_frames();
+    spr_render_invalidate_obj_cache();
+}
+
+/* VRAM layout for ending sprite modes:
+ *   Sky mode   : all 159 ending sprite tiles loaded at 256..414 (below UI 441..511)
+ *   Space mode : Super Sonic stays at 320..350; Sparkle B frames (0..3) loaded at 360..399
+ */
+#define END_SPACE_SPARKLE_VRAM_BASE 360u
+
+static sn_u8 emit_ending_spr(sn_u8 idx, sn_u8 spr_id, sn_s16 ox, sn_s16 oy, sn_u16 vram_base) {
+    sn_u16 start;
+    sn_u8  count;
+    sn_u8  i;
+    sn_u8 *oam;
+    sn_u8 *pal_p;
+    sn_u8  fl1 = (sn_u8)(SPR_FRONT | 1u);
+    sn_u8  vtile;
+
+    if (spr_id >= END_SPR_COUNT || idx >= SPR_MAX) {
+        return idx;
+    }
+    start = g_end_spr_frame_start[spr_id];
+    count = g_end_spr_frame_count[spr_id];
+    vtile = (sn_u8)((vram_base + start) & 0xFFu);
+    oam = g_shadow_oam + ((u16)idx << 2);
+    pal_p = g_shadow_pal + idx;
+    for (i = 0u; i < count && idx < SPR_MAX; ++i) {
+        sn_s16 px = (sn_s16)(ox + (sn_s16)g_end_spr_cell_dx[start + i]);
+        sn_s16 py = (sn_s16)(oy + (sn_s16)g_end_spr_cell_dy[start + i]);
+        if (px > -8 && px < 160 && py > -8 && py < 120) {
+            PUT_SPR_HI(oam, pal_p, idx, px, py, vtile, g_end_spr_cell_pal[start + i], fl1);
+        }
+        vtile++;
+    }
+    return idx;
+}
+
+void spr_render_ending_load_sky(void) {
+    spr_render_hide_all();
+    ngpc_copy_words(HW_PAL_SPR, g_end_spr_pals, END_SPR_PAL_WORDS);
+    ngpc_copy_words(
+        HW_TILE_DATA + (256UL << 3),
+        g_end_spr_tiles,
+        (sn_u16)(END_SPR_TOTAL_TILES << 3)
+    );
+    s_loaded_sonic_frame = 0xFFu;
+    s_super_pal_loaded = 0xFFu;
+    s_emerald_pal_loaded = 0xFFu;
+    s_vram_pool_gen++;
+}
+
+void spr_render_ending_load_space(void) {
+    sn_u16 sp_start = g_end_spr_frame_start[END_SPR_SPARKLE_0];
+    sn_u16 sp_end = (sn_u16)(g_end_spr_frame_start[END_SPR_SPARKLE_3] +
+                             (sn_u16)g_end_spr_frame_count[END_SPR_SPARKLE_3]);
+    sn_u16 sp_tiles = (sn_u16)(sp_end - sp_start);
+
+    spr_render_hide_all();
+    /* PAL 0 = Super Sonic gold, PAL 1 = Sonic peach/red shoes, PAL 7 = cyan-white Sparkle B */
+    ngpc_copy_words(HW_PAL_SPR, g_supersonic_pal_a, 4u);
+    ngpc_copy_words(HW_PAL_SPR + 4u, g_nghz1_spr_pals + 4u, 4u);
+    ngpc_copy_words(HW_PAL_SPR + 28u, g_end_spr_pals + 28u, 4u);
+    ngpc_copy_words(
+        HW_TILE_DATA + ((u32)END_SPACE_SPARKLE_VRAM_BASE << 3),
+        g_end_spr_tiles + ((u32)sp_start << 3),
+        (sn_u16)(sp_tiles << 3)
+    );
+    s_loaded_sonic_frame = 0xFFu;
+    s_super_pal_loaded = 1u;
+    s_emerald_pal_loaded = 0xFFu;
+    s_vram_pool_gen++;
+}
+
+void spr_render_ending_frame(const SnEndingState *st) {
+    sn_u8  idx = 0u;
+    sn_u8  i;
+    sn_u8 *oam;
+
+    if (!st) {
+        spr_render_hide_all();
+        return;
+    }
+
+    if (st->kind == (sn_u8)SN_ENDING_TRUE && st->phase == (sn_u8)SN_TEND_SPACE_SPARKLE) {
+        /* 1. Sparkle B drawn first (lower OAM index = in front of Super Sonic) */
+        if (st->sparkle_vis) {
+            sn_u8  sf = (sn_u8)(st->sparkle_frame & 3u);
+            sn_u8  sid = (sn_u8)(END_SPR_SPARKLE_0 + sf);
+            sn_u16 base_off = (sn_u16)(END_SPACE_SPARKLE_VRAM_BASE - g_end_spr_frame_start[END_SPR_SPARKLE_0]);
+            idx = emit_ending_spr(idx, sid, st->sparkle_x, st->sparkle_y, base_off);
+        }
+        /* 2. Shimmering Super Sonic hover above Earth */
+        if (st->char_vis && st->char_pose == SN_END_POSE_SUPER_HOVER) {
+            sn_u8  frame_idx = (sn_u8)(SN_FRAME_SUPER_FLY0 + ((st->phase_timer >> 2) & 3u));
+            sn_u16 start;
+            sn_u8  count;
+            sn_u8  vtile = (sn_u8)(NGHZ1_SONIC_VRAM_BASE & 0xFFu);
+            sn_u8  fl1 = (sn_u8)(SPR_FRONT | SPR_HFLIP | 1u);
+            sn_u8 *pal_p = g_shadow_pal + idx;
+            const sn_u16 *spal = ((st->phase_timer >> 2) & 1u) ? g_supersonic_pal_b : g_supersonic_pal_a;
+
+            ngpc_copy_words(HW_PAL_SPR, spal, 4u);
+            upload_sonic_frame(frame_idx);
+            start = g_nghz1_sonic_frame_start[frame_idx];
+            count = g_nghz1_sonic_frame_count[frame_idx];
+            oam = g_shadow_oam + ((u16)idx << 2);
+            for (i = 0u; i < count && idx < SPR_MAX; ++i) {
+                sn_s16 px = (sn_s16)(st->char_x - 8 - (sn_s16)g_nghz1_sonic_cell_dx[start + i]);
+                sn_s16 py = (sn_s16)(st->char_y + (sn_s16)g_nghz1_sonic_cell_dy[start + i]);
+                if (px > -8 && px < 160 && py > -8 && py < 120) {
+                    PUT_SPR_HI(oam, pal_p, idx, px, py, vtile, g_nghz1_sonic_cell_pal[start + i], fl1);
+                }
+                vtile++;
+            }
+        }
+    } else {
+        /* Sky/Tornado scenes: draw foreground cloud -> character -> pilot -> Tornado */
+        if (st->fg_cloud_vis) {
+            idx = emit_ending_spr(idx, END_SPR_CLOUD_XS, st->fg_cloud_x, st->fg_cloud_y, 256u);
+        }
+        if (st->char_vis && st->char_pose <= SN_END_POSE_WING) {
+            sn_u8 cbase = sn_ending_char_spr_base(st->active_char);
+            idx = emit_ending_spr(idx, (sn_u8)(cbase + st->char_pose), st->char_x, st->char_y, 256u);
+        }
+        if (st->tornado_vis) {
+            sn_u8 pspr = (st->pilot_char == (sn_u8)SN_CHAR_TAILS) ? END_SPR_PILOT_TAILS : END_SPR_PILOT_SONIC;
+            sn_u8 tspr = (sn_u8)(END_SPR_TORNADO_0 + (st->tornado_frame & 1u));
+            idx = emit_ending_spr(idx, pspr, (sn_s16)(st->tornado_x + 6), (sn_s16)(st->tornado_y - 10), 256u);
+            idx = emit_ending_spr(idx, tspr, st->tornado_x, st->tornado_y, 256u);
+        }
+    }
+
+    oam = g_shadow_oam + ((u16)idx << 2);
+    for (i = idx; i < SPR_MAX; ++i) {
+        oam[1] = 0u;
+        oam += 4;
+    }
+    ngpc_copy_words(HW_SPR_DATA, g_shadow_oam, 128u);
+    ngpc_copy_words(HW_SPR_PAL, g_shadow_pal, 32u);
+    s_prev_spr_count = idx;
 }
 
 #if SN_DEBUG_BUILD

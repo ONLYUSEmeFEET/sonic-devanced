@@ -787,6 +787,87 @@ static void test_7color_chaos_emeralds_menus_and_stage(void) {
     }
 }
 
+static void test_ending_vram_oam_and_finale_hygiene(void) {
+    SnEndingState st;
+    SnMenuFlow menu;
+    sn_u16 gen_before;
+    sn_u16 gen_after_sky;
+    sn_u16 gen_after_space;
+    sn_u8  i;
+    int art_pals_preserved = 1;
+    int unused_oam_hidden = 1;
+
+    memset((void *)g_mock_tile_data, 0, sizeof(g_mock_tile_data));
+    memset((void *)g_mock_scr2_map, 0, sizeof(g_mock_scr2_map));
+    memset((void *)g_mock_pal_scr2, 0, sizeof(g_mock_pal_scr2));
+    spr_render_init();
+    ui_overlay_init();
+    gen_before = spr_render_vram_gen();
+
+    /* 1. Sky ending load bumps vram_gen and emits unified shadow-OAM sprites cleanly */
+    spr_render_ending_load_sky();
+    gen_after_sky = spr_render_vram_gen();
+    CHECK(gen_after_sky != gen_before,
+          "Ending VRAM: spr_render_ending_load_sky bumps vram_pool_gen");
+
+    sn_ending_start(&st, (sn_u8)SN_ENDING_NORMAL, (sn_u8)SN_CHAR_SONIC, 0x15u);
+    for (i = 0u; i < 200u; ++i) {
+        sn_ending_step(&st, 0u);
+    }
+    spr_render_ending_frame(&st);
+    CHECK(s_prev_spr_count > 0u && s_prev_spr_count <= SPR_MAX,
+          "Ending OAM: Normal Ending Tornado swoop emits sprites strictly within 64-sprite cap");
+    for (i = s_prev_spr_count; i < SPR_MAX; ++i) {
+        if (g_mock_spr_data[((u16)i << 2) + 1u] != 0u) {
+            unused_oam_hidden = 0;
+        }
+    }
+    CHECK(unused_oam_hidden,
+          "Ending OAM: all unused OAM slots cleared to 0 after spr_render_ending_frame");
+
+    /* 2. Space Sparkle load bumps vram_gen and draws Super Sonic + Sparkle B cleanly */
+    spr_render_ending_load_space();
+    gen_after_space = spr_render_vram_gen();
+    CHECK(gen_after_space != gen_after_sky,
+          "Ending VRAM: spr_render_ending_load_space bumps vram_pool_gen");
+
+    /* 3. True Ending finale card preserves HW_PAL_SCR2[16..63] (ART_B palettes) while reloading UI font */
+    for (i = 16u; i < 64u; ++i) {
+        g_mock_pal_scr2[i] = (u16)(0x0A00u | i);
+    }
+    spr_render_bump_vram_gen();
+    ui_overlay_draw_true_ending_finale((sn_u8)SN_CHAR_SONIC, 1u);
+    for (i = 16u; i < 64u; ++i) {
+        if (g_mock_pal_scr2[i] != (u16)(0x0A00u | i)) {
+            art_pals_preserved = 0;
+        }
+    }
+    CHECK(art_pals_preserved,
+          "True Ending Finale: ui_overlay_draw_true_ending_finale preserves ART_B SCR2 palettes 4..15");
+    CHECK(verify_ui_font_tiles_intact(),
+          "True Ending Finale: UI extended font tiles 442..463 reloaded cleanly");
+    CHECK(verify_scr2_text_at(2u, 12u, "CONGRATULATIONS", 1u) &&
+          verify_scr2_text_at(6u, 13u, "THE END", 0u) &&
+          verify_scr2_text_at(4u, 14u, "PRESS OPTION", 2u),
+          "True Ending Finale: CONGRATULATIONS / THE END / PRESS OPTION rendered on rows 12..14");
+
+    /* 4. Normal Ending emerald prompt renders COLLECT ALL 7 / CHAOS EMERALDS + 7-color tracker */
+    ui_overlay_draw_ending_emeralds((sn_u8)SN_CHAR_SONIC, 0x15u, 1u);
+    CHECK(verify_scr2_text_at(3u, 6u, "COLLECT ALL 7", 2u) &&
+          verify_scr2_text_at(3u, 7u, "CHAOS EMERALDS", 2u) &&
+          verify_scr2_text_at(15u, 9u, "3/7", 1u),
+          "Normal Ending Emerald Prompt: header and 3/7 emerald count rendered cleanly");
+
+    /* 5. Restore gameplay VRAM restores Sonic life icon + normal palettes + clean Menu transition */
+    spr_render_restore_gameplay_vram();
+    CHECK(verify_life_icon_tiles_intact(),
+          "Ending Exit: spr_render_restore_gameplay_vram restores Sonic life icon at 459..463");
+    sn_menu_flow_init(&menu, 0u, 1u);
+    ui_overlay_draw_menu(&menu, 0x15u, 0u, (const SnTimeAttackSave *)0, 1u);
+    CHECK(verify_ui_font_tiles_intact(),
+          "Ending Exit: returning to Title Screen reloads clean UI font 442..463");
+}
+
 int main(void) {
     test_bug1_boot_menu_vram_font_integrity();
     test_bug2_ring_collection_disappearance();
@@ -794,6 +875,7 @@ int main(void) {
     test_u16_spr_id_and_supersonic();
     test_moon_priority_blink_and_vram_eviction();
     test_7color_chaos_emeralds_menus_and_stage();
+    test_ending_vram_oam_and_finale_hygiene();
     if (g_fail > 0) {
         fprintf(stderr, "test_ngpc_render_vram: %d failure(s)\n", g_fail);
         return 1;

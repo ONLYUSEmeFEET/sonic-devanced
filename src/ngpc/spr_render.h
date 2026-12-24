@@ -6,6 +6,7 @@
 #include "../core/sn_player.h"
 #include "../core/sn_entities.h"
 #include "../core/sn_act.h"
+#include "sn_scenes.h"
 
 /*
  * K2GE hardware sprite renderer for Sonic Devanced (native 160x152):
@@ -22,6 +23,11 @@ void spr_render_hide_gameplay(void);
 void spr_render_invalidate_obj_cache(void);
 void spr_render_set_super(sn_u8 is_super);
 sn_u16 spr_render_vram_gen(void);
+void spr_render_bump_vram_gen(void);
+void spr_render_restore_gameplay_vram(void);
+void spr_render_ending_load_sky(void);
+void spr_render_ending_load_space(void);
+void spr_render_ending_frame(const SnEndingState *st);
 void spr_render_title_sonic(sn_s16 sx, sn_s16 sy, sn_u8 frame_idx, sn_u8 anim_tick);
 #if SN_DEBUG_BUILD
 void spr_render_set_perf(sn_u8 enabled, sn_u16 scanlines, sn_u8 vblanks);

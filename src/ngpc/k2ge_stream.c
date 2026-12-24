@@ -6,8 +6,10 @@
 #include "../../build/gen_assets/zone_parallax_bg.h"
 #include "../../build/gen_assets/title_screen_gfx.h"
 #include "../../build/gen_assets/sa1_menu_gfx.h"
+#include "../../build/gen_assets/sa1_ending_gfx.h"
 #include "../../build/gen_assets/boss_xtra_scr1.h"
 #include "../../build/gen_assets/cpz_act2_gfx.h"
+#include "spr_render.h"
 
 extern void ngpc_copy_words(volatile void *dst, const void *src, sn_u16 word_count);
 
@@ -477,6 +479,188 @@ void k2ge_stream_load_stage_intro_banner(sn_u8 act_index) {
     }
     HW_SCR1_OFS_X = 0u;
     HW_SCR1_OFS_Y = 0u;
+}
+
+void k2ge_stream_load_ending_sky(void) {
+    sn_u16 i;
+    sn_u16 ty;
+    sn_u16 tx;
+
+    HW_PAL_BG[0] = 0x0000u;
+    HW_SCR_PRIO  = 0x00u; /* SCR1 drifting clouds in front of SCR2 sky descent */
+
+    /* SCR2: sky-to-space descent (VRAM 1..64, SCR2 PAL 4..11) */
+    ngpc_copy_words(HW_PAL_SCR2 + 16u, g_end_sky_pals, 32u);
+    ngpc_copy_words(HW_TILE_DATA + 8u, g_end_sky_tiles, (sn_u16)(END_SKY_TILE_COUNT << 3));
+    for (ty = 0u; ty < SCR_MAP_H; ++ty) {
+        sn_u16 dst_row = (sn_u16)(ty << 5);
+        sn_u16 src_row = (sn_u16)(ty * END_SKY_MAP_W);
+        for (tx = 0u; tx < END_SKY_MAP_W; ++tx) {
+            HW_SCR2_MAP[dst_row + tx] = g_end_sky_map[src_row + tx];
+        }
+        for (tx = END_SKY_MAP_W; tx < SCR_MAP_W; ++tx) {
+            HW_SCR2_MAP[dst_row + tx] = 0u;
+        }
+    }
+
+    /* SCR1: multi-size drifting clouds XS..L (VRAM 65..160, SCR1 PAL 0, tiled 32x32) */
+    ngpc_copy_words(HW_PAL_SCR1, g_end_clouds_pal, 4u);
+    ngpc_copy_words(
+        HW_TILE_DATA + ((u32)END_CLOUDS_VRAM_BASE << 3),
+        g_end_clouds_tiles,
+        (sn_u16)(END_CLOUDS_TILE_COUNT << 3)
+    );
+    ngpc_copy_words(HW_SCR1_MAP, g_end_clouds_map, END_CLOUDS_MAP_LEN);
+    ngpc_copy_words(HW_SCR1_MAP + END_CLOUDS_MAP_LEN, g_end_clouds_map, END_CLOUDS_MAP_LEN);
+
+    for (i = 0u; i < 256u; ++i) {
+        g_k2ge_slot_rom[i] = 0xFFFFu;
+    }
+    HW_SCR1_OFS_X = 0u;
+    HW_SCR1_OFS_Y = (u8)((sn_u16)(0 - (sn_s16)VIEW_WIN_Y) & 0xFFu);
+    HW_SCR2_OFS_X = 0u;
+    HW_SCR2_OFS_Y = (u8)((sn_u16)(0 - (sn_s16)VIEW_WIN_Y) & 0xFFu);
+}
+
+void k2ge_stream_load_ending_space(void) {
+    sn_u16 row;
+    sn_u16 i;
+
+    k2ge_stream_load_parallax(SN_BG_Z7_MOON);
+    /* Clear lunar floor rows 16..31 so Earth floats cleanly in pure space */
+    for (row = 16u; row < SCR_MAP_H; ++row) {
+        sn_u16 base = (sn_u16)(row << 5);
+        for (i = 0u; i < SCR_MAP_W; ++i) {
+            HW_SCR2_MAP[base + i] = 0u;
+        }
+    }
+    k2ge_stream_clear_scr1();
+    HW_PAL_BG[0]  = 0x0000u;
+    HW_SCR_PRIO   = 0x00u;
+    HW_SCR2_OFS_X = 0u;
+    HW_SCR2_OFS_Y = (u8)((sn_u16)(0 - (sn_s16)VIEW_WIN_Y) & 0xFFu);
+}
+
+void k2ge_stream_load_ending_few_days(void) {
+    sn_u16 i;
+    sn_u8  ty;
+    sn_u8  tx;
+
+    k2ge_stream_clear_scr1();
+    for (i = 0u; i < (sn_u16)(SCR_MAP_W * SCR_MAP_H); ++i) {
+        HW_SCR2_MAP[i] = 0u;
+    }
+    HW_PAL_BG[0] = 0x0000u;
+    HW_SCR_PRIO  = 0x00u;
+
+    ngpc_copy_words(HW_PAL_SCR1, g_end_few_days_pal, 4u);
+    ngpc_copy_words(HW_TILE_DATA + 8u, g_end_few_days_tiles, (sn_u16)(END_FEW_DAYS_TILE_COUNT << 3));
+
+    /* Center native 112x16 (14x2) card inside 20x15 LetterBox at cols 3..16, rows 6..7 */
+    for (ty = 0u; ty < 2u; ++ty) {
+        for (tx = 0u; tx < 14u; ++tx) {
+            sn_u16 tid = (sn_u16)(1u + (sn_u16)ty * 14u + (sn_u16)tx);
+            HW_SCR1_MAP[((sn_u16)(6u + ty) << 5) | (sn_u16)(3u + tx)] = SCR_ENTRY(tid, 0u, 0u, 0u);
+        }
+    }
+    HW_SCR1_OFS_X = 0u;
+    HW_SCR1_OFS_Y = (u8)((sn_u16)(0 - (sn_s16)VIEW_WIN_Y) & 0xFFu);
+    HW_SCR2_OFS_X = 0u;
+    HW_SCR2_OFS_Y = (u8)((sn_u16)(0 - (sn_s16)VIEW_WIN_Y) & 0xFFu);
+}
+
+void k2ge_stream_load_ending_art(sn_u8 art_id) {
+    const sn_u16 *s1_pals;
+    const sn_u16 *s2_pals;
+    const sn_u16 *tiles;
+    const sn_u16 *s1_map;
+    const sn_u16 *s2_map;
+    sn_u16 tile_cnt;
+    sn_u16 bg_col;
+    sn_u16 ty;
+    sn_u16 tx;
+    sn_u16 i;
+
+    if (art_id == 0u) {
+        s1_pals  = g_end_art_a0_s1_pals;
+        s2_pals  = g_end_art_a0_s2_pals;
+        tiles    = g_end_art_a0_tiles;
+        s1_map   = g_end_art_a0_s1_map;
+        s2_map   = g_end_art_a0_s2_map;
+        tile_cnt = END_ART_A0_TILES;
+        bg_col   = END_ART_A0_BG;
+    } else if (art_id == 1u) {
+        s1_pals  = g_end_art_a1_s1_pals;
+        s2_pals  = g_end_art_a1_s2_pals;
+        tiles    = g_end_art_a1_tiles;
+        s1_map   = g_end_art_a1_s1_map;
+        s2_map   = g_end_art_a1_s2_map;
+        tile_cnt = END_ART_A1_TILES;
+        bg_col   = END_ART_A1_BG;
+    } else if (art_id == 2u) {
+        s1_pals  = g_end_art_b_sepia_s1_pals;
+        s2_pals  = g_end_art_b_sepia_s2_pals;
+        tiles    = g_end_art_b_tiles;
+        s1_map   = g_end_art_b_s1_map;
+        s2_map   = g_end_art_b_s2_map;
+        tile_cnt = END_ART_B_TILES;
+        bg_col   = END_ART_B_SEPIA_BG;
+    } else {
+        s1_pals  = g_end_art_b_s1_pals;
+        s2_pals  = g_end_art_b_s2_pals;
+        tiles    = g_end_art_b_tiles;
+        s1_map   = g_end_art_b_s1_map;
+        s2_map   = g_end_art_b_s2_map;
+        tile_cnt = END_ART_B_TILES;
+        bg_col   = END_ART_B_BG;
+    }
+
+    HW_PAL_BG[0] = bg_col;
+    HW_SCR_PRIO  = 0x00u; /* SCR1 primary layer in front of SCR2 detail layer */
+
+    ngpc_copy_words(HW_PAL_SCR1, s1_pals, 64u);
+    ngpc_copy_words(HW_PAL_SCR2 + 16u, s2_pals, 48u);
+    ngpc_copy_words(HW_TILE_DATA + 8u, tiles, (sn_u16)(tile_cnt << 3));
+
+    for (i = 0u; i < (sn_u16)(SCR_MAP_W * SCR_MAP_H); ++i) {
+        HW_SCR1_MAP[i] = 0u;
+        HW_SCR2_MAP[i] = 0u;
+    }
+    for (ty = 0u; ty < 15u; ++ty) {
+        sn_u16 dst_row = (sn_u16)(ty << 5);
+        sn_u16 src_row = (sn_u16)(ty * 20u);
+        for (tx = 0u; tx < 20u; ++tx) {
+            HW_SCR1_MAP[dst_row + tx] = s1_map[src_row + tx];
+            HW_SCR2_MAP[dst_row + tx] = s2_map[src_row + tx];
+        }
+    }
+    for (i = 0u; i < 256u; ++i) {
+        g_k2ge_slot_rom[i] = 0xFFFFu;
+    }
+    /* Tiles up to 438 touch the shared sprite VRAM range; bump generation counter */
+    spr_render_bump_vram_gen();
+
+    HW_SCR1_OFS_X = 0u;
+    HW_SCR1_OFS_Y = (u8)((sn_u16)(0 - (sn_s16)VIEW_WIN_Y) & 0xFFu);
+    HW_SCR2_OFS_X = 0u;
+    HW_SCR2_OFS_Y = (u8)((sn_u16)(0 - (sn_s16)VIEW_WIN_Y) & 0xFFu);
+}
+
+void k2ge_stream_ending_art_b_reveal_color(void) {
+    HW_PAL_BG[0] = END_ART_B_BG;
+    ngpc_copy_words(HW_PAL_SCR1, g_end_art_b_s1_pals, 64u);
+    ngpc_copy_words(HW_PAL_SCR2 + 16u, g_end_art_b_s2_pals, 48u);
+}
+
+void k2ge_stream_clear_scr1_rows(sn_u8 y0, sn_u8 count) {
+    sn_u8 r;
+    sn_u8 c;
+    for (r = 0u; r < count; ++r) {
+        sn_u16 row_base = (sn_u16)(((sn_u16)(y0 + r) & 31u) << 5);
+        for (c = 0u; c < SCR_MAP_W; ++c) {
+            HW_SCR1_MAP[row_base + c] = 0u;
+        }
+    }
 }
 
 void k2ge_stream_clear_scr1(void) {

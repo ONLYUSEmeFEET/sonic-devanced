@@ -52,7 +52,9 @@ typedef enum SnMenuAction {
     SN_MENU_ACT_START_BOSS,
     SN_MENU_ACT_PLAY_BGM,
     SN_MENU_ACT_PLAY_SFX,
-    SN_MENU_ACT_DELETE_DATA
+    SN_MENU_ACT_DELETE_DATA,
+    SN_MENU_ACT_PLAY_NORMAL_END,
+    SN_MENU_ACT_PLAY_TRUE_END
 } SnMenuAction;
 
 typedef enum SnMenuSfx {
@@ -91,7 +93,7 @@ typedef enum SnMenuSfx {
 #define SN_ST_ITEM_SFX           1u
 #define SN_ST_ITEM_BACK          2u
 #define SN_ST_ITEM_COUNT         3u
-#define SN_ST_BGM_MAX            28u
+#define SN_ST_BGM_MAX            31u
 #define SN_ST_SFX_MAX            18u
 
 /* Debug Select items */
@@ -99,8 +101,10 @@ typedef enum SnMenuSfx {
 #define SN_DBG_ITEM_ACT1         1u
 #define SN_DBG_ITEM_ACT2         2u
 #define SN_DBG_ITEM_BOSS         3u
-#define SN_DBG_ITEM_BACK         4u
-#define SN_DBG_ITEM_COUNT        5u
+#define SN_DBG_ITEM_NORMAL_END   4u
+#define SN_DBG_ITEM_TRUE_END     5u
+#define SN_DBG_ITEM_BACK         6u
+#define SN_DBG_ITEM_COUNT        7u
 
 #define SN_MENU_LOCKED_FLASH_FRAMES 30u
 
