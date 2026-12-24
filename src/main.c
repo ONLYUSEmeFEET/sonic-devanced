@@ -426,6 +426,7 @@ static void start_act_at(sn_u8 act_index, sn_s16 spawn_x, sn_s16 spawn_y, sn_u16
     sn_player_init(&g_player, &g_terrain, spawn_x, spawn_y);
     g_player.control_swap = g_save.control_swap;
     g_player.time_limit_off = g_time_attack ? 0u : g_save.time_limit_off;
+    g_player.time_attack_mode = g_time_attack ? 1u : 0u;
     g_player.emeralds_mask = g_save.emeralds_mask;
     g_player.act_emeralds_mask = g_save.act_emeralds_mask;
     g_player.water_level = g_cur_act->water_level;
@@ -917,7 +918,8 @@ void main(void)
                         sn_scene_play(sn_scene_for_act_clear(g_act_idx));
                         enter_stage_intro((sn_u8)(g_act_idx + 1u));
                     } else if (g_act_idx == SN_ACT_Z7_1) {
-                        if (sn_moon_zone_try_enter(g_save.emeralds_mask, g_save.zones_cleared_hi)) {
+                        if (g_player.active_char == SN_CHAR_ID_SONIC &&
+                            sn_moon_zone_try_enter(g_save.emeralds_mask, g_save.zones_cleared_hi)) {
                             enter_stage_intro(SN_ACT_Z7_2);
                         } else {
                             enter_ending(SN_ENDING_NORMAL);
@@ -1240,7 +1242,9 @@ void main(void)
                     }
                     g_state = STATE_ACT_CLEAR;
                     clear_lock = 30u;
-                    moon_open = sn_moon_zone_is_unlocked(g_save.emeralds_mask, g_save.zones_cleared_hi);
+                    moon_open = (g_player.active_char == SN_CHAR_ID_SONIC)
+                                    ? sn_moon_zone_is_unlocked(g_save.emeralds_mask, g_save.zones_cleared_hi)
+                                    : 0u;
                     wait_vblank();
                     HW_WIN_Y = VIEW_WIN_Y;
                     HW_WIN_H = VIEW_WIN_H;

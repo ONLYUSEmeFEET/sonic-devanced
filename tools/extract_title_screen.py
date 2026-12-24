@@ -407,6 +407,11 @@ extern const sn_u16 g_title_gfx_map[{len(scr1_words)}];
     )
     provenance.stamp(c_path, sources, generator="tools/extract_title_screen.py")
     print(f"[title_gfx] {len(uniq_tiles)}/{MAX_VRAM_TILES} VRAM tiles ({len(tile_words)*2} B), map {len(scr1_words)*2} B")
+    try:
+        import sprite_studio
+        sprite_studio.apply_saved_overrides(("title_gfx",))
+    except Exception as exc:
+        print(f"[title_gfx] Warning: sprite_studio override pass skipped: {exc}")
     return 0
 
 

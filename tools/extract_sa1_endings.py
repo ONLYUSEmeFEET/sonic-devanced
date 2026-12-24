@@ -1372,6 +1372,11 @@ extern const sn_u16 g_end_art_b_s2_map[END_ART_MAP_LEN];
         f"art_b={art_b['s1_tile_count']}+{art_b['s2_tile_count']}t "
         f"-> {total_b:,d} B [chip1:f_const2]"
     )
+    try:
+        import sprite_studio
+        sprite_studio.apply_saved_overrides(("sa1_ending",))
+    except Exception as exc:
+        print(f"[sa1_endings] Warning: sprite_studio override pass skipped: {exc}")
     return 0
 
 

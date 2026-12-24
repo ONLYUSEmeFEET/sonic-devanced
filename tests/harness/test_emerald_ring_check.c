@@ -249,6 +249,45 @@ int main(void) {
               "SNDV v3 unpack round-trips emeralds_mask (0x7F) and all 7 act_emeralds_mask bits");
     }
 
+    /* 7. Time Attack mode hides IA 102 completely (no emerald and no 1-UP monitor, matching SA1 special_spring.c:29) */
+    {
+        int ei;
+        sn_u8 start_lives;
+
+        /* 7a. Unbanked emerald in Time Attack: hidden and non-collectible */
+        init_act(SN_ACT_NGHZ_1, &act, &tctx, &p, &w, 0u, 0u);
+        p.time_attack_mode = 1u;
+        ei = find_ia_idx(act, SN_IA_HIDDEN_EMERALD);
+        p.cam_x = (sn_s16)(act->ia_x[ei] - 80);
+        p.cam_y = (sn_s16)(act->ia_y[ei] - 60);
+        p.qWorldX = SN_Q(act->ia_x[ei]);
+        p.qWorldY = SN_Q(act->ia_y[ei] - 8);
+        sn_entities_begin_frame(&w);
+        sn_entities_step(&w, &p, &tctx, 0u);
+        check(!draw_list_has(&w, OBJ_SPR_CHAOS_EMERALD) &&
+              !draw_list_has(&w, OBJ_SPR_ITEMBOX_1UP) &&
+              p.emerald_awarded == 0u && p.emeralds_mask == 0u,
+              "Time Attack hides unbanked Hidden Chaos Emerald and prevents pickup");
+
+        /* 7b. Already-banked emerald in Time Attack: no revisit 1-UP monitor either */
+        init_act(SN_ACT_SBZ_2, &act, &tctx, &p, &w, 0x02u, (sn_u16)(1u << SN_ACT_SBZ_2));
+        p.time_attack_mode = 1u;
+        start_lives = p.lives;
+        ei = find_ia_idx(act, SN_IA_HIDDEN_EMERALD);
+        p.cam_x = (sn_s16)(act->ia_x[ei] - 80);
+        p.cam_y = (sn_s16)(act->ia_y[ei] - 60);
+        p.qWorldX = SN_Q(act->ia_x[ei]);
+        p.qWorldY = SN_Q(act->ia_y[ei] - 14);
+        p.in_air = 1u;
+        p.rolling = 1u;
+        sn_entities_begin_frame(&w);
+        sn_entities_step(&w, &p, &tctx, 1u);
+        check(!draw_list_has(&w, OBJ_SPR_ITEMBOX_1UP) &&
+              !draw_list_has(&w, OBJ_SPR_CHAOS_EMERALD) &&
+              p.lives == start_lives,
+              "Time Attack hides banked IA 102 revisit 1-UP monitor");
+    }
+
     printf("Result: %d/%d passed\n", g_pass, g_pass + g_fail);
     return (g_fail == 0) ? 0 : 1;
 }

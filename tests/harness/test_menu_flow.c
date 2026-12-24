@@ -137,18 +137,23 @@ int main(void) {
     }
     check(m.locked_flash_timer == 0u && m.redraw == 1u, "Locked flash timer expires cleanly");
 
-    /* Select Knuckles -> Course Select */
+    /* Select Knuckles -> Course Select (Moon Zone stays Sonic-only even when moon_unlocked==1) */
     sn_menu_flow_step(&m, SN_IN_DOWN); /* Tails -> Knuckles */
     sn_menu_flow_step(&m, SN_IN_B);
-    check(m.screen == (sn_u8)SN_MENU_COURSE_SELECT && m.selected_char == (sn_u8)SN_CHAR_KNUCKLES,
-          "Knuckles confirm enters Course Select with selected_char == SN_CHAR_KNUCKLES");
+    check(m.screen == (sn_u8)SN_MENU_COURSE_SELECT &&
+          m.selected_char == (sn_u8)SN_CHAR_KNUCKLES &&
+          sn_menu_course_max_act(&m) == SN_ACT_Z7_1 &&
+          m.course_cursor == SN_ACT_Z7_1,
+          "Knuckles confirm enters Course Select capped at X-Zone (Moon Zone stays Sonic-only)");
     sn_menu_flow_step(&m, SN_IN_A); /* Back to Char Select */
     sn_menu_flow_step(&m, SN_IN_UP); /* Knuckles -> Tails */
 
     /* Select Sonic -> Course Select (Moon Zone accessible when moon_unlocked==1) */
     sn_menu_flow_step(&m, SN_IN_UP);
     sn_menu_flow_step(&m, SN_IN_B);
-    check(m.screen == (sn_u8)SN_MENU_COURSE_SELECT && m.course_cursor == SN_ACT_Z7_2,
+    check(m.screen == (sn_u8)SN_MENU_COURSE_SELECT &&
+          sn_menu_course_max_act(&m) == SN_ACT_Z7_2 &&
+          m.course_cursor == SN_ACT_Z7_2,
           "Sonic confirm enters Course Select defaulting to highest unlocked act (Moon Zone)");
     act = sn_menu_flow_step(&m, SN_IN_B);
     check(act == SN_MENU_ACT_START_GAME && m.launch_act == SN_ACT_Z7_2 && m.time_attack_mode == 0u,

@@ -3109,6 +3109,10 @@ static void step_ia_hidden_emerald(SnEntityWorld *w, SnPlayerState *p, const SnA
     if (byte_idx >= SN_BITS_IA_BYTES) {
         return;
     }
+    /* Retail SA1 special_spring.c:29: IA 102 does not spawn in Time Attack */
+    if (p->time_attack_mode != 0u) {
+        return;
+    }
     mask = (sn_u8)(1u << (idx & 7u));
     if ((w->checkpoint_hit[byte_idx] & mask) != 0u) {
         return;

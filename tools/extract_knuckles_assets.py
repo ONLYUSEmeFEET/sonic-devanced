@@ -454,6 +454,11 @@ extern const sn_u16 g_knux_tiles[{len(tile_words)}];
         f"[knuckles] {len(frames)} dual-layer frames (peak {max_cells}/{KNUX_MAX_CELLS_BUDGET} cells, "
         f"{len(cell_dx)} total cells) + 5-tile life icon -> {total_b} B [chip1:f_const2]"
     )
+    try:
+        import sprite_studio
+        sprite_studio.apply_saved_overrides(("knuckles_gfx",))
+    except Exception as exc:
+        print(f"[knuckles] Warning: sprite_studio override pass skipped: {exc}")
     return 0
 
 

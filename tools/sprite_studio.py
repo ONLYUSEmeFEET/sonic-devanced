@@ -9,14 +9,17 @@ persistent local override layer (assets/sprites/overrides.json) so re-running
 extract_nghz_assets.py, extract_boss_xtra_bg.py, or extract_sa1_menus.py never
 wipes out your pixel touch-ups.
 
-Covered sprite groups:
-  - sonic/            69 dual-layer Sonic frames (nghz_act1_gfx.{h,c})
+Covers all NGPC sprite, portrait, title, and ending art groups:
+  - sonic/            75 dual-layer Sonic frames (nghz_act1_gfx.{h,c})
   - super_sonic/      11 dual-layer Super Sonic frames (nghz_act1_gfx.{h,c})
-  - hud/              hud_life_sonic.png (spr_render.c 5-tile icon) + ring_0..3.png
+  - knuckles/         103 dual-layer Knuckles frames (knuckles_gfx.{h,c})
+  - hud/              hud_life_sonic.png, hud_life_knuckles.png, ring_0..3.png
   - common/           shared OBJ_SPR_* objects, items, shields, VFX (nghz_act1_entities.{h,c})
   - zones/z1_nghz..   zone-specific OBJ_SPR_* badniks, props, bosses
   - zones/z7_xzone_moon/boss_xtra_scr1_body.png (Moon Zone Giant Super Egg Robo SCR1)
   - menus/            4 char portraits, mini emerald, 9 zone banners (sa1_menu_gfx.{h,c})
+  - title/            title_screen.png (160x152 SCR1 title screen, title_screen_gfx.{h,c})
+  - endings/          sky_bg, clouds_bg, few_days_later, 21 OAM sprites, 3 dual-plane arts (sa1_ending_gfx.{h,c})
 
 Usage:
   python tools/sprite_studio.py --export [--only PATTERN]
@@ -52,6 +55,12 @@ BOSS_XTRA_H = GEN_DIR / "boss_xtra_scr1.h"
 BOSS_XTRA_C = GEN_DIR / "boss_xtra_scr1.c"
 SA1_MENU_H = GEN_DIR / "sa1_menu_gfx.h"
 SA1_MENU_C = GEN_DIR / "sa1_menu_gfx.c"
+KNUX_GFX_H = GEN_DIR / "knuckles_gfx.h"
+KNUX_GFX_C = GEN_DIR / "knuckles_gfx.c"
+TITLE_GFX_H = GEN_DIR / "title_screen_gfx.h"
+TITLE_GFX_C = GEN_DIR / "title_screen_gfx.c"
+ENDING_GFX_H = GEN_DIR / "sa1_ending_gfx.h"
+ENDING_GFX_C = GEN_DIR / "sa1_ending_gfx.c"
 SPR_RENDER_C = REPO_ROOT / "src" / "ngpc" / "spr_render.c"
 SN_PLAYER_H = REPO_ROOT / "src" / "core" / "sn_player.h"
 
@@ -59,8 +68,96 @@ SONIC_MAX_CELLS = 31
 SONIC_MAX_PER_SCANLINE = 16
 BOSS_XTRA_MAX_TILES = 255
 BANNER_MAX_TILES = 256
+TITLE_MAX_TILES = 320
+END_SKY_MAX_TILES = 64
+END_CLOUDS_MAX_TILES = 96
+END_SPR_MAX_TOTAL_TILES = 182
+END_ART_MAX_TILES = 438
 BANNER_NAMES = ("nghz", "sbz", "cpz", "imz", "aiz", "erz", "caz", "xzone", "moon")
 CHAR_NAMES = ("sonic", "tails", "knuckles", "amy")
+END_ART_KEYS = ("a0", "a1", "b")
+
+KNUX_FRAME_NAMES: Tuple[str, ...] = (
+    "000_idle_0",
+    "001_walk_0", "002_walk_1", "003_walk_2", "004_walk_3",
+    "005_walk_4", "006_walk_5", "007_walk_6", "008_walk_7",
+    "009_run_0", "010_run_1", "011_run_2", "012_run_3",
+    "013_spin_0", "014_spin_1", "015_spin_2", "016_spin_3",
+    "017_wall_run_0", "018_wall_run_1", "019_wall_run_2", "020_wall_run_3",
+    "021_peelout_0", "022_peelout_1", "023_peelout_2", "024_peelout_3",
+    "025_idle_excl", "026_idle_tap0", "027_idle_tap1",
+    "028_crouch", "029_lookup",
+    "030_spindash_0", "031_spindash_1",
+    "032_punch1_0", "033_punch1_1", "034_punch1_2",
+    "035_punch2_0", "036_punch2_1", "037_punch2_2",
+    "038_uppercut_0", "039_uppercut_1",
+    "040_skid_0", "041_skid_1",
+    "042_spring_up_0", "043_spring_up_1",
+    "044_spring_flip_0", "045_spring_flip_1", "046_spring_flip_2", "047_spring_flip_3",
+    "048_spring_spin_0", "049_spring_spin_1", "050_spring_spin_2", "051_spring_spin_3",
+    "052_air_fall_0", "053_air_fall_1",
+    "054_grind_0", "055_grind_1",
+    "056_balance_fwd0", "057_balance_fwd1",
+    "058_balance_bwd0", "059_balance_bwd1",
+    "060_push_0", "061_push_1",
+    "062_hurt_0", "063_hurt_1",
+    "064_victory_0", "065_victory_1",
+    "066_death",
+    "067_hang_0", "068_hang_1",
+    "069_glide_0", "070_glide_1",
+    "071_glide_turn_0", "072_glide_turn_1", "073_glide_turn_2", "074_glide_turn_3",
+    "075_glide_slide_0", "076_glide_slide_1",
+    "077_glide_drop_0", "078_glide_drop_1", "079_glide_land",
+    "080_victory_spin0", "081_victory_spin1", "082_victory_spin2",
+    "083_victory_spin3", "084_victory_spin4", "085_victory_spin5",
+    "086_wall_grab",
+    "087_climb_0", "088_climb_1", "089_climb_2", "090_climb_3",
+    "091_ledge_0", "092_ledge_1",
+    "093_swim_0", "094_swim_1",
+    "095_float_0", "096_float_1",
+    "097_idle_1", "098_idle_2", "099_idle_3", "100_idle_4",
+    "101_uppercut_2", "102_uppercut_3",
+)
+
+# Generic playable character gfx registry (M2 Tails and M3 Amy plug in here)
+CHAR_GFX_REGISTRY: Dict[str, Dict[str, Any]] = {
+    "knuckles": {
+        "h_path": KNUX_GFX_H,
+        "c_path": KNUX_GFX_C,
+        "prefix": "g_knux",
+        "macro_prefix": "KNUX",
+        "frame_names": KNUX_FRAME_NAMES,
+        "pal_a_key": "knux_a",
+        "pal_b_key": "knux_b",
+        "life_icon_array": "g_knux_life_icon_tiles",
+        "source_c": "build/gen_assets/knuckles_gfx.c",
+    },
+}
+
+# Allowed palette slots for each END_SPR_* sprite (matches tools/extract_sa1_endings.py)
+END_SPR_ALLOWED_PALS: Dict[str, Tuple[int, ...]] = {
+    "TORNADO_0": (0, 1, 10),
+    "TORNADO_1": (0, 1, 10),
+    "PILOT_SONIC": (2, 3),
+    "PILOT_TAILS": (4,),
+    "SPARKLE_0": (7,),
+    "SPARKLE_1": (7,),
+    "SPARKLE_2": (7,),
+    "SPARKLE_3": (7,),
+    "CLOUD_XS": (8,),
+    "SONIC_FALL0": (2, 3),
+    "SONIC_FALL1": (2, 3),
+    "SONIC_WING": (2, 3),
+    "TAILS_FALL0": (4,),
+    "TAILS_FALL1": (4,),
+    "TAILS_WING": (4,),
+    "KNUX_FALL0": (5,),
+    "KNUX_FALL1": (5,),
+    "KNUX_WING": (5,),
+    "AMY_FALL0": (6,),
+    "AMY_FALL1": (6,),
+    "AMY_WING": (6,),
+}
 
 # 5-tile compact canonical SA1 Sonic life icon in src/ngpc/spr_render.c:
 # (pal_idx, x_offset, y_offset, comment)
@@ -224,6 +321,23 @@ def replace_h_define(text: str, macro: str, new_val: int, is_unsigned: bool = Tr
     return text[: m.start()] + f"{m.group(1)}{new_val}{suf}" + text[m.end() :]
 
 
+def parse_h_define(text: str, macro: str) -> int:
+    m = re.search(rf"#define\s+{re.escape(macro)}\s+(0x[0-9A-Fa-f]+|\d+)[uUlL]*", text)
+    if not m:
+        raise RuntimeError(f"Could not find #define {macro}")
+    return int(m.group(1), 0)
+
+
+def parse_end_spr_names(end_h_text: str) -> Dict[int, str]:
+    out: Dict[int, str] = {}
+    for m in re.finditer(r"#define\s+END_SPR_(\w+)\s+(\d+)u", end_h_text):
+        name = m.group(1)
+        if name in ("COUNT", "TOTAL_TILES", "PAL_WORDS"):
+            continue
+        out[int(m.group(2))] = name
+    return out
+
+
 def parse_obj_spr_names(ent_h_text: str) -> Dict[int, str]:
     out: Dict[int, str] = {}
     for m in re.finditer(r"#define\s+OBJ_SPR_(\w+)\s+(\d+)u", ent_h_text):
@@ -262,6 +376,11 @@ def load_all_palettes() -> Dict[str, Any]:
     gfx_c = NGHZ_GFX_C.read_text(encoding="utf-8")
     menu_c = SA1_MENU_C.read_text(encoding="utf-8")
     xtra_c = BOSS_XTRA_C.read_text(encoding="utf-8")
+    knux_c = KNUX_GFX_C.read_text(encoding="utf-8")
+    title_h = TITLE_GFX_H.read_text(encoding="utf-8")
+    title_c = TITLE_GFX_C.read_text(encoding="utf-8")
+    end_h = ENDING_GFX_H.read_text(encoding="utf-8")
+    end_c = ENDING_GFX_C.read_text(encoding="utf-8")
 
     def split16(flat: List[int]) -> List[Tuple[int, int, int, int]]:
         return [(flat[i], flat[i + 1], flat[i + 2], flat[i + 3]) for i in range(0, len(flat), 4)]
@@ -277,12 +396,25 @@ def load_all_palettes() -> Dict[str, Any]:
         "moon": split16(parse_c_int_array(gfx_c, "g_moon_spr_pals")),
         "super_a": tuple(parse_c_int_array(gfx_c, "g_supersonic_pal_a")),
         "super_b": tuple(parse_c_int_array(gfx_c, "g_supersonic_pal_b")),
+        "knux_a": tuple(parse_c_int_array(knux_c, "g_knux_pal_a")),
+        "knux_b": tuple(parse_c_int_array(knux_c, "g_knux_pal_b")),
         "menu_chars": split16(parse_c_int_array(menu_c, "g_sa1_menu_char_pals")),
         "menu_emeralds": split16(parse_c_int_array(menu_c, "g_sa1_menu_emerald_pals")),
         "emerald_spr": split16(parse_c_int_array(menu_c, "g_sa1_emerald_spr_pals")),
         "menu_banner": tuple(parse_c_int_array(menu_c, "g_sa1_menu_banner_pal")),
         "boss_xtra_scr1": split16(parse_c_int_array(xtra_c, "g_boss_xtra_scr1_pals")),
+        "title_scr1": split16(parse_c_int_array(title_c, "g_title_gfx_pals")),
+        "title_bg": parse_h_define(title_h, "TITLE_GFX_BACKDROP_COLOR"),
+        "end_sky": split16(parse_c_int_array(end_c, "g_end_sky_pals")),
+        "end_clouds": tuple(parse_c_int_array(end_c, "g_end_clouds_pal")),
+        "end_few_days": tuple(parse_c_int_array(end_c, "g_end_few_days_pal")),
+        "end_spr": split16(parse_c_int_array(end_c, "g_end_spr_pals")),
     }
+    for ak in END_ART_KEYS:
+        pals[f"end_art_{ak}_s1"] = split16(parse_c_int_array(end_c, f"g_end_art_{ak}_s1_pals"))
+        pals[f"end_art_{ak}_s2"] = split16(parse_c_int_array(end_c, f"g_end_art_{ak}_s2_pals"))
+        pals[f"end_art_{ak}_bg"] = parse_h_define(end_h, f"END_ART_{ak.upper()}_BG")
+
     # For Chaos Emerald preview, map PAL 11 to vivid emerald green (bit 3) so it edits intuitively
     em_preview = list(pals["nghz"])
     em_preview[11] = pals["emerald_spr"][3]
@@ -679,6 +811,528 @@ def encode_single_layer_obj(
     return new_cells
 
 
+def encode_multi_pal_metacells(
+    im: Image.Image,
+    orig_cells: List[Dict[str, Any]],
+    origin_x: int,
+    origin_y: int,
+    allowed_pals: Sequence[int],
+    pal_lut: List[Tuple[int, int, int, int]],
+    max_cells: int,
+    quantize: bool,
+    label: str,
+) -> List[Dict[str, Any]]:
+    """Encode an RGBA metasprite where each 8x8 cell chooses 1 palette from allowed_pals."""
+    im = im.convert("RGBA")
+    w, h = im.size
+    px = im.load()
+    pal_rgbs = {pi: [k2ge_to_rgb8(c) for c in pal_lut[pi][1:]] for pi in allowed_pals}
+
+    def render_orig_cell(oc: Dict[str, Any]) -> List[Optional[Tuple[int, int, int]]]:
+        rgbs = pal_rgbs[oc["pal"]]
+        out: List[Optional[Tuple[int, int, int]]] = []
+        for r in range(8):
+            w16 = oc["words"][r]
+            for c in range(8):
+                ci = (w16 >> (14 - c * 2)) & 3
+                out.append(None if ci == 0 else rgbs[ci - 1])
+        return out
+
+    def encode_box_8x8(
+        box_px: List[Optional[Tuple[int, int, int]]],
+        prefer_pal: Optional[int],
+        bx_label: str,
+    ) -> Tuple[int, List[int]]:
+        opaque_set = {rgb for rgb in box_px if rgb is not None}
+        order = (
+            ([prefer_pal] if prefer_pal in allowed_pals else [])
+            + [pi for pi in allowed_pals if pi != prefer_pal]
+        )
+        chosen = -1
+        for pi in order:
+            if opaque_set.issubset(set(pal_rgbs[pi])):
+                chosen = pi
+                break
+        if chosen < 0:
+            if not quantize:
+                raise ValueError(
+                    f"{label}: cell {bx_label} colors {sorted(opaque_set)} do not fit "
+                    f"allowed palettes {list(allowed_pals)} (or pass --quantize)"
+                )
+            best_pi = order[0]
+            best_err = 1 << 60
+            for pi in order:
+                pr = pal_rgbs[pi]
+                err = sum(min(rgb_dist2(rgb, c) for c in pr) for rgb in box_px if rgb is not None)
+                if err < best_err:
+                    best_err = err
+                    best_pi = pi
+            chosen = best_pi
+        pr = pal_rgbs[chosen]
+        idx64 = []
+        for rgb in box_px:
+            if rgb is None:
+                idx64.append(0)
+            elif rgb in pr:
+                idx64.append(pr.index(rgb) + 1)
+            else:
+                idx64.append(min((0, 1, 2), key=lambda k: rgb_dist2(rgb, pr[k])) + 1)
+        return chosen, encode_tile_words(idx64)
+
+    rem: List[List[Optional[Tuple[int, int, int]]]] = [
+        [px[x, y][:3] if px[x, y][3] >= 128 else None for x in range(w)]
+        for y in range(h)
+    ]
+    new_cells: List[Dict[str, Any]] = []
+    for oc in orig_cells:
+        bx = oc["dx"] + origin_x
+        by = oc["dy"] + origin_y
+        box_px: List[Optional[Tuple[int, int, int]]] = []
+        any_nz = False
+        for r in range(8):
+            gy = by + r
+            for c in range(8):
+                gx = bx + c
+                v = rem[gy][gx] if (0 <= gy < h and 0 <= gx < w) else None
+                box_px.append(v)
+                if v is not None:
+                    any_nz = True
+                    rem[gy][gx] = None
+        if not any_nz:
+            continue
+        if oc["pal"] in pal_rgbs and box_px == render_orig_cell(oc):
+            new_cells.append({
+                "dx": oc["dx"],
+                "dy": oc["dy"],
+                "pal": oc["pal"],
+                "words": list(oc["words"]),
+            })
+        else:
+            pi, words = encode_box_8x8(box_px, oc["pal"], f"({oc['dx']},{oc['dy']})")
+            new_cells.append({"dx": oc["dx"], "dy": oc["dy"], "pal": pi, "words": words})
+
+    for ty in range((h + 7) // 8):
+        for tx in range((w + 7) // 8):
+            box_px = []
+            any_nz = False
+            for r in range(8):
+                gy = ty * 8 + r
+                for c in range(8):
+                    gx = tx * 8 + c
+                    v = rem[gy][gx] if (gy < h and gx < w) else None
+                    box_px.append(v)
+                    if v is not None:
+                        any_nz = True
+                        rem[gy][gx] = None
+            if any_nz:
+                dx = tx * 8 - origin_x
+                dy = ty * 8 - origin_y
+                if not (-128 <= dx <= 127 and -128 <= dy <= 127):
+                    raise ValueError(f"{label}: cell offset ({dx},{dy}) out of s8 range")
+                pi, words = encode_box_8x8(box_px, None, f"({dx},{dy})")
+                new_cells.append({"dx": dx, "dy": dy, "pal": pi, "words": words})
+
+    if not new_cells:
+        raise ValueError(f"{label}: sprite is completely transparent (0 non-empty cells)")
+    if len(new_cells) > max_cells:
+        raise ValueError(f"{label}: {len(new_cells)} cells exceeds hardware limit ({max_cells})")
+    check_scanline_limit(new_cells, 16, label)
+    return new_cells
+
+
+# ---------------------------------------------------------------------------
+# Generic SCR Plane & Dual-Plane Illustration Render / Encode Helpers
+# ---------------------------------------------------------------------------
+
+def render_scr_plane_rgba(
+    pals: List[Tuple[int, int, int, int]],
+    tiles_flat: List[int],
+    map_entries: List[int],
+    map_w: int,
+    map_h: int,
+    vram_base: int = 1,
+    pal_base: int = 0,
+    backdrop_k2ge: Optional[int] = None,
+) -> Image.Image:
+    if backdrop_k2ge is not None:
+        br, bg, bb = k2ge_to_rgb8(backdrop_k2ge)
+        im = Image.new("RGBA", (map_w * 8, map_h * 8), (br, bg, bb, 255))
+    else:
+        im = Image.new("RGBA", (map_w * 8, map_h * 8), (0, 0, 0, 0))
+    px = im.load()
+    for ty in range(map_h):
+        for tx in range(map_w):
+            e = map_entries[ty * map_w + tx]
+            tid = e & 0x1FF
+            if tid < vram_base:
+                continue
+            pi = ((e >> 9) & 0xF) - pal_base
+            vf = (e >> 14) & 1
+            hf = (e >> 15) & 1
+            uid = tid - vram_base
+            twords = tiles_flat[uid * 8 : (uid + 1) * 8]
+            rgbs = [None] + [k2ge_to_rgb8(c) for c in pals[pi][1:]]
+            for r in range(8):
+                sr = (7 - r) if vf else r
+                w16 = twords[sr]
+                for c in range(8):
+                    sc = (7 - c) if hf else c
+                    ci = (w16 >> (14 - sc * 2)) & 3
+                    if ci != 0:
+                        rgb = rgbs[ci]
+                        px[tx * 8 + c, ty * 8 + r] = (rgb[0], rgb[1], rgb[2], 255)
+    return im
+
+
+def encode_scr_plane_rgba(
+    im: Image.Image,
+    pals: List[Tuple[int, int, int, int]],
+    orig_tiles: List[int],
+    orig_map: List[int],
+    map_w: int,
+    map_h: int,
+    max_tiles: int,
+    quantize: bool,
+    label: str,
+    vram_base: int = 1,
+    pal_base: int = 0,
+    backdrop_k2ge: Optional[int] = None,
+    allow_flip: bool = True,
+) -> Tuple[List[int], List[int]]:
+    im = im.convert("RGBA")
+    if im.size != (map_w * 8, map_h * 8):
+        raise ValueError(f"{label}: expected {map_w*8}x{map_h*8}, got {im.size[0]}x{im.size[1]}")
+    px = im.load()
+    pal_rgbs = [[k2ge_to_rgb8(c) for c in p[1:]] for p in pals]
+    bg_rgb = k2ge_to_rgb8(backdrop_k2ge) if backdrop_k2ge is not None else None
+    orig_im = render_scr_plane_rgba(
+        pals, orig_tiles, orig_map, map_w, map_h,
+        vram_base=vram_base, pal_base=pal_base, backdrop_k2ge=backdrop_k2ge,
+    )
+    opx = orig_im.load()
+
+    unique_tiles: List[Tuple[int, ...]] = []
+    tile_lookup: Dict[Tuple[int, ...], Tuple[int, int, int]] = {}
+    new_map: List[int] = []
+
+    for ty in range(map_h):
+        for tx in range(map_w):
+            orig_e = orig_map[ty * map_w + tx]
+            cell_px = [px[tx * 8 + c, ty * 8 + r] for r in range(8) for c in range(8)]
+            orig_cell_px = [opx[tx * 8 + c, ty * 8 + r] for r in range(8) for c in range(8)]
+
+            if cell_px == orig_cell_px:
+                otid = orig_e & 0x1FF
+                if otid < vram_base:
+                    new_map.append(0)
+                    continue
+                chosen_pi = ((orig_e >> 9) & 0xF) - pal_base
+                ovf = (orig_e >> 14) & 1
+                ohf = (orig_e >> 15) & 1
+                ouid = otid - vram_base
+                raw_idx = decode_tile_words(orig_tiles[ouid * 8 : (ouid + 1) * 8])
+                t = flip_idx64(raw_idx, ohf, ovf)
+            else:
+                opaque_set = set()
+                for rgba in cell_px:
+                    if rgba[3] >= 128 and (bg_rgb is None or rgba[:3] != bg_rgb):
+                        opaque_set.add(rgba[:3])
+                if not opaque_set:
+                    new_map.append(0)
+                    continue
+
+                orig_pi = ((orig_e >> 9) & 0xF) - pal_base if (orig_e & 0x1FF) >= vram_base else -1
+                pal_order = (
+                    ([orig_pi] if 0 <= orig_pi < len(pals) else [])
+                    + [i for i in range(len(pals)) if i != orig_pi]
+                )
+                chosen_pi = -1
+                for pi in pal_order:
+                    if opaque_set.issubset(set(pal_rgbs[pi])):
+                        chosen_pi = pi
+                        break
+                if chosen_pi < 0:
+                    if not quantize:
+                        raise ValueError(
+                            f"{label}: tile ({tx},{ty}) colors {sorted(opaque_set)} do not fit "
+                            f"any of the {len(pals)} K2GE palettes (pass --quantize to snap)"
+                        )
+                    best_pi = 0
+                    best_err = 1 << 60
+                    for pi in range(len(pals)):
+                        cand = ([bg_rgb] if bg_rgb is not None else []) + pal_rgbs[pi]
+                        err = sum(
+                            min(rgb_dist2(rgba[:3], pr) for pr in cand)
+                            for rgba in cell_px if rgba[3] >= 128
+                        )
+                        if err < best_err:
+                            best_err = err
+                            best_pi = pi
+                    chosen_pi = best_pi
+
+                lut = pal_rgbs[chosen_pi]
+                idx64 = []
+                for rgba in cell_px:
+                    if rgba[3] < 128:
+                        idx64.append(0)
+                    else:
+                        rgb = rgba[:3]
+                        if bg_rgb is not None and rgb == bg_rgb:
+                            idx64.append(0)
+                        elif rgb in lut:
+                            idx64.append(lut.index(rgb) + 1)
+                        else:
+                            d0 = rgb_dist2(rgb, bg_rgb) if bg_rgb is not None else (1 << 60)
+                            best_k = min((0, 1, 2), key=lambda k: rgb_dist2(rgb, lut[k]))
+                            if d0 <= rgb_dist2(rgb, lut[best_k]):
+                                idx64.append(0)
+                            else:
+                                idx64.append(best_k + 1)
+                t = tuple(idx64)
+                if all(v == 0 for v in t):
+                    new_map.append(0)
+                    continue
+
+            hit = tile_lookup.get(t)
+            if hit is None:
+                uid = len(unique_tiles)
+                if uid + 1 > max_tiles:
+                    raise ValueError(
+                        f"{label}: unique tiles ({uid + 1}) exceeds K2GE VRAM budget ({max_tiles})"
+                    )
+                unique_tiles.append(t)
+                flips = ((0, 0), (1, 0), (0, 1), (1, 1)) if allow_flip else ((0, 0),)
+                for hf, vf in flips:
+                    tile_lookup.setdefault(flip_idx64(t, hf, vf), (uid, hf, vf))
+                hit = (uid, 0, 0)
+            uid, hf, vf = hit
+            tid = vram_base + uid
+            hw_pal = (pal_base + chosen_pi) & 0xF
+            new_map.append((tid & 0x1FF) | (hw_pal << 9) | (vf << 14) | (hf << 15))
+
+    flat_words = [w for t in unique_tiles for w in encode_tile_words(t)]
+    return flat_words, new_map
+
+
+def split_dual_plane_tiles(
+    tiles_flat: List[int],
+    s1_map: List[int],
+    s2_map: List[int],
+) -> Tuple[List[int], List[int], int]:
+    s2_tids = [e & 0x1FF for e in s2_map if (e & 0x1FF) != 0]
+    if s2_tids:
+        s2_base = min(s2_tids)
+        s1_count = s2_base - 1
+    else:
+        s1_count = len(tiles_flat) // 8
+        s2_base = 1 + s1_count
+    return tiles_flat[: s1_count * 8], tiles_flat[s1_count * 8 :], s2_base
+
+
+def render_dual_plane_art_rgba(
+    s1_pals: List[Tuple[int, int, int, int]],
+    s2_pals: List[Tuple[int, int, int, int]],
+    tiles_flat: List[int],
+    s1_map: List[int],
+    s2_map: List[int],
+    backdrop_k2ge: int,
+    map_w: int = 20,
+    map_h: int = 15,
+) -> Image.Image:
+    s1_tiles, s2_tiles, s2_base = split_dual_plane_tiles(tiles_flat, s1_map, s2_map)
+    im = render_scr_plane_rgba(
+        s2_pals, s2_tiles, s2_map, map_w, map_h,
+        vram_base=s2_base, pal_base=4, backdrop_k2ge=backdrop_k2ge,
+    )
+    fg = render_scr_plane_rgba(
+        s1_pals, s1_tiles, s1_map, map_w, map_h,
+        vram_base=1, pal_base=0, backdrop_k2ge=None,
+    )
+    im.alpha_composite(fg)
+    return im
+
+
+def encode_dual_plane_art_rgba(
+    im: Image.Image,
+    s1_pals: List[Tuple[int, int, int, int]],
+    s2_pals: List[Tuple[int, int, int, int]],
+    orig_tiles: List[int],
+    orig_s1_map: List[int],
+    orig_s2_map: List[int],
+    backdrop_k2ge: int,
+    quantize: bool,
+    label: str,
+    map_w: int = 20,
+    map_h: int = 15,
+) -> Tuple[List[int], List[int], List[int]]:
+    im = im.convert("RGBA")
+    if im.size != (map_w * 8, map_h * 8):
+        raise ValueError(f"{label}: expected {map_w*8}x{map_h*8}, got {im.size[0]}x{im.size[1]}")
+    px = im.load()
+    bg_rgb = k2ge_to_rgb8(backdrop_k2ge)
+    s1_prgb = [[k2ge_to_rgb8(c) for c in p[1:]] for p in s1_pals]
+    s2_prgb = [[k2ge_to_rgb8(c) for c in p[1:]] for p in s2_pals]
+    s1_sets = [set(x) for x in s1_prgb]
+    s2_sets = [set(x) for x in s2_prgb]
+
+    orig_s1_tiles, orig_s2_tiles, orig_s2_base = split_dual_plane_tiles(orig_tiles, orig_s1_map, orig_s2_map)
+    orig_im = render_dual_plane_art_rgba(
+        s1_pals, s2_pals, orig_tiles, orig_s1_map, orig_s2_map, backdrop_k2ge, map_w, map_h
+    )
+    opx = orig_im.load()
+
+    s1_uniq: List[Tuple[int, ...]] = []
+    s1_lut: Dict[Tuple[int, ...], Tuple[int, int, int]] = {}
+    s1_cells: List[Tuple[int, int, int, int]] = []
+
+    s2_uniq: List[Tuple[int, ...]] = []
+    s2_lut: Dict[Tuple[int, ...], Tuple[int, int, int]] = {}
+    s2_cells: List[Tuple[int, int, int, int]] = []
+
+    for ty in range(map_h):
+        for tx in range(map_w):
+            ci = ty * map_w + tx
+            e1 = orig_s1_map[ci]
+            e2 = orig_s2_map[ci]
+            cell_px = [px[tx * 8 + c, ty * 8 + r] for r in range(8) for c in range(8)]
+            orig_px = [opx[tx * 8 + c, ty * 8 + r] for r in range(8) for c in range(8)]
+
+            if cell_px == orig_px:
+                t1_id = e1 & 0x1FF
+                t2_id = e2 & 0x1FF
+                if t1_id >= 1:
+                    p1 = (e1 >> 9) & 0xF
+                    t1 = flip_idx64(
+                        decode_tile_words(orig_s1_tiles[(t1_id - 1) * 8 : t1_id * 8]),
+                        (e1 >> 15) & 1, (e1 >> 14) & 1,
+                    )
+                else:
+                    p1, t1 = 0, (0,) * 64
+                if t2_id >= orig_s2_base:
+                    p2 = ((e2 >> 9) & 0xF) - 4
+                    u2 = t2_id - orig_s2_base
+                    t2 = flip_idx64(
+                        decode_tile_words(orig_s2_tiles[u2 * 8 : (u2 + 1) * 8]),
+                        (e2 >> 15) & 1, (e2 >> 14) & 1,
+                    )
+                else:
+                    p2, t2 = 0, (0,) * 64
+            else:
+                cell_rgbs = [bg_rgb if rgba[3] < 128 else rgba[:3] for rgba in cell_px]
+                non_bg = {rgb for rgb in cell_rgbs if rgb != bg_rgb}
+                if not non_bg:
+                    p1, t1, p2, t2 = 0, (0,) * 64, 0, (0,) * 64
+                else:
+                    orig_p1 = (e1 >> 9) & 0xF if (e1 & 0x1FF) >= 1 else 0
+                    orig_p2 = ((e2 >> 9) & 0xF) - 4 if (e2 & 0x1FF) >= orig_s2_base else 0
+                    p1_order = [orig_p1] + [i for i in range(len(s1_pals)) if i != orig_p1]
+                    p2_order = [orig_p2] + [i for i in range(len(s2_pals)) if i != orig_p2]
+
+                    chosen_pair: Optional[Tuple[int, int]] = None
+                    # First check single SCR1 palette alone (keeps SCR2 sparse)
+                    for cp1 in p1_order:
+                        if non_bg.issubset(s1_sets[cp1]):
+                            chosen_pair = (cp1, orig_p2)
+                            break
+                    if chosen_pair is None:
+                        for cp1 in p1_order:
+                            rem_cols = non_bg - s1_sets[cp1]
+                            for cp2 in p2_order:
+                                if rem_cols.issubset(s2_sets[cp2]):
+                                    chosen_pair = (cp1, cp2)
+                                    break
+                            if chosen_pair is not None:
+                                break
+                    if chosen_pair is None:
+                        if not quantize:
+                            raise ValueError(
+                                f"{label}: tile ({tx},{ty}) colors {sorted(non_bg)} do not fit any "
+                                f"dual-plane SCR1+SCR2 palette pair (pass --quantize to snap)"
+                            )
+                        best_err = 1 << 60
+                        best_pair = (0, 0)
+                        for cp1 in range(len(s1_pals)):
+                            pr1 = s1_prgb[cp1]
+                            for cp2 in range(len(s2_pals)):
+                                pr2 = s2_prgb[cp2]
+                                cands = (bg_rgb, pr1[0], pr1[1], pr1[2], pr2[0], pr2[1], pr2[2])
+                                err = sum(min(rgb_dist2(rgb, c) for c in cands) for rgb in cell_rgbs)
+                                if err < best_err:
+                                    best_err = err
+                                    best_pair = (cp1, cp2)
+                        chosen_pair = best_pair
+
+                    p1, p2 = chosen_pair
+                    pr1, pr2 = s1_prgb[p1], s2_prgb[p2]
+                    idx1 = [0] * 64
+                    idx2 = [0] * 64
+                    for k, rgb in enumerate(cell_rgbs):
+                        if rgb == bg_rgb:
+                            continue
+                        if rgb in pr1:
+                            idx1[k] = pr1.index(rgb) + 1
+                        elif rgb in pr2:
+                            idx2[k] = pr2.index(rgb) + 1
+                        else:
+                            d0 = rgb_dist2(rgb, bg_rgb)
+                            b1_d, b1_i = min((rgb_dist2(rgb, pr1[j]), j + 1) for j in range(3))
+                            b2_d, b2_i = min((rgb_dist2(rgb, pr2[j]), j + 1) for j in range(3))
+                            if d0 <= b1_d and d0 <= b2_d:
+                                pass
+                            elif b1_d <= b2_d + 256:
+                                idx1[k] = b1_i
+                            else:
+                                idx2[k] = b2_i
+                    t1, t2 = tuple(idx1), tuple(idx2)
+
+            if all(v == 0 for v in t1):
+                s1_cells.append((-1, 0, 0, 0))
+            else:
+                hit1 = s1_lut.get(t1)
+                if hit1 is None:
+                    u1 = len(s1_uniq)
+                    s1_uniq.append(t1)
+                    for hf in (0, 1):
+                        for vf in (0, 1):
+                            s1_lut.setdefault(flip_idx64(t1, hf, vf), (u1, hf, vf))
+                    hit1 = (u1, 0, 0)
+                s1_cells.append((hit1[0], p1, hit1[1], hit1[2]))
+
+            if all(v == 0 for v in t2):
+                s2_cells.append((-1, 0, 0, 0))
+            else:
+                hit2 = s2_lut.get(t2)
+                if hit2 is None:
+                    u2 = len(s2_uniq)
+                    s2_uniq.append(t2)
+                    for hf in (0, 1):
+                        for vf in (0, 1):
+                            s2_lut.setdefault(flip_idx64(t2, hf, vf), (u2, hf, vf))
+                    hit2 = (u2, 0, 0)
+                s2_cells.append((hit2[0], p2, hit2[1], hit2[2]))
+
+    total_tiles = len(s1_uniq) + len(s2_uniq)
+    if total_tiles > END_ART_MAX_TILES:
+        raise ValueError(
+            f"{label}: dual-plane unique tiles ({len(s1_uniq)}+{len(s2_uniq)}={total_tiles}) "
+            f"exceeds K2GE VRAM budget ({END_ART_MAX_TILES})"
+        )
+
+    s2_base = 1 + len(s1_uniq)
+    new_s1_map = [
+        0 if u < 0 else (((hf << 15) | (vf << 14) | ((p1 & 0xF) << 9) | ((1 + u) & 0x1FF)))
+        for u, p1, hf, vf in s1_cells
+    ]
+    new_s2_map = [
+        0 if u < 0 else (((hf << 15) | (vf << 14) | (((4 + p2) & 0xF) << 9) | ((s2_base + u) & 0x1FF)))
+        for u, p2, hf, vf in s2_cells
+    ]
+    flat_words = [w for t in s1_uniq for w in encode_tile_words(t)] + [
+        w for t in s2_uniq for w in encode_tile_words(t)
+    ]
+    return flat_words, new_s1_map, new_s2_map
+
+
 # ---------------------------------------------------------------------------
 # Moon Zone Giant Super Egg Robo SCR1 Body (72x112, 16 palettes, <=255 tiles)
 # ---------------------------------------------------------------------------
@@ -963,6 +1617,76 @@ def load_workspace_state() -> Dict[str, Any]:
     # 6. HUD Sonic Life Icon (5 tiles)
     life_tiles = parse_life_icon_tiles(spr_c)
 
+    # 7. Playable character tables (Knuckles; M2 Tails & M3 Amy plug in via CHAR_GFX_REGISTRY)
+    char_states: Dict[str, Dict[str, Any]] = {}
+    for cname, cfg in CHAR_GFX_REGISTRY.items():
+        cc = cfg["c_path"].read_text(encoding="utf-8")
+        pfx = cfg["prefix"]
+        c_start = parse_c_int_array(cc, f"{pfx}_frame_start")
+        c_count = parse_c_int_array(cc, f"{pfx}_frame_count")
+        c_dx = parse_c_int_array(cc, f"{pfx}_cell_dx")
+        c_dy = parse_c_int_array(cc, f"{pfx}_cell_dy")
+        c_pal = parse_c_int_array(cc, f"{pfx}_cell_pal")
+        c_tiles = parse_c_int_array(cc, f"{pfx}_tiles")
+        c_frames: List[List[Dict[str, Any]]] = []
+        for fi in range(len(c_start)):
+            st_i, cnt = c_start[fi], c_count[fi]
+            c_frames.append([
+                {
+                    "dx": c_dx[st_i + k],
+                    "dy": c_dy[st_i + k],
+                    "pal": c_pal[st_i + k],
+                    "words": c_tiles[(st_i + k) * 8 : (st_i + k + 1) * 8],
+                }
+                for k in range(cnt)
+            ])
+        li_flat = parse_c_int_array(cc, cfg["life_icon_array"])
+        c_life_tiles = [li_flat[i * 8 : (i + 1) * 8] for i in range(5)]
+        char_states[cname] = {"frames": c_frames, "life_tiles": c_life_tiles}
+
+    # 8. Title screen SCR1 (160x152)
+    title_c = TITLE_GFX_C.read_text(encoding="utf-8")
+    title_tiles = parse_c_int_array(title_c, "g_title_gfx_tiles")
+    title_map = parse_c_int_array(title_c, "g_title_gfx_map")
+
+    # 9. SA1 Endings (sky, clouds, few_days, 21 sprites, 3 dual-plane arts)
+    end_h = ENDING_GFX_H.read_text(encoding="utf-8")
+    end_c = ENDING_GFX_C.read_text(encoding="utf-8")
+    end_sky_tiles = parse_c_int_array(end_c, "g_end_sky_tiles")
+    end_sky_map = parse_c_int_array(end_c, "g_end_sky_map")
+    end_clouds_tiles = parse_c_int_array(end_c, "g_end_clouds_tiles")
+    end_clouds_map = parse_c_int_array(end_c, "g_end_clouds_map")
+    end_clouds_vram_base = parse_h_define(end_h, "END_CLOUDS_VRAM_BASE")
+    end_few_days_tiles = parse_c_int_array(end_c, "g_end_few_days_tiles")
+
+    end_spr_names = parse_end_spr_names(end_h)
+    es_start = parse_c_int_array(end_c, "g_end_spr_frame_start")
+    es_count = parse_c_int_array(end_c, "g_end_spr_frame_count")
+    es_dx = parse_c_int_array(end_c, "g_end_spr_cell_dx")
+    es_dy = parse_c_int_array(end_c, "g_end_spr_cell_dy")
+    es_pal = parse_c_int_array(end_c, "g_end_spr_cell_pal")
+    es_tiles = parse_c_int_array(end_c, "g_end_spr_tiles")
+    end_spr_frames: List[List[Dict[str, Any]]] = []
+    for sid in range(len(es_start)):
+        st_i, cnt = es_start[sid], es_count[sid]
+        end_spr_frames.append([
+            {
+                "dx": es_dx[st_i + k],
+                "dy": es_dy[st_i + k],
+                "pal": es_pal[st_i + k],
+                "words": es_tiles[(st_i + k) * 8 : (st_i + k + 1) * 8],
+            }
+            for k in range(cnt)
+        ])
+
+    end_arts: Dict[str, Dict[str, List[int]]] = {}
+    for ak in END_ART_KEYS:
+        end_arts[ak] = {
+            "tiles": parse_c_int_array(end_c, f"g_end_art_{ak}_tiles"),
+            "s1_map": parse_c_int_array(end_c, f"g_end_art_{ak}_s1_map"),
+            "s2_map": parse_c_int_array(end_c, f"g_end_art_{ak}_s2_map"),
+        }
+
     return {
         "pals": pals,
         "sonic_frames": sonic_frames,
@@ -976,6 +1700,18 @@ def load_workspace_state() -> Dict[str, Any]:
         "menu_banner_tiles": menu_banner_tiles,
         "menu_banner_maps": menu_banner_maps,
         "life_tiles": life_tiles,
+        "char_states": char_states,
+        "title_tiles": title_tiles,
+        "title_map": title_map,
+        "end_sky_tiles": end_sky_tiles,
+        "end_sky_map": end_sky_map,
+        "end_clouds_tiles": end_clouds_tiles,
+        "end_clouds_map": end_clouds_map,
+        "end_clouds_vram_base": end_clouds_vram_base,
+        "end_few_days_tiles": end_few_days_tiles,
+        "end_spr_names": end_spr_names,
+        "end_spr_frames": end_spr_frames,
+        "end_arts": end_arts,
     }
 
 
@@ -1200,6 +1936,182 @@ def cmd_export(only: Optional[str] = None) -> int:
             "tile_sha256": sha256_ints(bmap),
         }, bim)
 
+    # 6. Playable Characters (Knuckles; M2 Tails & M3 Amy plug in via CHAR_GFX_REGISTRY)
+    for cname, cfg in CHAR_GFX_REGISTRY.items():
+        cst = st["char_states"][cname]
+        pal0 = pals[cfg["pal_a_key"]]
+        pal1 = pals[cfg["pal_b_key"]]
+        fnames = cfg["frame_names"]
+        for fi, cells in enumerate(cst["frames"]):
+            fname = fnames[fi] if fi < len(fnames) else f"{fi:03d}_frame"
+            im, ox, oy = render_cells_rgba(cells, [pal0, pal1])
+            save_entry({
+                "id": f"{cname}/{fname}",
+                "group": "char_frame",
+                "char_name": cname,
+                "frame_index": fi,
+                "rel_path": f"{cname}/{fname}.png",
+                "width": im.width,
+                "height": im.height,
+                "origin_x": ox,
+                "origin_y": oy,
+                "cell_count": len(cells),
+                "max_cells": SONIC_MAX_CELLS,
+                "pal_slots": [0, 1],
+                "pal_rgbs": [
+                    [list(k2ge_to_rgb8(c)) for c in pal0[1:]],
+                    [list(k2ge_to_rgb8(c)) for c in pal1[1:]],
+                ],
+                "source_c": cfg["source_c"],
+                "tile_sha256": cells_digest(cells),
+            }, im)
+
+        clife_im = render_life_icon_rgba(cst["life_tiles"], pal0, pal1)
+        save_entry({
+            "id": f"hud/hud_life_{cname}",
+            "group": "char_life",
+            "char_name": cname,
+            "rel_path": f"hud/hud_life_{cname}.png",
+            "width": 16,
+            "height": 16,
+            "origin_x": 0,
+            "origin_y": 0,
+            "cell_count": 5,
+            "max_cells": 5,
+            "pal_slots": [0, 1],
+            "pal_rgbs": [
+                [list(k2ge_to_rgb8(c)) for c in pal0[1:]],
+                [list(k2ge_to_rgb8(c)) for c in pal1[1:]],
+            ],
+            "source_c": cfg["source_c"],
+            "tile_sha256": sha256_ints([w for t in cst["life_tiles"] for w in t]),
+        }, clife_im)
+
+    # 7. Title Screen SCR1 (160x152, 16 palettes, <=320 unique tiles)
+    title_im = render_scr_plane_rgba(
+        pals["title_scr1"], st["title_tiles"], st["title_map"], 20, 19,
+        vram_base=1, pal_base=0, backdrop_k2ge=pals["title_bg"],
+    )
+    save_entry({
+        "id": "title/title_screen",
+        "group": "title_scr1",
+        "rel_path": "title/title_screen.png",
+        "width": 160,
+        "height": 152,
+        "origin_x": 0,
+        "origin_y": 0,
+        "cell_count": len(st["title_tiles"]) // 8,
+        "max_cells": TITLE_MAX_TILES,
+        "pal_slots": list(range(16)),
+        "backdrop_k2ge": pals["title_bg"],
+        "source_c": "build/gen_assets/title_screen_gfx.c",
+        "tile_sha256": sha256_ints(st["title_tiles"] + st["title_map"]),
+    }, title_im)
+
+    # 8. SA1 Endings: Sky BG, Clouds BG, "A few days later", 21 OAM Sprites, 3 Dual-Plane Arts
+    sky_im = render_scr_plane_rgba(
+        pals["end_sky"], st["end_sky_tiles"], st["end_sky_map"], 20, 32,
+        vram_base=1, pal_base=4, backdrop_k2ge=0x0000,
+    )
+    save_entry({
+        "id": "endings/sky_bg",
+        "group": "end_sky",
+        "rel_path": "endings/sky_bg.png",
+        "width": 160,
+        "height": 256,
+        "origin_x": 0,
+        "origin_y": 0,
+        "cell_count": len(st["end_sky_tiles"]) // 8,
+        "max_cells": END_SKY_MAX_TILES,
+        "pal_slots": list(range(4, 12)),
+        "backdrop_k2ge": 0x0000,
+        "source_c": "build/gen_assets/sa1_ending_gfx.c",
+        "tile_sha256": sha256_ints(st["end_sky_tiles"] + st["end_sky_map"]),
+    }, sky_im)
+
+    clouds_im = render_scr_plane_rgba(
+        [pals["end_clouds"]], st["end_clouds_tiles"], st["end_clouds_map"], 32, 16,
+        vram_base=st["end_clouds_vram_base"], pal_base=0, backdrop_k2ge=None,
+    )
+    save_entry({
+        "id": "endings/clouds_bg",
+        "group": "end_clouds",
+        "rel_path": "endings/clouds_bg.png",
+        "width": 256,
+        "height": 128,
+        "origin_x": 0,
+        "origin_y": 0,
+        "cell_count": len(st["end_clouds_tiles"]) // 8,
+        "max_cells": END_CLOUDS_MAX_TILES,
+        "pal_slots": [0],
+        "pal_rgbs": [[list(k2ge_to_rgb8(c)) for c in pals["end_clouds"][1:]]],
+        "source_c": "build/gen_assets/sa1_ending_gfx.c",
+        "tile_sha256": sha256_ints(st["end_clouds_tiles"] + st["end_clouds_map"]),
+    }, clouds_im)
+
+    fd_im = render_indexed_grid_rgba(st["end_few_days_tiles"], 14, 2, pals["end_few_days"])
+    save_entry({
+        "id": "endings/few_days_later",
+        "group": "end_few_days",
+        "rel_path": "endings/few_days_later.png",
+        "width": 112,
+        "height": 16,
+        "origin_x": 0,
+        "origin_y": 0,
+        "cell_count": 28,
+        "max_cells": 28,
+        "pal_slots": [0],
+        "pal_rgbs": [[list(k2ge_to_rgb8(c)) for c in pals["end_few_days"][1:]]],
+        "source_c": "build/gen_assets/sa1_ending_gfx.c",
+        "tile_sha256": sha256_ints(st["end_few_days_tiles"]),
+    }, fd_im)
+
+    for sid, cells in enumerate(st["end_spr_frames"]):
+        short_name = st["end_spr_names"].get(sid, f"SPR_{sid:02d}")
+        allowed = list(END_SPR_ALLOWED_PALS.get(short_name, tuple(sorted({c["pal"] for c in cells}))))
+        im, ox, oy = render_cells_rgba(cells, pals["end_spr"])
+        max_c = min(32, max(len(cells) + 4, 8))
+        save_entry({
+            "id": f"endings/spr_{sid:02d}_{short_name.lower()}",
+            "group": "end_spr",
+            "spr_id": sid,
+            "macro": f"END_SPR_{short_name}",
+            "rel_path": f"endings/spr_{sid:02d}_{short_name.lower()}.png",
+            "width": im.width,
+            "height": im.height,
+            "origin_x": ox,
+            "origin_y": oy,
+            "cell_count": len(cells),
+            "max_cells": max_c,
+            "pal_slots": allowed,
+            "pal_rgbs": [[list(k2ge_to_rgb8(c)) for c in pals["end_spr"][ps][1:]] for ps in allowed],
+            "source_c": "build/gen_assets/sa1_ending_gfx.c",
+            "tile_sha256": cells_digest(cells),
+        }, im)
+
+    for ak in END_ART_KEYS:
+        art = st["end_arts"][ak]
+        aim = render_dual_plane_art_rgba(
+            pals[f"end_art_{ak}_s1"], pals[f"end_art_{ak}_s2"],
+            art["tiles"], art["s1_map"], art["s2_map"], pals[f"end_art_{ak}_bg"],
+        )
+        save_entry({
+            "id": f"endings/art_{ak}",
+            "group": "end_art",
+            "art_key": ak,
+            "rel_path": f"endings/art_{ak}.png",
+            "width": 160,
+            "height": 120,
+            "origin_x": 0,
+            "origin_y": 0,
+            "cell_count": len(art["tiles"]) // 8,
+            "max_cells": END_ART_MAX_TILES,
+            "pal_slots": list(range(16)),
+            "backdrop_k2ge": pals[f"end_art_{ak}_bg"],
+            "source_c": "build/gen_assets/sa1_ending_gfx.c",
+            "tile_sha256": sha256_ints(art["tiles"] + art["s1_map"] + art["s2_map"]),
+        }, aim)
+
     SPRITES_DIR.mkdir(parents=True, exist_ok=True)
     manifest = {
         "schema_version": 1,
@@ -1413,6 +2325,179 @@ def patch_sa1_menu_tables(
     SA1_MENU_C.write_text(menu_c, encoding="utf-8", newline="\n")
 
 
+def patch_char_gfx_tables(
+    char_name: str,
+    frame_overrides: Dict[int, List[Dict[str, Any]]],
+    life_override: Optional[List[List[int]]],
+) -> None:
+    if not frame_overrides and life_override is None:
+        return
+    cfg = CHAR_GFX_REGISTRY[char_name]
+    h_path, c_path = cfg["h_path"], cfg["c_path"]
+    pfx, mpfx = cfg["prefix"], cfg["macro_prefix"]
+    gh = h_path.read_text(encoding="utf-8")
+    gc = c_path.read_text(encoding="utf-8")
+
+    if frame_overrides:
+        c_start = parse_c_int_array(gc, f"{pfx}_frame_start")
+        c_count = parse_c_int_array(gc, f"{pfx}_frame_count")
+        c_dx = parse_c_int_array(gc, f"{pfx}_cell_dx")
+        c_dy = parse_c_int_array(gc, f"{pfx}_cell_dy")
+        c_pal = parse_c_int_array(gc, f"{pfx}_cell_pal")
+        c_tiles = parse_c_int_array(gc, f"{pfx}_tiles")
+
+        frames: List[List[Dict[str, Any]]] = []
+        for fi in range(len(c_start)):
+            st_i, cnt = c_start[fi], c_count[fi]
+            frames.append([
+                {
+                    "dx": c_dx[st_i + k],
+                    "dy": c_dy[st_i + k],
+                    "pal": c_pal[st_i + k],
+                    "words": c_tiles[(st_i + k) * 8 : (st_i + k + 1) * 8],
+                }
+                for k in range(cnt)
+            ])
+        for fi, cells in frame_overrides.items():
+            frames[fi] = cells
+
+        new_start, new_count, new_dx, new_dy, new_pal, new_tiles = [], [], [], [], [], []
+        for cells in frames:
+            new_start.append(len(new_dx))
+            new_count.append(len(cells))
+            for c in cells:
+                new_dx.append(c["dx"])
+                new_dy.append(c["dy"])
+                new_pal.append(c["pal"])
+                new_tiles.extend(c["words"])
+
+        gc = replace_c_array(gc, "sn_u16", f"{pfx}_frame_start", new_start, "u16", 16)
+        gc = replace_c_array(gc, "sn_u8", f"{pfx}_frame_count", new_count, "u8", 16)
+        gc = replace_c_array(gc, "sn_s8", f"{pfx}_cell_dx", new_dx, "s8", 16)
+        gc = replace_c_array(gc, "sn_s8", f"{pfx}_cell_dy", new_dy, "s8", 16)
+        gc = replace_c_array(gc, "sn_u8", f"{pfx}_cell_pal", new_pal, "u8", 16)
+        gc = replace_c_array(gc, "sn_u16", f"{pfx}_tiles", new_tiles, "hex16", 8)
+
+        gh = replace_h_define(gh, f"{mpfx}_MAX_CELLS", max(new_count), True)
+        gh = replace_h_define(gh, f"{mpfx}_TOTAL_CELLS", len(new_dx), True)
+        gh = replace_h_define(gh, f"{mpfx}_TOTAL_WORDS", len(new_tiles), True)
+        gh = replace_h_extern_len(gh, "sn_s8", f"{pfx}_cell_dx", len(new_dx))
+        gh = replace_h_extern_len(gh, "sn_s8", f"{pfx}_cell_dy", len(new_dy))
+        gh = replace_h_extern_len(gh, "sn_u8", f"{pfx}_cell_pal", len(new_pal))
+        gh = replace_h_extern_len(gh, "sn_u16", f"{pfx}_tiles", len(new_tiles))
+
+    if life_override is not None:
+        flat_life = [w for t in life_override for w in t]
+        gc = replace_c_array(gc, "sn_u16", cfg["life_icon_array"], flat_life, "hex16", 8)
+
+    h_path.write_text(gh, encoding="utf-8", newline="\n")
+    c_path.write_text(gc, encoding="utf-8", newline="\n")
+
+
+def patch_title_screen_gfx(tiles_words: List[int], map_entries: List[int]) -> None:
+    th = TITLE_GFX_H.read_text(encoding="utf-8")
+    tc = TITLE_GFX_C.read_text(encoding="utf-8")
+    tile_count = len(tiles_words) // 8
+    tc = replace_c_array(tc, "sn_u16", "g_title_gfx_tiles", tiles_words, "hex16", 16)
+    tc = replace_c_array(tc, "sn_u16", "g_title_gfx_map", map_entries, "hex16", 16)
+    th = replace_h_define(th, "TITLE_GFX_TILE_COUNT", tile_count, True)
+    th = replace_h_extern_len(th, "sn_u16", "g_title_gfx_tiles", len(tiles_words))
+    TITLE_GFX_H.write_text(th, encoding="utf-8", newline="\n")
+    TITLE_GFX_C.write_text(tc, encoding="utf-8", newline="\n")
+
+
+def patch_sa1_ending_gfx(
+    sky_ov: Optional[Tuple[List[int], List[int]]],
+    clouds_ov: Optional[Tuple[List[int], List[int]]],
+    few_days_ov: Optional[List[int]],
+    spr_ov: Dict[int, List[Dict[str, Any]]],
+    art_ov: Dict[str, Tuple[List[int], List[int], List[int]]],
+) -> None:
+    if not (sky_ov or clouds_ov or few_days_ov is not None or spr_ov or art_ov):
+        return
+    eh = ENDING_GFX_H.read_text(encoding="utf-8")
+    ec = ENDING_GFX_C.read_text(encoding="utf-8")
+
+    if sky_ov is not None:
+        tiles_w, map_e = sky_ov
+        ec = replace_c_array(ec, "sn_u16", "g_end_sky_tiles", tiles_w, "hex16", 16)
+        ec = replace_c_array(ec, "sn_u16", "g_end_sky_map", map_e, "hex16", 20)
+        eh = replace_h_define(eh, "END_SKY_TILE_COUNT", len(tiles_w) // 8, True)
+        eh = replace_h_extern_len(eh, "sn_u16", "g_end_sky_tiles", len(tiles_w))
+
+    if clouds_ov is not None:
+        tiles_w, map_e = clouds_ov
+        ec = replace_c_array(ec, "sn_u16", "g_end_clouds_tiles", tiles_w, "hex16", 16)
+        ec = replace_c_array(ec, "sn_u16", "g_end_clouds_map", map_e, "hex16", 16)
+        eh = replace_h_define(eh, "END_CLOUDS_TILE_COUNT", len(tiles_w) // 8, True)
+        eh = replace_h_extern_len(eh, "sn_u16", "g_end_clouds_tiles", len(tiles_w))
+
+    if few_days_ov is not None:
+        ec = replace_c_array(ec, "sn_u16", "g_end_few_days_tiles", few_days_ov, "hex16", 16)
+
+    if spr_ov:
+        es_start = parse_c_int_array(ec, "g_end_spr_frame_start")
+        es_count = parse_c_int_array(ec, "g_end_spr_frame_count")
+        es_dx = parse_c_int_array(ec, "g_end_spr_cell_dx")
+        es_dy = parse_c_int_array(ec, "g_end_spr_cell_dy")
+        es_pal = parse_c_int_array(ec, "g_end_spr_cell_pal")
+        es_tiles = parse_c_int_array(ec, "g_end_spr_tiles")
+
+        frames: List[List[Dict[str, Any]]] = []
+        for sid in range(len(es_start)):
+            st_i, cnt = es_start[sid], es_count[sid]
+            frames.append([
+                {
+                    "dx": es_dx[st_i + k],
+                    "dy": es_dy[st_i + k],
+                    "pal": es_pal[st_i + k],
+                    "words": es_tiles[(st_i + k) * 8 : (st_i + k + 1) * 8],
+                }
+                for k in range(cnt)
+            ])
+        for sid, cells in spr_ov.items():
+            frames[sid] = cells
+
+        new_start, new_count, new_dx, new_dy, new_pal, new_tiles = [], [], [], [], [], []
+        for cells in frames:
+            new_start.append(len(new_dx))
+            new_count.append(len(cells))
+            for c in cells:
+                new_dx.append(c["dx"])
+                new_dy.append(c["dy"])
+                new_pal.append(c["pal"])
+                new_tiles.extend(c["words"])
+
+        if len(new_dx) > END_SPR_MAX_TOTAL_TILES:
+            raise ValueError(
+                f"endings/spr_*: total ending OAM tiles ({len(new_dx)}) exceeds K2GE VRAM budget "
+                f"({END_SPR_MAX_TOTAL_TILES}, VRAM 256..438)"
+            )
+
+        ec = replace_c_array(ec, "sn_u16", "g_end_spr_tiles", new_tiles, "hex16", 16)
+        ec = replace_c_array(ec, "sn_u16", "g_end_spr_frame_start", new_start, "u16", 16)
+        ec = replace_c_array(ec, "sn_u8", "g_end_spr_frame_count", new_count, "u8", 16)
+        ec = replace_c_array(ec, "sn_s8", "g_end_spr_cell_dx", new_dx, "s8", 16)
+        ec = replace_c_array(ec, "sn_s8", "g_end_spr_cell_dy", new_dy, "s8", 16)
+        ec = replace_c_array(ec, "sn_u8", "g_end_spr_cell_pal", new_pal, "u8", 16)
+
+        eh = replace_h_define(eh, "END_SPR_TOTAL_TILES", len(new_dx), True)
+        eh = replace_h_extern_len(eh, "sn_u16", "g_end_spr_tiles", len(new_tiles))
+        eh = replace_h_extern_len(eh, "sn_s8", "g_end_spr_cell_dx", len(new_dx))
+        eh = replace_h_extern_len(eh, "sn_s8", "g_end_spr_cell_dy", len(new_dy))
+        eh = replace_h_extern_len(eh, "sn_u8", "g_end_spr_cell_pal", len(new_pal))
+
+    for ak, (tiles_w, s1_map, s2_map) in art_ov.items():
+        ec = replace_c_array(ec, "sn_u16", f"g_end_art_{ak}_tiles", tiles_w, "hex16", 16)
+        ec = replace_c_array(ec, "sn_u16", f"g_end_art_{ak}_s1_map", s1_map, "hex16", 20)
+        ec = replace_c_array(ec, "sn_u16", f"g_end_art_{ak}_s2_map", s2_map, "hex16", 20)
+        eh = replace_h_define(eh, f"END_ART_{ak.upper()}_TILES", len(tiles_w) // 8, True)
+        eh = replace_h_extern_len(eh, "sn_u16", f"g_end_art_{ak}_tiles", len(tiles_w))
+
+    ENDING_GFX_H.write_text(eh, encoding="utf-8", newline="\n")
+    ENDING_GFX_C.write_text(ec, encoding="utf-8", newline="\n")
+
+
 def patch_life_icon(tiles: List[List[int]]) -> None:
     spr_c = SPR_RENDER_C.read_text(encoding="utf-8")
     new_block = format_life_icon_c(tiles)
@@ -1437,7 +2522,12 @@ def save_overrides(ov: Dict[str, Any]) -> None:
     OVERRIDES_PATH.write_text(json.dumps(ov, indent=2) + "\n", encoding="utf-8", newline="\n")
 
 
-def apply_saved_overrides(targets: Sequence[str] = ("nghz_gfx", "nghz_ent", "boss_xtra", "sa1_menu", "hud_life")) -> int:
+def apply_saved_overrides(
+    targets: Sequence[str] = (
+        "nghz_gfx", "nghz_ent", "boss_xtra", "sa1_menu", "hud_life",
+        "knuckles_gfx", "title_gfx", "sa1_ending",
+    )
+) -> int:
     """Re-apply any local user edits stored in assets/sprites/overrides.json after re-extraction."""
     ov = load_saved_overrides()
     if not ov:
@@ -1468,6 +2558,42 @@ def apply_saved_overrides(targets: Sequence[str] = ("nghz_gfx", "nghz_ent", "bos
     if "hud_life" in targets and "hud_life" in ov:
         patch_life_icon(ov["hud_life"])
         applied += 1
+    for cname in CHAR_GFX_REGISTRY:
+        tkey = f"{cname}_gfx"
+        if tkey in targets:
+            cf_ov = {int(k): v for k, v in ov.get(f"char_{cname}", {}).items()}
+            cl_ov = ov.get(f"hud_life_{cname}")
+            if cf_ov or cl_ov is not None:
+                patch_char_gfx_tables(cname, cf_ov, cl_ov)
+                applied += len(cf_ov) + (1 if cl_ov is not None else 0)
+    if "title_gfx" in targets and "title_scr1" in ov:
+        ts = ov["title_scr1"]
+        patch_title_screen_gfx(ts["tiles"], ts["map"])
+        applied += 1
+    if "sa1_ending" in targets:
+        sky_d = ov.get("end_sky")
+        clouds_d = ov.get("end_clouds")
+        fd_d = ov.get("end_few_days")
+        spr_d = {int(k): v for k, v in ov.get("end_spr", {}).items()}
+        art_d = {
+            ak: (v["tiles"], v["s1_map"], v["s2_map"])
+            for ak, v in ov.get("end_art", {}).items()
+        }
+        if sky_d or clouds_d or fd_d is not None or spr_d or art_d:
+            patch_sa1_ending_gfx(
+                (sky_d["tiles"], sky_d["map"]) if sky_d else None,
+                (clouds_d["tiles"], clouds_d["map"]) if clouds_d else None,
+                fd_d,
+                spr_d,
+                art_d,
+            )
+            applied += (
+                (1 if sky_d else 0)
+                + (1 if clouds_d else 0)
+                + (1 if fd_d is not None else 0)
+                + len(spr_d)
+                + len(art_d)
+            )
     if applied:
         print(f"[sprite_studio] Re-applied {applied} saved sprite override(s) from {OVERRIDES_PATH.name}")
     return applied
@@ -1500,6 +2626,14 @@ def cmd_check_or_import(
     emerald_ov: Optional[List[int]] = None
     banner_ov: Dict[int, List[Tuple[int, ...]]] = {}
     life_ov: Optional[List[List[int]]] = None
+    char_frame_ov: Dict[str, Dict[int, List[Dict[str, Any]]]] = {}
+    char_life_ov: Dict[str, List[List[int]]] = {}
+    title_ov: Optional[Tuple[List[int], List[int]]] = None
+    end_sky_ov: Optional[Tuple[List[int], List[int]]] = None
+    end_clouds_ov: Optional[Tuple[List[int], List[int]]] = None
+    end_few_days_ov: Optional[List[int]] = None
+    end_spr_ov: Dict[int, List[Dict[str, Any]]] = {}
+    end_art_ov: Dict[str, Tuple[List[int], List[int], List[int]]] = {}
 
     checked = 0
     changed = 0
@@ -1594,7 +2728,7 @@ def cmd_check_or_import(
                     # Visual round-trip check (tile deduplication order may permute IDs identically)
                     im_a = render_boss_xtra_scr1(pals["boss_xtra_scr1"], st["xtra_tiles"], st["xtra_map"])
                     im_b = render_boss_xtra_scr1(pals["boss_xtra_scr1"], new_tiles, new_map)
-                    if list(im_a.getdata()) != list(im_b.getdata()):
+                    if im_a.tobytes() != im_b.tobytes():
                         errors.append(f"{rel}: visual round-trip mismatch vs boss_xtra_scr1")
                 elif is_diff or force_all:
                     xtra_ov = (new_tiles, new_map)
@@ -1646,6 +2780,152 @@ def cmd_check_or_import(
                     banner_ov[bi] = t36
                     if is_diff:
                         changed += 1
+
+            elif grp == "char_frame":
+                cname = entry["char_name"]
+                cfg = CHAR_GFX_REGISTRY[cname]
+                fi = int(entry["frame_index"])
+                orig_cells = st["char_states"][cname]["frames"][fi]
+                new_cells = encode_dual_layer_sonic(
+                    im, orig_cells, int(entry["origin_x"]), int(entry["origin_y"]),
+                    pals[cfg["pal_a_key"]], pals[cfg["pal_b_key"]], quantize, rel,
+                )
+                is_diff = cells_digest(new_cells) != cells_digest(orig_cells)
+                if strict_roundtrip and is_diff:
+                    errors.append(f"{rel}: round-trip mismatch vs {cfg['source_c']}")
+                elif is_diff or force_all:
+                    char_frame_ov.setdefault(cname, {})[fi] = new_cells
+                    if is_diff:
+                        changed += 1
+
+            elif grp == "char_life":
+                cname = entry["char_name"]
+                cfg = CHAR_GFX_REGISTRY[cname]
+                new_tiles = encode_life_icon_rgba(
+                    im, pals[cfg["pal_a_key"]], pals[cfg["pal_b_key"]], quantize, rel
+                )
+                is_diff = new_tiles != st["char_states"][cname]["life_tiles"]
+                if strict_roundtrip and is_diff:
+                    errors.append(f"{rel}: round-trip mismatch vs {cfg['life_icon_array']}")
+                elif is_diff or force_all:
+                    char_life_ov[cname] = new_tiles
+                    if is_diff:
+                        changed += 1
+
+            elif grp == "title_scr1":
+                orig_im = render_scr_plane_rgba(
+                    pals["title_scr1"], st["title_tiles"], st["title_map"], 20, 19,
+                    vram_base=1, pal_base=0, backdrop_k2ge=pals["title_bg"],
+                )
+                new_tiles, new_map = encode_scr_plane_rgba(
+                    im, pals["title_scr1"], st["title_tiles"], st["title_map"], 20, 19,
+                    TITLE_MAX_TILES, quantize, rel,
+                    vram_base=1, pal_base=0, backdrop_k2ge=pals["title_bg"], allow_flip=False,
+                )
+                re_im = render_scr_plane_rgba(
+                    pals["title_scr1"], new_tiles, new_map, 20, 19,
+                    vram_base=1, pal_base=0, backdrop_k2ge=pals["title_bg"],
+                )
+                is_diff = re_im.tobytes() != orig_im.tobytes()
+                if strict_roundtrip and is_diff:
+                    errors.append(f"{rel}: visual round-trip mismatch vs title_screen_gfx")
+                elif is_diff or force_all:
+                    title_ov = (new_tiles, new_map)
+                    if is_diff:
+                        changed += 1
+
+            elif grp == "end_sky":
+                orig_im = render_scr_plane_rgba(
+                    pals["end_sky"], st["end_sky_tiles"], st["end_sky_map"], 20, 32,
+                    vram_base=1, pal_base=4, backdrop_k2ge=0x0000,
+                )
+                new_tiles, new_map = encode_scr_plane_rgba(
+                    im, pals["end_sky"], st["end_sky_tiles"], st["end_sky_map"], 20, 32,
+                    END_SKY_MAX_TILES, quantize, rel,
+                    vram_base=1, pal_base=4, backdrop_k2ge=0x0000, allow_flip=True,
+                )
+                re_im = render_scr_plane_rgba(
+                    pals["end_sky"], new_tiles, new_map, 20, 32,
+                    vram_base=1, pal_base=4, backdrop_k2ge=0x0000,
+                )
+                is_diff = re_im.tobytes() != orig_im.tobytes()
+                if strict_roundtrip and is_diff:
+                    errors.append(f"{rel}: visual round-trip mismatch vs g_end_sky_tiles")
+                elif is_diff or force_all:
+                    end_sky_ov = (new_tiles, new_map)
+                    if is_diff:
+                        changed += 1
+
+            elif grp == "end_clouds":
+                vb = st["end_clouds_vram_base"]
+                orig_im = render_scr_plane_rgba(
+                    [pals["end_clouds"]], st["end_clouds_tiles"], st["end_clouds_map"], 32, 16,
+                    vram_base=vb, pal_base=0, backdrop_k2ge=None,
+                )
+                new_tiles, new_map = encode_scr_plane_rgba(
+                    im, [pals["end_clouds"]], st["end_clouds_tiles"], st["end_clouds_map"], 32, 16,
+                    END_CLOUDS_MAX_TILES, quantize, rel,
+                    vram_base=vb, pal_base=0, backdrop_k2ge=None, allow_flip=True,
+                )
+                re_im = render_scr_plane_rgba(
+                    [pals["end_clouds"]], new_tiles, new_map, 32, 16,
+                    vram_base=vb, pal_base=0, backdrop_k2ge=None,
+                )
+                is_diff = re_im.tobytes() != orig_im.tobytes()
+                if strict_roundtrip and is_diff:
+                    errors.append(f"{rel}: visual round-trip mismatch vs g_end_clouds_tiles")
+                elif is_diff or force_all:
+                    end_clouds_ov = (new_tiles, new_map)
+                    if is_diff:
+                        changed += 1
+
+            elif grp == "end_few_days":
+                t28 = encode_fixed_grid_rgba(im, 14, 2, pals["end_few_days"], quantize, rel)
+                words = [w for t in t28 for w in encode_tile_words(t)]
+                is_diff = words != st["end_few_days_tiles"]
+                if strict_roundtrip and is_diff:
+                    errors.append(f"{rel}: round-trip mismatch vs g_end_few_days_tiles")
+                elif is_diff or force_all:
+                    end_few_days_ov = words
+                    if is_diff:
+                        changed += 1
+
+            elif grp == "end_spr":
+                sid = int(entry["spr_id"])
+                orig_cells = st["end_spr_frames"][sid]
+                pslots = [int(x) for x in entry["pal_slots"]]
+                new_cells = encode_multi_pal_metacells(
+                    im, orig_cells, int(entry["origin_x"]), int(entry["origin_y"]),
+                    pslots, pals["end_spr"], int(entry["max_cells"]), quantize, rel,
+                )
+                is_diff = cells_digest(new_cells) != cells_digest(orig_cells)
+                if strict_roundtrip and is_diff:
+                    errors.append(f"{rel}: round-trip mismatch vs g_end_spr_tiles")
+                elif is_diff or force_all:
+                    end_spr_ov[sid] = new_cells
+                    if is_diff:
+                        changed += 1
+
+            elif grp == "end_art":
+                ak = entry["art_key"]
+                art = st["end_arts"][ak]
+                s1p = pals[f"end_art_{ak}_s1"]
+                s2p = pals[f"end_art_{ak}_s2"]
+                bgk = pals[f"end_art_{ak}_bg"]
+                orig_im = render_dual_plane_art_rgba(
+                    s1p, s2p, art["tiles"], art["s1_map"], art["s2_map"], bgk
+                )
+                new_tiles, new_s1, new_s2 = encode_dual_plane_art_rgba(
+                    im, s1p, s2p, art["tiles"], art["s1_map"], art["s2_map"], bgk, quantize, rel
+                )
+                re_im = render_dual_plane_art_rgba(s1p, s2p, new_tiles, new_s1, new_s2, bgk)
+                is_diff = re_im.tobytes() != orig_im.tobytes()
+                if strict_roundtrip and is_diff:
+                    errors.append(f"{rel}: visual round-trip mismatch vs g_end_art_{ak}")
+                elif is_diff or force_all:
+                    end_art_ov[ak] = (new_tiles, new_s1, new_s2)
+                    if is_diff:
+                        changed += 1
         except Exception as exc:
             errors.append(str(exc))
 
@@ -1689,6 +2969,28 @@ def cmd_check_or_import(
             ov["menu_banner"][str(bi)] = [list(t) for t in t36]
     if life_ov is not None:
         ov["hud_life"] = life_ov
+    for cname, fmap in char_frame_ov.items():
+        ov.setdefault(f"char_{cname}", {})
+        for fi, cells in fmap.items():
+            ov[f"char_{cname}"][str(fi)] = cells
+    for cname, ltiles in char_life_ov.items():
+        ov[f"hud_life_{cname}"] = ltiles
+    if title_ov is not None:
+        ov["title_scr1"] = {"tiles": title_ov[0], "map": title_ov[1]}
+    if end_sky_ov is not None:
+        ov["end_sky"] = {"tiles": end_sky_ov[0], "map": end_sky_ov[1]}
+    if end_clouds_ov is not None:
+        ov["end_clouds"] = {"tiles": end_clouds_ov[0], "map": end_clouds_ov[1]}
+    if end_few_days_ov is not None:
+        ov["end_few_days"] = end_few_days_ov
+    if end_spr_ov:
+        ov.setdefault("end_spr", {})
+        for sid, cells in end_spr_ov.items():
+            ov["end_spr"][str(sid)] = cells
+    if end_art_ov:
+        ov.setdefault("end_art", {})
+        for ak, (tw, s1m, s2m) in end_art_ov.items():
+            ov["end_art"][ak] = {"tiles": tw, "s1_map": s1m, "s2_map": s2m}
 
     patch_nghz_gfx_tables(sonic_ov, ring_ov)
     patch_nghz_ent_tables(obj_ov)
@@ -1697,6 +2999,11 @@ def cmd_check_or_import(
     patch_sa1_menu_tables(char_ov, emerald_ov, banner_ov)
     if life_ov is not None:
         patch_life_icon(life_ov)
+    for cname in CHAR_GFX_REGISTRY:
+        patch_char_gfx_tables(cname, char_frame_ov.get(cname, {}), char_life_ov.get(cname))
+    if title_ov is not None:
+        patch_title_screen_gfx(title_ov[0], title_ov[1])
+    patch_sa1_ending_gfx(end_sky_ov, end_clouds_ov, end_few_days_ov, end_spr_ov, end_art_ov)
 
     if changed > 0 or force_all:
         save_overrides(ov)

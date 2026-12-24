@@ -28,7 +28,7 @@ sn_u8 sn_menu_course_max_act(const SnMenuFlow *m) {
         }
         return lim;
     }
-    if (m->moon_unlocked) {
+    if (m->moon_unlocked && m->selected_char == (sn_u8)SN_CHAR_SONIC) {
         if (lim < SN_ACT_Z7_2) {
             lim = SN_ACT_Z7_2;
         }
@@ -176,8 +176,9 @@ static SnMenuAction step_char_select(SnMenuFlow *m, sn_u8 pressed, sn_u8 confirm
         m->redraw             = 1u;
     } else if (confirm) {
         if (sn_menu_char_is_unlocked(m->char_cursor)) {
-            sn_u8 max_a = sn_menu_course_max_act(m);
+            sn_u8 max_a;
             m->selected_char = m->char_cursor;
+            max_a = sn_menu_course_max_act(m);
             m->course_cursor = m->time_attack_mode ? 0u : max_a;
             m->screen        = (sn_u8)SN_MENU_COURSE_SELECT;
             m->sfx_event     = (sn_u8)SN_MENU_SFX_SELECT;

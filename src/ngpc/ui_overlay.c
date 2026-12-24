@@ -652,7 +652,7 @@ void ui_overlay_draw_pause(sn_u8 cursor, sn_u8 control_swap, sn_u8 bgm_enabled,
     HW_SCR_PRIO = 0x80u;
 #if SN_DEBUG_BUILD
     draw_box(2u, 3u, 16u, 13u, 0u);
-    draw_text_pal(3u, 4u, time_attack_mode ? "PAUSED" : "PAUSE", 1u);
+    draw_text_pal(3u, 4u, time_attack_mode ? "TA" : "PAUSE", 1u);
     draw_text_pal(9u, 4u, act_short_label(act_index), 1u);
     draw_text_pal(3u, 5u, "SCORE:", 2u);
     draw_u32(10u, 5u, score, 2u);
@@ -742,7 +742,11 @@ void ui_overlay_draw_act_clear(sn_u8 act_index, sn_u8 active_char, sn_u16 ring_c
     } else if (act_index == SN_ACT_Z7_2) {
         draw_text_pal(4u, 11u, "TRUE ENDING", 2u);
     } else if (act_index == SN_ACT_Z7_1 && !moon_unlocked) {
-        draw_text_pal(2u, 11u, "COLLECT 7 EMRLDS", 2u);
+        if ((emeralds_mask & SN_EMERALD_ALL_MASK) == SN_EMERALD_ALL_MASK) {
+            draw_text_pal(2u, 11u, "FINAL ZONE CLEAR", 1u);
+        } else {
+            draw_text_pal(2u, 11u, "COLLECT 7 EMRLDS", 2u);
+        }
     } else if (moon_unlocked && act_index == SN_ACT_Z7_1) {
         draw_text_pal(3u, 11u, "MOON ZONE OPEN", 2u);
     } else if (is_boss_act) {
@@ -815,8 +819,13 @@ void ui_overlay_draw_ending_emeralds(sn_u8 active_char, sn_u8 emeralds_mask, sn_
     } else {
         draw_text_pal(4u, 4u, "SONIC CLEAR", 0u);
     }
-    draw_text_pal(3u, 6u, "COLLECT ALL 7", 2u);
-    draw_text_pal(3u, 7u, "CHAOS EMERALDS", 2u);
+    if (cnt == 7u && active_char != (sn_u8)SN_CHAR_SONIC) {
+        draw_text_pal(3u, 6u, "PLAY AS SONIC", 2u);
+        draw_text_pal(3u, 7u, "FOR MOON ZONE", 2u);
+    } else {
+        draw_text_pal(3u, 6u, "COLLECT ALL 7", 2u);
+        draw_text_pal(3u, 7u, "CHAOS EMERALDS", 2u);
+    }
     draw_emerald_slots(2u, 9u, emeralds_mask);
     draw_text_pal(15u, 9u, cnt_str, 1u);
 
