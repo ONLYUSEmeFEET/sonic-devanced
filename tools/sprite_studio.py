@@ -105,7 +105,8 @@ SONIC_FRAME_NAMES: Tuple[str, ...] = (
     "73_super_fast0", "74_super_fast1", "75_super_fast2", "76_super_fast3",
     "77_super_hurt",
     "78_super_trans0", "79_super_trans1",
-    "80_goal_run0", "81_goal_run1",
+    "80_victory_spin0", "81_victory_spin1", "82_victory_spin2",
+    "83_victory_spin3", "84_victory_spin4", "85_victory_spin5",
 )
 
 Z1_ONLY_OBJS = frozenset({

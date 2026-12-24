@@ -975,8 +975,8 @@ static void test_u16_spr_ids_and_shield_palettes(void) {
     sn_u8 pal_norm_item;
     sn_u8 pal_mag_item;
 
-    CHECK(NGHZ1_OBJ_SPR_COUNT == 320u && NGHZ1_SONIC_FRAME_COUNT == 82u,
-          "Widened tables contain 320 object sprites and 82 Sonic/Super Sonic frames");
+    CHECK(NGHZ1_OBJ_SPR_COUNT == 320u && NGHZ1_SONIC_FRAME_COUNT == 86u,
+          "Widened tables contain 320 object sprites and 86 Sonic/Super Sonic frames");
     CHECK(OBJ_SPR_ITEM_MAG_SHIELD == 255u && OBJ_SPR_ITEM_INVINC == 256u &&
           OBJ_SPR_Z7_FALL_BLOCK == 257u && OBJ_SPR_XTRA_TORSO_0 == 293u &&
           OBJ_SPR_CHAOS_EMERALD == 309u && OBJ_SPR_SPINDASH_DUST_0 == 310u &&

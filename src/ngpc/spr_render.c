@@ -635,7 +635,8 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
     s_oam_rot++;
     s_pending_sonic_frame = sonic_frame;
     s_normal_spr_pals = (act && act->spr_pals) ? act->spr_pals : g_nghz1_spr_pals;
-    s_pending_super_pal = (sn_u8)((s_super_mode || sonic_frame >= SN_FRAME_SUPER_FLY0 ||
+    s_pending_super_pal = (sn_u8)((s_super_mode ||
+                                   (sonic_frame >= SN_FRAME_SUPER_FLY0 && sonic_frame <= SN_FRAME_SUPER_TRANS1) ||
                                    (act && act->spr_pals == g_moon_spr_pals)) ? 1u : 0u);
     s_pending_emerald_pal = 0xFFu;
     ring_tlo = (sn_u8)((NGHZ1_RING_VRAM_BASE & 0xFFu) + (((anim_tick >> 3) & 3u) << 2));

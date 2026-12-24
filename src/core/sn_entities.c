@@ -8218,12 +8218,13 @@ static void step_post_boss(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx *tct
                 }
             }
         } else if (w->pb_cap_walk == 2u) {
-            /* Task_8017400: pose wait (> 60f) then trigger act clear */
+            /* Task_8017400: brief settle then enter full victory pose before results */
             p->qSpeedGround = 0;
             p->qSpeedAirX = 0;
             w->pb_cap_timer++;
-            if (w->pb_cap_timer > 60u) {
+            if (w->pb_cap_timer > 8u) {
                 p->act_cleared = 1u;
+                p->idle_timer = 0u;
                 w->pb_cap_walk = 0u;
             }
         }

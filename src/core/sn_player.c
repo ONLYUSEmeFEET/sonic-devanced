@@ -745,15 +745,6 @@ static void update_animation(SnPlayerState *p) {
     sn_s16 spd = p->in_air ? p->qSpeedAirX : p->qSpeedGround;
     sn_u16 abs_spd = (sn_u16)((spd < 0) ? -spd : spd);
 
-    /* SA1 player.c:5875: reset idle wait timer on any movement, input, or non-idle state */
-    if (p->idle_timer != 0u &&
-        (p->in_air || p->rolling || p->spindashing || p->hanging || p->grinding ||
-         p->crouching || p->looking_up || p->skidding || p->pushing || p->balancing != 0u ||
-         p->hurt_air || p->attack_kind != SN_ATK_NONE || abs_spd >= 0x0028u ||
-         (p->last_pad_held & (SN_IN_UP | SN_IN_DOWN | SN_IN_LEFT | SN_IN_RIGHT | SN_IN_A | SN_IN_B)) != 0u)) {
-        p->idle_timer = 0u;
-    }
-
     if (p->dead_timer > 0u) {
         p->anim_frame = SN_FRAME_DEATH;
         return;
@@ -765,13 +756,31 @@ static void update_animation(SnPlayerState *p) {
     }
     if (p->act_cleared) {
         if (!p->in_air && abs_spd >= 0x0040u) {
-            p->anim_accum = (sn_u16)(p->anim_accum + 0x0050u);
-            p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_FRAME_GOAL_RUN1 : SN_FRAME_GOAL_RUN0;
-        } else {
-            p->anim_accum = (sn_u16)(p->anim_accum + 0x0018u);
-            p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_FRAME_VICTORY1 : SN_FRAME_VICTORY0;
+            /* Keep normal running/walking deceleration while slowing down past the signpost */
+            p->idle_timer = 0u;
+        } else if (!p->in_air) {
+            /* Full 6-frame SA1 aid 22 spin-around into iconic peace-sign grin + wink hold */
+            sn_u16 vt = p->idle_timer;
+            if (vt < 24u) {
+                p->anim_frame = (sn_u8)(SN_FRAME_VICTORY_SPIN0 + (sn_u8)(vt >> 2));
+            } else {
+                sn_u8 wink_ph = (sn_u8)((vt - 24u) & 63u);
+                p->anim_frame = (wink_ph >= 48u && wink_ph < 58u) ? SN_FRAME_VICTORY1 : SN_FRAME_VICTORY0;
+            }
+            if (p->idle_timer < 60000u) {
+                p->idle_timer++;
+            }
+            return;
         }
-        return;
+    }
+
+    /* SA1 player.c:5875: reset idle wait timer on any movement, input, or non-idle state */
+    if (p->idle_timer != 0u &&
+        (p->in_air || p->rolling || p->spindashing || p->hanging || p->grinding ||
+         p->crouching || p->looking_up || p->skidding || p->pushing || p->balancing != 0u ||
+         p->hurt_air || p->attack_kind != SN_ATK_NONE || abs_spd >= 0x0028u ||
+         (p->last_pad_held & (SN_IN_UP | SN_IN_DOWN | SN_IN_LEFT | SN_IN_RIGHT | SN_IN_A | SN_IN_B)) != 0u)) {
+        p->idle_timer = 0u;
     }
     if (p->hanging) {
         p->anim_accum = (sn_u16)(p->anim_accum + 0x0024u);

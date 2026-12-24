@@ -756,6 +756,35 @@ static void test_7color_chaos_emeralds_menus_and_stage(void) {
           "In-stage: all 7 emerald acts load matching SA1 color into PAL 11 and restore Eggman offscreen");
     CHECK(shield_pal7_untouched,
           "In-stage: shared green Normal Shield PAL 7 (0x00A0) stays 100% untouched across all 7 acts");
+
+    /* Verify Sonic frames >= 80 (SN_FRAME_VICTORY_SPIN0..5) keep normal blue Sonic PAL 0 (never Super Sonic gold) */
+    {
+        const SnActDesc *nghz = sn_act_get(SN_ACT_NGHZ_1);
+        sn_u8 k;
+        int blue_ok = 1;
+        for (k = 0u; k < 64u; ++k) {
+            g_mock_pal_spr[k] = nghz->spr_pals[k];
+        }
+        spr_render_invalidate_obj_cache();
+        sn_entities_init(&w, nghz);
+        sn_entities_begin_frame(&w);
+        p.anim_frame = SN_FRAME_VICTORY_SPIN0;
+        spr_render_frame(&p, &w, nghz, 0u);
+        for (k = 0u; k < 4u; ++k) {
+            if (g_mock_pal_spr[k] != nghz->spr_pals[k]) {
+                blue_ok = 0;
+            }
+        }
+        p.anim_frame = SN_FRAME_VICTORY_SPIN5;
+        spr_render_frame(&p, &w, nghz, 1u);
+        for (k = 0u; k < 4u; ++k) {
+            if (g_mock_pal_spr[k] != nghz->spr_pals[k]) {
+                blue_ok = 0;
+            }
+        }
+        CHECK(blue_ok,
+              "Victory spin frames (80..85) preserve normal blue Sonic PAL 0 and never swap Super Sonic gold");
+    }
 }
 
 int main(void) {

@@ -1587,8 +1587,8 @@ def main() -> int:
         ("push_1",       12,  0, 3),  # 61: authentic wall push 1
         ("hurt_0",       19,  0, 0),  # 62: hurt knockback 0
         ("hurt_1",       19,  0, 1),  # 63: hurt knockback 1
-        ("victory_0",    23,  0, 8),  # 64: authentic standing SA1 victory pose 0 (CHARSTATE_ACT_CLEAR_B grin)
-        ("victory_1",    23,  0, 9),  # 65: authentic standing SA1 victory pose 1 (CHARSTATE_ACT_CLEAR_B wink)
+        ("victory_0",    22,  0, 7),  # 64: authentic SA1 peace-sign victory hold (grin)
+        ("victory_1",    22,  0, 9),  # 65: authentic SA1 peace-sign victory hold (wink)
         ("death",        21,  0, 0),  # 66: death shock
         ("hang_0",       38,  0, 0),  # 67: retail CHARSTATE_38 arms-up hang 0 (Hook Rail / Swing / Crane)
         ("hang_1",       43,  0, 0),  # 68: retail arms-up hang sway 1
@@ -1644,12 +1644,16 @@ def main() -> int:
     supersonic_pal_a = supersonic_frames[0]["pal_a"]
     supersonic_pal_b = supersonic_frames[0]["pal_b"]
 
-    # Normal Sonic act-clear peace-sign victory run frames (indices 80..81, CHARSTATE_ACT_CLEAR_A)
-    goal_run_spec = [
-        ("goal_run_0", 22, 0, 6),  # 80: act clear peace-sign run 0
-        ("goal_run_1", 22, 0, 7),  # 81: act clear peace-sign run 1
+    # Normal Sonic act-clear spin-around into peace-sign victory intro (indices 80..85, aid 22 f0..f6)
+    victory_spin_spec = [
+        ("victory_spin0", 22, 0, 0),  # 80: victory spin intro 0
+        ("victory_spin1", 22, 0, 2),  # 81: victory spin intro 1
+        ("victory_spin2", 22, 0, 3),  # 82: victory spin intro 2
+        ("victory_spin3", 22, 0, 4),  # 83: victory spin intro 3
+        ("victory_spin4", 22, 0, 5),  # 84: victory spin intro 4
+        ("victory_spin5", 22, 0, 6),  # 85: victory spin intro 5 (lands into peace sign)
     ]
-    for name, aid, var, fi in goal_run_spec:
+    for name, aid, var, fi in victory_spin_spec:
         sgrid, _spal = decode_sonicn_oam_sprite(app, app_code_off, chr4, aid, var, fi)
         fr = extract_dual_layer_sonic_grid(sgrid, sonic_pal12, anchor_mode="floor")
         fr["name"] = name

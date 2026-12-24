@@ -615,7 +615,7 @@ static void test_z3_fixes(void) {
               "Z3 IA 56 Vertical Flipper kicks grounded Sonic +Q(10) horizontally and animates vertical kick");
     }
 
-    /* 9e. Act Clear runs peace-sign animation while moving, then standing SA1 Victory Pose once stopped */
+    /* 9e. Act Clear runs normal Walk/Run while decelerating, then 6-frame aid 22 spin into peace-sign hold */
     init_act(SN_ACT_NGHZ_1, &act, &tctx, &p, &w);
     p.act_cleared = 1u;
     p.cutscene_lock = 1u;
@@ -624,16 +624,21 @@ static void test_z3_fixes(void) {
     sn_player_step_after_cam(&p, &tctx, 0u, 0u, NULL, NULL, 0u);
     {
         sn_u8 frame_run = p.anim_frame;
-        sn_u8 frame_stop;
+        sn_u8 saw_spin = 0u;
+        sn_u8 frame_hold;
         int f_clr;
-        for (f_clr = 0; f_clr < 80; ++f_clr) {
+        for (f_clr = 0; f_clr < 120; ++f_clr) {
             sn_player_step_after_cam(&p, &tctx, 0u, 0u, NULL, NULL, 0u);
+            if (p.anim_frame >= SN_FRAME_VICTORY_SPIN0 && p.anim_frame <= SN_FRAME_VICTORY_SPIN5) {
+                saw_spin = 1u;
+            }
         }
-        frame_stop = p.anim_frame;
-        check((frame_run == SN_FRAME_GOAL_RUN0 || frame_run == SN_FRAME_GOAL_RUN1) &&
-              (frame_stop == SN_FRAME_VICTORY0 || frame_stop == SN_FRAME_VICTORY1) &&
+        frame_hold = p.anim_frame;
+        check((frame_run >= SN_FRAME_WALK0 && frame_run <= SN_FRAME_RUN0 + 3u) &&
+              saw_spin == 1u &&
+              (frame_hold == SN_FRAME_VICTORY0 || frame_hold == SN_FRAME_VICTORY1) &&
               p.qSpeedGround == 0,
-              "Act Clear plays peace-sign run while decelerating then holds standing SA1 Victory Pose");
+              "Act Clear plays Walk/Run deceleration then 6-frame spin-in into SA1 peace-sign victory pose");
     }
 
     /* 10. EN 10 Pierrot shield bounces attacking Sonic on lower half */

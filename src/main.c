@@ -1061,7 +1061,7 @@ void main(void)
                     if (g_act_idx == SN_ACT_Z7_1) clr_bgm = SN_BGM_FINAL_CLEAR;
                     else if (g_act_idx == SN_ACT_Z7_2) clr_bgm = SN_BGM_EXTRA_CLEAR;
                     g_clear_started = 1u;
-                    g_clear_delay = g_cur_act->has_boss ? 110u : 135u;
+                    g_clear_delay = g_cur_act->has_boss ? 170u : 180u;
                     g_invinc_bgm_active = 0u;
                     play_bgm_checked(clr_bgm);
                 } else if (g_clear_delay > 0u) {
