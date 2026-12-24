@@ -116,7 +116,7 @@ int main(void) {
     /* 4. GAME START -> Character Select (DV-005) -> Course Select (with Moon Zone gate) */
     check(sn_menu_char_is_unlocked((sn_u8)SN_CHAR_SONIC) == 1u, "Sonic is unlocked");
     check(sn_menu_char_is_unlocked((sn_u8)SN_CHAR_TAILS) == 0u, "Tails is locked (DV-005)");
-    check(sn_menu_char_is_unlocked((sn_u8)SN_CHAR_KNUCKLES) == 0u, "Knuckles is locked (DV-005)");
+    check(sn_menu_char_is_unlocked((sn_u8)SN_CHAR_KNUCKLES) == 1u, "Knuckles is unlocked (DV-005)");
     check(sn_menu_char_is_unlocked((sn_u8)SN_CHAR_AMY) == 0u, "Amy is locked (DV-005)");
 
     sn_menu_flow_sync_save(&m, SN_ACT_Z7_1, 1u, 0u, 0u, 0u, 1u);
@@ -136,6 +136,14 @@ int main(void) {
         sn_menu_flow_step(&m, 0u);
     }
     check(m.locked_flash_timer == 0u && m.redraw == 1u, "Locked flash timer expires cleanly");
+
+    /* Select Knuckles -> Course Select */
+    sn_menu_flow_step(&m, SN_IN_DOWN); /* Tails -> Knuckles */
+    sn_menu_flow_step(&m, SN_IN_B);
+    check(m.screen == (sn_u8)SN_MENU_COURSE_SELECT && m.selected_char == (sn_u8)SN_CHAR_KNUCKLES,
+          "Knuckles confirm enters Course Select with selected_char == SN_CHAR_KNUCKLES");
+    sn_menu_flow_step(&m, SN_IN_A); /* Back to Char Select */
+    sn_menu_flow_step(&m, SN_IN_UP); /* Knuckles -> Tails */
 
     /* Select Sonic -> Course Select (Moon Zone accessible when moon_unlocked==1) */
     sn_menu_flow_step(&m, SN_IN_UP);
@@ -192,6 +200,11 @@ int main(void) {
     sn_menu_flow_step(&m, SN_IN_DOWN); /* NORM ENDING -> TRUE ENDING */
     act = sn_menu_flow_step(&m, SN_IN_B);
     check(act == SN_MENU_ACT_PLAY_TRUE_END, "Debug Select TRUE ENDING emits SN_MENU_ACT_PLAY_TRUE_END");
+    sn_menu_flow_step(&m, SN_IN_DOWN); /* TRUE ENDING -> CHAR */
+    sn_menu_flow_step(&m, SN_IN_B);
+    check(m.selected_char == (sn_u8)SN_CHAR_KNUCKLES, "Debug Select CHAR toggles SONIC -> KNUCKLES");
+    sn_menu_flow_step(&m, SN_IN_RIGHT);
+    check(m.selected_char == (sn_u8)SN_CHAR_SONIC, "Debug Select CHAR RIGHT toggles KNUCKLES -> SONIC");
 
     printf("Result: %d/%d passed\n", g_pass, g_pass + g_fail);
     return (g_fail == 0) ? 0 : 1;

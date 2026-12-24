@@ -1936,14 +1936,14 @@ def main() -> int:
         ("aiz_boost_steep",    571, 0, 0,  4, "center", 24, 18, False),  # 183: SA1_ANIM_BOOSTER_STEEP_CCW (H-flip for CW)
         ("aiz_mud_splash",     568, 0, 0,  2, "bottom", 32, 12, False),  # 184: SA1_ANIM_MUD_SLIDE_SPLASH
         ("aiz_debris",         565, 0, 0, 13, "center",  0,  0, False),  # 185: SA1_ANIM_DEBRIS_B (IA 97, 8x10)
-        ("boss5_p1_act",       631, 0, 0,  6, "bottom", 24, 30, False),  # 186: SA1_ANIM_BOSS_5_PHASE1_ACTIVATE
-        ("boss5_p1_idle",      632, 0, 0,  6, "bottom", 24, 32, False),  # 187: SA1_ANIM_BOSS_5_PHASE1_IDLE
-        ("boss5_p1_spin",      636, 0, 0,  6, "center",  0,  0, False),  # 188: SA1_ANIM_BOSS_5_PHASE1_SPIN (24x24)
-        ("boss5_p1_glide",     638, 0, 0,  6, "center", 32, 18, False),  # 189: SA1_ANIM_BOSS_5_PHASE1_GLIDE
-        ("boss5_p1_cover",     642, 0, 2,  6, "bottom", 24, 24, False),  # 190: SA1_ANIM_BOSS_5_PHASE1_COVER
-        ("boss5_p1_punch",     643, 0, 1,  6, "bottom", 32, 32, False),  # 191: SA1_ANIM_BOSS_5_PHASE1_PUNCH
-        ("boss5_p1_hit",       634, 0, 0,  6, "bottom", 24, 28, False),  # 192: SA1_ANIM_BOSS_5_PHASE1_HIT
-        ("boss5_p1_ground",    635, 0, 3,  6, "bottom",  0,  0, False),  # 193: SA1_ANIM_BOSS_5_PHASE1_GROUND (32x24)
+        ("boss5_p1_act",       631, 0, 0,  6, "bottom", 24, 30, False),  # 186: SA1_ANIM_BOSS_5_PHASE1_ACTIVATE (bowed head)
+        ("boss5_p1_idle",      632, 0, 0,  6, "bottom", 24, 32, False),  # 187: SA1_ANIM_BOSS_5_PHASE1_IDLE f0
+        ("boss5_p1_spin",      636, 0, 0,  6, "center",  0,  0, False),  # 188: SA1_ANIM_BOSS_5_PHASE1_SPIN f0 (24x24)
+        ("boss5_p1_glide",     638, 0, 0,  6, "center", 32, 18, False),  # 189: SA1_ANIM_BOSS_5_PHASE1_GLIDE f0
+        ("boss5_p1_cover",     642, 0, 2,  6, "bottom", 24, 26, False),  # 190: SA1_ANIM_BOSS_5_PHASE1_COVER guard hold
+        ("boss5_p1_punch",     643, 0, 2,  6, "bottom", 32, 32, False),  # 191: SA1_ANIM_BOSS_5_PHASE1_PUNCH v0 full ext
+        ("boss5_p1_hit",       634, 0, 2,  6, "bottom", 32, 26, False),  # 192: SA1_ANIM_BOSS_5_PHASE1_HIT airborne recoil
+        ("boss5_p1_ground",    635, 0, 3,  6, "bottom", 32, 24, False),  # 193: SA1_ANIM_BOSS_5_PHASE1_GROUND sit-up
         ("boss5_p2_idle",      644, 0, 0, 10, "bottom", 24, 32, False),  # 194: SA1_ANIM_BOSS_5_PHASE2_IDLE
         ("boss5_p2_spin",      648, 0, 0, 10, "center",  0,  0, False),  # 195: SA1_ANIM_BOSS_5_PHASE2_SPIN (24x24)
         ("boss5_p2_glide",     650, 0, 0, 10, "center", 32, 18, False),  # 196: SA1_ANIM_BOSS_5_PHASE2_GLIDE
@@ -2130,6 +2130,57 @@ def main() -> int:
         "xtra_arm_0", "xtra_arm_1",
     })
     bossx2_body_pal16: List[int] = []
+    boss5_p1_pal16: List[int] = []
+
+    def extract_dual_layer_boss5_p1(
+        grid: List[List[int]],
+        pal_a_slot: int,
+        pal_b_slot: int,
+        anchor_mode: str = "bottom",
+    ) -> Dict:
+        """
+        Split a decoded 4bpp Boss 5 Phase 1 Mecha Knuckles frame (retail pal_id=98) into
+        6-color dual-layer K2GE cells:
+          - Layer A (PAL 6): Dark maroon/black outline (1), Magenta-pink body (2), Pure white eyes/shoes (3)
+          - Layer B (PAL 2, resident Ring Gold): Brown shadow (1), Yellow-gold gloves/shoes (2), Peach muzzle (3)
+        """
+        la_map = {1: 3, 2: 2, 3: 2, 4: 1, 5: 3, 12: 1, 13: 3, 14: 1, 15: 2}
+        lb_map = {6: 3, 7: 2, 8: 1, 9: 3, 10: 1, 11: 2}
+        h, w = len(grid), len(grid[0])
+        prune_detached_specks(grid, max_speck_px=2)
+        xs = [x for y in range(h) for x in range(w) if grid[y][x] != 0]
+        ys = [y for y in range(h) for x in range(w) if grid[y][x] != 0]
+        cx0, cx1 = min(xs), max(xs) + 1
+        cy0, cy1 = min(ys), max(ys) + 1
+        ax = (cx0 + cx1) // 2
+        ay = cy1 if anchor_mode == "bottom" else (cy0 + cy1) // 2
+        cells = []
+        for ty in range(cy0, cy1, 8):
+            for tx in range(cx0, cx1, 8):
+                ia = [0] * 64
+                ib = [0] * 64
+                ha = False
+                hb = False
+                for r in range(8):
+                    gy = ty + r
+                    if gy >= h:
+                        continue
+                    for c in range(8):
+                        gx = tx + c
+                        if gx >= w:
+                            continue
+                        p = grid[gy][gx]
+                        if p in la_map:
+                            ia[r * 8 + c] = la_map[p]
+                            ha = True
+                        elif p in lb_map:
+                            ib[r * 8 + c] = lb_map[p]
+                            hb = True
+                if ha:
+                    cells.append({"dx": tx - ax, "dy": ty - ay, "pal": pal_a_slot, "words": encode_k2ge_tile(ia)})
+                if hb:
+                    cells.append({"dx": tx - ax, "dy": ty - ay, "pal": pal_b_slot, "words": encode_k2ge_tile(ib)})
+        return {"cells": cells}
 
     def decode_and_record(
         zone_tag: str,
@@ -2161,6 +2212,8 @@ def main() -> int:
             ogrid, opal16 = decode_sonicn_oam_sprite(app, app_code_off, chr4, aid, var, fi)
         if oname == "bossx2_body":
             bossx2_body_pal16[:] = opal16
+        if oname == "boss5_p1_idle":
+            boss5_p1_pal16[:] = opal16
         if oname == "spikes_left":
             ogrid = [row[::-1] for row in ogrid]
         if oname in ("shield", "mag_shield"):
@@ -2170,9 +2223,9 @@ def main() -> int:
         elif do_mirror and do_mirror != "8bpp":
             ogrid = mirror_half_grid_h(ogrid)
         if dw > 0 and dh > 0:
-            if oname in CLEAN_DOWNSAMPLE_NAMES:
+            if oname in CLEAN_DOWNSAMPLE_NAMES or oname.startswith("boss5_p1_"):
                 dt = 240 if oname != "bossx2_body" else 260
-                dr = 0.28 if "egg" in oname else (0.32 if ("drill" in oname or "wheel" in oname) else 0.30)
+                dr = 0.28 if ("egg" in oname or oname.startswith("boss5_p1_")) else (0.32 if ("drill" in oname or "wheel" in oname) else 0.30)
                 ogrid = downsample_grid_clean(ogrid, opal16, dw, dh, dark_thresh=dt, dark_ratio=dr)
             else:
                 ogrid = downsample_grid_nearest(ogrid, dw, dh)
@@ -2268,11 +2321,15 @@ def main() -> int:
     z7_fixed_spr_slots = dict(fixed_spr_slots)
     if len(bossx2_body_pal16) >= 14:
         z7_fixed_spr_slots[15] = (0, bossx2_body_pal16[5], bossx2_body_pal16[8], bossx2_body_pal16[6])
+    aiz_fixed_spr_slots = dict(fixed_spr_slots)
+    if len(boss5_p1_pal16) >= 14:
+        # Boss 5 Phase 1 exclusive PAL 6 (retail pal_id=98): dark maroon outline [4], magenta body [3], pure white [13]
+        aiz_fixed_spr_slots[6] = (0, boss5_p1_pal16[4], boss5_p1_pal16[3], boss5_p1_pal16[13])
     spr_pals, nghz_spr_meta = kpal.build_spr_palettes_from_samples("nghz", fixed_spr_slots, nghz_hists)
     sbz_spr_pals, sbz_spr_meta = kpal.build_spr_palettes_from_samples("sbz", fixed_spr_slots, sbz_hists)
     cpz_spr_pals, cpz_spr_meta = kpal.build_spr_palettes_from_samples("cpz", fixed_spr_slots, cpz_hists)
     imz_spr_pals, imz_spr_meta = kpal.build_spr_palettes_from_samples("imz", fixed_spr_slots, imz_hists)
-    aiz_spr_pals, aiz_spr_meta = kpal.build_spr_palettes_from_samples("aiz", fixed_spr_slots, aiz_hists)
+    aiz_spr_pals, aiz_spr_meta = kpal.build_spr_palettes_from_samples("aiz", aiz_fixed_spr_slots, aiz_hists)
     z6_spr_pals, z6_spr_meta = kpal.build_spr_palettes_from_samples("z6", fixed_spr_slots, z6_hists)
     z7_spr_pals, z7_spr_meta = kpal.build_spr_palettes_from_samples("z7", z7_fixed_spr_slots, z7_hists)
     moon_spr_pals, moon_spr_meta = kpal.build_spr_palettes_from_samples("moon", moon_fixed_spr_slots, moon_hists)
@@ -2312,6 +2369,8 @@ def main() -> int:
                 item_shell_grid, item_shell_pal, item["ic_grid"], item["ic_pal"],
                 zpals[pal_slot], pal_slot, 24, 24
             )
+        elif item["name"].startswith("boss5_p1_"):
+            ofr = extract_dual_layer_boss5_p1(item["grid"], 6, 2, item["anchor"])
         else:
             ofr = extract_single_layer_obj_frame(
                 item["grid"], item["pal16"], zpals[pal_slot], pal_slot, item["anchor"]
@@ -2438,6 +2497,54 @@ def main() -> int:
             obj_cell_dy.append(cell["dy"])
             obj_cell_pal.append(cell["pal"])
             obj_tile_words.extend(cell["words"])
+
+    # Reworked multi-frame dual-layer 6-color Boss 5 Mecha Knuckles Phase 1 sprites (320..345)
+    # Companion animation frames for SN_B5_ACTIVATE_2, IDLE, SPIN, SPINDASH, GLIDE, LAND, LAND_2,
+    # COVER, PUNCH, PUNCH_2, HIT, and HIT_2 (GROUND) extracted from sonicn.app aid 631..643.
+    boss5_p1_extra_specs = [
+        ("boss5_p1_act2_0",   631, 1, 0, "bottom", 24, 32),  # 320: activate_2 stand up
+        ("boss5_p1_act2_1",   631, 1, 2, "bottom", 24, 32),  # 321: activate_2 arm raised beckon
+        ("boss5_p1_act2_2",   631, 1, 5, "bottom", 24, 32),  # 322: activate_2 turn front
+        ("boss5_p1_act2_3",   631, 1, 7, "bottom", 24, 32),  # 323: activate_2 fists ready
+        ("boss5_p1_idle_1",   632, 0, 2, "bottom", 24, 32),  # 324: idle bob mid
+        ("boss5_p1_idle_2",   632, 0, 4, "bottom", 24, 32),  # 325: idle bob high
+        ("boss5_p1_spin_1",   636, 0, 1, "center",  0,  0),  # 326: spin ball 1
+        ("boss5_p1_spin_2",   636, 0, 2, "center",  0,  0),  # 327: spin ball 2
+        ("boss5_p1_spin_3",   636, 0, 3, "center",  0,  0),  # 328: spin ball 3
+        ("boss5_p1_sdash_0",  637, 0, 0, "center",  0,  0),  # 329: spindash rev 0
+        ("boss5_p1_sdash_1",  637, 0, 2, "center",  0,  0),  # 330: spindash rev 1
+        ("boss5_p1_glide_1",  638, 0, 1, "center", 32, 18),  # 331: glide stream 1
+        ("boss5_p1_land_0",   640, 0, 0, "bottom", 24, 32),  # 332: glide landing skid 0
+        ("boss5_p1_land_1",   640, 0, 4, "bottom", 24, 32),  # 333: glide landing skid 1
+        ("boss5_p1_land2_0",  640, 1, 1, "bottom", 24, 24),  # 334: crouch impact 0
+        ("boss5_p1_land2_1",  640, 1, 3, "bottom", 24, 24),  # 335: crouch impact recovery 1
+        ("boss5_p1_cover_0",  642, 0, 0, "bottom", 24, 26),  # 336: cover raise/lower
+        ("boss5_p1_punch_0",  643, 0, 0, "bottom", 24, 32),  # 337: punch 1 windup
+        ("boss5_p1_punch_1",  643, 0, 1, "bottom", 24, 32),  # 338: punch 1 strike lead
+        ("boss5_p1_punch2_0", 643, 1, 0, "bottom", 24, 32),  # 339: punch 2 windup
+        ("boss5_p1_punch2_1", 643, 1, 1, "bottom", 24, 32),  # 340: punch 2 body twist
+        ("boss5_p1_punch2_2", 643, 1, 2, "bottom", 32, 32),  # 341: punch 2 heavy lunge
+        ("boss5_p1_hit_0",    634, 0, 0, "bottom", 24, 28),  # 342: hit initial stagger
+        ("boss5_p1_hit_2",    634, 0, 4, "bottom", 32, 26),  # 343: hit tumble back
+        ("boss5_p1_ground_0", 635, 0, 0, "bottom", 32, 24),  # 344: ground bounce impact
+        ("boss5_p1_ground_2", 635, 0, 5, "bottom", 24, 30),  # 345: ground kip-up stand
+    ]
+    assert len(obj_frames) == 320, f"Expected Boss 5 P1 extra sprites at 320, got {len(obj_frames)}"
+    for bname, aid, var, fi, anchor, dw, dh in boss5_p1_extra_specs:
+        bgrid, bpal16 = decode_sonicn_oam_sprite(app, app_code_off, chr4, aid, var, fi)
+        if dw > 0 and dh > 0:
+            bgrid = downsample_grid_clean(bgrid, bpal16, dw, dh, dark_thresh=240, dark_ratio=0.28)
+        bofr = extract_dual_layer_boss5_p1(bgrid, 6, 2, anchor)
+        bofr["name"] = bname
+        assert 0 < len(bofr["cells"]) <= 24, f"Boss 5 P1 sprite {bname} cells={len(bofr['cells'])} out of budget"
+        obj_frames.append(bofr)
+        obj_frame_start.append(len(obj_cell_dx))
+        obj_frame_count.append(len(bofr["cells"]))
+        for cell in bofr["cells"]:
+            obj_cell_dx.append(cell["dx"])
+            obj_cell_dy.append(cell["dy"])
+            obj_cell_pal.append(cell["pal"])
+            obj_tile_words.extend(cell["words"])
         # Render 3x preview of the extracted Chaos Emerald on dark and light backdrops
         em_prev = Image.new("RGBA", (48, 24), (32, 48, 88, 255))
         epx = em_prev.load()
@@ -2492,7 +2599,7 @@ def main() -> int:
                         z4_px[bx + lx, by + ly] = (r, g, b, 255)
     z4_sheet.resize((z4_sheet.width * 3, z4_sheet.height * 3), Image.NEAREST).save(out_prev / "imz_z4_sprites_3x.png")
 
-    boss5_body_max = max(len(obj_frames[i]["cells"]) for i in range(186, 202))
+    boss5_body_max = max(len(obj_frames[i]["cells"]) for i in list(range(186, 202)) + list(range(320, 346)))
     boss5_rocket_cells = len(obj_frames[202]["cells"])
     boss5_cells = boss5_body_max + 2 * boss5_rocket_cells
     assert boss5_cells <= 36, f"Boss 5 simultaneous cells {boss5_cells} exceeds K2GE zero-flicker budget (36)!"
@@ -2500,6 +2607,31 @@ def main() -> int:
         f"[extract] Boss 5 (Mecha Knuckles): peak_body={boss5_body_max} + "
         f"2*rocket={2 * boss5_rocket_cells} = {boss5_cells} cells (budget 36)"
     )
+
+    # Render dedicated 3x preview of all 34 reworked dual-layer Boss 5 Phase 1 sprites
+    b5p1_ids = list(range(186, 194)) + list(range(320, 346))
+    b5_cols = 9
+    b5_rows = (len(b5p1_ids) + b5_cols - 1) // b5_cols
+    b5_cw, b5_ch = 48, 48
+    b5_sheet = Image.new("RGBA", (b5_cols * b5_cw, b5_rows * b5_ch), (24, 36, 56, 255))
+    b5_px = b5_sheet.load()
+    for pi_i, sid in enumerate(b5p1_ids):
+        ofr = obj_frames[sid]
+        cx = (pi_i % b5_cols) * b5_cw + b5_cw // 2
+        cy = (pi_i // b5_cols) * b5_ch + b5_ch - 6
+        if "spin" in ofr["name"] or "sdash" in ofr["name"] or "glide" in ofr["name"]:
+            cy = (pi_i // b5_cols) * b5_ch + b5_ch // 2
+        for cell in ofr["cells"]:
+            cpal = aiz_spr_pals[cell["pal"]]
+            bx = cx + cell["dx"]
+            by = cy + cell["dy"]
+            for ly in range(8):
+                for lx in range(8):
+                    ci = (cell["words"][ly] >> (14 - lx * 2)) & 3
+                    if ci != 0 and 0 <= bx + lx < b5_sheet.width and 0 <= by + ly < b5_sheet.height:
+                        r, g, b = k2ge_to_rgb8(cpal[ci])
+                        b5_px[bx + lx, by + ly] = (r, g, b, 255)
+    b5_sheet.resize((b5_sheet.width * 3, b5_sheet.height * 3), Image.NEAREST).save(out_prev / "boss5_p1_rework_3x.png")
 
     # Render 3x contact sheet preview of extracted Zone 5 badniks, IAs, and Boss 5 sprites
     z5_cols = 8
@@ -3283,6 +3415,32 @@ extern const sn_u16 g_nghz1_ring_spawn_y[{len(ring_y_u16)}];
 #define OBJ_SPR_INVINC_SPARKLE_1 317u
 #define OBJ_SPR_CPZ_FLIPPER_V   318u
 #define OBJ_SPR_CPZ_FLIPPER_V_KICK 319u
+#define OBJ_SPR_BOSS5_P1_ACT2_0 320u
+#define OBJ_SPR_BOSS5_P1_ACT2_1 321u
+#define OBJ_SPR_BOSS5_P1_ACT2_2 322u
+#define OBJ_SPR_BOSS5_P1_ACT2_3 323u
+#define OBJ_SPR_BOSS5_P1_IDLE_1 324u
+#define OBJ_SPR_BOSS5_P1_IDLE_2 325u
+#define OBJ_SPR_BOSS5_P1_SPIN_1 326u
+#define OBJ_SPR_BOSS5_P1_SPIN_2 327u
+#define OBJ_SPR_BOSS5_P1_SPIN_3 328u
+#define OBJ_SPR_BOSS5_P1_SDASH_0 329u
+#define OBJ_SPR_BOSS5_P1_SDASH_1 330u
+#define OBJ_SPR_BOSS5_P1_GLIDE_1 331u
+#define OBJ_SPR_BOSS5_P1_LAND_0 332u
+#define OBJ_SPR_BOSS5_P1_LAND_1 333u
+#define OBJ_SPR_BOSS5_P1_LAND2_0 334u
+#define OBJ_SPR_BOSS5_P1_LAND2_1 335u
+#define OBJ_SPR_BOSS5_P1_COVER_0 336u
+#define OBJ_SPR_BOSS5_P1_PUNCH_0 337u
+#define OBJ_SPR_BOSS5_P1_PUNCH_1 338u
+#define OBJ_SPR_BOSS5_P1_PUNCH2_0 339u
+#define OBJ_SPR_BOSS5_P1_PUNCH2_1 340u
+#define OBJ_SPR_BOSS5_P1_PUNCH2_2 341u
+#define OBJ_SPR_BOSS5_P1_HIT_0  342u
+#define OBJ_SPR_BOSS5_P1_HIT_2  343u
+#define OBJ_SPR_BOSS5_P1_GROUND_0 344u
+#define OBJ_SPR_BOSS5_P1_GROUND_2 345u
 
 extern const sn_u16 g_nghz1_ia_x[{len(ia_x_u16)}];
 extern const sn_u16 g_nghz1_ia_y[{len(ia_y_u16)}];

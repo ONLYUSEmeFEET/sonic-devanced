@@ -12,7 +12,7 @@ extern "C" {
  *
  * Flow:
  *   Title -> Main Menu (GAME START, TIME ATTACK, TINY CHAO GARDEN, OPTION[, DEBUG])
- *         -> Character Select (Sonic unlocked; Tails, Knuckles, Amy locked)
+ *         -> Character Select (Sonic & Knuckles unlocked; Tails & Amy locked)
  *         -> Course/Zone Select (unlocked acts + Moon Zone + 7-emerald badges)
  *         -> Stage Intro Title Card -> Active Gameplay -> SA1 Stage Results
  *   Time Attack -> Lobby (COURSE, RECORDS, BACK) -> Character -> Course (12 stages)
@@ -103,8 +103,9 @@ typedef enum SnMenuSfx {
 #define SN_DBG_ITEM_BOSS         3u
 #define SN_DBG_ITEM_NORMAL_END   4u
 #define SN_DBG_ITEM_TRUE_END     5u
-#define SN_DBG_ITEM_BACK         6u
-#define SN_DBG_ITEM_COUNT        7u
+#define SN_DBG_ITEM_CHAR         6u
+#define SN_DBG_ITEM_BACK         7u
+#define SN_DBG_ITEM_COUNT        8u
 
 #define SN_MENU_LOCKED_FLASH_FRAMES 30u
 

@@ -750,6 +750,77 @@ static void b5_step_parts(SnBossZ5 *b, const SnPlayerState *p, SnEntityWorld *w)
     }
 }
 
+/* Multi-frame dual-layer 6-color Phase 1 animation selector (SA1 aid 631..643).
+ * Presentation-only: driven by existing b->state, b->anim_elapsed, and b->anim_tick
+ * without altering any oracle-verified simulation state. */
+static sn_u16 b5_pick_p1_spr(const SnBossZ5 *b) {
+    sn_u8 st = b->state;
+    sn_u8 el = b->anim_elapsed;
+    sn_u8 tk = b->anim_tick;
+
+    if (st == SN_B5_ACTIVATE || st == SN_B5_INTRO_PAN || st == SN_B5_INTRO_READY) {
+        return OBJ_SPR_BOSS5_P1_ACT;
+    }
+    if (st == SN_B5_ACTIVATE_2) {
+        if (el < 6u)  return OBJ_SPR_BOSS5_P1_ACT2_0;
+        if (el < 14u) return OBJ_SPR_BOSS5_P1_ACT2_1;
+        if (el < 22u) return OBJ_SPR_BOSS5_P1_ACT2_2;
+        return OBJ_SPR_BOSS5_P1_ACT2_3;
+    }
+    if (st == SN_B5_SPINDASH) {
+        return ((tk >> 1) & 1u) ? OBJ_SPR_BOSS5_P1_SDASH_1 : OBJ_SPR_BOSS5_P1_SDASH_0;
+    }
+    if (st == SN_B5_SPIN_JUMP || st == SN_B5_SPIN_DASH_RUN) {
+        sn_u8 sf = (sn_u8)((tk >> 1) & 3u);
+        if (sf == 0u) return OBJ_SPR_BOSS5_P1_SPIN;
+        if (sf == 1u) return OBJ_SPR_BOSS5_P1_SPIN_1;
+        if (sf == 2u) return OBJ_SPR_BOSS5_P1_SPIN_2;
+        return OBJ_SPR_BOSS5_P1_SPIN_3;
+    }
+    if (st == SN_B5_GLIDE) {
+        return ((tk >> 2) & 1u) ? OBJ_SPR_BOSS5_P1_GLIDE_1 : OBJ_SPR_BOSS5_P1_GLIDE;
+    }
+    if (st == SN_B5_LAND) {
+        return (el & 4u) ? OBJ_SPR_BOSS5_P1_LAND_1 : OBJ_SPR_BOSS5_P1_LAND_0;
+    }
+    if (st == SN_B5_LAND_2) {
+        if (el < 5u)  return OBJ_SPR_BOSS5_P1_LAND2_0;
+        if (el < 10u) return OBJ_SPR_BOSS5_P1_LAND2_1;
+        return OBJ_SPR_BOSS5_P1_IDLE;
+    }
+    if (st == SN_B5_COVER) {
+        if (el < 3u || el >= 33u) return OBJ_SPR_BOSS5_P1_COVER_0;
+        return OBJ_SPR_BOSS5_P1_COVER;
+    }
+    if (st == SN_B5_PUNCH) {
+        if (el < 2u) return OBJ_SPR_BOSS5_P1_PUNCH_0;
+        if (el < 4u) return OBJ_SPR_BOSS5_P1_PUNCH_1;
+        return OBJ_SPR_BOSS5_P1_PUNCH;
+    }
+    if (st == SN_B5_PUNCH_2) {
+        if (el < 2u) return OBJ_SPR_BOSS5_P1_PUNCH2_0;
+        if (el < 4u) return OBJ_SPR_BOSS5_P1_PUNCH2_1;
+        return OBJ_SPR_BOSS5_P1_PUNCH2_2;
+    }
+    if (st == SN_B5_HIT) {
+        if (el < 3u) return OBJ_SPR_BOSS5_P1_HIT_0;
+        if (el < 9u) return OBJ_SPR_BOSS5_P1_HIT;
+        return OBJ_SPR_BOSS5_P1_HIT_2;
+    }
+    if (st == SN_B5_HIT_2) {
+        if (el < 6u)  return OBJ_SPR_BOSS5_P1_GROUND_0;
+        if (el < 12u) return OBJ_SPR_BOSS5_P1_GROUND;
+        return OBJ_SPR_BOSS5_P1_GROUND_2;
+    }
+    /* SN_B5_IDLE / SN_B5_IDLE_2: smooth 4-step fighting-stance bob */
+    {
+        sn_u8 ip = (sn_u8)((tk >> 2) & 3u);
+        if (ip == 0u) return OBJ_SPR_BOSS5_P1_IDLE;
+        if (ip == 2u) return OBJ_SPR_BOSS5_P1_IDLE_2;
+        return OBJ_SPR_BOSS5_P1_IDLE_1;
+    }
+}
+
 static void b5_draw_boss(const SnBossZ5 *b, const SnPlayerState *p, SnEntityWorld *w,
                          sn_s16 ox, sn_s16 oy_spawn) {
     sn_s16 wx = (sn_s16)(ox + (sn_s16)(b->qx >> 8));
@@ -776,41 +847,35 @@ static void b5_draw_boss(const SnBossZ5 *b, const SnPlayerState *p, SnEntityWorl
         return;
     }
 
-    if (b->state == SN_B5_ACTIVATE || b->state == SN_B5_INTRO_PAN ||
-        b->state == SN_B5_INTRO_READY || b->state == SN_B5_ACTIVATE_2) {
-        sn_entities_add_draw(w, wx, feet_y, OBJ_SPR_BOSS5_P1_ACT, b->facing_right);
-    } else if (b->state == SN_B5_SPIN_JUMP || b->state == SN_B5_SPINDASH || b->state == SN_B5_SPIN_DASH_RUN) {
-        sn_u16 spr = b->phase ? OBJ_SPR_BOSS5_P2_SPIN : OBJ_SPR_BOSS5_P1_SPIN;
-        /* Centered 24x24 spin ball (op_maxy=+11) rests flush on floor at feet_y - 12 */
-        sn_entities_add_draw(w, wx, (sn_s16)(feet_y - 12), spr, b->facing_right);
+    if (!b->phase) {
+        sn_u16 spr = b5_pick_p1_spr(b);
+        sn_s16 dy_y = feet_y;
+        if (b->state == SN_B5_SPIN_JUMP || b->state == SN_B5_SPINDASH || b->state == SN_B5_SPIN_DASH_RUN) {
+            /* Centered 24x24 spin/spindash ball rests flush on floor at feet_y - 12 */
+            dy_y = (sn_s16)(feet_y - 12);
+        } else if (b->state == SN_B5_GLIDE) {
+            dy_y = wy;
+        }
+        sn_entities_add_draw(w, wx, dy_y, spr, b->facing_right);
+        return;
+    }
+
+    if (b->state == SN_B5_SPIN_JUMP || b->state == SN_B5_SPINDASH || b->state == SN_B5_SPIN_DASH_RUN) {
+        sn_entities_add_draw(w, wx, (sn_s16)(feet_y - 12), OBJ_SPR_BOSS5_P2_SPIN, b->facing_right);
     } else if (b->state == SN_B5_GLIDE) {
-        sn_u16 spr = b->phase ? OBJ_SPR_BOSS5_P2_GLIDE : OBJ_SPR_BOSS5_P1_GLIDE;
-        sn_entities_add_draw(w, wx, wy, spr, b->facing_right);
+        sn_entities_add_draw(w, wx, wy, OBJ_SPR_BOSS5_P2_GLIDE, b->facing_right);
     } else if (b->state == SN_B5_COVER) {
-        sn_u16 spr = b->phase ? OBJ_SPR_BOSS5_P2_COVER : OBJ_SPR_BOSS5_P1_COVER;
-        sn_entities_add_draw(w, wx, feet_y, spr, b->facing_right);
-    } else if (b->state == SN_B5_PUNCH || b->state == SN_B5_PUNCH_2) {
-        sn_entities_add_draw(w, wx, feet_y, OBJ_SPR_BOSS5_P1_PUNCH, b->facing_right);
+        sn_entities_add_draw(w, wx, feet_y, OBJ_SPR_BOSS5_P2_COVER, b->facing_right);
     } else if (b->state == SN_B5_LAUNCH_ROCKET || b->state == SN_B5_LAUNCH_ROCKET_2) {
         sn_entities_add_draw(w, wx, feet_y, OBJ_SPR_BOSS5_P2_LAUNCH, b->facing_right);
-    } else if (b->state == SN_B5_HIT) {
-        sn_u16 spr = b->phase ? OBJ_SPR_BOSS5_P2_HIT : OBJ_SPR_BOSS5_P1_HIT;
-        /* P1_HIT and P2_HIT opaque bottom is -1 relative to anchor */
-        sn_entities_add_draw(w, wx, feet_y, spr, b->facing_right);
-    } else if (b->state == SN_B5_HIT_2) {
-        if (b->phase) {
-            sn_entities_add_draw(w, wx, feet_y, OBJ_SPR_BOSS5_P2_HIT, b->facing_right);
-        } else {
-            /* P1_GROUND opaque bottom is -1 relative to anchor */
-            sn_entities_add_draw(w, wx, feet_y, OBJ_SPR_BOSS5_P1_GROUND, b->facing_right);
-        }
+    } else if (b->state == SN_B5_HIT || b->state == SN_B5_HIT_2) {
+        sn_entities_add_draw(w, wx, feet_y, OBJ_SPR_BOSS5_P2_HIT, b->facing_right);
     } else if (b->state == SN_B5_DEFEATED) {
         sn_entities_add_draw(w, wx, feet_y, OBJ_SPR_BOSS5_P2_DEF0, b->facing_right);
     } else if (b->state == SN_B5_DEFEATED_2 || b->state == SN_B5_DEFEATED_3) {
         sn_entities_add_draw(w, wx, feet_y, OBJ_SPR_BOSS5_P2_DEF1, b->facing_right);
     } else {
-        sn_u16 spr = b->phase ? OBJ_SPR_BOSS5_P2_IDLE : OBJ_SPR_BOSS5_P1_IDLE;
-        sn_entities_add_draw(w, wx, feet_y, spr, b->facing_right);
+        sn_entities_add_draw(w, wx, feet_y, OBJ_SPR_BOSS5_P2_IDLE, b->facing_right);
     }
 }
 

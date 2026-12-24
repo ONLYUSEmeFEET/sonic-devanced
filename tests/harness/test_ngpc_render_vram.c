@@ -691,7 +691,7 @@ static void test_7color_chaos_emeralds_menus_and_stage(void) {
           "Menus: uncollected emerald slots use dim empty socket SCR2 PAL 3");
 
     /* Pause Menu and Act Clear emerald acquisition badge */
-    ui_overlay_draw_act_clear(SN_ACT_AIZ_2, 50u, 60u, 0u, 1u, 0u, 12340u, 0x20u, 0u, 0u, 0xFFFFu, 0u);
+    ui_overlay_draw_act_clear(SN_ACT_AIZ_2, (sn_u8)SN_CHAR_SONIC, 50u, 60u, 0u, 1u, 0u, 12340u, 0x20u, 0u, 0u, 0xFFFFu, 0u);
     {
         u16 acq = g_mock_scr2_map[(11u << 5) | 17u];
         u16 tid = (u16)((acq & 0xFFu) | (acq & 0x100u));
@@ -868,6 +868,62 @@ static void test_ending_vram_oam_and_finale_hygiene(void) {
           "Ending Exit: returning to Title Screen reloads clean UI font 442..463");
 }
 
+static void test_knuckles_render_palettes_and_life_icon(void) {
+    const SnActDesc *act = sn_act_get(SN_ACT_AIZ_2);
+    SnPlayerState p;
+    SnEntityWorld w;
+    sn_u16 i;
+    int life_ok = 1;
+    int pal_ok = 1;
+
+    spr_render_init();
+    ui_overlay_init();
+    memset(&p, 0, sizeof(p));
+    memset(&w, 0, sizeof(w));
+    p.active_char = SN_CHAR_ID_KNUCKLES;
+    p.qWorldX = SN_Q(100);
+    p.qWorldY = SN_Q(80);
+    p.anim_frame = SN_KFRAME_GLIDE0;
+    sn_camera_set_active_view(20, 20);
+
+    spr_render_set_char((sn_u8)SN_CHAR_KNUCKLES);
+    spr_render_invalidate_obj_cache();
+    for (i = 0u; i < 40u; ++i) {
+        if (g_mock_tile_data[(((u32)SN_LIFE_VRAM_BASE) << 3) + i] != g_knux_life_icon_tiles[i]) {
+            life_ok = 0;
+            break;
+        }
+    }
+    CHECK(life_ok, "Knuckles: spr_render_invalidate_obj_cache uploads Knuckles 5-tile life icon at 459..463");
+
+    /* Seed AIZ palettes (Sonic PAL 0/1) as k2ge_stream_set_act does, then commit Knuckles frame */
+    for (i = 0u; i < 64u; ++i) {
+        g_mock_pal_spr[i] = act->spr_pals[i];
+    }
+    sn_entities_begin_frame(&w);
+    sn_entities_add_draw(&w, 120, 80, OBJ_SPR_BOSS5_P1_PUNCH2_2, 0u);
+    spr_render_frame(&p, &w, act, 0u);
+    for (i = 0u; i < 4u; ++i) {
+        if (g_mock_pal_spr[i] != g_knux_pal_a[i] || g_mock_pal_spr[4u + i] != g_knux_pal_b[i]) {
+            pal_ok = 0;
+        }
+    }
+    CHECK(pal_ok, "Knuckles: spr_render_commit loads g_knux_pal_a (PAL 0) and g_knux_pal_b (PAL 1)");
+    CHECK(g_spr_obj_vram_base[OBJ_SPR_BOSS5_P1_PUNCH2_2] >= NGHZ1_OBJ_VRAM_BASE,
+          "Boss 5 P1 rework: dual-layer OBJ_SPR_BOSS5_P1_PUNCH2_2 allocates cleanly into dynamic VRAM pool");
+
+    /* Act Clear banner shows KNUX GOT THRU for Knuckles */
+    ui_overlay_draw_act_clear(SN_ACT_NGHZ_1, (sn_u8)SN_CHAR_KNUCKLES, 25u, 45u, 0u, 0u, 0u, 5000u, 0u, 0u, 0u, 0xFFFFu, 0u);
+    CHECK(verify_scr2_text_at(3u, 3u, "KNUX GOT THRU", 1u),
+          "Knuckles Act Clear displays KNUX GOT THRU cleanly inside SCR2 box");
+
+    /* Switching back to Sonic restores Sonic life icon & palettes */
+    spr_render_set_char((sn_u8)SN_CHAR_SONIC);
+    spr_render_invalidate_obj_cache();
+    CHECK(verify_life_icon_tiles_intact(),
+          "Sonic restore: spr_render_set_char(SONIC) restores Sonic 5-tile life icon");
+}
+
 int main(void) {
     test_bug1_boot_menu_vram_font_integrity();
     test_bug2_ring_collection_disappearance();
@@ -876,6 +932,7 @@ int main(void) {
     test_moon_priority_blink_and_vram_eviction();
     test_7color_chaos_emeralds_menus_and_stage();
     test_ending_vram_oam_and_finale_hygiene();
+    test_knuckles_render_palettes_and_life_icon();
     if (g_fail > 0) {
         fprintf(stderr, "test_ngpc_render_vram: %d failure(s)\n", g_fail);
         return 1;

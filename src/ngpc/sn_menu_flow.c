@@ -3,8 +3,8 @@
 #include "../core/sn_player.h"
 
 sn_u8 sn_menu_char_is_unlocked(sn_u8 char_id) {
-    /* DV-005: Sonic playable; Tails, Knuckles, and Amy shown visibly locked. */
-    if (char_id == (sn_u8)SN_CHAR_SONIC) {
+    /* DV-005: Sonic and Knuckles playable; Tails and Amy shown visibly locked. */
+    if (char_id == (sn_u8)SN_CHAR_SONIC || char_id == (sn_u8)SN_CHAR_KNUCKLES) {
         return 1u;
     }
     return 0u;
@@ -345,12 +345,22 @@ static SnMenuAction step_debug_select(SnMenuFlow *m, sn_u8 pressed, sn_u8 confir
         m->sfx_event    = (sn_u8)SN_MENU_SFX_MOVE;
         m->redraw       = 1u;
     } else if (pressed & SN_IN_LEFT) {
-        m->debug_zone = (m->debug_zone == 0u) ? (sn_u8)(SN_ZONE_COUNT - 1u) : (sn_u8)(m->debug_zone - 1u);
+        if (m->debug_cursor == SN_DBG_ITEM_CHAR) {
+            m->selected_char = (m->selected_char == (sn_u8)SN_CHAR_KNUCKLES)
+                                   ? (sn_u8)SN_CHAR_SONIC : (sn_u8)SN_CHAR_KNUCKLES;
+        } else {
+            m->debug_zone = (m->debug_zone == 0u) ? (sn_u8)(SN_ZONE_COUNT - 1u) : (sn_u8)(m->debug_zone - 1u);
+        }
         m->sfx_event  = (sn_u8)SN_MENU_SFX_MOVE;
         m->redraw     = 1u;
     } else if (pressed & SN_IN_RIGHT) {
-        sn_u8 next = (sn_u8)(m->debug_zone + 1u);
-        m->debug_zone = (next >= SN_ZONE_COUNT) ? 0u : next;
+        if (m->debug_cursor == SN_DBG_ITEM_CHAR) {
+            m->selected_char = (m->selected_char == (sn_u8)SN_CHAR_KNUCKLES)
+                                   ? (sn_u8)SN_CHAR_SONIC : (sn_u8)SN_CHAR_KNUCKLES;
+        } else {
+            sn_u8 next = (sn_u8)(m->debug_zone + 1u);
+            m->debug_zone = (next >= SN_ZONE_COUNT) ? 0u : next;
+        }
         m->sfx_event  = (sn_u8)SN_MENU_SFX_MOVE;
         m->redraw     = 1u;
     } else if (back) {
@@ -363,6 +373,10 @@ static SnMenuAction step_debug_select(SnMenuFlow *m, sn_u8 pressed, sn_u8 confir
             sn_u8 next = (sn_u8)(m->debug_zone + 1u);
             m->debug_zone = (next >= SN_ZONE_COUNT) ? 0u : next;
             m->redraw     = 1u;
+        } else if (m->debug_cursor == SN_DBG_ITEM_CHAR) {
+            m->selected_char = (m->selected_char == (sn_u8)SN_CHAR_KNUCKLES)
+                                   ? (sn_u8)SN_CHAR_SONIC : (sn_u8)SN_CHAR_KNUCKLES;
+            m->redraw        = 1u;
         } else if (m->debug_cursor == SN_DBG_ITEM_ACT1) {
             m->time_attack_mode = 0u;
             m->launch_act = sn_menu_zone_act1(m->debug_zone);

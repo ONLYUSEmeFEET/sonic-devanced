@@ -21,6 +21,7 @@ void spr_render_init(void);
 void spr_render_hide_all(void);
 void spr_render_hide_gameplay(void);
 void spr_render_invalidate_obj_cache(void);
+void spr_render_set_char(sn_u8 active_char);
 void spr_render_set_super(sn_u8 is_super);
 sn_u16 spr_render_vram_gen(void);
 void spr_render_bump_vram_gen(void);

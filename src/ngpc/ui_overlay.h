@@ -22,7 +22,7 @@ void ui_overlay_draw_stage_intro(sn_u8 act_index, sn_u8 time_attack_mode);
 void ui_overlay_draw_pause(sn_u8 cursor, sn_u8 control_swap, sn_u8 bgm_enabled,
                            sn_u8 perf_hud, sn_u8 act_index, sn_u32 score,
                            sn_u8 emeralds_mask, sn_u8 time_attack_mode);
-void ui_overlay_draw_act_clear(sn_u8 act_index, sn_u16 ring_count, sn_u16 timer_secs,
+void ui_overlay_draw_act_clear(sn_u8 act_index, sn_u8 active_char, sn_u16 ring_count, sn_u16 timer_secs,
                                sn_u8 timer_cs, sn_u8 emerald_awarded, sn_u8 moon_unlocked,
                                sn_u32 score, sn_u8 emeralds_mask,
                                sn_u8 time_attack_mode, sn_u8 ta_new_record,

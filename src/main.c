@@ -235,6 +235,7 @@ static void enter_menu(SnMenuScreen screen)
     g_player.is_super = 0u;
     g_keep_carry = 0u;
     spr_render_set_super(0u);
+    spr_render_set_char((sn_u8)SN_CHAR_SONIC);
     sync_menu_from_save();
     sn_menu_flow_enter_screen(&g_menu, screen);
     if (screen != SN_MENU_COURSE_SELECT) {
@@ -417,6 +418,11 @@ static void start_act_at(sn_u8 act_index, sn_s16 spawn_x, sn_s16 spawn_y, sn_u16
 
     g_terrain.map = g_cur_act->coll_map;
     sn_div12_caches_clear(&g_terrain);
+    g_player.active_char = (g_cur_act->act_index == SN_ACT_Z7_2)
+                               ? SN_CHAR_ID_SONIC
+                               : ((g_save.active_char == (sn_u8)SN_CHAR_KNUCKLES)
+                                      ? SN_CHAR_ID_KNUCKLES
+                                      : SN_CHAR_ID_SONIC);
     sn_player_init(&g_player, &g_terrain, spawn_x, spawn_y);
     g_player.control_swap = g_save.control_swap;
     g_player.time_limit_off = g_time_attack ? 0u : g_save.time_limit_off;
@@ -424,6 +430,7 @@ static void start_act_at(sn_u8 act_index, sn_s16 spawn_x, sn_s16 spawn_y, sn_u16
     g_player.act_emeralds_mask = g_save.act_emeralds_mask;
     g_player.water_level = g_cur_act->water_level;
     g_player.ring_count = start_rings;
+    spr_render_set_char(g_player.active_char);
     sn_entities_init(&g_world, g_cur_act);
     sn_boss_z1_init(&g_boss1, g_cur_act);
     sn_boss_z2_init(&g_boss2, g_cur_act);
@@ -845,10 +852,12 @@ void main(void)
             } else if (mact == SN_MENU_ACT_START_ACT) {
                 g_time_attack = 0u;
                 g_keep_carry = 0u;
+                g_save.active_char = g_menu.selected_char;
                 start_act(g_menu.launch_act);
             } else if (mact == SN_MENU_ACT_START_BOSS) {
                 g_time_attack = 0u;
                 g_keep_carry = 0u;
+                g_save.active_char = g_menu.selected_char;
                 if (g_menu.debug_zone == SN_ZONE_NGHZ) {
                     start_boss_z1();
                 } else if (g_menu.debug_zone == SN_ZONE_SBZ) {
@@ -866,9 +875,11 @@ void main(void)
                 }
             } else if (mact == SN_MENU_ACT_PLAY_NORMAL_END) {
                 g_time_attack = 0u;
+                g_save.active_char = g_menu.selected_char;
                 enter_ending(SN_ENDING_NORMAL);
             } else if (mact == SN_MENU_ACT_PLAY_TRUE_END) {
                 g_time_attack = 0u;
+                g_save.active_char = g_menu.selected_char;
                 enter_ending(SN_ENDING_TRUE);
 #endif
             } else {
@@ -1236,7 +1247,7 @@ void main(void)
                     HW_SPR_OFS_Y = VIEW_WIN_Y;
                     spr_render_hide_all();
                     ui_overlay_draw_act_clear(
-                        g_act_idx, g_player.ring_count, g_player.timer_secs,
+                        g_act_idx, g_player.active_char, g_player.ring_count, g_player.timer_secs,
                         g_ta_clear_cs, g_player.emerald_awarded, moon_open,
                         g_player.score, g_save.emeralds_mask,
                         g_time_attack, g_ta_new_record, ta_best_s, ta_best_c

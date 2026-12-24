@@ -371,6 +371,10 @@ int sn_player_is_attacking(const SnPlayerState *p) {
     if (p->rolling || p->spindashing || p->attack_kind != SN_ATK_NONE || p->invinc_timer > 0u) {
         return 1;
     }
+    if (p->active_char == SN_CHAR_ID_KNUCKLES &&
+        (p->knux_state == SN_KNUX_GLIDE || p->knux_state == SN_KNUX_GLIDE_SLIDE)) {
+        return 1;
+    }
     return 0;
 }
 
@@ -412,6 +416,10 @@ sn_u8 sn_player_hb1_active(const SnPlayerState *p) {
     if (p->rolling || p->spindashing || p->attack_kind != SN_ATK_NONE) {
         return 1u;
     }
+    if (p->active_char == SN_CHAR_ID_KNUCKLES &&
+        (p->knux_state == SN_KNUX_GLIDE || p->knux_state == SN_KNUX_GLIDE_SLIDE)) {
+        return 1u;
+    }
     return 0u;
 }
 
@@ -421,6 +429,16 @@ sn_s8 sn_player_hb1_l(const SnPlayerState *p) {
     }
     if (p->attack_kind == SN_ATK_SOMERSAULT || p->attack_kind == SN_ATK_SLIDE) {
         return p->facing_left ? -23 : -6;
+    }
+    if (p->attack_kind == SN_ATK_KNUX_PUNCH1 || p->attack_kind == SN_ATK_KNUX_PUNCH2) {
+        return p->facing_left ? -20 : -6;
+    }
+    if (p->attack_kind == SN_ATK_KNUX_UPPERCUT) {
+        return p->facing_left ? -14 : -8;
+    }
+    if (p->active_char == SN_CHAR_ID_KNUCKLES &&
+        (p->knux_state == SN_KNUX_GLIDE || p->knux_state == SN_KNUX_GLIDE_SLIDE)) {
+        return p->facing_left ? -16 : -6;
     }
     return -8;
 }
@@ -432,6 +450,16 @@ sn_s8 sn_player_hb1_t(const SnPlayerState *p) {
     if (p->attack_kind == SN_ATK_SOMERSAULT || p->attack_kind == SN_ATK_SLIDE) {
         return -13;
     }
+    if (p->attack_kind == SN_ATK_KNUX_PUNCH1 || p->attack_kind == SN_ATK_KNUX_PUNCH2) {
+        return -12;
+    }
+    if (p->attack_kind == SN_ATK_KNUX_UPPERCUT) {
+        return -16;
+    }
+    if (p->active_char == SN_CHAR_ID_KNUCKLES &&
+        (p->knux_state == SN_KNUX_GLIDE || p->knux_state == SN_KNUX_GLIDE_SLIDE)) {
+        return -6;
+    }
     return -8;
 }
 
@@ -442,6 +470,16 @@ sn_s8 sn_player_hb1_r(const SnPlayerState *p) {
     if (p->attack_kind == SN_ATK_SOMERSAULT || p->attack_kind == SN_ATK_SLIDE) {
         return p->facing_left ? 6 : 23;
     }
+    if (p->attack_kind == SN_ATK_KNUX_PUNCH1 || p->attack_kind == SN_ATK_KNUX_PUNCH2) {
+        return p->facing_left ? 6 : 20;
+    }
+    if (p->attack_kind == SN_ATK_KNUX_UPPERCUT) {
+        return p->facing_left ? 8 : 14;
+    }
+    if (p->active_char == SN_CHAR_ID_KNUCKLES &&
+        (p->knux_state == SN_KNUX_GLIDE || p->knux_state == SN_KNUX_GLIDE_SLIDE)) {
+        return p->facing_left ? 6 : 16;
+    }
     return 8;
 }
 
@@ -451,6 +489,12 @@ sn_s8 sn_player_hb1_b(const SnPlayerState *p) {
     }
     if (p->attack_kind == SN_ATK_SOMERSAULT || p->attack_kind == SN_ATK_SLIDE) {
         return 16;
+    }
+    if (p->attack_kind == SN_ATK_KNUX_PUNCH1 || p->attack_kind == SN_ATK_KNUX_PUNCH2) {
+        return 12;
+    }
+    if (p->attack_kind == SN_ATK_KNUX_UPPERCUT) {
+        return 10;
     }
     return 8;
 }
@@ -485,6 +529,10 @@ sn_u8 sn_player_apply_damage(SnPlayerState *p, sn_s16 hazard_x) {
     p->attack_timer = 0u;
     p->combo_stage = 0u;
     p->combo_next = 0u;
+    p->knux_state = SN_KNUX_NONE;
+    p->knux_shift = 0;
+    p->knux_timer = 0u;
+    p->knux_flags = 0u;
     p->crouching = 0u;
     p->rotation = 0u;
     p->ground_mode = 0u;
@@ -573,6 +621,10 @@ void sn_player_respawn(SnPlayerState *p, SnTerrainCtx *tctx) {
     p->attack_timer    = 0u;
     p->combo_stage     = 0u;
     p->combo_next      = 0u;
+    p->knux_state      = SN_KNUX_NONE;
+    p->knux_shift      = 0;
+    p->knux_timer      = 0u;
+    p->knux_flags      = 0u;
     p->airdash_used    = 0u;
     p->control_lock    = 0u;
     p->hurt_air        = 0u;
@@ -626,10 +678,12 @@ void sn_player_respawn(SnPlayerState *p, SnTerrainCtx *tctx) {
 void sn_player_init(SnPlayerState *p, SnTerrainCtx *tctx, sn_s16 spawn_x, sn_s16 spawn_y) {
     sn_u8  i;
     sn_u8  keep_swap = p->control_swap;
+    sn_u8  keep_char = p->active_char;
     sn_u8  keep_emeralds = (sn_u8)(p->emeralds_mask & SN_EMERALD_ALL_MASK);
     sn_u16 keep_act_emeralds = p->act_emeralds_mask;
 
     p->control_swap      = keep_swap;
+    p->active_char       = (keep_char < 4u) ? keep_char : SN_CHAR_ID_SONIC;
     p->emeralds_mask     = keep_emeralds;
     p->act_emeralds_mask = keep_act_emeralds;
     p->lives           = 3u;
@@ -786,6 +840,78 @@ static void update_animation(SnPlayerState *p) {
         p->anim_accum = (sn_u16)(p->anim_accum + 0x0024u);
         p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_FRAME_HANG1 : SN_FRAME_HANG0;
         return;
+    }
+
+    /* Knuckles-specific animations (Glide, Glide Turn, Slide, Drop, Land, Climb, Ledge, Swim, Float, Punch Combo) */
+    if (p->active_char == SN_CHAR_ID_KNUCKLES) {
+        if (p->knux_state == SN_KNUX_GLIDE) {
+            sn_s8 sh = p->knux_shift;
+            if ((sh & 0x7F) == 0) {
+                p->anim_accum = (sn_u16)(p->anim_accum + 0x0050u);
+                if (p->underwater) {
+                    p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_KFRAME_SWIM1 : SN_KFRAME_SWIM0;
+                } else {
+                    p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_KFRAME_GLIDE1 : SN_KFRAME_GLIDE0;
+                }
+            } else {
+                sn_u8 ash = (sh < 0) ? (sn_u8)(-sh) : (sn_u8)sh;
+                sn_u8 ti = (sn_u8)((ash & 0x7Fu) >> 5);
+                if (ti > 3u) ti = 3u;
+                p->anim_frame = (sn_u8)(SN_KFRAME_GLIDE_TURN0 + ti);
+            }
+            return;
+        }
+        if (p->knux_state == SN_KNUX_GLIDE_SLIDE) {
+            p->anim_accum = (sn_u16)(p->anim_accum + 0x0060u);
+            p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_KFRAME_GLIDE_SLIDE1 : SN_KFRAME_GLIDE_SLIDE0;
+            return;
+        }
+        if (p->knux_state == SN_KNUX_GLIDE_DROP) {
+            p->anim_accum = (sn_u16)(p->anim_accum + 0x0040u);
+            p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_KFRAME_GLIDE_DROP1 : SN_KFRAME_GLIDE_DROP0;
+            return;
+        }
+        if (p->knux_state == SN_KNUX_LAND_REC) {
+            p->anim_frame = SN_KFRAME_GLIDE_LAND;
+            return;
+        }
+        if (p->knux_state == SN_KNUX_CLIMB) {
+            if (p->knux_timer > 0u) {
+                p->anim_frame = SN_KFRAME_WALL_GRAB;
+            } else {
+                p->anim_frame = (sn_u8)(SN_KFRAME_CLIMB0 + ((p->anim_accum >> 8) & 3u));
+            }
+            return;
+        }
+        if (p->knux_state == SN_KNUX_LEDGE_1) {
+            p->anim_frame = SN_KFRAME_LEDGE0;
+            return;
+        }
+        if (p->knux_state == SN_KNUX_LEDGE_2) {
+            p->anim_frame = SN_KFRAME_LEDGE1;
+            return;
+        }
+        if (p->knux_state == SN_KNUX_FLOAT) {
+            p->anim_accum = (sn_u16)(p->anim_accum + 0x0040u);
+            p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_KFRAME_FLOAT1 : SN_KFRAME_FLOAT0;
+            return;
+        }
+        if (p->attack_kind == SN_ATK_KNUX_PUNCH1) {
+            if (p->attack_timer >= 8u)      p->anim_frame = SN_KFRAME_PUNCH1_0;
+            else if (p->attack_timer >= 6u) p->anim_frame = SN_KFRAME_PUNCH1_1;
+            else                            p->anim_frame = SN_KFRAME_PUNCH1_2;
+            return;
+        }
+        if (p->attack_kind == SN_ATK_KNUX_PUNCH2) {
+            if (p->attack_timer >= 9u)      p->anim_frame = SN_KFRAME_PUNCH2_0;
+            else if (p->attack_timer >= 6u) p->anim_frame = SN_KFRAME_PUNCH2_1;
+            else                            p->anim_frame = SN_KFRAME_PUNCH2_2;
+            return;
+        }
+        if (p->attack_kind == SN_ATK_KNUX_UPPERCUT) {
+            p->anim_frame = (p->attack_timer >= 14u) ? SN_KFRAME_UPPERCUT0 : SN_KFRAME_UPPERCUT1;
+            return;
+        }
     }
 
     if (p->attack_kind == SN_ATK_SLIDE) {
@@ -993,6 +1119,530 @@ static void apply_slope_gravity(SnPlayerState *p, sn_u8 pad_held) {
     }
     /* SA1 does not clamp ground speed during slope gravity when running downhill past top_spd */
     p->qSpeedGround = clamp_s16((sn_s32)next_gs, -PHYS_MAX_SPEED, PHYS_MAX_SPEED);
+}
+
+/* Knuckles SA1 3-stage ground combo (player_knuckles.c sub_8048ADC / sub_8048B38 / sub_8048C3C):
+ *   Stage 1 (A): Punch 1, qSpeedGround += +/-Q(3.0), decel 96/256 (10f)
+ *   Stage 2 (A queued): Punch 2, qSpeedGround += +/-Q(3.0), decel 96/256 (12f)
+ *   Stage 3 (A queued): Rising Uppercut, airborne vx += +/-Q(2.0), vy += -Q(2.0) (-Q(1.0) underwater) */
+static sn_u8 knux_step_ground_combo(SnPlayerState *p, sn_u8 pad_pressed, sn_u8 atk_mask) {
+    sn_s16 dec = 0x0060;
+    if (p->combo_stage == 0u) {
+        if (!p->spindashing && !p->rolling && p->ground_mode == 0u &&
+            (p->rotation <= 0x3Fu || p->rotation >= 0xC1u) && (pad_pressed & atk_mask)) {
+            sn_s16 imp = p->facing_left ? -0x0300 : 0x0300;
+            p->combo_stage = 1u;
+            p->combo_next = 0u;
+            p->attack_kind = SN_ATK_KNUX_PUNCH1;
+            p->attack_timer = 10u;
+            p->qSpeedGround = clamp_s16((sn_s32)p->qSpeedGround + (sn_s32)imp, -PHYS_MAX_SPEED, PHYS_MAX_SPEED);
+            sn_sfx_play(SN_SFX_ATTACK);
+            return 1u;
+        }
+        return 0u;
+    }
+
+    if (p->qSpeedGround > dec) p->qSpeedGround = (sn_s16)(p->qSpeedGround - dec);
+    else if (p->qSpeedGround < -dec) p->qSpeedGround = (sn_s16)(p->qSpeedGround + dec);
+    else p->qSpeedGround = 0;
+
+    if (p->combo_stage == 1u || p->combo_stage == 2u) {
+        if (pad_pressed & atk_mask) {
+            p->combo_next = 1u;
+        }
+        if (p->attack_timer == 0u) {
+            if (p->combo_next != 0u) {
+                p->combo_next = 0u;
+                if (p->combo_stage == 1u) {
+                    sn_s16 imp = p->facing_left ? -0x0300 : 0x0300;
+                    p->combo_stage = 2u;
+                    p->attack_kind = SN_ATK_KNUX_PUNCH2;
+                    p->attack_timer = 12u;
+                    p->qSpeedGround = clamp_s16((sn_s32)p->qSpeedGround + (sn_s32)imp, -PHYS_MAX_SPEED, PHYS_MAX_SPEED);
+                    sn_sfx_play(SN_SFX_ATTACK);
+                    return 1u;
+                } else {
+                    /* Stage 3: Rising Uppercut (sub_8048B38) */
+                    sn_s16 ux = p->facing_left ? -0x0200 : 0x0200;
+                    sn_s16 uy = p->underwater ? -0x0100 : -0x0200;
+                    p->combo_stage = 0u;
+                    p->attack_kind = SN_ATK_KNUX_UPPERCUT;
+                    p->attack_timer = 18u;
+                    p->in_air = 1u;
+                    p->jumping = 0u;
+                    p->rolling = 0u;
+                    p->on_platform = 0u;
+                    p->pushing = 0u;
+                    p->qSpeedAirX = (sn_s16)(p->qSpeedGround + ux);
+                    p->qSpeedAirY = uy;
+                    p->rotation = 0u;
+                    p->ground_mode = 0u;
+                    sn_sfx_play(SN_SFX_JUMP);
+                    return 1u;
+                }
+            } else {
+                p->combo_stage = 0u;
+                p->combo_next = 0u;
+                p->attack_kind = SN_ATK_NONE;
+                p->qSpeedGround = 0;
+                return 0u;
+            }
+        }
+        return 1u;
+    }
+
+    p->combo_stage = 0u;
+    p->combo_next = 0u;
+    p->attack_kind = SN_ATK_NONE;
+    return 0u;
+}
+
+/* SA1 player_knuckles.c Player_Knuckles_InitGlide */
+static void knux_init_glide(SnPlayerState *p) {
+    sn_s16 gspd = p->underwater ? 0x0180 : 0x0300;
+    p->rolling = 0u;
+    p->jumping = 0u;
+    p->spring_state = 0u;
+    p->attack_kind = SN_ATK_NONE;
+    p->attack_timer = 0u;
+    change_shift_offsets(p, PHYS_OFF_X, 6);
+    p->qSpeedAirY = (sn_s16)(p->qSpeedAirY + 0x0180);
+    if (p->qSpeedAirY < 0) {
+        p->qSpeedAirY = 0;
+    }
+    if (p->facing_left) {
+        p->qSpeedGround = (sn_s16)(-gspd);
+        p->qSpeedAirX = p->qSpeedGround;
+        p->knux_shift = (sn_s8)-128;
+    } else {
+        p->qSpeedGround = gspd;
+        p->qSpeedAirX = p->qSpeedGround;
+        p->knux_shift = 0;
+    }
+    p->rotation = 0u;
+    p->ground_mode = 0u;
+    p->knux_state = SN_KNUX_GLIDE;
+    p->knux_timer = 0u;
+    p->knux_flags = 0x02u;
+    sn_sfx_play(SN_SFX_ATTACK);
+}
+
+/* SA1 player_knuckles.c sub_8048650 wall contact probe for climb */
+static sn_s32 knux_climb_wall_probe(SnPlayerState *p, SnTerrainCtx *tctx, sn_s16 y_off) {
+    sn_u8 rot[1];
+    sn_s16 wx;
+    sn_s16 wy;
+    sn_s8 ox = p->off_x ? p->off_x : PHYS_OFF_X;
+    rot[0] = 0u;
+    wy = (sn_s16)((p->qWorldY >> 8) + y_off);
+    if (p->facing_left) {
+        wx = (sn_s16)((p->qWorldX >> 8) - 2 - (sn_s16)ox);
+        return sn_coll_raycast_3tile_rot(tctx, (sn_s32)wx, (sn_s32)wy, (sn_u32)p->layer, -8, rot, SN_PROBE_HEIGHT_X_ROT);
+    } else {
+        wx = (sn_s16)((p->qWorldX >> 8) + 2 + (sn_s16)ox);
+        return sn_coll_raycast_3tile_rot(tctx, (sn_s32)wx, (sn_s32)wy, (sn_u32)p->layer, 8, rot, SN_PROBE_HEIGHT_X_ROT);
+    }
+}
+
+/* Clamp world bounds during Knuckles special states (matches sn_player_step_after_cam) */
+static sn_u8 knux_clamp_bounds(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 grav_inv) {
+    sn_s32 min_x = SN_Q(0);
+    sn_s32 max_x = SN_Q((sn_s32)tctx->map->px_width - 16);
+    sn_s32 max_y;
+    if (p->cam_lock_active) {
+        sn_s32 lock_min = SN_Q((sn_s32)p->cam_lock_x + 12);
+        sn_s32 lock_max = SN_Q((sn_s32)p->cam_lock_x + SN_VIRT_W - 12);
+        if (lock_min > min_x) min_x = lock_min;
+        if (lock_max < max_x) max_x = lock_max;
+    } else {
+        if (p->cam.min_x > 0) min_x = SN_Q((sn_s32)p->cam.min_x);
+        if (p->cam.max_x > 0 && p->cam.max_x < (sn_s16)tctx->map->px_width) {
+            sn_s32 cmax = SN_Q((sn_s32)p->cam.max_x);
+            max_x = cmax - 1L;
+        }
+    }
+    max_y = SN_Q((sn_s32)p->cam.max_y) - 1;
+    if (p->qWorldX < min_x) { p->qWorldX = min_x; p->qSpeedAirX = 0; p->qSpeedGround = 0; }
+    if (p->qWorldX > max_x) { p->qWorldX = max_x; p->qSpeedAirX = 0; p->qSpeedGround = 0; }
+    if (grav_inv) {
+        if (p->qWorldY <= SN_Q((sn_s32)p->cam.min_y)) {
+            p->dead_timer = 1u;
+            return 1u;
+        }
+    } else {
+        if (p->qWorldY < SN_Q(24)) { p->qWorldY = SN_Q(24); if (p->qSpeedAirY < 0) p->qSpeedAirY = 0; }
+        if (p->qWorldY >= max_y) {
+            p->dead_timer = 1u;
+            return 1u;
+        }
+    }
+    return 0u;
+}
+
+static void resolve_wall_collision(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held);
+
+/* SA1 player_knuckles.c Glide, Glide Drop, Glide Slide, Wall Climb, Ledge Pull-Up, Land Rec, and Swim Float */
+static void knux_step_ability(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_held, sn_u8 pad_pressed,
+                              sn_u8 jump_mask, sn_s16 top_spd, sn_s16 air_accel, sn_u8 grav_inv) {
+    SnPlayerProbeBox box;
+    sn_u8  rot[1];
+    sn_s32 dist;
+    sn_u8  ks = p->knux_state;
+
+    rot[0] = 0u;
+
+    if (ks == SN_KNUX_GLIDE) {
+        /* SA1 sub_8048980 speed & steer */
+        sn_s16 gs = (p->qSpeedGround < 0) ? (sn_s16)(-p->qSpeedGround) : p->qSpeedGround;
+        sn_s8  shift = p->knux_shift;
+        sn_u8  wall_hit = 0u;
+
+        if (gs < 0x0300) {
+            gs = (sn_s16)(gs + 6);
+        } else if (gs < 0x1200 && ((shift & 0x7F) == 0)) {
+            gs = (sn_s16)(gs + (p->speed_timer > 0u ? 9 : 3));
+        }
+        if (p->underwater && gs > 0x0300) {
+            gs = (sn_s16)(gs - (p->speed_timer > 0u ? 12 : 9));
+            if (gs < 0x0300) gs = 0x0300;
+        }
+        if (((sn_s8)((sn_u8)shift + 0x40u)) <= 0) {
+            p->qSpeedGround = (sn_s16)(-gs);
+        } else {
+            p->qSpeedGround = gs;
+        }
+
+        if (pad_held & SN_IN_LEFT) {
+            if ((sn_u8)shift != 0x80u) {
+                if (shift < 0) shift = (sn_s8)(-shift);
+                shift = (sn_s8)(shift + 2);
+            }
+        } else if (pad_held & SN_IN_RIGHT) {
+            if (shift != 0) {
+                if (shift > 0) shift = (sn_s8)(-shift);
+                shift = (sn_s8)(shift + 2);
+            }
+        } else if ((shift & 0x7F) != 0) {
+            shift = (sn_s8)(shift + 2);
+        }
+        p->knux_shift = shift;
+        p->qSpeedAirX = SN_MUL_S16_SHR8(gs, SN_COS_24_8((sn_u8)shift));
+
+        if (p->qSpeedAirY < 0x0080) {
+            p->qSpeedAirY = (sn_s16)(p->qSpeedAirY + 0x0018);
+        } else {
+            p->qSpeedAirY = (sn_s16)(p->qSpeedAirY - 0x0018);
+        }
+
+        if ((shift & 0x7F) == 0) {
+            p->facing_left = ((sn_u8)shift == 0x80u) ? 1u : 0u;
+        } else {
+            p->facing_left = 0u;
+        }
+
+        p->qWorldX += (sn_s32)p->qSpeedAirX;
+        if (grav_inv) p->qWorldY -= (sn_s32)p->qSpeedAirY;
+        else          p->qWorldY += (sn_s32)p->qSpeedAirY;
+        if (knux_clamp_bounds(p, tctx, grav_inv)) return;
+
+        /* Glide wall probes (SA1 sub_80223BC) */
+        fill_probe_box(p, &box);
+        box.offY = 0;
+        box.offX = (sn_s8)((p->off_x ? p->off_x : PHYS_OFF_X) + 1);
+        dist = sn_player_probe_left(tctx, &box, grav_inv, rot, (sn_s32 *)0);
+        if (dist <= 0 && dist > -20) {
+            p->qWorldX -= SN_Q(dist);
+            p->qSpeedAirX = 0;
+            if (((sn_s8)((sn_u8)shift + 0x40u)) <= 0) {
+                wall_hit = 1u;
+                p->facing_left = 1u;
+            }
+        }
+        rot[0] = 0u;
+        box.qWorldX = p->qWorldX;
+        dist = sn_player_probe_right(tctx, &box, grav_inv, rot, (sn_s32 *)0);
+        if (dist <= 0 && dist > -20) {
+            p->qWorldX += SN_Q(dist);
+            p->qSpeedAirX = 0;
+            if (((sn_s8)((sn_u8)shift + 0x40u)) > 0) {
+                wall_hit = 1u;
+                p->facing_left = 0u;
+            }
+        }
+
+        /* Glide floor probe */
+        fill_probe_box(p, &box);
+        dist = grav_inv ? sn_player_probe_ceil(tctx, &box, grav_inv, rot, (sn_s32 *)0)
+                        : sn_player_probe_floor(tctx, &box, grav_inv, rot, (sn_s32 *)0);
+        if (dist <= 0 && dist >= -20) {
+            sn_u8 lrot = rot[0];
+            p->qWorldY = grav_inv ? (p->qWorldY - SN_Q(dist)) : (p->qWorldY + SN_Q(dist));
+            p->rotation = lrot;
+            p->ground_mode = rot_to_mode(lrot);
+            p->qSpeedAirY = 0;
+            p->facing_left = (p->qSpeedAirX <= 0) ? 1u : 0u;
+            if (((lrot + 0x20u) & 0xC0u) != 0u) {
+                change_shift_offsets(p, PHYS_OFF_X, PHYS_OFF_Y);
+                p->in_air = 0u;
+                p->knux_state = SN_KNUX_NONE;
+            } else {
+                p->knux_state = SN_KNUX_GLIDE_SLIDE;
+                sn_sfx_play(SN_SFX_ATTACK);
+            }
+        } else if (wall_hit) {
+            /* Grab wall if solid wall exists at chest height and not blocked below */
+            sn_s32 w_mid = knux_climb_wall_probe(p, tctx, 0);
+            if (w_mid <= 2 && w_mid > -16) {
+                p->qSpeedGround = 0;
+                p->qSpeedAirX = 0;
+                p->qSpeedAirY = 0;
+                p->knux_state = SN_KNUX_CLIMB;
+                p->knux_timer = 6u;
+                p->anim_accum = 0u;
+                sn_sfx_play(SN_SFX_MENU_MOVE);
+            } else {
+                p->knux_state = SN_KNUX_GLIDE_DROP;
+                change_shift_offsets(p, PHYS_OFF_X, PHYS_OFF_Y);
+            }
+        } else if (!(pad_held & jump_mask)) {
+            /* Release Jump -> Glide Drop */
+            p->facing_left = (p->qSpeedAirX < 0) ? 1u : (p->qSpeedAirX > 0 ? 0u : p->facing_left);
+            p->qSpeedAirX = (sn_s16)(p->qSpeedAirX >> 2);
+            change_shift_offsets(p, PHYS_OFF_X, PHYS_OFF_Y);
+            p->knux_state = SN_KNUX_GLIDE_DROP;
+        }
+    } else if (ks == SN_KNUX_GLIDE_DROP) {
+        /* SA1 sub_80484CC: air control + gravity until floor landing */
+        sn_s16 grav = p->underwater ? PHYS_UW_GRAVITY : PHYS_GRAVITY;
+        if (pad_held & SN_IN_RIGHT) {
+            p->facing_left = 0u;
+            if (p->qSpeedAirX < top_spd) {
+                p->qSpeedAirX = (sn_s16)(p->qSpeedAirX + air_accel);
+                if (p->qSpeedAirX > top_spd) p->qSpeedAirX = top_spd;
+            }
+        } else if (pad_held & SN_IN_LEFT) {
+            p->facing_left = 1u;
+            if (p->qSpeedAirX > -top_spd) {
+                p->qSpeedAirX = (sn_s16)(p->qSpeedAirX - air_accel);
+                if (p->qSpeedAirX < -top_spd) p->qSpeedAirX = (sn_s16)(-top_spd);
+            }
+        }
+        p->qWorldX += (sn_s32)p->qSpeedAirX;
+        if (grav_inv) p->qWorldY -= (sn_s32)p->qSpeedAirY;
+        else          p->qWorldY += (sn_s32)p->qSpeedAirY;
+        p->qSpeedAirY = (sn_s16)(p->qSpeedAirY + grav);
+        if (knux_clamp_bounds(p, tctx, grav_inv)) return;
+
+        resolve_wall_collision(p, tctx, pad_held);
+        fill_probe_box(p, &box);
+        dist = grav_inv ? sn_player_probe_ceil(tctx, &box, grav_inv, rot, (sn_s32 *)0)
+                        : sn_player_probe_floor(tctx, &box, grav_inv, rot, (sn_s32 *)0);
+        if (dist <= 0 && dist >= -24) {
+            p->qWorldY = grav_inv ? (p->qWorldY - SN_Q(dist)) : (p->qWorldY + SN_Q(dist));
+            p->rotation = rot[0];
+            p->ground_mode = rot_to_mode(rot[0]);
+            p->qSpeedGround = 0;
+            p->qSpeedAirX = 0;
+            p->qSpeedAirY = 0;
+            change_shift_offsets(p, PHYS_OFF_X, PHYS_OFF_Y);
+            p->in_air = 0u;
+            p->enemy_chain = 0u;
+            if (((rot[0] + 0x20u) & 0xC0u) == 0u) {
+                p->knux_state = SN_KNUX_LAND_REC;
+                p->knux_timer = 15u;
+            } else {
+                p->knux_state = SN_KNUX_NONE;
+            }
+        }
+    } else if (ks == SN_KNUX_GLIDE_SLIDE) {
+        /* SA1 sub_80485CC: ground skid while Jump held, decel 24/256 */
+        sn_u8 keep_slide = 0u;
+        if (pad_held & jump_mask) {
+            if (p->qSpeedAirX <= 0) {
+                p->qSpeedAirX = (sn_s16)(p->qSpeedAirX + 0x0018);
+                if (p->qSpeedAirX < 0) keep_slide = 1u;
+            } else {
+                p->qSpeedAirX = (sn_s16)(p->qSpeedAirX - 0x0018);
+                if (p->qSpeedAirX > 0) keep_slide = 1u;
+            }
+        }
+        if (keep_slide) {
+            p->qWorldX += (sn_s32)p->qSpeedAirX;
+            if (knux_clamp_bounds(p, tctx, grav_inv)) return;
+            resolve_wall_collision(p, tctx, pad_held);
+            fill_probe_box(p, &box);
+            dist = grav_inv ? sn_player_probe_ceil(tctx, &box, grav_inv, rot, (sn_s32 *)0)
+                            : sn_player_probe_floor(tctx, &box, grav_inv, rot, (sn_s32 *)0);
+            if (dist < 12) {
+                p->qWorldY = grav_inv ? (p->qWorldY - SN_Q(dist)) : (p->qWorldY + SN_Q(dist));
+                p->rotation = rot[0];
+                p->ground_mode = rot_to_mode(rot[0]);
+            } else if (!p->on_platform) {
+                change_shift_offsets(p, PHYS_OFF_X, PHYS_OFF_Y);
+                p->in_air = 1u;
+                p->knux_state = SN_KNUX_GLIDE_DROP;
+            }
+        } else {
+            p->qSpeedGround = 0;
+            p->qSpeedAirX = 0;
+            p->qSpeedAirY = 0;
+            change_shift_offsets(p, PHYS_OFF_X, PHYS_OFF_Y);
+            p->in_air = 0u;
+            p->knux_state = SN_KNUX_LAND_REC;
+            p->knux_timer = 15u;
+        }
+    } else if (ks == SN_KNUX_CLIMB) {
+        /* SA1 sub_80486E8: wall climb up/down, ledge pull-up, and wall jump */
+        sn_s16 cspd = p->underwater ? 0x0080 : 0x00C0;
+        sn_s16 oy = (sn_s16)(p->off_y ? p->off_y : 6);
+        if (p->speed_timer > 0u) cspd = (sn_s16)(cspd << 1);
+        p->qSpeedGround = 0;
+        p->qSpeedAirX = 0;
+        p->qSpeedAirY = 0;
+        if (p->knux_timer > 0u) {
+            p->knux_timer--;
+        }
+
+        if (pad_pressed & jump_mask) {
+            /* SA1 Wall Jump: vy = -Q(2.625), vx = +/-Q(3.0) away from wall */
+            sn_u8 new_fl = (sn_u8)(p->facing_left ^ 1u);
+            p->facing_left = new_fl;
+            p->qSpeedAirY = -0x02A0;
+            p->qSpeedAirX = new_fl ? -0x0300 : 0x0300;
+            p->rolling = 1u;
+            p->in_air = 1u;
+            p->jumping = 1u;
+            change_shift_offsets(p, PHYS_OFF_X, 9);
+            p->knux_state = SN_KNUX_NONE;
+            sn_sfx_play(SN_SFX_JUMP);
+        } else if (pad_held & SN_IN_UP) {
+            sn_s32 top_w = knux_climb_wall_probe(p, tctx, (sn_s16)(grav_inv ? oy : -oy));
+            if (top_w > 2) {
+                /* Top of wall reached -> 2-stage Ledge Pull-Up */
+                p->knux_state = SN_KNUX_LEDGE_1;
+                p->knux_timer = 10u;
+                if (grav_inv) p->qWorldY += SN_Q((sn_s32)oy);
+                else          p->qWorldY -= SN_Q((sn_s32)oy);
+            } else if (top_w >= 0) {
+                fill_probe_box(p, &box);
+                box.qWorldY += grav_inv ? SN_Q(9) : -SN_Q(9);
+                dist = grav_inv ? sn_player_probe_floor(tctx, &box, grav_inv, rot, (sn_s32 *)0)
+                                : sn_player_probe_ceil(tctx, &box, grav_inv, rot, (sn_s32 *)0);
+                if (dist >= 0) {
+                    if (grav_inv) p->qWorldY += (sn_s32)cspd;
+                    else          p->qWorldY -= (sn_s32)cspd;
+                    p->anim_accum = (sn_u16)(p->anim_accum + 0x0034u);
+                }
+            }
+        } else if (pad_held & SN_IN_DOWN) {
+            sn_s32 bot_w = knux_climb_wall_probe(p, tctx, (sn_s16)(grav_inv ? -oy : oy));
+            if (bot_w > 0) {
+                change_shift_offsets(p, PHYS_OFF_X, PHYS_OFF_Y);
+                p->in_air = 1u;
+                p->knux_state = SN_KNUX_GLIDE_DROP;
+            } else {
+                fill_probe_box(p, &box);
+                dist = grav_inv ? sn_player_probe_ceil(tctx, &box, grav_inv, rot, (sn_s32 *)0)
+                                : sn_player_probe_floor(tctx, &box, grav_inv, rot, (sn_s32 *)0);
+                if (dist < 0) {
+                    p->qWorldY = grav_inv ? (p->qWorldY - SN_Q(dist)) : (p->qWorldY + SN_Q(dist));
+                    p->rotation = rot[0];
+                    p->ground_mode = rot_to_mode(rot[0]);
+                    change_shift_offsets(p, PHYS_OFF_X, PHYS_OFF_Y);
+                    p->in_air = 0u;
+                    p->knux_state = SN_KNUX_NONE;
+                } else {
+                    if (grav_inv) p->qWorldY -= (sn_s32)cspd;
+                    else          p->qWorldY += (sn_s32)cspd;
+                    p->anim_accum = (sn_u16)(p->anim_accum + 0x0034u);
+                }
+            }
+        } else {
+            /* Idle on wall: verify wall still present */
+            if (knux_climb_wall_probe(p, tctx, 0) > 2) {
+                change_shift_offsets(p, PHYS_OFF_X, PHYS_OFF_Y);
+                p->in_air = 1u;
+                p->knux_state = SN_KNUX_GLIDE_DROP;
+            }
+        }
+        if (knux_clamp_bounds(p, tctx, grav_inv)) return;
+    } else if (ks == SN_KNUX_LEDGE_1) {
+        if (p->knux_timer > 0u) {
+            p->knux_timer--;
+        }
+        if (p->knux_timer == 0u) {
+            sn_s32 dx_step = p->facing_left ? -SN_Q(9) : SN_Q(9);
+            p->qWorldX += dx_step;
+            p->off_x = PHYS_OFF_X;
+            p->off_y = PHYS_OFF_Y;
+            if (grav_inv) p->qWorldY += SN_Q(14);
+            else          p->qWorldY -= SN_Q(14);
+            p->knux_state = SN_KNUX_LEDGE_2;
+            p->knux_timer = 8u;
+        }
+    } else if (ks == SN_KNUX_LEDGE_2) {
+        if (p->knux_timer > 0u) {
+            p->knux_timer--;
+        }
+        if (p->knux_timer == 0u) {
+            p->rotation = 0u;
+            p->ground_mode = 0u;
+            p->in_air = 0u;
+            p->qSpeedGround = 0;
+            p->qSpeedAirX = 0;
+            p->qSpeedAirY = 0;
+            p->knux_state = SN_KNUX_NONE;
+        }
+    } else if (ks == SN_KNUX_LAND_REC) {
+        if (p->knux_timer > 0u) {
+            p->knux_timer--;
+        }
+        if ((pad_pressed & jump_mask) != 0u) {
+            sn_s16 jspd = p->underwater ? (sn_s16)(0 - (PHYS_UW_JUMP_SPEED)) : (sn_s16)(0 - (PHYS_JUMP_SPEED));
+            p->qSpeedAirY = (sn_s16)(-jspd);
+            p->in_air = 1u;
+            p->jumping = 1u;
+            p->rolling = 1u;
+            change_shift_offsets(p, PHYS_OFF_X, 9);
+            p->knux_state = SN_KNUX_NONE;
+            p->knux_timer = 0u;
+            sn_sfx_play(SN_SFX_JUMP);
+        } else if (p->knux_timer == 0u) {
+            p->knux_state = SN_KNUX_NONE;
+        }
+    } else if (ks == SN_KNUX_FLOAT) {
+        /* SA1 Player_Knuckles_SwimFloat_8048D74 */
+        if ((pad_held & SN_IN_DOWN) || !p->underwater) {
+            p->knux_state = SN_KNUX_NONE;
+        } else if (pad_pressed & jump_mask) {
+            p->qSpeedAirY = -0x0150;
+            p->rolling = 1u;
+            p->jumping = 1u;
+            p->knux_state = SN_KNUX_NONE;
+            sn_sfx_play(SN_SFX_JUMP);
+        } else {
+            if (pad_held & SN_IN_RIGHT) {
+                p->facing_left = 0u;
+                if (p->qSpeedAirX < top_spd) p->qSpeedAirX = (sn_s16)(p->qSpeedAirX + air_accel);
+            } else if (pad_held & SN_IN_LEFT) {
+                p->facing_left = 1u;
+                if (p->qSpeedAirX > -top_spd) p->qSpeedAirX = (sn_s16)(p->qSpeedAirX - air_accel);
+            }
+            p->qSpeedAirY = (sn_s16)(p->qSpeedAirY - 0x0018);
+            if (p->qSpeedAirY < -0x0100) p->qSpeedAirY = -0x0100;
+            p->qWorldX += (sn_s32)p->qSpeedAirX;
+            p->qWorldY += (sn_s32)p->qSpeedAirY;
+            if (p->water_level > 0 && ((sn_s16)(p->qWorldY >> 8) - 4) < p->water_level) {
+                p->qWorldY = SN_Q((sn_s32)p->water_level + 4);
+                p->qSpeedAirY = 0;
+                p->air_timer = 0u;
+            }
+            if (knux_clamp_bounds(p, tctx, grav_inv)) return;
+            resolve_wall_collision(p, tctx, pad_held);
+        }
+    }
+
+    update_animation(p);
 }
 
 /* ref: sonicn.app (unverified) player_sonic.c 3-stage ground A combo:
@@ -1370,6 +2020,10 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
 
     /* SA1 MOVESTATE_IA_OVERRIDE: interactable owns position/velocity */
     if (p->ia_override != 0u) {
+        if (p->knux_state != SN_KNUX_NONE) {
+            p->knux_state = SN_KNUX_NONE;
+            p->knux_timer = 0u;
+        }
         update_animation(p);
         return;
     }
@@ -1389,6 +2043,20 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
     air_accel = (sn_s16)(accel << 1);
     fric      = accel;
     roll_fric = (sn_s16)(accel >> 1);
+
+    /* Knuckles dedicated Glide/Drop/Slide/Climb/Ledge/LandRec/Float state machine */
+    if (p->active_char == SN_CHAR_ID_KNUCKLES && p->knux_state != SN_KNUX_NONE) {
+        if (p->hurt_air || p->hanging || p->grinding || p->spring_state != 0u) {
+            p->knux_state = SN_KNUX_NONE;
+            p->knux_timer = 0u;
+            if (p->off_y == 6) {
+                change_shift_offsets(p, PHYS_OFF_X, PHYS_OFF_Y);
+            }
+        } else {
+            knux_step_ability(p, tctx, pad_held, pad_pressed, jump_mask, top_spd, air_accel, grav_inv);
+            return;
+        }
+    }
 
     if (!p->in_air) {
         /* ---- GROUNDED / 360-DEGREE LOOP PHYSICS ---- */
@@ -1470,8 +2138,11 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
                 p->qSpeedGround = qg;
             }
         } else {
-            /* Retail player_sonic.c 3-stage ground A combo (Roll -> Somersault -> Slide / Backjump) */
-            if (!p->in_air && step_ground_combo(p, pad_pressed, atk_mask, jump_mask)) {
+            /* Ground A combo: Sonic (Roll -> Somersault -> Slide) or Knuckles (Punch 1 -> Punch 2 -> Uppercut) */
+            if (!p->in_air &&
+                ((p->active_char == SN_CHAR_ID_KNUCKLES)
+                     ? knux_step_ground_combo(p, pad_pressed, atk_mask)
+                     : step_ground_combo(p, pad_pressed, atk_mask, jump_mask))) {
                 /* Active ground combo owns ground movement this frame */
             } else {
                 /* Crouch / Spindash / Roll */
@@ -1667,9 +2338,22 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
                 }
             }
 
-            /* Insta-Shield spin-ball burst (SA1 Player_Sonic_InitInstaShield does NOT set MOVESTATE_SPIN_ATTACK;
-             * disabled in CHARSTATE_BOUNCE spring_state == 4u) */
-            if (p->attack_kind == SN_ATK_NONE && !p->airdash_used && p->spring_state != 4u) {
+            /* Mid-air character action: Knuckles Glide/Float vs Sonic Insta-Shield */
+            if (p->active_char == SN_CHAR_ID_KNUCKLES) {
+                sn_s16 jcut_k = p->underwater ? PHYS_UW_JUMP_CUT : PHYS_JUMP_CUT;
+                if (p->spring_state != 4u && p->attack_kind == SN_ATK_NONE) {
+                    if (p->qSpeedAirY >= jcut_k && (pad_pressed & jump_mask)) {
+                        knux_init_glide(p);
+                        update_animation(p);
+                        return;
+                    } else if (p->underwater && p->qSpeedAirY >= 0 && (pad_pressed & atk_mask)) {
+                        p->rolling = 0u;
+                        p->knux_state = SN_KNUX_FLOAT;
+                        update_animation(p);
+                        return;
+                    }
+                }
+            } else if (p->attack_kind == SN_ATK_NONE && !p->airdash_used && p->spring_state != 4u) {
                 if ((pad_pressed & atk_mask) ||
                     (p->qSpeedAirY >= PHYS_JUMP_CUT && (pad_pressed & jump_mask))) {
                     p->airdash_used = 1u;

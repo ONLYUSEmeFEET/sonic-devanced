@@ -78,6 +78,7 @@ OBJS = \
     $(OBJ_DIR)/build/gen_assets/title_screen_gfx.rel \
     $(OBJ_DIR)/build/gen_assets/sa1_menu_gfx.rel \
     $(OBJ_DIR)/build/gen_assets/sa1_ending_gfx.rel \
+    $(OBJ_DIR)/build/gen_assets/knuckles_gfx.rel \
     $(OBJ_DIR)/build/gen_assets/boss_xtra_scr1.rel \
     $(OBJ_DIR)/src/ngpc/sn_save_v2.rel \
     $(OBJ_DIR)/src/ngpc/sn_trace_runner.rel \

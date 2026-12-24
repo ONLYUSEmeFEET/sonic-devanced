@@ -428,8 +428,8 @@ void k2ge_stream_load_sa1_char_select(sn_u8 char_cursor) {
     k2ge_stream_clear_scr1();
     for (c = 0u; c < 4u; ++c) {
         sn_u16 base_tid = (sn_u16)(1u + ((sn_u16)c << 2));
-        /* Sonic (0) uses bright palette 0; locked characters (1..3) use dimmed greyscale palette 4 */
-        sn_u8  pal = (c == 0u) ? 0u : 4u;
+        /* Sonic (0) and Knuckles (2) use bright portraits; locked Tails (1) and Amy (3) use greyscale pal 4 */
+        sn_u8  pal = (c == 0u || c == 2u) ? c : 4u;
         sn_u8  cx = k_col_x[c];
         HW_SCR1_MAP[(5u << 5) | cx]          = SCR_ENTRY(base_tid + 0u, pal, 0u, 0u);
         HW_SCR1_MAP[(5u << 5) | (cx + 1u)]   = SCR_ENTRY(base_tid + 1u, pal, 0u, 0u);

@@ -75,18 +75,71 @@ extern "C" {
 #define SN_FRAME_VICTORY_SPIN4 84u
 #define SN_FRAME_VICTORY_SPIN5 85u
 
+/* Character IDs (mirrors SnCharId in sn_menu_flow.h) */
+#define SN_CHAR_ID_SONIC       0u
+#define SN_CHAR_ID_TAILS       1u
+#define SN_CHAR_ID_KNUCKLES    2u
+#define SN_CHAR_ID_AMY         3u
+
+/* Knuckles animation frame indices into g_knux_* sprite table (97 verified frames).
+ * Indices 0..31, 40..68, and 80..85 match SN_FRAME_* for shared animations. */
+#define SN_KFRAME_PUNCH1_0     32u
+#define SN_KFRAME_PUNCH1_1     33u
+#define SN_KFRAME_PUNCH1_2     34u
+#define SN_KFRAME_PUNCH2_0     35u
+#define SN_KFRAME_PUNCH2_1     36u
+#define SN_KFRAME_PUNCH2_2     37u
+#define SN_KFRAME_UPPERCUT0    38u
+#define SN_KFRAME_UPPERCUT1    39u
+#define SN_KFRAME_GLIDE0       69u
+#define SN_KFRAME_GLIDE1       70u
+#define SN_KFRAME_GLIDE_TURN0  71u
+#define SN_KFRAME_GLIDE_TURN1  72u
+#define SN_KFRAME_GLIDE_TURN2  73u
+#define SN_KFRAME_GLIDE_TURN3  74u
+#define SN_KFRAME_GLIDE_SLIDE0 75u
+#define SN_KFRAME_GLIDE_SLIDE1 76u
+#define SN_KFRAME_GLIDE_DROP0  77u
+#define SN_KFRAME_GLIDE_DROP1  78u
+#define SN_KFRAME_GLIDE_LAND   79u
+#define SN_KFRAME_WALL_GRAB    86u
+#define SN_KFRAME_CLIMB0       87u
+#define SN_KFRAME_CLIMB1       88u
+#define SN_KFRAME_CLIMB2       89u
+#define SN_KFRAME_CLIMB3       90u
+#define SN_KFRAME_LEDGE0       91u
+#define SN_KFRAME_LEDGE1       92u
+#define SN_KFRAME_SWIM0        93u
+#define SN_KFRAME_SWIM1        94u
+#define SN_KFRAME_FLOAT0       95u
+#define SN_KFRAME_FLOAT1       96u
+
 /* Shield types */
 #define SN_SHIELD_NONE      0u
 #define SN_SHIELD_NORMAL    1u
 #define SN_SHIELD_MAGNETIC  2u
 
 /* Attack sub-states */
-#define SN_ATK_NONE         0u
-#define SN_ATK_SOMERSAULT   1u
-#define SN_ATK_INSTASHIELD  2u
-#define SN_ATK_SLIDE        3u
-#define SN_ATK_AIRDASH      4u
-#define SN_ATK_ROLL         5u
+#define SN_ATK_NONE          0u
+#define SN_ATK_SOMERSAULT    1u
+#define SN_ATK_INSTASHIELD   2u
+#define SN_ATK_SLIDE         3u
+#define SN_ATK_AIRDASH       4u
+#define SN_ATK_ROLL          5u
+#define SN_ATK_KNUX_PUNCH1   6u
+#define SN_ATK_KNUX_PUNCH2   7u
+#define SN_ATK_KNUX_UPPERCUT 8u
+
+/* Knuckles mid-air/wall/swim ability states (mirrors SA1 Player.unk61) */
+#define SN_KNUX_NONE        0u
+#define SN_KNUX_GLIDE       1u
+#define SN_KNUX_GLIDE_DROP  2u
+#define SN_KNUX_GLIDE_SLIDE 3u
+#define SN_KNUX_CLIMB       4u
+#define SN_KNUX_LEDGE_1     5u
+#define SN_KNUX_LEDGE_2     6u
+#define SN_KNUX_LAND_REC    7u
+#define SN_KNUX_FLOAT       9u
 
 /* DV-001: Act-end ring-check Chaos Emerald threshold (non-boss acts only). */
 #define SN_EMERALD_RING_REQ 50u
@@ -212,6 +265,11 @@ typedef struct SnPlayerState {
     sn_s16 shake_p3;         /* remaining frames (-1 = infinite) */
     sn_u16 shake_ang;        /* sine table phase (0..1023) */
     sn_u8  is_super;         /* 1 in The Moon Zone (Super Sonic) */
+    sn_u8  active_char;      /* 0=Sonic, 1=Tails, 2=Knuckles, 3=Amy (default 0=Sonic) */
+    sn_u8  knux_state;       /* SN_KNUX_* glide/drop/slide/climb/ledge/float state */
+    sn_s8  knux_shift;       /* SA1 w.kf.shift glide steer angle (-128..127) */
+    sn_u8  knux_timer;       /* Knuckles grab/ledge/landing recovery timer */
+    sn_u8  knux_flags;       /* bit0=grab_hold, bit1=glide_air, bit5=wall_hit */
 } SnPlayerState;
 
 sn_u32 sn_player_pseudo_random(SnPlayerState *p);

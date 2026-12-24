@@ -5,6 +5,7 @@
 #include "../../build/gen_assets/nghz_act1_entities.h"
 #include "../../build/gen_assets/sa1_menu_gfx.h"
 #include "../../build/gen_assets/sa1_ending_gfx.h"
+#include "../../build/gen_assets/knuckles_gfx.h"
 
 typedef struct SnSprClassCtx {
     sn_s16 cam_x;                /* +0  */
@@ -86,6 +87,9 @@ sn_u8         g_shadow_pal[64];
 
 static sn_u8  s_loaded_sonic_frame;
 static sn_u8  s_pending_sonic_frame;
+static sn_u8  s_active_char;
+static sn_u8  s_loaded_char;
+static sn_u8  s_char_pal_loaded;
 static sn_u8  s_super_mode;
 static sn_u8  s_super_pal_loaded;
 static sn_u8  s_pending_super_pal;
@@ -221,9 +225,12 @@ static const sn_u16 s_life_icon_tiles[5][8] = {
 };
 
 static void upload_life_icon(void) {
+    const sn_u16 *src = (s_active_char == (sn_u8)SN_CHAR_KNUCKLES)
+                            ? g_knux_life_icon_tiles
+                            : &s_life_icon_tiles[0][0];
     ngpc_copy_words(
         HW_TILE_DATA + ((u32)SN_LIFE_VRAM_BASE << 3),
-        s_life_icon_tiles,
+        src,
         40u
     );
     s_vram_pool_gen++;
@@ -277,27 +284,51 @@ static void upload_hud_font(void) {
     upload_life_icon();
 }
 
-static void upload_sonic_frame(sn_u8 frame_idx) {
+static void upload_sonic_frame_ex(sn_u8 frame_idx, sn_u8 use_knux) {
     sn_u16 start;
     sn_u8  count;
+    sn_u8  char_tag = use_knux ? (sn_u8)SN_CHAR_KNUCKLES : (sn_u8)SN_CHAR_SONIC;
 
-    if (frame_idx >= NGHZ1_SONIC_FRAME_COUNT) {
-        frame_idx = 0u;
+    if (use_knux) {
+        if (frame_idx >= KNUX_FRAME_COUNT) {
+            frame_idx = 0u;
+        }
+    } else {
+        if (frame_idx >= NGHZ1_SONIC_FRAME_COUNT) {
+            frame_idx = 0u;
+        }
     }
-    if (frame_idx == s_loaded_sonic_frame) {
+    if (frame_idx == s_loaded_sonic_frame && char_tag == s_loaded_char) {
         return;
     }
 
-    start = g_nghz1_sonic_frame_start[frame_idx];
-    count = g_nghz1_sonic_frame_count[frame_idx];
-    if (count > 0u) {
-        ngpc_copy_words(
-            HW_TILE_DATA + ((u32)NGHZ1_SONIC_VRAM_BASE << 3),
-            g_nghz1_sonic_tiles + ((u32)start << 3),
-            (sn_u16)((sn_u16)count << 3)
-        );
+    if (use_knux) {
+        start = g_knux_frame_start[frame_idx];
+        count = g_knux_frame_count[frame_idx];
+        if (count > 0u) {
+            ngpc_copy_words(
+                HW_TILE_DATA + ((u32)NGHZ1_SONIC_VRAM_BASE << 3),
+                g_knux_tiles + ((u32)start << 3),
+                (sn_u16)((sn_u16)count << 3)
+            );
+        }
+    } else {
+        start = g_nghz1_sonic_frame_start[frame_idx];
+        count = g_nghz1_sonic_frame_count[frame_idx];
+        if (count > 0u) {
+            ngpc_copy_words(
+                HW_TILE_DATA + ((u32)NGHZ1_SONIC_VRAM_BASE << 3),
+                g_nghz1_sonic_tiles + ((u32)start << 3),
+                (sn_u16)((sn_u16)count << 3)
+            );
+        }
     }
     s_loaded_sonic_frame = frame_idx;
+    s_loaded_char = char_tag;
+}
+
+static void upload_sonic_frame(sn_u8 frame_idx) {
+    upload_sonic_frame_ex(frame_idx, (sn_u8)(s_active_char == (sn_u8)SN_CHAR_KNUCKLES && !s_super_mode));
 }
 
 static void upload_all_ring_frames(void) {
@@ -352,6 +383,9 @@ void spr_render_init(void) {
     s_prev_spr_count = SPR_MAX;
     s_loaded_sonic_frame = 0xFFu;
     s_pending_sonic_frame = 0u;
+    s_active_char = (sn_u8)SN_CHAR_SONIC;
+    s_loaded_char = 0xFFu;
+    s_char_pal_loaded = 0xFFu;
     s_super_mode = 0u;
     s_super_pal_loaded = 0u;
     s_pending_super_pal = 0u;
@@ -502,11 +536,21 @@ void spr_render_invalidate_obj_cache(void) {
     ngpc_zero_bytes(g_spr_seen_stamp, NGHZ1_OBJ_SPR_COUNT);
     s_seen_gen = 0u;
     s_emerald_pal_loaded = 0xFFu;
+    s_char_pal_loaded = 0xFFu;
     upload_life_icon();
+}
+
+void spr_render_set_char(sn_u8 active_char) {
+    sn_u8 c = (active_char == (sn_u8)SN_CHAR_KNUCKLES) ? (sn_u8)SN_CHAR_KNUCKLES : (sn_u8)SN_CHAR_SONIC;
+    s_active_char = c;
+    s_loaded_sonic_frame = 0xFFu;
+    s_loaded_char = 0xFFu;
+    s_char_pal_loaded = 0xFFu;
 }
 
 void spr_render_set_super(sn_u8 is_super) {
     s_super_mode = is_super ? 1u : 0u;
+    s_char_pal_loaded = 0xFFu;
 }
 
 sn_u16 spr_render_vram_gen(void) {
@@ -521,6 +565,8 @@ void spr_render_restore_gameplay_vram(void) {
     sn_u16 i;
     spr_render_hide_all();
     s_loaded_sonic_frame = 0xFFu;
+    s_loaded_char = 0xFFu;
+    s_char_pal_loaded = 0xFFu;
     s_super_mode = 0u;
     s_super_pal_loaded = 0u;
     s_pending_super_pal = 0u;
@@ -634,7 +680,7 @@ void spr_render_ending_frame(const SnEndingState *st) {
             const sn_u16 *spal = ((st->phase_timer >> 2) & 1u) ? g_supersonic_pal_b : g_supersonic_pal_a;
 
             ngpc_copy_words(HW_PAL_SPR, spal, 4u);
-            upload_sonic_frame(frame_idx);
+            upload_sonic_frame_ex(frame_idx, 0u);
             start = g_nghz1_sonic_frame_start[frame_idx];
             count = g_nghz1_sonic_frame_count[frame_idx];
             oam = g_shadow_oam + ((u16)idx << 2);
@@ -722,7 +768,11 @@ void spr_render_title_sonic(sn_s16 sx, sn_s16 sy, sn_u8 frame_idx, sn_u8 anim_ti
     if (frame_idx >= NGHZ1_SONIC_FRAME_COUNT) {
         frame_idx = 0u;
     }
-    upload_sonic_frame(frame_idx);
+    if (s_char_pal_loaded != (sn_u8)SN_CHAR_SONIC) {
+        ngpc_copy_words(HW_PAL_SPR, g_nghz1_spr_pals, 8u);
+        s_char_pal_loaded = (sn_u8)SN_CHAR_SONIC;
+    }
+    upload_sonic_frame_ex(frame_idx, 0u);
     start = g_nghz1_sonic_frame_start[frame_idx];
     count = g_nghz1_sonic_frame_count[frame_idx];
     for (i = 0u; i < count && idx < SPR_MAX; ++i) {
@@ -799,7 +849,8 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
     s_pending_sonic_frame = sonic_frame;
     s_normal_spr_pals = (act && act->spr_pals) ? act->spr_pals : g_nghz1_spr_pals;
     s_pending_super_pal = (sn_u8)((s_super_mode ||
-                                   (sonic_frame >= SN_FRAME_SUPER_FLY0 && sonic_frame <= SN_FRAME_SUPER_TRANS1) ||
+                                   (s_active_char != (sn_u8)SN_CHAR_KNUCKLES &&
+                                    sonic_frame >= SN_FRAME_SUPER_FLY0 && sonic_frame <= SN_FRAME_SUPER_TRANS1) ||
                                    (act && act->spr_pals == g_moon_spr_pals)) ? 1u : 0u);
     s_pending_emerald_pal = 0xFFu;
     ring_tlo = (sn_u8)((NGHZ1_RING_VRAM_BASE & 0xFFu) + (((anim_tick >> 3) & 3u) << 2));
@@ -862,14 +913,25 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
         if (hf) fl1 = (sn_u8)(fl1 | SPR_HFLIP);
         if (vf) fl1 = (sn_u8)(fl1 | SPR_VFLIP);
 
-        if (sonic_frame >= NGHZ1_SONIC_FRAME_COUNT) {
-            sonic_frame = 0u;
+        if (s_active_char == (sn_u8)SN_CHAR_KNUCKLES && !s_pending_super_pal) {
+            if (sonic_frame >= KNUX_FRAME_COUNT) {
+                sonic_frame = 0u;
+            }
+            start = g_knux_frame_start[sonic_frame];
+            count = g_knux_frame_count[sonic_frame];
+            cdx = g_knux_cell_dx + start;
+            cdy = g_knux_cell_dy + start;
+            cpal = g_knux_cell_pal + start;
+        } else {
+            if (sonic_frame >= NGHZ1_SONIC_FRAME_COUNT) {
+                sonic_frame = 0u;
+            }
+            start = g_nghz1_sonic_frame_start[sonic_frame];
+            count = g_nghz1_sonic_frame_count[sonic_frame];
+            cdx = g_nghz1_sonic_cell_dx + start;
+            cdy = g_nghz1_sonic_cell_dy + start;
+            cpal = g_nghz1_sonic_cell_pal + start;
         }
-        start = g_nghz1_sonic_frame_start[sonic_frame];
-        count = g_nghz1_sonic_frame_count[sonic_frame];
-        cdx = g_nghz1_sonic_cell_dx + start;
-        cdy = g_nghz1_sonic_cell_dy + start;
-        cpal = g_nghz1_sonic_cell_pal + start;
 
         if (!vf) {
             idx = ngpc_put_metacells(
@@ -1138,10 +1200,19 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
 }
 
 void spr_render_commit(void) {
-    if (s_pending_super_pal != s_super_pal_loaded) {
-        const sn_u16 *pal0 = s_pending_super_pal ? g_supersonic_pal_a : s_normal_spr_pals;
-        ngpc_copy_words(HW_PAL_SPR, pal0, 4u);
+    sn_u8 want_char_pal = s_pending_super_pal ? 0xFEu : s_active_char;
+    if (s_pending_super_pal != s_super_pal_loaded || want_char_pal != s_char_pal_loaded) {
+        if (s_pending_super_pal) {
+            ngpc_copy_words(HW_PAL_SPR, g_supersonic_pal_a, 4u);
+            ngpc_copy_words(HW_PAL_SPR + 4u, s_normal_spr_pals + 4u, 4u);
+        } else if (s_active_char == (sn_u8)SN_CHAR_KNUCKLES) {
+            ngpc_copy_words(HW_PAL_SPR, g_knux_pal_a, 4u);
+            ngpc_copy_words(HW_PAL_SPR + 4u, g_knux_pal_b, 4u);
+        } else {
+            ngpc_copy_words(HW_PAL_SPR, s_normal_spr_pals, 8u);
+        }
         s_super_pal_loaded = s_pending_super_pal;
+        s_char_pal_loaded = want_char_pal;
     }
     if (s_pending_emerald_pal != s_emerald_pal_loaded) {
         s_emerald_pal_loaded = s_pending_emerald_pal;
@@ -1152,7 +1223,7 @@ void spr_render_commit(void) {
             ngpc_copy_words(HW_PAL_SPR + 44u, s_normal_spr_pals + 44u, 4u);
         }
     }
-    upload_sonic_frame(s_pending_sonic_frame);
+    upload_sonic_frame_ex(s_pending_sonic_frame, (sn_u8)(s_active_char == (sn_u8)SN_CHAR_KNUCKLES && !s_pending_super_pal));
     if (s_pending_obj_cnt > 0u) {
         commit_pending_obj_tiles();
     }
