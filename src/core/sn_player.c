@@ -431,10 +431,10 @@ sn_s8 sn_player_hb1_l(const SnPlayerState *p) {
         return p->facing_left ? -23 : -6;
     }
     if (p->attack_kind == SN_ATK_KNUX_PUNCH1 || p->attack_kind == SN_ATK_KNUX_PUNCH2) {
-        return p->facing_left ? -20 : -6;
+        return p->facing_left ? -32 : -6;
     }
     if (p->attack_kind == SN_ATK_KNUX_UPPERCUT) {
-        return p->facing_left ? -14 : -8;
+        return p->facing_left ? -16 : -6;
     }
     if (p->active_char == SN_CHAR_ID_KNUCKLES &&
         (p->knux_state == SN_KNUX_GLIDE || p->knux_state == SN_KNUX_GLIDE_SLIDE)) {
@@ -454,7 +454,7 @@ sn_s8 sn_player_hb1_t(const SnPlayerState *p) {
         return -12;
     }
     if (p->attack_kind == SN_ATK_KNUX_UPPERCUT) {
-        return -16;
+        return -35;
     }
     if (p->active_char == SN_CHAR_ID_KNUCKLES &&
         (p->knux_state == SN_KNUX_GLIDE || p->knux_state == SN_KNUX_GLIDE_SLIDE)) {
@@ -471,10 +471,10 @@ sn_s8 sn_player_hb1_r(const SnPlayerState *p) {
         return p->facing_left ? 6 : 23;
     }
     if (p->attack_kind == SN_ATK_KNUX_PUNCH1 || p->attack_kind == SN_ATK_KNUX_PUNCH2) {
-        return p->facing_left ? 6 : 20;
+        return p->facing_left ? 6 : 32;
     }
     if (p->attack_kind == SN_ATK_KNUX_UPPERCUT) {
-        return p->facing_left ? 8 : 14;
+        return p->facing_left ? 6 : 16;
     }
     if (p->active_char == SN_CHAR_ID_KNUCKLES &&
         (p->knux_state == SN_KNUX_GLIDE || p->knux_state == SN_KNUX_GLIDE_SLIDE)) {
@@ -491,10 +491,10 @@ sn_s8 sn_player_hb1_b(const SnPlayerState *p) {
         return 16;
     }
     if (p->attack_kind == SN_ATK_KNUX_PUNCH1 || p->attack_kind == SN_ATK_KNUX_PUNCH2) {
-        return 12;
+        return 16;
     }
     if (p->attack_kind == SN_ATK_KNUX_UPPERCUT) {
-        return 10;
+        return 16;
     }
     return 8;
 }
@@ -625,6 +625,10 @@ void sn_player_respawn(SnPlayerState *p, SnTerrainCtx *tctx) {
     p->knux_shift      = 0;
     p->knux_timer      = 0u;
     p->knux_flags      = 0u;
+    for (i = 0u; i < 11u; ++i) {
+        p->dpad_hist_held[i] = 0u;
+        p->dpad_hist_press[i] = 0u;
+    }
     p->airdash_used    = 0u;
     p->control_lock    = 0u;
     p->hurt_air        = 0u;
@@ -897,19 +901,22 @@ static void update_animation(SnPlayerState *p) {
             return;
         }
         if (p->attack_kind == SN_ATK_KNUX_PUNCH1) {
-            if (p->attack_timer >= 8u)      p->anim_frame = SN_KFRAME_PUNCH1_0;
-            else if (p->attack_timer >= 6u) p->anim_frame = SN_KFRAME_PUNCH1_1;
+            if (p->attack_timer >= 11u)     p->anim_frame = SN_KFRAME_PUNCH1_0;
+            else if (p->attack_timer >= 5u) p->anim_frame = SN_KFRAME_PUNCH1_1;
             else                            p->anim_frame = SN_KFRAME_PUNCH1_2;
             return;
         }
         if (p->attack_kind == SN_ATK_KNUX_PUNCH2) {
-            if (p->attack_timer >= 9u)      p->anim_frame = SN_KFRAME_PUNCH2_0;
+            if (p->attack_timer >= 13u)     p->anim_frame = SN_KFRAME_PUNCH2_0;
             else if (p->attack_timer >= 6u) p->anim_frame = SN_KFRAME_PUNCH2_1;
             else                            p->anim_frame = SN_KFRAME_PUNCH2_2;
             return;
         }
         if (p->attack_kind == SN_ATK_KNUX_UPPERCUT) {
-            p->anim_frame = (p->attack_timer >= 14u) ? SN_KFRAME_UPPERCUT0 : SN_KFRAME_UPPERCUT1;
+            if (p->attack_timer >= 19u)      p->anim_frame = SN_KFRAME_UPPERCUT0;
+            else if (p->attack_timer >= 14u) p->anim_frame = SN_KFRAME_UPPERCUT1;
+            else if (p->attack_timer >= 10u) p->anim_frame = SN_KFRAME_UPPERCUT2;
+            else                             p->anim_frame = SN_KFRAME_UPPERCUT3;
             return;
         }
     }
@@ -922,7 +929,12 @@ static void update_animation(SnPlayerState *p) {
         p->anim_frame = (p->attack_timer & 4u) ? SN_FRAME_SOMERSAULT : SN_FRAME_SOMERSAULT1;
         return;
     }
-    if (p->attack_kind == SN_ATK_ROLL || p->attack_kind == SN_ATK_AIRDASH || p->attack_kind == SN_ATK_INSTASHIELD) {
+    if (p->attack_kind == SN_ATK_AIRDASH) {
+        /* SA1 CHARSTATE_AIR_DASH (anim 49 v0): forward mid-air dash burst */
+        p->anim_frame = (p->attack_timer & 2u) ? SN_FRAME_AIRDASH1 : SN_FRAME_AIRDASH;
+        return;
+    }
+    if (p->attack_kind == SN_ATK_ROLL || p->attack_kind == SN_ATK_INSTASHIELD) {
         /* Retail SonicN 0x100C864C Insta-Shield & Stage-1 Ground Roll: fast spin ball */
         p->anim_accum = (sn_u16)(p->anim_accum + 0x00C0u);
         p->anim_frame = (sn_u8)(SN_FRAME_SPIN0 + ((p->anim_accum >> 8) & 3u));
@@ -1012,7 +1024,23 @@ static void update_animation(SnPlayerState *p) {
             p->anim_accum = (sn_u16)(p->anim_accum + 0x001Cu);
             p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_FRAME_IDLE_TAP1 : SN_FRAME_IDLE_TAP0;
         } else if (p->idle_timer >= 360u) {
+            if (p->idle_timer == 360u) {
+                p->anim_accum = 0u;
+            }
             p->anim_frame = SN_FRAME_IDLE_EXCL;
+        } else if (p->active_char == SN_CHAR_ID_KNUCKLES) {
+            /* SA1 anim_0199__v0: 5-frame bobbing fighting stance (5 frames per cel = 25f loop) */
+            sn_u8 kf;
+            p->anim_accum++;
+            if (p->anim_accum >= 25u) {
+                p->anim_accum = 0u;
+            }
+            if (p->anim_accum < 5u)       kf = SN_FRAME_IDLE;
+            else if (p->anim_accum < 10u) kf = SN_KFRAME_IDLE1;
+            else if (p->anim_accum < 15u) kf = SN_KFRAME_IDLE2;
+            else if (p->anim_accum < 20u) kf = SN_KFRAME_IDLE3;
+            else                          kf = SN_KFRAME_IDLE4;
+            p->anim_frame = kf;
         } else {
             p->anim_accum = 0u;
             p->anim_frame = SN_FRAME_IDLE;
@@ -1121,10 +1149,50 @@ static void apply_slope_gravity(SnPlayerState *p, sn_u8 pad_held) {
     p->qSpeedGround = clamp_s16((sn_s32)next_gs, -PHYS_MAX_SPEED, PHYS_MAX_SPEED);
 }
 
+/* SA1 player_controls.c sub_804D13C: 11-frame rolling D-pad held & pressed history */
+static void record_dpad_history(SnPlayerState *p, sn_u8 dpad_held) {
+    sn_u8 i;
+    sn_u8 h = (sn_u8)(dpad_held & (SN_IN_UP | SN_IN_DOWN | SN_IN_LEFT | SN_IN_RIGHT));
+    for (i = 10u; i > 0u; --i) {
+        p->dpad_hist_held[i] = p->dpad_hist_held[i - 1u];
+        p->dpad_hist_press[i] = p->dpad_hist_press[i - 1u];
+    }
+    p->dpad_hist_held[0] = h;
+    p->dpad_hist_press[0] = (sn_u8)(h & (sn_u8)(~p->dpad_hist_held[1]));
+}
+
+/* SA1 player_controls.c GetAirDashDirection(10): double-tap Left or Right
+ * within 5..10 frames with no other D-pad direction held in between. */
+static sn_s8 get_air_dash_dir(const SnPlayerState *p) {
+    sn_u8 chk = (sn_u8)(p->dpad_hist_press[0] & (SN_IN_LEFT | SN_IN_RIGHT));
+    sn_u8 i;
+    if (chk == SN_IN_LEFT) {
+        for (i = 0u; i < 10u; ++i) {
+            if ((p->dpad_hist_held[i] & (SN_IN_UP | SN_IN_DOWN | SN_IN_RIGHT)) != 0u) {
+                return 0;
+            }
+            if (i >= 4u && (p->dpad_hist_press[i + 1u] & SN_IN_LEFT) != 0u) {
+                return -1;
+            }
+        }
+    } else if (chk == SN_IN_RIGHT) {
+        for (i = 0u; i < 10u; ++i) {
+            if ((p->dpad_hist_held[i] & (SN_IN_UP | SN_IN_DOWN | SN_IN_LEFT)) != 0u) {
+                return 0;
+            }
+            if (i >= 4u && (p->dpad_hist_press[i + 1u] & SN_IN_RIGHT) != 0u) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
 /* Knuckles SA1 3-stage ground combo (player_knuckles.c sub_8048ADC / sub_8048B38 / sub_8048C3C):
- *   Stage 1 (A): Punch 1, qSpeedGround += +/-Q(3.0), decel 96/256 (10f)
- *   Stage 2 (A queued): Punch 2, qSpeedGround += +/-Q(3.0), decel 96/256 (12f)
- *   Stage 3 (A queued): Rising Uppercut, airborne vx += +/-Q(2.0), vy += -Q(2.0) (-Q(1.0) underwater) */
+ *   Stage 1 (A): Punch 1, qSpeedGround += +/-Q(3.0), decel 96/256 (14f, anim 249 v0)
+ *   Stage 2 (A queued): Punch 2, qSpeedGround += +/-Q(3.0), decel 96/256 (16f, anim 249 v1)
+ *   Stage 3 (A queued): Rising Uppercut, qSpeedGround += +/-Q(3.0) then airborne
+ *                       vx += +/-Q(2.0), vy = -Q(2.0) (-Q(1.0) underwater) (24f, anim 250 v1) */
 static sn_u8 knux_step_ground_combo(SnPlayerState *p, sn_u8 pad_pressed, sn_u8 atk_mask) {
     sn_s16 dec = 0x0060;
     if (p->combo_stage == 0u) {
@@ -1134,7 +1202,7 @@ static sn_u8 knux_step_ground_combo(SnPlayerState *p, sn_u8 pad_pressed, sn_u8 a
             p->combo_stage = 1u;
             p->combo_next = 0u;
             p->attack_kind = SN_ATK_KNUX_PUNCH1;
-            p->attack_timer = 10u;
+            p->attack_timer = 14u;
             p->qSpeedGround = clamp_s16((sn_s32)p->qSpeedGround + (sn_s32)imp, -PHYS_MAX_SPEED, PHYS_MAX_SPEED);
             sn_sfx_play(SN_SFX_ATTACK);
             return 1u;
@@ -1157,28 +1225,31 @@ static sn_u8 knux_step_ground_combo(SnPlayerState *p, sn_u8 pad_pressed, sn_u8 a
                     sn_s16 imp = p->facing_left ? -0x0300 : 0x0300;
                     p->combo_stage = 2u;
                     p->attack_kind = SN_ATK_KNUX_PUNCH2;
-                    p->attack_timer = 12u;
+                    p->attack_timer = 16u;
                     p->qSpeedGround = clamp_s16((sn_s32)p->qSpeedGround + (sn_s32)imp, -PHYS_MAX_SPEED, PHYS_MAX_SPEED);
                     sn_sfx_play(SN_SFX_ATTACK);
                     return 1u;
                 } else {
-                    /* Stage 3: Rising Uppercut (sub_8048B38) */
+                    /* Stage 3: Rising Uppercut (player.c:6295 + sub_8048B38) */
+                    sn_s16 p2_imp = p->facing_left ? -0x0300 : 0x0300;
                     sn_s16 ux = p->facing_left ? -0x0200 : 0x0200;
                     sn_s16 uy = p->underwater ? -0x0100 : -0x0200;
+                    sn_s16 gs_next = clamp_s16((sn_s32)p->qSpeedGround + (sn_s32)p2_imp, -PHYS_MAX_SPEED, PHYS_MAX_SPEED);
                     p->combo_stage = 0u;
                     p->attack_kind = SN_ATK_KNUX_UPPERCUT;
-                    p->attack_timer = 18u;
+                    p->attack_timer = 24u;
                     p->in_air = 1u;
                     p->jumping = 0u;
                     p->rolling = 0u;
                     p->on_platform = 0u;
                     p->pushing = 0u;
-                    p->qSpeedAirX = (sn_s16)(p->qSpeedGround + ux);
+                    p->qSpeedGround = gs_next;
+                    p->qSpeedAirX = clamp_s16((sn_s32)gs_next + (sn_s32)ux, -PHYS_MAX_SPEED, PHYS_MAX_SPEED);
                     p->qSpeedAirY = uy;
                     p->rotation = 0u;
                     p->ground_mode = 0u;
                     sn_sfx_play(SN_SFX_JUMP);
-                    return 1u;
+                    return 2u;
                 }
             } else {
                 p->combo_stage = 0u;
@@ -2016,6 +2087,9 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
         pad_pressed = 0u;
         p->last_pad_held = pad_held;
         p->last_pad_pressed = 0u;
+        record_dpad_history(p, 0u);
+    } else {
+        record_dpad_history(p, pad_held);
     }
 
     /* SA1 MOVESTATE_IA_OVERRIDE: interactable owns position/velocity */
@@ -2139,12 +2213,20 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
             }
         } else {
             /* Ground A combo: Sonic (Roll -> Somersault -> Slide) or Knuckles (Punch 1 -> Punch 2 -> Uppercut) */
-            if (!p->in_air &&
-                ((p->active_char == SN_CHAR_ID_KNUCKLES)
-                     ? knux_step_ground_combo(p, pad_pressed, atk_mask)
-                     : step_ground_combo(p, pad_pressed, atk_mask, jump_mask))) {
-                /* Active ground combo owns ground movement this frame */
-            } else {
+            {
+                sn_u8 combo_res = (p->active_char == SN_CHAR_ID_KNUCKLES)
+                                      ? knux_step_ground_combo(p, pad_pressed, atk_mask)
+                                      : step_ground_combo(p, pad_pressed, atk_mask, jump_mask);
+                if (combo_res == 2u) {
+                    /* Uppercut takeoff: integrate once cleanly without same-frame air gravity */
+                    p->qWorldX += (sn_s32)p->qSpeedAirX;
+                    if (grav_inv) p->qWorldY -= (sn_s32)p->qSpeedAirY;
+                    else          p->qWorldY += (sn_s32)p->qSpeedAirY;
+                    just_jumped = 1u;
+                }
+                if (combo_res != 0u) {
+                    /* Active ground combo owns ground movement this frame */
+                } else {
                 /* Crouch / Spindash / Roll */
                 if (!p->in_air && (pad_held & SN_IN_DOWN) && p->ground_mode == 0u) {
                     if (p->qSpeedGround > -0x0080 && p->qSpeedGround < 0x0080) {
@@ -2278,6 +2360,7 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
                     }
                     }
                 }
+                }
             }
         }
 
@@ -2308,17 +2391,41 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
     if (p->in_air && !just_jumped) {
         /* ---- AIRBORNE PHYSICS ---- */
         if (!p->hurt_air) {
-            if (pad_held & SN_IN_RIGHT) {
-                if (p->spring_state != 4u) p->facing_left = 0u;
-                if (p->qSpeedAirX < top_spd) {
-                    p->qSpeedAirX += air_accel;
-                    if (p->qSpeedAirX > top_spd) p->qSpeedAirX = top_spd;
+            /* SA1 player_sonic.c sub_8047714: Sonic Air Dash (double-tap Left or Right during manual jump) */
+            if (p->active_char == SN_CHAR_ID_SONIC && p->rolling && p->jumping &&
+                !p->airdash_used && p->spring_state != 4u && p->attack_kind == SN_ATK_NONE) {
+                sn_s8 ad_dir = get_air_dash_dir(p);
+                if (ad_dir != 0) {
+                    sn_s16 boost = (sn_s16)(top_spd >> 2);
+                    p->airdash_used = 1u;
+                    p->spring_state = 0u;
+                    p->attack_kind = SN_ATK_AIRDASH;
+                    p->attack_timer = 14u;
+                    if (ad_dir > 0) {
+                        p->qSpeedAirX = (sn_s16)(p->qSpeedAirX + boost);
+                        p->facing_left = 0u;
+                    } else {
+                        p->qSpeedAirX = (sn_s16)(p->qSpeedAirX - boost);
+                        p->facing_left = 1u;
+                    }
+                    p->qSpeedAirY = 0;
+                    sn_sfx_play(SN_SFX_ATTACK);
                 }
-            } else if (pad_held & SN_IN_LEFT) {
-                if (p->spring_state != 4u) p->facing_left = 1u;
-                if (p->qSpeedAirX > -top_spd) {
-                    p->qSpeedAirX -= air_accel;
-                    if (p->qSpeedAirX < -top_spd) p->qSpeedAirX = -top_spd;
+            }
+
+            if (p->attack_kind != SN_ATK_KNUX_UPPERCUT) {
+                if (pad_held & SN_IN_RIGHT) {
+                    if (p->spring_state != 4u) p->facing_left = 0u;
+                    if (p->qSpeedAirX < top_spd) {
+                        p->qSpeedAirX += air_accel;
+                        if (p->qSpeedAirX > top_spd) p->qSpeedAirX = top_spd;
+                    }
+                } else if (pad_held & SN_IN_LEFT) {
+                    if (p->spring_state != 4u) p->facing_left = 1u;
+                    if (p->qSpeedAirX > -top_spd) {
+                        p->qSpeedAirX -= air_accel;
+                        if (p->qSpeedAirX < -top_spd) p->qSpeedAirX = -top_spd;
+                    }
                 }
             }
 
@@ -2487,6 +2594,10 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
                 p->hurt_air = 0u;
                 p->airdash_used = 0u;
                 p->enemy_chain = 0u;
+                if (p->attack_kind == SN_ATK_KNUX_UPPERCUT || p->attack_kind == SN_ATK_AIRDASH) {
+                    p->attack_kind = SN_ATK_NONE;
+                    p->attack_timer = 0u;
+                }
             }
         } else if (air_mode == 2u) {
             /* sub_8021DB8 (moving up in gravity frame) */
@@ -2548,6 +2659,10 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
                     p->hurt_air = 0u;
                     p->airdash_used = 0u;
                     p->enemy_chain = 0u;
+                    if (p->attack_kind == SN_ATK_KNUX_UPPERCUT || p->attack_kind == SN_ATK_AIRDASH) {
+                        p->attack_kind = SN_ATK_NONE;
+                        p->attack_timer = 0u;
+                    }
                 }
             }
         }

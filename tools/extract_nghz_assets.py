@@ -1936,14 +1936,14 @@ def main() -> int:
         ("aiz_boost_steep",    571, 0, 0,  4, "center", 24, 18, False),  # 183: SA1_ANIM_BOOSTER_STEEP_CCW (H-flip for CW)
         ("aiz_mud_splash",     568, 0, 0,  2, "bottom", 32, 12, False),  # 184: SA1_ANIM_MUD_SLIDE_SPLASH
         ("aiz_debris",         565, 0, 0, 13, "center",  0,  0, False),  # 185: SA1_ANIM_DEBRIS_B (IA 97, 8x10)
-        ("boss5_p1_act",       631, 0, 0,  6, "bottom", 24, 30, False),  # 186: SA1_ANIM_BOSS_5_PHASE1_ACTIVATE (bowed head)
-        ("boss5_p1_idle",      632, 0, 0,  6, "bottom", 24, 32, False),  # 187: SA1_ANIM_BOSS_5_PHASE1_IDLE f0
+        ("boss5_p1_act",       631, 0, 0,  6, "bottom",  0,  0, False),  # 186: SA1_ANIM_BOSS_5_PHASE1_ACTIVATE (bowed head, native)
+        ("boss5_p1_idle",      632, 0, 0,  6, "bottom",  0,  0, False),  # 187: SA1_ANIM_BOSS_5_PHASE1_IDLE f0 (native, zero eye shimmer)
         ("boss5_p1_spin",      636, 0, 0,  6, "center",  0,  0, False),  # 188: SA1_ANIM_BOSS_5_PHASE1_SPIN f0 (24x24)
-        ("boss5_p1_glide",     638, 0, 0,  6, "center", 32, 18, False),  # 189: SA1_ANIM_BOSS_5_PHASE1_GLIDE f0
-        ("boss5_p1_cover",     642, 0, 2,  6, "bottom", 24, 26, False),  # 190: SA1_ANIM_BOSS_5_PHASE1_COVER guard hold
-        ("boss5_p1_punch",     643, 0, 2,  6, "bottom", 32, 32, False),  # 191: SA1_ANIM_BOSS_5_PHASE1_PUNCH v0 full ext
-        ("boss5_p1_hit",       634, 0, 2,  6, "bottom", 32, 26, False),  # 192: SA1_ANIM_BOSS_5_PHASE1_HIT airborne recoil
-        ("boss5_p1_ground",    635, 0, 3,  6, "bottom", 32, 24, False),  # 193: SA1_ANIM_BOSS_5_PHASE1_GROUND sit-up
+        ("boss5_p1_glide",     638, 0, 0,  6, "center",  0,  0, False),  # 189: SA1_ANIM_BOSS_5_PHASE1_GLIDE f0 (native)
+        ("boss5_p1_cover",     642, 0, 2,  6, "bottom",  0,  0, False),  # 190: SA1_ANIM_BOSS_5_PHASE1_COVER guard hold (native)
+        ("boss5_p1_punch",     643, 0, 2,  6, "bottom", 34, 34, False),  # 191: SA1_ANIM_BOSS_5_PHASE1_PUNCH v0 full ext
+        ("boss5_p1_hit",       634, 0, 2,  6, "bottom",  0,  0, False),  # 192: SA1_ANIM_BOSS_5_PHASE1_HIT airborne recoil (native)
+        ("boss5_p1_ground",    635, 0, 3,  6, "bottom",  0,  0, False),  # 193: SA1_ANIM_BOSS_5_PHASE1_GROUND sit-up (native)
         ("boss5_p2_idle",      644, 0, 0, 10, "bottom", 24, 32, False),  # 194: SA1_ANIM_BOSS_5_PHASE2_IDLE
         ("boss5_p2_spin",      648, 0, 0, 10, "center",  0,  0, False),  # 195: SA1_ANIM_BOSS_5_PHASE2_SPIN (24x24)
         ("boss5_p2_glide",     650, 0, 0, 10, "center", 32, 18, False),  # 196: SA1_ANIM_BOSS_5_PHASE2_GLIDE
@@ -2144,7 +2144,7 @@ def main() -> int:
           - Layer A (PAL 6): Dark maroon/black outline (1), Magenta-pink body (2), Pure white eyes/shoes (3)
           - Layer B (PAL 2, resident Ring Gold): Brown shadow (1), Yellow-gold gloves/shoes (2), Peach muzzle (3)
         """
-        la_map = {1: 3, 2: 2, 3: 2, 4: 1, 5: 3, 12: 1, 13: 3, 14: 1, 15: 2}
+        la_map = {1: 3, 2: 2, 3: 2, 4: 1, 5: 1, 12: 1, 13: 3, 14: 1, 15: 2}
         lb_map = {6: 3, 7: 2, 8: 1, 9: 3, 10: 1, 11: 2}
         h, w = len(grid), len(grid[0])
         prune_detached_specks(grid, max_speck_px=2)
@@ -2502,32 +2502,32 @@ def main() -> int:
     # Companion animation frames for SN_B5_ACTIVATE_2, IDLE, SPIN, SPINDASH, GLIDE, LAND, LAND_2,
     # COVER, PUNCH, PUNCH_2, HIT, and HIT_2 (GROUND) extracted from sonicn.app aid 631..643.
     boss5_p1_extra_specs = [
-        ("boss5_p1_act2_0",   631, 1, 0, "bottom", 24, 32),  # 320: activate_2 stand up
-        ("boss5_p1_act2_1",   631, 1, 2, "bottom", 24, 32),  # 321: activate_2 arm raised beckon
-        ("boss5_p1_act2_2",   631, 1, 5, "bottom", 24, 32),  # 322: activate_2 turn front
-        ("boss5_p1_act2_3",   631, 1, 7, "bottom", 24, 32),  # 323: activate_2 fists ready
-        ("boss5_p1_idle_1",   632, 0, 2, "bottom", 24, 32),  # 324: idle bob mid
-        ("boss5_p1_idle_2",   632, 0, 4, "bottom", 24, 32),  # 325: idle bob high
+        ("boss5_p1_act2_0",   631, 1, 0, "bottom",  0,  0),  # 320: activate_2 stand up (native)
+        ("boss5_p1_act2_1",   631, 1, 2, "bottom",  0,  0),  # 321: activate_2 arm raised beckon (native)
+        ("boss5_p1_act2_2",   631, 1, 5, "bottom",  0,  0),  # 322: activate_2 turn front (native)
+        ("boss5_p1_act2_3",   631, 1, 7, "bottom",  0,  0),  # 323: activate_2 fists ready (native)
+        ("boss5_p1_idle_1",   632, 0, 2, "bottom",  0,  0),  # 324: idle bob mid (native, zero eye shimmer)
+        ("boss5_p1_idle_2",   632, 0, 4, "bottom",  0,  0),  # 325: idle bob high (native, zero eye shimmer)
         ("boss5_p1_spin_1",   636, 0, 1, "center",  0,  0),  # 326: spin ball 1
         ("boss5_p1_spin_2",   636, 0, 2, "center",  0,  0),  # 327: spin ball 2
         ("boss5_p1_spin_3",   636, 0, 3, "center",  0,  0),  # 328: spin ball 3
         ("boss5_p1_sdash_0",  637, 0, 0, "center",  0,  0),  # 329: spindash rev 0
         ("boss5_p1_sdash_1",  637, 0, 2, "center",  0,  0),  # 330: spindash rev 1
-        ("boss5_p1_glide_1",  638, 0, 1, "center", 32, 18),  # 331: glide stream 1
-        ("boss5_p1_land_0",   640, 0, 0, "bottom", 24, 32),  # 332: glide landing skid 0
-        ("boss5_p1_land_1",   640, 0, 4, "bottom", 24, 32),  # 333: glide landing skid 1
-        ("boss5_p1_land2_0",  640, 1, 1, "bottom", 24, 24),  # 334: crouch impact 0
-        ("boss5_p1_land2_1",  640, 1, 3, "bottom", 24, 24),  # 335: crouch impact recovery 1
-        ("boss5_p1_cover_0",  642, 0, 0, "bottom", 24, 26),  # 336: cover raise/lower
-        ("boss5_p1_punch_0",  643, 0, 0, "bottom", 24, 32),  # 337: punch 1 windup
-        ("boss5_p1_punch_1",  643, 0, 1, "bottom", 24, 32),  # 338: punch 1 strike lead
-        ("boss5_p1_punch2_0", 643, 1, 0, "bottom", 24, 32),  # 339: punch 2 windup
-        ("boss5_p1_punch2_1", 643, 1, 1, "bottom", 24, 32),  # 340: punch 2 body twist
-        ("boss5_p1_punch2_2", 643, 1, 2, "bottom", 32, 32),  # 341: punch 2 heavy lunge
-        ("boss5_p1_hit_0",    634, 0, 0, "bottom", 24, 28),  # 342: hit initial stagger
-        ("boss5_p1_hit_2",    634, 0, 4, "bottom", 32, 26),  # 343: hit tumble back
-        ("boss5_p1_ground_0", 635, 0, 0, "bottom", 32, 24),  # 344: ground bounce impact
-        ("boss5_p1_ground_2", 635, 0, 5, "bottom", 24, 30),  # 345: ground kip-up stand
+        ("boss5_p1_glide_1",  638, 0, 1, "center",  0,  0),  # 331: glide stream 1 (native)
+        ("boss5_p1_land_0",   640, 0, 0, "bottom",  0,  0),  # 332: glide landing skid 0 (native)
+        ("boss5_p1_land_1",   640, 0, 4, "bottom", 32, 34),  # 333: glide landing skid 1
+        ("boss5_p1_land2_0",  640, 1, 1, "bottom",  0,  0),  # 334: crouch impact 0 (native)
+        ("boss5_p1_land2_1",  640, 1, 3, "bottom",  0,  0),  # 335: crouch impact recovery 1 (native)
+        ("boss5_p1_cover_0",  642, 0, 0, "bottom",  0,  0),  # 336: cover raise/lower (native)
+        ("boss5_p1_punch_0",  643, 0, 0, "bottom",  0,  0),  # 337: punch 1 windup (native)
+        ("boss5_p1_punch_1",  643, 0, 1, "bottom", 30, 34),  # 338: punch 1 strike lead
+        ("boss5_p1_punch2_0", 643, 1, 0, "bottom",  0,  0),  # 339: punch 2 windup (native)
+        ("boss5_p1_punch2_1", 643, 1, 1, "bottom",  0,  0),  # 340: punch 2 body twist (native)
+        ("boss5_p1_punch2_2", 643, 1, 2, "bottom", 34, 34),  # 341: punch 2 heavy lunge
+        ("boss5_p1_hit_0",    634, 0, 0, "bottom",  0,  0),  # 342: hit initial stagger (native)
+        ("boss5_p1_hit_2",    634, 0, 4, "bottom",  0,  0),  # 343: hit tumble back (native)
+        ("boss5_p1_ground_0", 635, 0, 0, "bottom",  0,  0),  # 344: ground bounce impact (native)
+        ("boss5_p1_ground_2", 635, 0, 5, "bottom",  0,  0),  # 345: ground kip-up stand (native)
     ]
     assert len(obj_frames) == 320, f"Expected Boss 5 P1 extra sprites at 320, got {len(obj_frames)}"
     for bname, aid, var, fi, anchor, dw, dh in boss5_p1_extra_specs:
@@ -2536,7 +2536,7 @@ def main() -> int:
             bgrid = downsample_grid_clean(bgrid, bpal16, dw, dh, dark_thresh=240, dark_ratio=0.28)
         bofr = extract_dual_layer_boss5_p1(bgrid, 6, 2, anchor)
         bofr["name"] = bname
-        assert 0 < len(bofr["cells"]) <= 24, f"Boss 5 P1 sprite {bname} cells={len(bofr['cells'])} out of budget"
+        assert 0 < len(bofr["cells"]) <= 28, f"Boss 5 P1 sprite {bname} cells={len(bofr['cells'])} out of budget"
         obj_frames.append(bofr)
         obj_frame_start.append(len(obj_cell_dx))
         obj_frame_count.append(len(bofr["cells"]))

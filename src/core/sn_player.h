@@ -81,7 +81,7 @@ extern "C" {
 #define SN_CHAR_ID_KNUCKLES    2u
 #define SN_CHAR_ID_AMY         3u
 
-/* Knuckles animation frame indices into g_knux_* sprite table (97 verified frames).
+/* Knuckles animation frame indices into g_knux_* sprite table (103 verified frames).
  * Indices 0..31, 40..68, and 80..85 match SN_FRAME_* for shared animations. */
 #define SN_KFRAME_PUNCH1_0     32u
 #define SN_KFRAME_PUNCH1_1     33u
@@ -113,6 +113,12 @@ extern "C" {
 #define SN_KFRAME_SWIM1        94u
 #define SN_KFRAME_FLOAT0       95u
 #define SN_KFRAME_FLOAT1       96u
+#define SN_KFRAME_IDLE1        97u
+#define SN_KFRAME_IDLE2        98u
+#define SN_KFRAME_IDLE3        99u
+#define SN_KFRAME_IDLE4        100u
+#define SN_KFRAME_UPPERCUT2    101u
+#define SN_KFRAME_UPPERCUT3    102u
 
 /* Shield types */
 #define SN_SHIELD_NONE      0u
@@ -270,6 +276,9 @@ typedef struct SnPlayerState {
     sn_s8  knux_shift;       /* SA1 w.kf.shift glide steer angle (-128..127) */
     sn_u8  knux_timer;       /* Knuckles grab/ledge/landing recovery timer */
     sn_u8  knux_flags;       /* bit0=grab_hold, bit1=glide_air, bit5=wall_hit */
+    /* SA1 player_controls.c 11-frame D-pad history for GetAirDashDirection(10) */
+    sn_u8  dpad_hist_held[11];
+    sn_u8  dpad_hist_press[11];
 } SnPlayerState;
 
 sn_u32 sn_player_pseudo_random(SnPlayerState *p);

@@ -234,14 +234,14 @@ def main() -> int:
         ("lookup",        201, 0, 2, "floor"),       # 29: SN_FRAME_LOOKUP
         ("spindash_0",    217, 0, 0, "floor_roll"),  # 30: SN_FRAME_SPINDASH
         ("spindash_1",    217, 0, 2, "floor_roll"),  # 31: SN_FRAME_SPINDASH1
-        ("punch1_0",      249, 0, 0, "floor"),       # 32: SN_KFRAME_PUNCH1_0
-        ("punch1_1",      249, 0, 1, "floor"),       # 33: SN_KFRAME_PUNCH1_1
-        ("punch1_2",      249, 0, 2, "floor"),       # 34: SN_KFRAME_PUNCH1_2
-        ("punch2_0",      249, 1, 0, "floor"),       # 35: SN_KFRAME_PUNCH2_0
-        ("punch2_1",      249, 1, 1, "floor"),       # 36: SN_KFRAME_PUNCH2_1
-        ("punch2_2",      249, 1, 2, "floor"),       # 37: SN_KFRAME_PUNCH2_2
-        ("uppercut_0",    250, 0, 0, "floor"),       # 38: SN_KFRAME_UPPERCUT0
-        ("uppercut_1",    250, 0, 1, "floor"),       # 39: SN_KFRAME_UPPERCUT1
+        ("punch1_0",      249, 0, 0, "floor"),       # 32: SN_KFRAME_PUNCH1_0 (windup)
+        ("punch1_1",      249, 0, 2, "floor"),       # 33: SN_KFRAME_PUNCH1_1 (right hook extend)
+        ("punch1_2",      249, 0, 3, "floor"),       # 34: SN_KFRAME_PUNCH1_2 (follow-through)
+        ("punch2_0",      249, 1, 1, "floor"),       # 35: SN_KFRAME_PUNCH2_0 (left coil windup)
+        ("punch2_1",      249, 1, 2, "floor"),       # 36: SN_KFRAME_PUNCH2_1 (left cross extend)
+        ("punch2_2",      249, 1, 3, "floor"),       # 37: SN_KFRAME_PUNCH2_2 (follow-through)
+        ("uppercut_0",    250, 1, 0, "floor"),       # 38: SN_KFRAME_UPPERCUT0 (sky-high rising fist)
+        ("uppercut_1",    250, 1, 1, "floor"),       # 39: SN_KFRAME_UPPERCUT1 (rising twist)
         ("skid_0",        206, 0, 0, "floor"),       # 40: SN_FRAME_SKID
         ("skid_1",        206, 0, 2, "floor"),       # 41: SN_FRAME_SKID1
         ("spring_up_0",   209, 0, 0, "floor"),       # 42: SN_FRAME_SPRING_UP0
@@ -299,6 +299,12 @@ def main() -> int:
         ("swim_1",        281, 0, 2, "center"),      # 94: SN_KFRAME_SWIM1
         ("float_0",       280, 0, 0, "center"),      # 95: SN_KFRAME_FLOAT0
         ("float_1",       280, 0, 2, "center"),      # 96: SN_KFRAME_FLOAT1
+        ("idle_1",        199, 0, 1, "floor"),       # 97: SN_KFRAME_IDLE1 (bob stance 1)
+        ("idle_2",        199, 0, 2, "floor"),       # 98: SN_KFRAME_IDLE2 (bob stance 2)
+        ("idle_3",        199, 0, 3, "floor"),       # 99: SN_KFRAME_IDLE3 (bob stance peak)
+        ("idle_4",        199, 0, 4, "floor"),       # 100: SN_KFRAME_IDLE4 (bob stance lower)
+        ("uppercut_2",    250, 1, 2, "floor"),       # 101: SN_KFRAME_UPPERCUT2 (uppercut spin 1)
+        ("uppercut_3",    250, 1, 3, "floor"),       # 102: SN_KFRAME_UPPERCUT3 (uppercut spin 2)
     ]
 
     frames: List[Dict] = []

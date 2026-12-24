@@ -552,6 +552,36 @@ def encode_dual_layer_sonic(
     return new_cells
 
 
+def encode_dual_layer_obj(
+    im: Image.Image,
+    orig_cells: List[Dict[str, Any]],
+    origin_x: int,
+    origin_y: int,
+    pal_a_slot: int,
+    pal_b_slot: int,
+    pal_a: Tuple[int, ...],
+    pal_b: Tuple[int, ...],
+    max_cells: int,
+    quantize: bool,
+    label: str,
+) -> List[Dict[str, Any]]:
+    mapped_orig = [
+        {**oc, "pal": 0 if oc["pal"] == pal_a_slot else 1}
+        for oc in orig_cells
+    ]
+    raw = encode_dual_layer_sonic(
+        im, mapped_orig, origin_x, origin_y, pal_a, pal_b, quantize, label
+    )
+    if len(raw) > max_cells:
+        raise ValueError(
+            f"{label}: {len(raw)} cells exceeds K2GE object budget ({max_cells})"
+        )
+    return [
+        {**c, "pal": pal_a_slot if c["pal"] == 0 else pal_b_slot}
+        for c in raw
+    ]
+
+
 def encode_single_layer_obj(
     im: Image.Image,
     orig_cells: List[Dict[str, Any]],
@@ -1059,15 +1089,18 @@ def cmd_export(only: Optional[str] = None) -> int:
             "tile_sha256": sha256_ints(rw),
         }, rim)
 
-    # 3. All 316 OBJ_SPR_* sprites
+    # 3. All OBJ_SPR_* sprites (single-palette or dual-layer such as Boss 5 Phase 1)
     for sid, cells in enumerate(st["obj_frames"]):
         short_name = st["obj_names"].get(sid, f"SPR_{sid:03d}")
         folder, pal_key = classify_obj_sprite(sid, short_name)
-        pal_slot = cells[0]["pal"]
-        pal_k2ge = pals[pal_key][pal_slot]
+        used_pals: List[int] = []
+        for c in cells:
+            if c["pal"] not in used_pals:
+                used_pals.append(c["pal"])
         im, ox, oy = render_cells_rgba(cells, pals[pal_key])
         fixed = (short_name == "Z7_FALL_BLOCK")
-        max_c = len(cells) if fixed else min(24, max(len(cells) + 2, 4))
+        cap = 28 if short_name.startswith("BOSS5_P1_") else 24
+        max_c = len(cells) if fixed else min(cap, max(len(cells) + 2, 4))
         save_entry({
             "id": f"obj/{sid:03d}_{short_name.lower()}",
             "group": "obj_spr",
@@ -1082,8 +1115,8 @@ def cmd_export(only: Optional[str] = None) -> int:
             "max_cells": max_c,
             "fixed_cells": fixed,
             "pal_table": pal_key,
-            "pal_slots": [pal_slot],
-            "pal_rgbs": [[list(k2ge_to_rgb8(c)) for c in pal_k2ge[1:]]],
+            "pal_slots": used_pals,
+            "pal_rgbs": [[list(k2ge_to_rgb8(c)) for c in pals[pal_key][ps][1:]] for ps in used_pals],
             "source_c": "build/gen_assets/nghz_act1_entities.c",
             "tile_sha256": cells_digest(cells),
         }, im)
@@ -1529,13 +1562,21 @@ def cmd_check_or_import(
                 sid = int(entry["spr_id"])
                 orig_cells = st["obj_frames"][sid]
                 pal_key = entry["pal_table"]
-                pal_slot = int(entry["pal_slots"][0])
-                pal_k2ge = pals[pal_key][pal_slot]
-                new_cells = encode_single_layer_obj(
-                    im, orig_cells, int(entry["origin_x"]), int(entry["origin_y"]),
-                    pal_slot, pal_k2ge, int(entry["max_cells"]), bool(entry.get("fixed_cells", False)),
-                    quantize, rel,
-                )
+                pslots = [int(x) for x in entry["pal_slots"]]
+                if len(pslots) >= 2:
+                    new_cells = encode_dual_layer_obj(
+                        im, orig_cells, int(entry["origin_x"]), int(entry["origin_y"]),
+                        pslots[0], pslots[1], pals[pal_key][pslots[0]], pals[pal_key][pslots[1]],
+                        int(entry["max_cells"]), quantize, rel,
+                    )
+                else:
+                    pal_slot = pslots[0]
+                    pal_k2ge = pals[pal_key][pal_slot]
+                    new_cells = encode_single_layer_obj(
+                        im, orig_cells, int(entry["origin_x"]), int(entry["origin_y"]),
+                        pal_slot, pal_k2ge, int(entry["max_cells"]), bool(entry.get("fixed_cells", False)),
+                        quantize, rel,
+                    )
                 is_diff = cells_digest(new_cells) != cells_digest(orig_cells)
                 if strict_roundtrip and is_diff:
                     errors.append(f"{rel}: round-trip mismatch vs g_nghz1_obj_tiles")

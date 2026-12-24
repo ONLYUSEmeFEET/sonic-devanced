@@ -39,12 +39,14 @@ int main(void) {
     int saw_punch1 = 0;
     int saw_punch2 = 0;
     int saw_uppercut = 0;
+    int saw_uppercut_hb = 0;
+    int saw_knux_idle_mask = 0;
     int i;
 
-    printf("=== Playable Knuckles & Boss 5 Phase 1 Rework Regression Tests ===\n");
+    printf("=== Playable Knuckles, Sonic Air Dash & Boss 5 Phase 1 Regression Tests ===\n");
 
-    /* 1. Knuckles asset integrity (97 dual-layer frames <= 31 VRAM cells + 5-tile life icon) */
-    check(KNUX_FRAME_COUNT == 97u, "knuckles_gfx exports 97 dual-layer frames");
+    /* 1. Knuckles asset integrity (103 dual-layer frames <= 31 VRAM cells + 5-tile life icon) */
+    check(KNUX_FRAME_COUNT == 103u, "knuckles_gfx exports 103 dual-layer frames");
     check(KNUX_MAX_CELLS <= NGHZ1_SONIC_MAX_CELLS, "knuckles_gfx peak cells <= 31 Sonic VRAM slots");
     for (fi = 0u; fi < KNUX_FRAME_COUNT; ++fi) {
         if (g_knux_frame_count[fi] == 0u || g_knux_frame_count[fi] > NGHZ1_SONIC_MAX_CELLS) {
@@ -52,7 +54,7 @@ int main(void) {
             break;
         }
     }
-    check(all_knux_ok, "all 97 Knuckles frames have 1..31 cells");
+    check(all_knux_ok, "all 103 Knuckles frames have 1..31 cells");
     check(g_knux_pal_a[2] != 0u && g_knux_pal_b[3] != 0u, "Knuckles dual palettes populated");
     check(g_knux_life_icon_tiles[0] != 0u || g_knux_life_icon_tiles[8] != 0u,
           "Knuckles 5-tile dual-palette life icon non-empty");
@@ -66,6 +68,18 @@ int main(void) {
     check(p.active_char == SN_CHAR_ID_KNUCKLES, "sn_player_init preserves active_char == KNUCKLES");
     check(p.knux_state == SN_KNUX_NONE, "initial knux_state == SN_KNUX_NONE");
 
+    /* 2b. Knuckles 5-frame bobbing standing idle (SA1 anim 199 v0) before 360f impatient idle */
+    for (i = 0; i < 30; ++i) {
+        sn_player_step(&p, &tctx, 0u, 0u, 0, 0, 0u);
+        if (p.anim_frame == SN_FRAME_IDLE)   saw_knux_idle_mask |= 1;
+        if (p.anim_frame == SN_KFRAME_IDLE1) saw_knux_idle_mask |= 2;
+        if (p.anim_frame == SN_KFRAME_IDLE2) saw_knux_idle_mask |= 4;
+        if (p.anim_frame == SN_KFRAME_IDLE3) saw_knux_idle_mask |= 8;
+        if (p.anim_frame == SN_KFRAME_IDLE4) saw_knux_idle_mask |= 16;
+    }
+    check(saw_knux_idle_mask == 31,
+          "Knuckles standing idle cycles all 5 bobbing stance frames (IDLE + IDLE1..4)");
+
     /* 3. Ground 3-stage Punch 1 -> Punch 2 -> Rising Uppercut combo */
     sn_player_step(&p, &tctx, SN_IN_A, SN_IN_A, 0, 0, 0u);
     check(p.attack_kind == SN_ATK_KNUX_PUNCH1 && sn_player_hb1_active(&p) == 1u &&
@@ -74,7 +88,7 @@ int main(void) {
     saw_punch1 = 1;
     /* Queue Stage 2 Punch 2 */
     sn_player_step(&p, &tctx, SN_IN_A, SN_IN_A, 0, 0, 0u);
-    for (i = 0; i < 12; ++i) {
+    for (i = 0; i < 16; ++i) {
         sn_player_step(&p, &tctx, 0u, 0u, 0, 0, 0u);
         if (p.attack_kind == SN_ATK_KNUX_PUNCH2) {
             saw_punch2 = (p.anim_frame >= SN_KFRAME_PUNCH2_0 && p.anim_frame <= SN_KFRAME_PUNCH2_2);
@@ -84,15 +98,86 @@ int main(void) {
         }
     }
     check(saw_punch1 && saw_punch2, "Queued A advances Punch 1 -> Punch 2 with animation");
-    for (i = 0; i < 16; ++i) {
+    for (i = 0; i < 20; ++i) {
         sn_player_step(&p, &tctx, 0u, 0u, 0, 0, 0u);
         if (p.attack_kind == SN_ATK_KNUX_UPPERCUT && p.in_air) {
-            saw_uppercut = (p.anim_frame == SN_KFRAME_UPPERCUT0 || p.anim_frame == SN_KFRAME_UPPERCUT1);
+            if (p.anim_frame == SN_KFRAME_UPPERCUT0 || p.anim_frame == SN_KFRAME_UPPERCUT1 ||
+                p.anim_frame == SN_KFRAME_UPPERCUT2 || p.anim_frame == SN_KFRAME_UPPERCUT3) {
+                saw_uppercut = 1;
+            }
+            if (sn_player_hb1_active(&p) == 1u && sn_player_hb1_t(&p) == -35) {
+                saw_uppercut_hb = 1;
+            }
             break;
         }
     }
-    check(saw_uppercut && sn_player_hb1_active(&p) == 1u,
-          "Queued A advances Punch 2 -> airborne Rising Uppercut with active hb1");
+    check(saw_uppercut && saw_uppercut_hb,
+          "Queued A advances Punch 2 -> airborne Rising Uppercut with SA1 -35 overhead hb1");
+
+    /* 3b. Sonic SA1 Air Dash command move (double-tap Right/Left in mid-air) */
+    {
+        sn_s16 vx_before;
+        int dash_r_ok = 0;
+        int dash_once_ok = 0;
+        int dash_l_ok = 0;
+        int dash_abort_ok = 0;
+
+        memset(&p, 0, sizeof(p));
+        p.active_char = SN_CHAR_ID_SONIC;
+        sn_player_init(&p, &tctx, nghz1->spawn_x, nghz1->spawn_y);
+        /* Manual jump */
+        sn_player_step(&p, &tctx, SN_IN_B, SN_IN_B, 0, 0, 0u);
+        for (i = 0; i < 6; ++i) {
+            sn_player_step(&p, &tctx, SN_IN_B, 0u, 0, 0, 0u);
+        }
+        /* First Right tap, 5-frame gap, second Right tap -> Air Dash Right */
+        sn_player_step(&p, &tctx, (sn_u8)(SN_IN_B | SN_IN_RIGHT), SN_IN_RIGHT, 0, 0, 0u);
+        for (i = 0; i < 5; ++i) {
+            sn_player_step(&p, &tctx, SN_IN_B, 0u, 0, 0, 0u);
+        }
+        vx_before = p.qSpeedAirX;
+        sn_player_step(&p, &tctx, (sn_u8)(SN_IN_B | SN_IN_RIGHT), SN_IN_RIGHT, 0, 0, 0u);
+        dash_r_ok = (p.attack_kind == SN_ATK_AIRDASH && p.airdash_used == 1u &&
+                     p.qSpeedAirX >= (sn_s16)(vx_before + 0x0120) &&
+                     p.qSpeedAirY == 0x002A &&
+                     (p.anim_frame == SN_FRAME_AIRDASH || p.anim_frame == SN_FRAME_AIRDASH1));
+        check(dash_r_ok,
+              "Sonic mid-air double-tap Right triggers Air Dash (+top_spd>>2, vy=0, AIRDASH anim)");
+
+        /* Second double-tap in the same jump must NOT re-trigger Air Dash */
+        for (i = 0; i < 5; ++i) {
+            sn_player_step(&p, &tctx, SN_IN_B, 0u, 0, 0, 0u);
+        }
+        vx_before = p.qSpeedAirX;
+        sn_player_step(&p, &tctx, (sn_u8)(SN_IN_B | SN_IN_RIGHT), SN_IN_RIGHT, 0, 0, 0u);
+        dash_once_ok = (p.qSpeedAirX < (sn_s16)(vx_before + 0x0100));
+        check(dash_once_ok, "Sonic Air Dash fires at most once per jump");
+
+        /* Mid-air double-tap Left triggers Air Dash Left */
+        sn_player_init(&p, &tctx, nghz1->spawn_x, nghz1->spawn_y);
+        p.active_char = SN_CHAR_ID_SONIC;
+        sn_player_step(&p, &tctx, SN_IN_B, SN_IN_B, 0, 0, 0u);
+        for (i = 0; i < 6; ++i) sn_player_step(&p, &tctx, SN_IN_B, 0u, 0, 0, 0u);
+        sn_player_step(&p, &tctx, (sn_u8)(SN_IN_B | SN_IN_LEFT), SN_IN_LEFT, 0, 0, 0u);
+        for (i = 0; i < 5; ++i) sn_player_step(&p, &tctx, SN_IN_B, 0u, 0, 0, 0u);
+        vx_before = p.qSpeedAirX;
+        sn_player_step(&p, &tctx, (sn_u8)(SN_IN_B | SN_IN_LEFT), SN_IN_LEFT, 0, 0, 0u);
+        dash_l_ok = (p.attack_kind == SN_ATK_AIRDASH && p.facing_left == 1u &&
+                     p.qSpeedAirX <= (sn_s16)(vx_before - 0x0120) && p.qSpeedAirY == 0x002A);
+        check(dash_l_ok, "Sonic mid-air double-tap Left triggers Air Dash Left");
+
+        /* Pressing Down between taps aborts Air Dash (SA1 GetAirDashDirection rule) */
+        sn_player_init(&p, &tctx, nghz1->spawn_x, nghz1->spawn_y);
+        p.active_char = SN_CHAR_ID_SONIC;
+        sn_player_step(&p, &tctx, SN_IN_B, SN_IN_B, 0, 0, 0u);
+        for (i = 0; i < 6; ++i) sn_player_step(&p, &tctx, SN_IN_B, 0u, 0, 0, 0u);
+        sn_player_step(&p, &tctx, (sn_u8)(SN_IN_B | SN_IN_RIGHT), SN_IN_RIGHT, 0, 0, 0u);
+        sn_player_step(&p, &tctx, (sn_u8)(SN_IN_B | SN_IN_DOWN), SN_IN_DOWN, 0, 0, 0u);
+        for (i = 0; i < 4; ++i) sn_player_step(&p, &tctx, SN_IN_B, 0u, 0, 0, 0u);
+        sn_player_step(&p, &tctx, (sn_u8)(SN_IN_B | SN_IN_RIGHT), SN_IN_RIGHT, 0, 0, 0u);
+        dash_abort_ok = (p.attack_kind == SN_ATK_NONE && p.airdash_used == 0u);
+        check(dash_abort_ok, "Intervening D-pad direction aborts Sonic Air Dash");
+    }
 
     /* 4. Mid-air Glide -> Glide Turn -> Glide Drop -> Glide Land -> Glide Slide */
     sn_player_init(&p, &tctx, nghz1->spawn_x, nghz1->spawn_y);
@@ -204,7 +289,7 @@ int main(void) {
             sn_u8 c;
             int has_p6 = 0;
             int has_p2 = 0;
-            if (cnt == 0u || cnt > 24u) {
+            if (cnt == 0u || cnt > 28u) {
                 all_b5_ok = 0;
             }
             for (c = 0u; c < cnt; ++c) {
@@ -214,7 +299,7 @@ int main(void) {
             if (has_p6 && has_p2) has_dual_pal = 1;
         }
         check(all_b5_ok && has_dual_pal,
-              "all 34 Boss 5 Phase 1 sprites fit <= 24 cells and use dual-layer PAL 6 + PAL 2");
+              "all 34 Boss 5 Phase 1 sprites fit <= 28 cells (<= 36 with 2 rockets) and use dual-layer PAL 6 + PAL 2");
     }
 
     printf("\nKnuckles & Boss 5 P1 summary: %d passed, %d failed\n", g_pass, g_fail);
