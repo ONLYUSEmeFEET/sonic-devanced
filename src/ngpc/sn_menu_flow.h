@@ -12,7 +12,7 @@ extern "C" {
  *
  * Flow:
  *   Title -> Main Menu (GAME START, TIME ATTACK, TINY CHAO GARDEN, OPTION[, DEBUG])
- *         -> Character Select (Sonic & Knuckles unlocked; Tails & Amy locked)
+ *         -> Character Select (Sonic, Tails & Knuckles unlocked; Amy locked)
  *         -> Course/Zone Select (unlocked acts + Moon Zone + 7-emerald badges)
  *         -> Stage Intro Title Card -> Active Gameplay -> SA1 Stage Results
  *   Time Attack -> Lobby (COURSE, RECORDS, BACK) -> Character -> Course (12 stages)

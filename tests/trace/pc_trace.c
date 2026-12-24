@@ -70,6 +70,7 @@ typedef struct ScriptCfg {
     InputSeg segs[MAX_SEGS];
     int      seg_count;
     uint16_t act_id;
+    uint8_t  char_id;
     uint32_t frames;
     int      has_warp_x;
     int      has_warp_y;
@@ -163,6 +164,7 @@ static int parse_inputs_file(const char *path, ScriptCfg *cfg) {
         if (*s == '#') {
             const char *kv;
             if ((kv = strstr(s, "act=")) != NULL) cfg->act_id = (uint16_t)atoi(kv + 4);
+            if ((kv = strstr(s, "char=")) != NULL) cfg->char_id = (uint8_t)atoi(kv + 5);
             if ((kv = strstr(s, "frames=")) != NULL) cfg->frames = (uint32_t)atoi(kv + 7);
             if ((kv = strstr(s, "warp_x=")) != NULL) { cfg->has_warp_x = 1; cfg->warp_x = atoi(kv + 7); }
             if ((kv = strstr(s, "warp_y=")) != NULL) { cfg->has_warp_y = 1; cfg->warp_y = atoi(kv + 7); }
@@ -228,7 +230,8 @@ static uint32_t pack_move_state(const SnPlayerState *p) {
     if (p->spindashing)     ms |= MS_SPINDASH;
     if (p->ia_override)     ms |= MS_IA_OVERRIDE;
     if (p->act_cleared)     ms |= MS_GOAL_REACHED;
-    if (p->attack_kind != SN_ATK_NONE && p->attack_kind != SN_ATK_INSTASHIELD) ms |= MS_SOME_ATTACK;
+    if (p->attack_kind != SN_ATK_NONE && p->attack_kind != SN_ATK_INSTASHIELD &&
+        p->attack_kind != SN_ATK_TAILS_SWIPE) ms |= MS_SOME_ATTACK;
     if (p->hanging)         ms |= MS_IN_SCRIPTED;
     return ms;
 }
@@ -268,6 +271,7 @@ int main(int argc, char **argv) {
     memset(&w, 0, sizeof(w));
     tctx.map = act->coll_map;
     p.control_swap = 0u;
+    p.active_char = (sn_u8)cfg.char_id;
     p.emeralds_mask = 0u;
     sn_player_init(&p, &tctx, act->spawn_x, act->spawn_y);
     p.water_level = act->water_level;

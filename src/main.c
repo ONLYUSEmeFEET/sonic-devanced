@@ -418,11 +418,15 @@ static void start_act_at(sn_u8 act_index, sn_s16 spawn_x, sn_s16 spawn_y, sn_u16
 
     g_terrain.map = g_cur_act->coll_map;
     sn_div12_caches_clear(&g_terrain);
-    g_player.active_char = (g_cur_act->act_index == SN_ACT_Z7_2)
-                               ? SN_CHAR_ID_SONIC
-                               : ((g_save.active_char == (sn_u8)SN_CHAR_KNUCKLES)
-                                      ? SN_CHAR_ID_KNUCKLES
-                                      : SN_CHAR_ID_SONIC);
+    if (g_cur_act->act_index == SN_ACT_Z7_2) {
+        g_player.active_char = SN_CHAR_ID_SONIC;
+    } else if (g_save.active_char == (sn_u8)SN_CHAR_TAILS) {
+        g_player.active_char = SN_CHAR_ID_TAILS;
+    } else if (g_save.active_char == (sn_u8)SN_CHAR_KNUCKLES) {
+        g_player.active_char = SN_CHAR_ID_KNUCKLES;
+    } else {
+        g_player.active_char = SN_CHAR_ID_SONIC;
+    }
     sn_player_init(&g_player, &g_terrain, spawn_x, spawn_y);
     g_player.control_swap = g_save.control_swap;
     g_player.time_limit_off = g_time_attack ? 0u : g_save.time_limit_off;

@@ -32,7 +32,7 @@ BTN_MAP = {
 }
 
 CHIP1_DIR_BYTES = 4096
-CHIP1_TRACE_MAX = 0x100000       # 0x8F0000..0x9EFFFF (above Z7 Chip 1 ROM data, leave top 64 KB for save + margin)
+CHIP1_TRACE_MAX = 0xC0000        # 0x930000..0x9EFFFF (above Tails/Knux/Z7 Chip 1 ROM data, leave top 64 KB for save + margin)
 CHIP1_BATCH_TARGET = 0x98000     # ~608 KB target per batch so each ares-v131 run finishes well within 120s timeout
 SNTR_HDR_SIZE = 24
 SNTD_V2_REC_BASE = 54            # 46B fixed payload + 8B DV tag (compact SNTD v2; +8B per active obj slot)
@@ -53,6 +53,7 @@ def parse_inputs(path: pathlib.Path, max_frames: int | None = None) -> dict:
     cfg = {
         "name": path.stem[:23],
         "act_id": 0,
+        "char_id": 0,
         "frames": 300,
         "has_warp_x": 0,
         "has_warp_y": 0,
@@ -69,6 +70,7 @@ def parse_inputs(path: pathlib.Path, max_frames: int | None = None) -> dict:
         if s.startswith("#"):
             for key, field in (
                 ("act=", "act_id"),
+                ("char=", "char_id"),
                 ("frames=", "frames"),
                 ("init_rings=", "init_rings"),
                 ("rings=", "init_rings"),
@@ -184,7 +186,7 @@ def main() -> int:
         seg_off = len(segs_flat)
         segs_flat.extend(c["segs"])
         case_lines.append(
-            f'    {{ "{c["name"]}", {c["act_id"]}u, {c["frames"]}u, '
+            f'    {{ "{c["name"]}", {c["act_id"]}u, {c["char_id"]}u, {c["frames"]}u, '
             f'{c["has_warp_x"]}u, {c["has_warp_y"]}u, '
             f'{c["warp_x"]}, {c["warp_y"]}, '
             f'{c["init_rings"]}u, {c["hurt_frame"]}, '
@@ -211,6 +213,7 @@ def main() -> int:
         "typedef struct SnTraceCase {",
         "    const char *name;",
         "    sn_u8  act_id;",
+        "    sn_u8  char_id;",
         "    sn_u16 frames;",
         "    sn_u8  has_warp_x;",
         "    sn_u8  has_warp_y;",

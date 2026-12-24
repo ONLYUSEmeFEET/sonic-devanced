@@ -120,6 +120,47 @@ extern "C" {
 #define SN_KFRAME_UPPERCUT2    101u
 #define SN_KFRAME_UPPERCUT3    102u
 
+/* Tails animation frame indices into g_tails_* sprite table (105 verified frames).
+ * Indices 0..31, 40..68, and 80..85 match SN_FRAME_* for shared animations. */
+#define SN_TFRAME_SWIPE0       32u
+#define SN_TFRAME_SWIPE1       33u
+#define SN_TFRAME_SWIPE2       34u
+#define SN_TFRAME_SWIPE3       35u
+#define SN_TFRAME_SWIPE4       36u
+#define SN_TFRAME_SWIPE5       37u
+#define SN_TFRAME_SWIPE6       38u
+#define SN_TFRAME_SWIPE7       39u
+#define SN_TFRAME_FLY0         69u
+#define SN_TFRAME_FLY1         70u
+#define SN_TFRAME_FLY2         71u
+#define SN_TFRAME_FLY3         72u
+#define SN_TFRAME_FLY_TURN0    73u
+#define SN_TFRAME_FLY_TURN1    74u
+#define SN_TFRAME_FLY_TIRED0   75u
+#define SN_TFRAME_FLY_TIRED1   76u
+#define SN_TFRAME_FLY_TIRED2   77u
+#define SN_TFRAME_FLY_TIRED3   78u
+#define SN_TFRAME_SWIPE8       79u
+#define SN_TFRAME_SWIM0        86u
+#define SN_TFRAME_SWIM1        87u
+#define SN_TFRAME_SWIM2        88u
+#define SN_TFRAME_SWIM3        89u
+#define SN_TFRAME_SWIM_TURN0   90u
+#define SN_TFRAME_SWIM_TURN1   91u
+#define SN_TFRAME_SWIM_TIRED0  92u
+#define SN_TFRAME_SWIM_TIRED1  93u
+#define SN_TFRAME_SWIM_TIRED2  94u
+#define SN_TFRAME_SWIM_TIRED3  95u
+#define SN_TFRAME_IDLE1        96u
+#define SN_TFRAME_IDLE2        97u
+#define SN_TFRAME_IDLE3        98u
+#define SN_TFRAME_IDLE4        99u
+#define SN_TFRAME_IDLE5        100u
+#define SN_TFRAME_IDLE6        101u
+#define SN_TFRAME_IDLE7        102u
+#define SN_TFRAME_IDLE_BLINK0  103u
+#define SN_TFRAME_IDLE_BLINK1  104u
+
 /* Shield types */
 #define SN_SHIELD_NONE      0u
 #define SN_SHIELD_NORMAL    1u
@@ -135,6 +176,7 @@ extern "C" {
 #define SN_ATK_KNUX_PUNCH1   6u
 #define SN_ATK_KNUX_PUNCH2   7u
 #define SN_ATK_KNUX_UPPERCUT 8u
+#define SN_ATK_TAILS_SWIPE   9u
 
 /* Knuckles mid-air/wall/swim ability states (mirrors SA1 Player.unk61) */
 #define SN_KNUX_NONE        0u
@@ -277,6 +319,9 @@ typedef struct SnPlayerState {
     sn_s8  knux_shift;       /* SA1 w.kf.shift glide steer angle (-128..127) */
     sn_u8  knux_timer;       /* Knuckles grab/ledge/landing recovery timer */
     sn_u8  knux_flags;       /* bit0=grab_hold, bit1=glide_air, bit5=wall_hit */
+    sn_u8  tails_fly_state;  /* SA1 Player.unk61: 0=none, 1=flying/swim, 2..31=propeller boost */
+    sn_u8  tails_fly_timer;  /* SA1 w.tf.flyingDuration: 0..240 (480 frames = 8.0s) */
+    sn_u8  tails_turn_timer; /* 2f fly/swim turnaround anim timer (CHARSTATE_54 / 58) */
     /* SA1 player_controls.c 11-frame D-pad history for GetAirDashDirection(10) */
     sn_u8  dpad_hist_held[11];
     sn_u8  dpad_hist_press[11];

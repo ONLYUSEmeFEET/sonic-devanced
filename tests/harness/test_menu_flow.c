@@ -115,7 +115,7 @@ int main(void) {
 
     /* 4. GAME START -> Character Select (DV-005) -> Course Select (with Moon Zone gate) */
     check(sn_menu_char_is_unlocked((sn_u8)SN_CHAR_SONIC) == 1u, "Sonic is unlocked");
-    check(sn_menu_char_is_unlocked((sn_u8)SN_CHAR_TAILS) == 0u, "Tails is locked (DV-005)");
+    check(sn_menu_char_is_unlocked((sn_u8)SN_CHAR_TAILS) == 1u, "Tails is unlocked (DV-005)");
     check(sn_menu_char_is_unlocked((sn_u8)SN_CHAR_KNUCKLES) == 1u, "Knuckles is unlocked (DV-005)");
     check(sn_menu_char_is_unlocked((sn_u8)SN_CHAR_AMY) == 0u, "Amy is locked (DV-005)");
 
@@ -126,16 +126,15 @@ int main(void) {
     check(m.screen == (sn_u8)SN_MENU_CHAR_SELECT && m.char_cursor == (sn_u8)SN_CHAR_SONIC,
           "GAME START -> Character Select defaulting to Sonic");
 
-    /* Locked Tails rejection + flash expiry */
-    sn_menu_flow_step(&m, SN_IN_DOWN);
-    act = sn_menu_flow_step(&m, SN_IN_B);
-    check(act == SN_MENU_ACT_NONE && m.sfx_event == (sn_u8)SN_MENU_SFX_REJECT &&
-          m.locked_flash_timer == SN_MENU_LOCKED_FLASH_FRAMES,
-          "Locked Tails rejected with flash timer");
-    for (i = 0; i < (int)SN_MENU_LOCKED_FLASH_FRAMES; ++i) {
-        sn_menu_flow_step(&m, 0u);
-    }
-    check(m.locked_flash_timer == 0u && m.redraw == 1u, "Locked flash timer expires cleanly");
+    /* Select Tails -> Course Select (Moon Zone stays Sonic-only even when moon_unlocked==1) */
+    sn_menu_flow_step(&m, SN_IN_DOWN); /* Sonic -> Tails */
+    sn_menu_flow_step(&m, SN_IN_B);
+    check(m.screen == (sn_u8)SN_MENU_COURSE_SELECT &&
+          m.selected_char == (sn_u8)SN_CHAR_TAILS &&
+          sn_menu_course_max_act(&m) == SN_ACT_Z7_1 &&
+          m.course_cursor == SN_ACT_Z7_1,
+          "Tails confirm enters Course Select capped at X-Zone (Moon Zone stays Sonic-only)");
+    sn_menu_flow_step(&m, SN_IN_A); /* Back to Char Select (still on Tails) */
 
     /* Select Knuckles -> Course Select (Moon Zone stays Sonic-only even when moon_unlocked==1) */
     sn_menu_flow_step(&m, SN_IN_DOWN); /* Tails -> Knuckles */
@@ -145,11 +144,21 @@ int main(void) {
           sn_menu_course_max_act(&m) == SN_ACT_Z7_1 &&
           m.course_cursor == SN_ACT_Z7_1,
           "Knuckles confirm enters Course Select capped at X-Zone (Moon Zone stays Sonic-only)");
-    sn_menu_flow_step(&m, SN_IN_A); /* Back to Char Select */
-    sn_menu_flow_step(&m, SN_IN_UP); /* Knuckles -> Tails */
+    sn_menu_flow_step(&m, SN_IN_A); /* Back to Char Select (still on Knuckles) */
+
+    /* Locked Amy rejection + flash expiry */
+    sn_menu_flow_step(&m, SN_IN_DOWN); /* Knuckles -> Amy */
+    act = sn_menu_flow_step(&m, SN_IN_B);
+    check(act == SN_MENU_ACT_NONE && m.sfx_event == (sn_u8)SN_MENU_SFX_REJECT &&
+          m.locked_flash_timer == SN_MENU_LOCKED_FLASH_FRAMES,
+          "Locked Amy rejected with flash timer");
+    for (i = 0; i < (int)SN_MENU_LOCKED_FLASH_FRAMES; ++i) {
+        sn_menu_flow_step(&m, 0u);
+    }
+    check(m.locked_flash_timer == 0u && m.redraw == 1u, "Locked flash timer expires cleanly");
 
     /* Select Sonic -> Course Select (Moon Zone accessible when moon_unlocked==1) */
-    sn_menu_flow_step(&m, SN_IN_UP);
+    sn_menu_flow_step(&m, SN_IN_DOWN); /* Wrap Amy -> Sonic */
     sn_menu_flow_step(&m, SN_IN_B);
     check(m.screen == (sn_u8)SN_MENU_COURSE_SELECT &&
           sn_menu_course_max_act(&m) == SN_ACT_Z7_2 &&
@@ -207,9 +216,15 @@ int main(void) {
     check(act == SN_MENU_ACT_PLAY_TRUE_END, "Debug Select TRUE ENDING emits SN_MENU_ACT_PLAY_TRUE_END");
     sn_menu_flow_step(&m, SN_IN_DOWN); /* TRUE ENDING -> CHAR */
     sn_menu_flow_step(&m, SN_IN_B);
-    check(m.selected_char == (sn_u8)SN_CHAR_KNUCKLES, "Debug Select CHAR toggles SONIC -> KNUCKLES");
+    check(m.selected_char == (sn_u8)SN_CHAR_TAILS, "Debug Select CHAR cycles SONIC -> TAILS");
     sn_menu_flow_step(&m, SN_IN_RIGHT);
-    check(m.selected_char == (sn_u8)SN_CHAR_SONIC, "Debug Select CHAR RIGHT toggles KNUCKLES -> SONIC");
+    check(m.selected_char == (sn_u8)SN_CHAR_KNUCKLES, "Debug Select CHAR RIGHT cycles TAILS -> KNUCKLES");
+    sn_menu_flow_step(&m, SN_IN_RIGHT);
+    check(m.selected_char == (sn_u8)SN_CHAR_SONIC, "Debug Select CHAR RIGHT wraps KNUCKLES -> SONIC");
+    sn_menu_flow_step(&m, SN_IN_LEFT);
+    check(m.selected_char == (sn_u8)SN_CHAR_KNUCKLES, "Debug Select CHAR LEFT wraps SONIC -> KNUCKLES");
+    sn_menu_flow_step(&m, SN_IN_LEFT);
+    check(m.selected_char == (sn_u8)SN_CHAR_TAILS, "Debug Select CHAR LEFT cycles KNUCKLES -> TAILS");
 
     printf("Result: %d/%d passed\n", g_pass, g_pass + g_fail);
     return (g_fail == 0) ? 0 : 1;

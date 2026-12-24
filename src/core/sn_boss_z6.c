@@ -705,13 +705,13 @@ static void b6_check_body_collision(SnBossZ6 *b, SnPlayerState *p, SnEntityWorld
 
     px = (sn_s16)(p->qWorldX >> 8);
     py = (sn_s16)(p->qWorldY >> 8);
-    /* Lossless AABB early-out: max player hb1 is [-23..23, -14..16], boss is [-24..24, -32..24] */
+    /* Lossless AABB early-out: max player hb1 is [-48..48, -35..16], boss is [-24..24, -32..24] */
     dx = (sn_s16)(px - wx);
-    if (dx < -48 || dx > 48) {
+    if (dx < -74 || dx > 74) {
         return;
     }
     dy = (sn_s16)(py - wy);
-    if (dy < -50 || dy > 40) {
+    if (dy < -60 || dy > 60) {
         return;
     }
 

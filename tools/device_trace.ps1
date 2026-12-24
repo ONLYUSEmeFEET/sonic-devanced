@@ -32,7 +32,7 @@ if (-not (Test-Path $BiosPath)) {
 
 Write-Host "=== Device Trace Gate (NoAsmTerrain=$NoAsmTerrain) ==="
 
-# 1. Determine batch count required to fit Chip 1 flash buffer (0x8F0000..0x9EFFFF)
+# 1. Determine batch count required to fit Chip 1 flash buffer (0x930000..0x9EFFFF)
 $BaseGenArgs = @("tools\gen_device_trace_script.py")
 if ($Script -ne "") {
     $BaseGenArgs += @("--script", $Script)

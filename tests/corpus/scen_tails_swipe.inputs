@@ -1,0 +1,13 @@
+# act=0
+# char=1
+# frames=240
+# Scenario: Tails NGHZ Act 1 Ground Tail Swipe deceleration, turnaround swipe, and Spin Dash
+0-30:RIGHT
+31-33:B
+65-95:RIGHT
+96-110:LEFT
+111-113:B
+150-165:DOWN
+155-157:DOWN+A
+162-164:DOWN+A
+170-239:RIGHT

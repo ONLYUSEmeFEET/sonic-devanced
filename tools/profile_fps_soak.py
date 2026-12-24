@@ -5,7 +5,7 @@ profile_fps_soak.py - Automated ares-v131 Z1-Z7 real-time VBlank & scanline soak
 Generates build/gen_soak_corpus.h from real traversal & boss corpus scripts across all
 7 zones (Z1-Z7), builds build/sonic_devanced_soak.ngc (SN_FPS_SOAK_BUILD=1, Release codegen),
 runs it on real ares-v131 while preserving settings.bml SHA-256, extracts the SNFP v1
-profiling flash log from Chip 1 (0x8F0000), and reports per-zone avg/p99/peak scanlines,
+profiling flash log from Chip 1 (0x930000), and reports per-zone avg/p99/peak scanlines,
 subsystem splits, and missed VBlanks (asserting 0 missed VBlanks in --gate mode).
 """
 
@@ -32,7 +32,7 @@ SOAK_ROM = REPO_ROOT / "build" / "sonic_devanced_soak.ngc"
 SOAK_SAV = REPO_ROOT / "build" / "sonic_devanced_soak.sav"
 CORPUS_DIR = REPO_ROOT / "tests" / "corpus"
 OUT_HDR = REPO_ROOT / "build" / "gen_soak_corpus.h"
-CHIP1_FILE_OFF = 0x2F0000
+CHIP1_FILE_OFF = 0x330000
 EXPECTED_SETTINGS_SHA256 = "072A00E16940396C58639E183D67FEBC86E35B46430AD4A3A6047277647C184F"
 
 BTN_MAP = {

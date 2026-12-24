@@ -6,6 +6,7 @@
 #include "../../build/gen_assets/sa1_menu_gfx.h"
 #include "../../build/gen_assets/sa1_ending_gfx.h"
 #include "../../build/gen_assets/knuckles_gfx.h"
+#include "../../build/gen_assets/tails_gfx.h"
 
 typedef struct SnSprClassCtx {
     sn_s16 cam_x;                /* +0  */
@@ -225,9 +226,14 @@ static const sn_u16 s_life_icon_tiles[5][8] = {
 };
 
 static void upload_life_icon(void) {
-    const sn_u16 *src = (s_active_char == (sn_u8)SN_CHAR_KNUCKLES)
-                            ? g_knux_life_icon_tiles
-                            : &s_life_icon_tiles[0][0];
+    const sn_u16 *src;
+    if (s_active_char == (sn_u8)SN_CHAR_KNUCKLES) {
+        src = g_knux_life_icon_tiles;
+    } else if (s_active_char == (sn_u8)SN_CHAR_TAILS) {
+        src = g_tails_life_icon_tiles;
+    } else {
+        src = &s_life_icon_tiles[0][0];
+    }
     ngpc_copy_words(
         HW_TILE_DATA + ((u32)SN_LIFE_VRAM_BASE << 3),
         src,
@@ -284,16 +290,20 @@ static void upload_hud_font(void) {
     upload_life_icon();
 }
 
-static void upload_sonic_frame_ex(sn_u8 frame_idx, sn_u8 use_knux) {
+static void upload_sonic_frame_ex(sn_u8 frame_idx, sn_u8 char_tag) {
     sn_u16 start;
     sn_u8  count;
-    sn_u8  char_tag = use_knux ? (sn_u8)SN_CHAR_KNUCKLES : (sn_u8)SN_CHAR_SONIC;
 
-    if (use_knux) {
+    if (char_tag == (sn_u8)SN_CHAR_KNUCKLES) {
         if (frame_idx >= KNUX_FRAME_COUNT) {
             frame_idx = 0u;
         }
+    } else if (char_tag == (sn_u8)SN_CHAR_TAILS) {
+        if (frame_idx >= TAILS_FRAME_COUNT) {
+            frame_idx = 0u;
+        }
     } else {
+        char_tag = (sn_u8)SN_CHAR_SONIC;
         if (frame_idx >= NGHZ1_SONIC_FRAME_COUNT) {
             frame_idx = 0u;
         }
@@ -302,13 +312,23 @@ static void upload_sonic_frame_ex(sn_u8 frame_idx, sn_u8 use_knux) {
         return;
     }
 
-    if (use_knux) {
+    if (char_tag == (sn_u8)SN_CHAR_KNUCKLES) {
         start = g_knux_frame_start[frame_idx];
         count = g_knux_frame_count[frame_idx];
         if (count > 0u) {
             ngpc_copy_words(
                 HW_TILE_DATA + ((u32)NGHZ1_SONIC_VRAM_BASE << 3),
                 g_knux_tiles + ((u32)start << 3),
+                (sn_u16)((sn_u16)count << 3)
+            );
+        }
+    } else if (char_tag == (sn_u8)SN_CHAR_TAILS) {
+        start = g_tails_frame_start[frame_idx];
+        count = g_tails_frame_count[frame_idx];
+        if (count > 0u) {
+            ngpc_copy_words(
+                HW_TILE_DATA + ((u32)NGHZ1_SONIC_VRAM_BASE << 3),
+                g_tails_tiles + ((u32)start << 3),
                 (sn_u16)((sn_u16)count << 3)
             );
         }
@@ -328,7 +348,8 @@ static void upload_sonic_frame_ex(sn_u8 frame_idx, sn_u8 use_knux) {
 }
 
 static void upload_sonic_frame(sn_u8 frame_idx) {
-    upload_sonic_frame_ex(frame_idx, (sn_u8)(s_active_char == (sn_u8)SN_CHAR_KNUCKLES && !s_super_mode));
+    sn_u8 c = s_super_mode ? (sn_u8)SN_CHAR_SONIC : s_active_char;
+    upload_sonic_frame_ex(frame_idx, c);
 }
 
 static void upload_all_ring_frames(void) {
@@ -541,7 +562,12 @@ void spr_render_invalidate_obj_cache(void) {
 }
 
 void spr_render_set_char(sn_u8 active_char) {
-    sn_u8 c = (active_char == (sn_u8)SN_CHAR_KNUCKLES) ? (sn_u8)SN_CHAR_KNUCKLES : (sn_u8)SN_CHAR_SONIC;
+    sn_u8 c = (sn_u8)SN_CHAR_SONIC;
+    if (active_char == (sn_u8)SN_CHAR_TAILS) {
+        c = (sn_u8)SN_CHAR_TAILS;
+    } else if (active_char == (sn_u8)SN_CHAR_KNUCKLES) {
+        c = (sn_u8)SN_CHAR_KNUCKLES;
+    }
     s_active_char = c;
     s_loaded_sonic_frame = 0xFFu;
     s_loaded_char = 0xFFu;
@@ -849,7 +875,7 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
     s_pending_sonic_frame = sonic_frame;
     s_normal_spr_pals = (act && act->spr_pals) ? act->spr_pals : g_nghz1_spr_pals;
     s_pending_super_pal = (sn_u8)((s_super_mode ||
-                                   (s_active_char != (sn_u8)SN_CHAR_KNUCKLES &&
+                                   (s_active_char == (sn_u8)SN_CHAR_SONIC &&
                                     sonic_frame >= SN_FRAME_SUPER_FLY0 && sonic_frame <= SN_FRAME_SUPER_TRANS1) ||
                                    (act && act->spr_pals == g_moon_spr_pals)) ? 1u : 0u);
     s_pending_emerald_pal = 0xFFu;
@@ -922,6 +948,15 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
             cdx = g_knux_cell_dx + start;
             cdy = g_knux_cell_dy + start;
             cpal = g_knux_cell_pal + start;
+        } else if (s_active_char == (sn_u8)SN_CHAR_TAILS && !s_pending_super_pal) {
+            if (sonic_frame >= TAILS_FRAME_COUNT) {
+                sonic_frame = 0u;
+            }
+            start = g_tails_frame_start[sonic_frame];
+            count = g_tails_frame_count[sonic_frame];
+            cdx = g_tails_cell_dx + start;
+            cdy = g_tails_cell_dy + start;
+            cpal = g_tails_cell_pal + start;
         } else {
             if (sonic_frame >= NGHZ1_SONIC_FRAME_COUNT) {
                 sonic_frame = 0u;
@@ -1124,7 +1159,7 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
             pal_p = g_shadow_pal + idx;
             for (wcol = 0u; wcol < wcnt && idx < SPR_MAX; ++wcol) {
                 sn_u8 wx = (sn_u8)((wcol << wshift) + wx_off);
-                PUT_SPR_HI(oam, pal_p, idx, wx, wy_u, wave_tlo, 0u, hud_fl1);
+                PUT_SPR_HI(oam, pal_p, idx, wx, wy_u, wave_tlo, 5u, hud_fl1);
             }
         }
     }
@@ -1208,6 +1243,9 @@ void spr_render_commit(void) {
         } else if (s_active_char == (sn_u8)SN_CHAR_KNUCKLES) {
             ngpc_copy_words(HW_PAL_SPR, g_knux_pal_a, 4u);
             ngpc_copy_words(HW_PAL_SPR + 4u, g_knux_pal_b, 4u);
+        } else if (s_active_char == (sn_u8)SN_CHAR_TAILS) {
+            ngpc_copy_words(HW_PAL_SPR, g_tails_pal_a, 4u);
+            ngpc_copy_words(HW_PAL_SPR + 4u, g_tails_pal_b, 4u);
         } else {
             ngpc_copy_words(HW_PAL_SPR, s_normal_spr_pals, 8u);
         }
@@ -1223,7 +1261,7 @@ void spr_render_commit(void) {
             ngpc_copy_words(HW_PAL_SPR + 44u, s_normal_spr_pals + 44u, 4u);
         }
     }
-    upload_sonic_frame_ex(s_pending_sonic_frame, (sn_u8)(s_active_char == (sn_u8)SN_CHAR_KNUCKLES && !s_pending_super_pal));
+    upload_sonic_frame_ex(s_pending_sonic_frame, s_pending_super_pal ? (sn_u8)SN_CHAR_SONIC : s_active_char);
     if (s_pending_obj_cnt > 0u) {
         commit_pending_obj_tiles();
     }

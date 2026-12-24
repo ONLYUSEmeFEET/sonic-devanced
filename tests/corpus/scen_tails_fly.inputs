@@ -1,0 +1,21 @@
+# act=0
+# char=1
+# frames=600
+# Scenario: Tails NGHZ Act 1 Propeller Flight, rhythmic boost taps, 480f exhaustion, Tired Descent
+0-25:RIGHT
+26-34:RIGHT+A
+38-40:A
+65-67:A
+95-97:RIGHT+A
+130-132:A
+165-167:A
+200-202:RIGHT+A
+240-242:A
+280-282:A
+320-322:A
+360-362:A
+400-402:A
+440-442:A
+480-482:A
+525-527:A
+550-580:RIGHT

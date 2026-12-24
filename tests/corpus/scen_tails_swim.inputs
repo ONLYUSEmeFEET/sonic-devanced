@@ -1,0 +1,15 @@
+# act=6
+# char=1
+# frames=300
+# warp_x=4280
+# warp_y=1520
+# Scenario: Tails IMZ Act 1 underwater plunge, Propeller Swim, rhythmic boost, and turn (water_level=1546)
+0-75:RIGHT
+76-90:RIGHT+A
+95-97:A
+125-127:RIGHT+A
+155-157:A
+180-195:LEFT
+196-198:LEFT+A
+225-227:LEFT+A
+250-299:RIGHT

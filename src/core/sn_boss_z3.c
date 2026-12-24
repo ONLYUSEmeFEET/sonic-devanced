@@ -266,13 +266,13 @@ static void b3_check_hit(SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w) {
     ey = (sn_s16)(b->qy >> 8);
     px = (sn_s16)(p->qWorldX >> 8);
     py = (sn_s16)(p->qWorldY >> 8);
-    /* Lossless AABB early-out: max player hb1 is [-23..23, -14..16], pod is [-20..20, -20..22] */
+    /* Lossless AABB early-out: max player hb1 is [-48..48, -35..16] (Tails swipe / Knux uppercut), pod is [-20..20, -20..22] */
     dx = (sn_s16)(px - ex);
-    if (dx < -44 || dx > 44) {
+    if (dx < -70 || dx > 70) {
         return;
     }
     dy = (sn_s16)(py - ey);
-    if (dy < -38 || dy > 38) {
+    if (dy < -58 || dy > 58) {
         return;
     }
 

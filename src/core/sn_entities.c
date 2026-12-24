@@ -1470,6 +1470,16 @@ static void apply_bumper_bounce(SnEntityWorld *w, SnPlayerState *p,
     p->qSpeedAirY = vy;
     p->qSpeedGround = vx;
     p->in_air = 1u;
+    if (p->active_char == SN_CHAR_ID_TAILS && p->tails_fly_state != 0u) {
+        p->tails_fly_state = 0u;
+        p->tails_fly_timer = 0u;
+        p->tails_turn_timer = 0u;
+        p->rolling = 1u;
+    } else if (p->active_char == SN_CHAR_ID_KNUCKLES && p->knux_state != SN_KNUX_NONE) {
+        p->knux_state = SN_KNUX_NONE;
+        p->knux_timer = 0u;
+        p->rolling = 1u;
+    }
     p->jumping = 0u;
     p->on_platform = 0u;
     p->rolling = 1u;
@@ -1721,7 +1731,9 @@ static sn_u8 step_cpz_interactable(SnEntityWorld *w, SnPlayerState *p, sn_u16 id
                 sn_entities_add_draw(w, ix, iy, OBJ_SPR_BOUNCY_BAR, d1);
             }
             if (w->ride_kind == 0u && w->ride_cooldown == 0u && !p->hurt_air &&
-                p->dead_timer == 0u && !p->in_air) {
+                p->dead_timer == 0u && !p->in_air &&
+                !(p->active_char == SN_CHAR_ID_TAILS && p->tails_fly_state != 0u) &&
+                !(p->active_char == SN_CHAR_ID_KNUCKLES && p->knux_state != SN_KNUX_NONE)) {
                 sn_s16 ox = (sn_s16)(p->off_x ? p->off_x : 6);
                 sn_s16 oy = (sn_s16)(p->off_y ? p->off_y : 14);
                 if (px + ox >= (sn_s16)(ix - 10) && px - ox <= (sn_s16)(ix + 10) &&
@@ -2499,6 +2511,18 @@ static sn_u8 step_cpz_interactable(SnEntityWorld *w, SnPlayerState *p, sn_u16 id
                 p->qSpeedAirY = (d0 < 3) ? -0x0700 : 0x0600;
                 p->in_air = 1u;
                 p->jumping = 0u;
+                if (p->active_char == SN_CHAR_ID_TAILS && p->tails_fly_state != 0u) {
+                    p->tails_fly_state = 0u;
+                    p->tails_fly_timer = 0u;
+                    p->tails_turn_timer = 0u;
+                    p->rolling = 1u;
+                    set_shift_offsets(p, 6, 9);
+                } else if (p->active_char == SN_CHAR_ID_KNUCKLES && p->knux_state != SN_KNUX_NONE) {
+                    p->knux_state = SN_KNUX_NONE;
+                    p->knux_timer = 0u;
+                    p->rolling = 1u;
+                    set_shift_offsets(p, 6, 9);
+                }
                 sn_sfx_play(SN_SFX_SPRING);
             }
             return 0u;
@@ -5913,11 +5937,14 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
             }
 
             case SN_IA_GRIND_RAIL_START: {
-                /* SA1 grind_rail.c Task_GrindRailStart: [ix..ix+u2*8] x [iy..iy+u3*8],
-                 * flips layer ^= 1 onto the rail collision layer while letting Sonic land onto it. */
+                /* SA1 grind_rail.c Task_GrindRailStart: Tails and Knuckles do not attach to grind rails;
+                 * [ix..ix+u2*8] x [iy..iy+u3*8], flips layer ^= 1 onto the rail collision layer. */
                 sn_s16 bw = (sn_s16)act->ia_d2[idx] * 8;
                 sn_s16 bh = (sn_s16)act->ia_d3[idx] * 8;
                 sn_s16 cur_vx = p->in_air ? p->qSpeedAirX : p->qSpeedGround;
+                if (p->active_char == SN_CHAR_ID_TAILS || p->active_char == SN_CHAR_ID_KNUCKLES) {
+                    break;
+                }
                 if (bw < 16) bw = 24;
                 if (bh < 16) bh = 16;
                 if (!p->grinding && p->qSpeedAirY >= 0 && cur_vx > 0 &&

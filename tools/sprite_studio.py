@@ -57,6 +57,8 @@ SA1_MENU_H = GEN_DIR / "sa1_menu_gfx.h"
 SA1_MENU_C = GEN_DIR / "sa1_menu_gfx.c"
 KNUX_GFX_H = GEN_DIR / "knuckles_gfx.h"
 KNUX_GFX_C = GEN_DIR / "knuckles_gfx.c"
+TAILS_GFX_H = GEN_DIR / "tails_gfx.h"
+TAILS_GFX_C = GEN_DIR / "tails_gfx.c"
 TITLE_GFX_H = GEN_DIR / "title_screen_gfx.h"
 TITLE_GFX_C = GEN_DIR / "title_screen_gfx.c"
 ENDING_GFX_H = GEN_DIR / "sa1_ending_gfx.h"
@@ -119,6 +121,46 @@ KNUX_FRAME_NAMES: Tuple[str, ...] = (
     "101_uppercut_2", "102_uppercut_3",
 )
 
+TAILS_FRAME_NAMES: Tuple[str, ...] = (
+    "000_idle_0",
+    "001_walk_0", "002_walk_1", "003_walk_2", "004_walk_3",
+    "005_walk_4", "006_walk_5", "007_walk_6", "008_walk_7",
+    "009_run_0", "010_run_1", "011_run_2", "012_run_3",
+    "013_spin_0", "014_spin_1", "015_spin_2", "016_spin_3",
+    "017_wall_run_0", "018_wall_run_1", "019_wall_run_2", "020_wall_run_3",
+    "021_peelout_0", "022_peelout_1", "023_peelout_2", "024_peelout_3",
+    "025_idle_excl", "026_idle_tap0", "027_idle_tap1",
+    "028_crouch", "029_lookup",
+    "030_spindash_0", "031_spindash_1",
+    "032_swipe_0", "033_swipe_1", "034_swipe_2", "035_swipe_3",
+    "036_swipe_4", "037_swipe_5", "038_swipe_6", "039_swipe_7",
+    "040_skid_0", "041_skid_1",
+    "042_spring_up_0", "043_spring_up_1",
+    "044_spring_flip_0", "045_spring_flip_1", "046_spring_flip_2", "047_spring_flip_3",
+    "048_spring_spin_0", "049_spring_spin_1", "050_spring_spin_2", "051_spring_spin_3",
+    "052_air_fall_0", "053_air_fall_1",
+    "054_grind_0", "055_grind_1",
+    "056_balance_fwd0", "057_balance_fwd1",
+    "058_balance_bwd0", "059_balance_bwd1",
+    "060_push_0", "061_push_1",
+    "062_hurt_0", "063_hurt_1",
+    "064_victory_0", "065_victory_1",
+    "066_death",
+    "067_hang_0", "068_hang_1",
+    "069_fly_0", "070_fly_1", "071_fly_2", "072_fly_3",
+    "073_fly_turn_0", "074_fly_turn_1",
+    "075_fly_tired_0", "076_fly_tired_1", "077_fly_tired_2", "078_fly_tired_3",
+    "079_swipe_8",
+    "080_victory_spin0", "081_victory_spin1", "082_victory_spin2",
+    "083_victory_spin3", "084_victory_spin4", "085_victory_spin5",
+    "086_swim_0", "087_swim_1", "088_swim_2", "089_swim_3",
+    "090_swim_turn_0", "091_swim_turn_1",
+    "092_swim_tired_0", "093_swim_tired_1", "094_swim_tired_2", "095_swim_tired_3",
+    "096_idle_1", "097_idle_2", "098_idle_3", "099_idle_4",
+    "100_idle_5", "101_idle_6", "102_idle_7",
+    "103_idle_blink0", "104_idle_blink1",
+)
+
 # Generic playable character gfx registry (M2 Tails and M3 Amy plug in here)
 CHAR_GFX_REGISTRY: Dict[str, Dict[str, Any]] = {
     "knuckles": {
@@ -131,6 +173,17 @@ CHAR_GFX_REGISTRY: Dict[str, Dict[str, Any]] = {
         "pal_b_key": "knux_b",
         "life_icon_array": "g_knux_life_icon_tiles",
         "source_c": "build/gen_assets/knuckles_gfx.c",
+    },
+    "tails": {
+        "h_path": TAILS_GFX_H,
+        "c_path": TAILS_GFX_C,
+        "prefix": "g_tails",
+        "macro_prefix": "TAILS",
+        "frame_names": TAILS_FRAME_NAMES,
+        "pal_a_key": "tails_a",
+        "pal_b_key": "tails_b",
+        "life_icon_array": "g_tails_life_icon_tiles",
+        "source_c": "build/gen_assets/tails_gfx.c",
     },
 }
 
@@ -377,6 +430,7 @@ def load_all_palettes() -> Dict[str, Any]:
     menu_c = SA1_MENU_C.read_text(encoding="utf-8")
     xtra_c = BOSS_XTRA_C.read_text(encoding="utf-8")
     knux_c = KNUX_GFX_C.read_text(encoding="utf-8")
+    tails_c = TAILS_GFX_C.read_text(encoding="utf-8")
     title_h = TITLE_GFX_H.read_text(encoding="utf-8")
     title_c = TITLE_GFX_C.read_text(encoding="utf-8")
     end_h = ENDING_GFX_H.read_text(encoding="utf-8")
@@ -398,6 +452,8 @@ def load_all_palettes() -> Dict[str, Any]:
         "super_b": tuple(parse_c_int_array(gfx_c, "g_supersonic_pal_b")),
         "knux_a": tuple(parse_c_int_array(knux_c, "g_knux_pal_a")),
         "knux_b": tuple(parse_c_int_array(knux_c, "g_knux_pal_b")),
+        "tails_a": tuple(parse_c_int_array(tails_c, "g_tails_pal_a")),
+        "tails_b": tuple(parse_c_int_array(tails_c, "g_tails_pal_b")),
         "menu_chars": split16(parse_c_int_array(menu_c, "g_sa1_menu_char_pals")),
         "menu_emeralds": split16(parse_c_int_array(menu_c, "g_sa1_menu_emerald_pals")),
         "emerald_spr": split16(parse_c_int_array(menu_c, "g_sa1_emerald_spr_pals")),
@@ -2525,7 +2581,7 @@ def save_overrides(ov: Dict[str, Any]) -> None:
 def apply_saved_overrides(
     targets: Sequence[str] = (
         "nghz_gfx", "nghz_ent", "boss_xtra", "sa1_menu", "hud_life",
-        "knuckles_gfx", "title_gfx", "sa1_ending",
+        "knuckles_gfx", "tails_gfx", "title_gfx", "sa1_ending",
     )
 ) -> int:
     """Re-apply any local user edits stored in assets/sprites/overrides.json after re-extraction."""

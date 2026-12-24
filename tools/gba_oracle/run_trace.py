@@ -103,6 +103,7 @@ class ScriptMeta:
         self.path = path
         self.segs, self.act_id = tf.parse_inputs_file(path)
         self.frames = 300
+        self.char_id = 0
         self.has_warp_x = False
         self.has_warp_y = False
         self.warp_x = 0
@@ -114,6 +115,8 @@ class ScriptMeta:
                 continue
             if "frames=" in s:
                 self.frames = int(s.split("frames=", 1)[1].strip().split()[0])
+            if "char=" in s:
+                self.char_id = int(s.split("char=", 1)[1].strip().split()[0])
             if "warp_x=" in s:
                 self.has_warp_x = True
                 self.warp_x = int(s.split("warp_x=", 1)[1].strip().split()[0])
@@ -267,11 +270,11 @@ class MgbaOracle:
                 return
         raise RuntimeError("Timed out booting SA1 ROM to playable Z1A1")
 
-    def _enter_act(self, act_id: int) -> None:
+    def _enter_act(self, act_id: int, char_id: int = 0) -> None:
         if not self.core.retro_unserialize(self._playable_state, self._state_size):
             raise RuntimeError("retro_unserialize failed")
-        if act_id == 0:
-            # Already cleanly standing at spawn on Z1A1 with MOVESTATE_IGNORE_INPUT cleared
+        if act_id == 0 and char_id == 0:
+            # Already cleanly standing at spawn on Z1A1 as Sonic with MOVESTATE_IGNORE_INPUT cleared
             pass
         sp_entries = self.S["gSpawnPositions"]["entries"]
         if act_id >= len(sp_entries):
@@ -279,6 +282,9 @@ class MgbaOracle:
         sp_x, sp_y = sp_entries[act_id]
         p = self.S["gPlayer"]["address_int"]
         ct_addr = self.S["gCourseTime"]["address_int"]
+        # gSelectedCharacter = 0x03005084, gPlayer.character = gPlayer + 0x59 (verified live in SA1 EU)
+        self.wu8(0x03005084, char_id & 0xFF)
+        self.wu8(p + 0x59, char_id & 0xFF)
         self.wu8(self.S["gCurrentLevel"]["address_int"], act_id)
         self.wu8(self.S["gNumLives"]["address_int"], 5)
         self.ws16(p + 0x48, sp_x)
@@ -534,7 +540,7 @@ class MgbaOracle:
     def capture_script(self, meta: ScriptMeta, frames_override: Optional[int], act_override: Optional[int], out_path: pathlib.Path) -> None:
         act_id = act_override if act_override is not None else meta.act_id
         num_frames = frames_override if frames_override is not None else meta.frames
-        self._enter_act(act_id)
+        self._enter_act(act_id, meta.char_id)
 
         p = self.S["gPlayer"]["address_int"]
         cam = self.S["gCamera"]["address_int"]

@@ -375,6 +375,10 @@ int sn_player_is_attacking(const SnPlayerState *p) {
         (p->knux_state == SN_KNUX_GLIDE || p->knux_state == SN_KNUX_GLIDE_SLIDE)) {
         return 1;
     }
+    if (p->active_char == SN_CHAR_ID_TAILS && p->tails_fly_state != 0u &&
+        p->tails_fly_timer > 0u && !p->underwater) {
+        return 1;
+    }
     return 0;
 }
 
@@ -413,11 +417,22 @@ sn_u8 sn_player_hb1_active(const SnPlayerState *p) {
     if (p->hurt_air || p->dead_timer > 0u) {
         return 0u;
     }
-    if (p->rolling || p->spindashing || p->attack_kind != SN_ATK_NONE) {
+    if (p->rolling || p->spindashing) {
+        return 1u;
+    }
+    if (p->attack_kind == SN_ATK_TAILS_SWIPE) {
+        /* SA1 aid 149: hb1 active strictly on frames 3..5 (elapsed 9..17 -> attack_timer 13..21) */
+        return (sn_u8)(p->attack_timer >= 13u && p->attack_timer <= 21u);
+    }
+    if (p->attack_kind != SN_ATK_NONE) {
         return 1u;
     }
     if (p->active_char == SN_CHAR_ID_KNUCKLES &&
         (p->knux_state == SN_KNUX_GLIDE || p->knux_state == SN_KNUX_GLIDE_SLIDE)) {
+        return 1u;
+    }
+    if (p->active_char == SN_CHAR_ID_TAILS && p->tails_fly_state != 0u &&
+        p->tails_fly_timer > 0u && !p->underwater) {
         return 1u;
     }
     return 0u;
@@ -435,6 +450,16 @@ sn_s8 sn_player_hb1_l(const SnPlayerState *p) {
     }
     if (p->attack_kind == SN_ATK_KNUX_UPPERCUT) {
         return p->facing_left ? -16 : -6;
+    }
+    if (p->attack_kind == SN_ATK_TAILS_SWIPE) {
+        /* SA1 aid 149: f3 (-20,-6), f4 (-48,-12), f5 (-40,-14) facing left; mirrored facing right */
+        if (p->attack_timer >= 19u)      return p->facing_left ? -20 : 6;
+        else if (p->attack_timer >= 16u) return p->facing_left ? -48 : 12;
+        else                             return p->facing_left ? -40 : 14;
+    }
+    if (p->active_char == SN_CHAR_ID_TAILS && p->tails_fly_state != 0u &&
+        p->tails_fly_timer > 0u && !p->underwater) {
+        return (p->tails_turn_timer > 0u) ? -17 : -21;
     }
     if (p->active_char == SN_CHAR_ID_KNUCKLES &&
         (p->knux_state == SN_KNUX_GLIDE || p->knux_state == SN_KNUX_GLIDE_SLIDE)) {
@@ -456,6 +481,13 @@ sn_s8 sn_player_hb1_t(const SnPlayerState *p) {
     if (p->attack_kind == SN_ATK_KNUX_UPPERCUT) {
         return -35;
     }
+    if (p->attack_kind == SN_ATK_TAILS_SWIPE) {
+        return -10;
+    }
+    if (p->active_char == SN_CHAR_ID_TAILS && p->tails_fly_state != 0u &&
+        p->tails_fly_timer > 0u && !p->underwater) {
+        return -19;
+    }
     if (p->active_char == SN_CHAR_ID_KNUCKLES &&
         (p->knux_state == SN_KNUX_GLIDE || p->knux_state == SN_KNUX_GLIDE_SLIDE)) {
         return -6;
@@ -476,6 +508,15 @@ sn_s8 sn_player_hb1_r(const SnPlayerState *p) {
     if (p->attack_kind == SN_ATK_KNUX_UPPERCUT) {
         return p->facing_left ? 6 : 16;
     }
+    if (p->attack_kind == SN_ATK_TAILS_SWIPE) {
+        if (p->attack_timer >= 19u)      return p->facing_left ? -6  : 20;
+        else if (p->attack_timer >= 16u) return p->facing_left ? -12 : 48;
+        else                             return p->facing_left ? -14 : 40;
+    }
+    if (p->active_char == SN_CHAR_ID_TAILS && p->tails_fly_state != 0u &&
+        p->tails_fly_timer > 0u && !p->underwater) {
+        return (p->tails_turn_timer > 0u) ? 17 : 22;
+    }
     if (p->active_char == SN_CHAR_ID_KNUCKLES &&
         (p->knux_state == SN_KNUX_GLIDE || p->knux_state == SN_KNUX_GLIDE_SLIDE)) {
         return p->facing_left ? 6 : 16;
@@ -495,6 +536,13 @@ sn_s8 sn_player_hb1_b(const SnPlayerState *p) {
     }
     if (p->attack_kind == SN_ATK_KNUX_UPPERCUT) {
         return 16;
+    }
+    if (p->attack_kind == SN_ATK_TAILS_SWIPE) {
+        return 16;
+    }
+    if (p->active_char == SN_CHAR_ID_TAILS && p->tails_fly_state != 0u &&
+        p->tails_fly_timer > 0u && !p->underwater) {
+        return -11;
     }
     return 8;
 }
@@ -533,6 +581,9 @@ sn_u8 sn_player_apply_damage(SnPlayerState *p, sn_s16 hazard_x) {
     p->knux_shift = 0;
     p->knux_timer = 0u;
     p->knux_flags = 0u;
+    p->tails_fly_state = 0u;
+    p->tails_fly_timer = 0u;
+    p->tails_turn_timer = 0u;
     p->crouching = 0u;
     p->rotation = 0u;
     p->ground_mode = 0u;
@@ -625,6 +676,9 @@ void sn_player_respawn(SnPlayerState *p, SnTerrainCtx *tctx) {
     p->knux_shift      = 0;
     p->knux_timer      = 0u;
     p->knux_flags      = 0u;
+    p->tails_fly_state = 0u;
+    p->tails_fly_timer = 0u;
+    p->tails_turn_timer = 0u;
     for (i = 0u; i < 11u; ++i) {
         p->dpad_hist_held[i] = 0u;
         p->dpad_hist_press[i] = 0u;
@@ -921,6 +975,48 @@ static void update_animation(SnPlayerState *p) {
         }
     }
 
+    /* Tails-specific animations (Propeller Flight, Tired Fall, Underwater Swim, Tail Swipe) */
+    if (p->active_char == SN_CHAR_ID_TAILS) {
+        if (p->tails_fly_state != 0u && p->in_air) {
+            if (p->tails_fly_timer == 0u) {
+                p->anim_accum = (sn_u16)(p->anim_accum + 0x002Au);
+                if (p->underwater) {
+                    p->anim_frame = (sn_u8)(SN_TFRAME_SWIM_TIRED0 + ((p->anim_accum >> 8) & 3u));
+                } else {
+                    p->anim_frame = (sn_u8)(SN_TFRAME_FLY_TIRED0 + ((p->anim_accum >> 8) & 3u));
+                }
+            } else if (p->underwater) {
+                if (p->tails_turn_timer > 0u) {
+                    p->anim_frame = (p->tails_turn_timer > 1u) ? SN_TFRAME_SWIM_TURN0 : SN_TFRAME_SWIM_TURN1;
+                } else {
+                    p->anim_accum = (sn_u16)(p->anim_accum + 0x0048u);
+                    p->anim_frame = (sn_u8)(SN_TFRAME_SWIM0 + ((p->anim_accum >> 8) & 3u));
+                }
+            } else {
+                if (p->tails_turn_timer > 0u) {
+                    p->anim_frame = (p->tails_turn_timer > 1u) ? SN_TFRAME_FLY_TURN0 : SN_TFRAME_FLY_TURN1;
+                } else {
+                    p->anim_accum = (sn_u16)(p->anim_accum + 0x0080u);
+                    p->anim_frame = (sn_u8)(SN_TFRAME_FLY0 + ((p->anim_accum >> 8) & 3u));
+                }
+            }
+            return;
+        }
+        if (p->attack_kind == SN_ATK_TAILS_SWIPE) {
+            /* SA1 aid 149: 9 frames with durations [3,3,3,3,3,3,4,4,4] (30 frames total) */
+            if (p->attack_timer >= 28u)      p->anim_frame = SN_TFRAME_SWIPE0;
+            else if (p->attack_timer >= 25u) p->anim_frame = SN_TFRAME_SWIPE1;
+            else if (p->attack_timer >= 22u) p->anim_frame = SN_TFRAME_SWIPE2;
+            else if (p->attack_timer >= 19u) p->anim_frame = SN_TFRAME_SWIPE3;
+            else if (p->attack_timer >= 16u) p->anim_frame = SN_TFRAME_SWIPE4;
+            else if (p->attack_timer >= 13u) p->anim_frame = SN_TFRAME_SWIPE5;
+            else if (p->attack_timer >= 9u)  p->anim_frame = SN_TFRAME_SWIPE6;
+            else if (p->attack_timer >= 5u)  p->anim_frame = SN_TFRAME_SWIPE7;
+            else                             p->anim_frame = SN_TFRAME_SWIPE8;
+            return;
+        }
+    }
+
     if (p->attack_kind == SN_ATK_SLIDE) {
         p->anim_frame = (p->attack_timer & 4u) ? SN_FRAME_SLIDE : SN_FRAME_SLIDE1;
         return;
@@ -1041,6 +1137,21 @@ static void update_animation(SnPlayerState *p) {
             else if (p->anim_accum < 20u) kf = SN_KFRAME_IDLE3;
             else                          kf = SN_KFRAME_IDLE4;
             p->anim_frame = kf;
+        } else if (p->active_char == SN_CHAR_ID_TAILS) {
+            /* SA1 anim_0099__v0: 16-cel tail-wag + periodic blink loop (8f per cel = 128f cycle) */
+            static const sn_u8 k_tails_idle_seq[16] = {
+                SN_FRAME_IDLE,        SN_TFRAME_IDLE1,       SN_TFRAME_IDLE2, SN_TFRAME_IDLE3,
+                SN_TFRAME_IDLE4,      SN_TFRAME_IDLE5,       SN_TFRAME_IDLE6, SN_TFRAME_IDLE7,
+                SN_FRAME_IDLE,        SN_TFRAME_IDLE_BLINK0, SN_TFRAME_IDLE_BLINK1, SN_TFRAME_IDLE3,
+                SN_TFRAME_IDLE4,      SN_TFRAME_IDLE5,       SN_TFRAME_IDLE6, SN_TFRAME_IDLE7
+            };
+            sn_u8 ti;
+            p->anim_accum++;
+            if (p->anim_accum >= 128u) {
+                p->anim_accum = 0u;
+            }
+            ti = (sn_u8)(p->anim_accum >> 3);
+            p->anim_frame = k_tails_idle_seq[ti & 15u];
         } else {
             p->anim_accum = 0u;
             p->anim_frame = SN_FRAME_IDLE;
@@ -1266,6 +1377,106 @@ static sn_u8 knux_step_ground_combo(SnPlayerState *p, sn_u8 pad_pressed, sn_u8 a
     p->combo_next = 0u;
     p->attack_kind = SN_ATK_NONE;
     return 0u;
+}
+
+/* Tails SA1 Ground Tail Swipe (player_tails.c Player_Tails_8047B04 / sub_80480C4 / sub_8048110):
+ *   Trigger: grounded, !spindashing, !rolling, !pushing, flat/gentle floor, Attack pressed.
+ *   Startup frame (combo_stage 0 -> 1): returns 3u so caller skips same-frame ground integration
+ *   (matching sub_8047E94_inline).
+ *   Active frames (combo_stage == 1, 30f): slope gravity + decel >> 1 toward 0, no jump-cancel. */
+static sn_u8 tails_step_ground_attack(SnPlayerState *p, sn_u8 pad_held, sn_u8 pad_pressed,
+                                      sn_u8 atk_mask, sn_s16 decel) {
+    if (p->combo_stage == 0u) {
+        if (!p->spindashing && !p->rolling && !p->pushing && p->ground_mode == 0u &&
+            (p->rotation <= 0x3Fu || p->rotation >= 0xC1u) && (pad_pressed & atk_mask)) {
+            p->combo_stage = 1u;
+            p->combo_next = 0u;
+            p->attack_kind = SN_ATK_TAILS_SWIPE;
+            p->attack_timer = 30u;
+            sn_sfx_play(SN_SFX_ATTACK);
+            return 3u;
+        }
+        return 0u;
+    }
+
+    /* SA1 sub_8047E94_inline: slope gravity runs BEFORE Player_Tails_8047B04 (decel >> 1) */
+    apply_slope_gravity(p, pad_held);
+    {
+        sn_s16 half_dec = (sn_s16)(decel >> 1);
+        if (p->qSpeedGround > 0) {
+            p->qSpeedGround = (sn_s16)(p->qSpeedGround - half_dec);
+            if (p->qSpeedGround < 0) p->qSpeedGround = 0;
+        } else if (p->qSpeedGround < 0) {
+            p->qSpeedGround = (sn_s16)(p->qSpeedGround + half_dec);
+            if (p->qSpeedGround > 0) p->qSpeedGround = 0;
+        }
+    }
+
+    if (p->attack_timer == 0u) {
+        p->combo_stage = 0u;
+        p->combo_next = 0u;
+        p->attack_kind = SN_ATK_NONE;
+        p->enemy_chain = 0u;
+    }
+    return 1u;
+}
+
+/* SA1 player_tails.c Player_Tails_InitFlying */
+static void tails_init_flying(SnPlayerState *p) {
+    if (p->rolling) {
+        p->rolling = 0u;
+        change_shift_offsets(p, PHYS_OFF_X, PHYS_OFF_Y);
+    }
+    p->spring_state = 0u;
+    p->attack_kind = SN_ATK_NONE;
+    p->attack_timer = 0u;
+    p->tails_fly_state = 1u;
+    p->tails_fly_timer = 240u; /* SA1 TIME(0, 4) = 240; ticks on odd frames -> 480f = 8.0s */
+    p->tails_turn_timer = 0u;
+    if (!p->underwater) {
+        sn_sfx_play(SN_SFX_ATTACK);
+    }
+}
+
+/* SA1 player_tails.c Player_Tails_8047A3C + Player_Tails_8047990 */
+static void tails_step_flying_vertical(SnPlayerState *p, sn_u8 pad_held, sn_u8 pad_pressed, sn_u8 jump_mask) {
+    if ((p->timer_sub & 1u) != 0u && p->tails_fly_timer > 0u) {
+        p->tails_fly_timer--;
+    }
+
+    if (p->tails_fly_state != 1u) {
+        if (p->qSpeedAirY >= -0x00C0) {
+            p->qSpeedAirY = (sn_s16)(p->qSpeedAirY - 0x0018);
+            p->tails_fly_state++;
+            if (p->tails_fly_state >= 32u) {
+                p->tails_fly_state = 1u;
+            }
+        } else {
+            p->tails_fly_state = 1u;
+        }
+    } else {
+        if ((pad_pressed & jump_mask) && p->qSpeedAirY >= -0x00C0 && p->tails_fly_timer != 0u) {
+            p->tails_fly_state = 2u;
+        }
+        p->qSpeedAirY = (sn_s16)(p->qSpeedAirY + 0x0008);
+    }
+
+    if (p->qWorldY < SN_Q((sn_s32)p->cam.min_y)) {
+        p->qWorldY = SN_Q((sn_s32)p->cam.min_y);
+        if (p->qSpeedAirY < 0) {
+            p->qSpeedAirY = 0;
+        }
+    }
+
+    /* Track turn animation (CHARSTATE_54 / CHARSTATE_58) */
+    if (p->tails_fly_timer == 0u) {
+        p->tails_turn_timer = 0u;
+    } else if (((pad_held & SN_IN_LEFT) && !p->facing_left) ||
+               ((pad_held & SN_IN_RIGHT) && p->facing_left)) {
+        p->tails_turn_timer = 2u;
+    } else if (p->tails_turn_timer > 0u) {
+        p->tails_turn_timer--;
+    }
 }
 
 /* SA1 player_knuckles.c Player_Knuckles_InitGlide */
@@ -2098,6 +2309,11 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
             p->knux_state = SN_KNUX_NONE;
             p->knux_timer = 0u;
         }
+        if (p->tails_fly_state != 0u) {
+            p->tails_fly_state = 0u;
+            p->tails_fly_timer = 0u;
+            p->tails_turn_timer = 0u;
+        }
         update_animation(p);
         return;
     }
@@ -2142,6 +2358,9 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
         p->looking_up = 0u;
         p->skidding = 0u;
         p->balancing = 0u;
+        p->tails_fly_state = 0u;
+        p->tails_fly_timer = 0u;
+        p->tails_turn_timer = 0u;
 
         if (p->spindashing) {
             /* SA1 Player_Spindash: decay -= (charge << 3) >> 8, rev sets MAX(charge + 0x200, 0x800) */
@@ -2212,17 +2431,26 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
                 p->qSpeedGround = qg;
             }
         } else {
-            /* Ground A combo: Sonic (Roll -> Somersault -> Slide) or Knuckles (Punch 1 -> Punch 2 -> Uppercut) */
+            /* Ground A combo: Sonic (Roll -> Somersault -> Slide), Knuckles (Punch 1 -> Punch 2 -> Uppercut),
+             * or Tails (Ground Tail Swipe) */
             {
-                sn_u8 combo_res = (p->active_char == SN_CHAR_ID_KNUCKLES)
-                                      ? knux_step_ground_combo(p, pad_pressed, atk_mask)
-                                      : step_ground_combo(p, pad_pressed, atk_mask, jump_mask);
+                sn_u8 combo_res;
+                if (p->active_char == SN_CHAR_ID_KNUCKLES) {
+                    combo_res = knux_step_ground_combo(p, pad_pressed, atk_mask);
+                } else if (p->active_char == SN_CHAR_ID_TAILS) {
+                    combo_res = tails_step_ground_attack(p, pad_held, pad_pressed, atk_mask, decel);
+                } else {
+                    combo_res = step_ground_combo(p, pad_pressed, atk_mask, jump_mask);
+                }
                 if (combo_res == 2u) {
                     /* Uppercut takeoff: integrate once cleanly without same-frame air gravity */
                     p->qWorldX += (sn_s32)p->qSpeedAirX;
                     if (grav_inv) p->qWorldY -= (sn_s32)p->qSpeedAirY;
                     else          p->qWorldY += (sn_s32)p->qSpeedAirY;
                     just_jumped = 1u;
+                } else if (combo_res == 3u) {
+                    /* Tails Tail Swipe startup frame (sub_8047E94_inline skips ground move on frame 0) */
+                    just_sd_rel = 1u;
                 }
                 if (combo_res != 0u) {
                     /* Active ground combo owns ground movement this frame */
@@ -2279,7 +2507,7 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
                         apply_slope_gravity(p, pad_held);
                         if (p->rolling) {
                         if (p->qSpeedGround > 0) {
-                            if (pad_held & SN_IN_LEFT) p->qSpeedGround -= 0x0020;
+                            if (pad_held & SN_IN_LEFT) p->qSpeedGround -= 0x0018;
                             p->qSpeedGround -= roll_fric;
                             if (p->qSpeedGround <= 0x0040) {
                                 p->qSpeedGround = 0;
@@ -2287,7 +2515,7 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
                                 change_shift_offsets(p, PHYS_OFF_X, PHYS_OFF_Y);
                             }
                         } else if (p->qSpeedGround < 0) {
-                            if (pad_held & SN_IN_RIGHT) p->qSpeedGround += 0x0020;
+                            if (pad_held & SN_IN_RIGHT) p->qSpeedGround += 0x0018;
                             p->qSpeedGround += roll_fric;
                             if (p->qSpeedGround >= -0x0040) {
                                 p->qSpeedGround = 0;
@@ -2295,6 +2523,8 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
                                 change_shift_offsets(p, PHYS_OFF_X, PHYS_OFF_Y);
                             }
                         } else {
+                            if (pad_held & SN_IN_RIGHT) p->facing_left = 0u;
+                            else if (pad_held & SN_IN_LEFT) p->facing_left = 1u;
                             p->rolling = 0u;
                             change_shift_offsets(p, PHYS_OFF_X, PHYS_OFF_Y);
                         }
@@ -2390,7 +2620,13 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
 
     if (p->in_air && !just_jumped) {
         /* ---- AIRBORNE PHYSICS ---- */
+        sn_u8 tails_was_flying = (sn_u8)(p->active_char == SN_CHAR_ID_TAILS && p->tails_fly_state != 0u && !p->hurt_air);
         if (!p->hurt_air) {
+            if (tails_was_flying) {
+                /* SA1 sub_8047F2C_inline: Player_Tails_8047A3C runs BEFORE Player_AirInputControls */
+                tails_step_flying_vertical(p, pad_held, pad_pressed, jump_mask);
+            }
+
             /* SA1 player_sonic.c sub_8047714: Sonic Air Dash (double-tap Left or Right during manual jump) */
             if (p->active_char == SN_CHAR_ID_SONIC && p->rolling && p->jumping &&
                 !p->airdash_used && p->spring_state != 4u && p->attack_kind == SN_ATK_NONE) {
@@ -2437,16 +2673,22 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
                 }
             }
 
-            /* Variable jump height on release: ONLY on manual jumps */
-            {
+            /* Variable jump height on release: ONLY on manual jumps (not while Tails flying) */
+            if (!tails_was_flying) {
                 sn_s16 jcut = p->underwater ? PHYS_UW_JUMP_CUT : PHYS_JUMP_CUT;
                 if (p->jumping && !(pad_held & jump_mask) && p->qSpeedAirY < jcut) {
                     p->qSpeedAirY = jcut;
                 }
             }
 
-            /* Mid-air character action: Knuckles Glide/Float vs Sonic Insta-Shield */
-            if (p->active_char == SN_CHAR_ID_KNUCKLES) {
+            /* Mid-air character action: Tails Flight/Swim, Knuckles Glide/Float, or Sonic Insta-Shield */
+            if (p->active_char == SN_CHAR_ID_TAILS) {
+                sn_s16 jcut_t = p->underwater ? PHYS_UW_JUMP_CUT : PHYS_JUMP_CUT;
+                if (!tails_was_flying && p->jumping && p->spring_state != 4u &&
+                    p->qSpeedAirY >= jcut_t && (pad_pressed & jump_mask)) {
+                    tails_init_flying(p);
+                }
+            } else if (p->active_char == SN_CHAR_ID_KNUCKLES) {
                 sn_s16 jcut_k = p->underwater ? PHYS_UW_JUMP_CUT : PHYS_JUMP_CUT;
                 if (p->spring_state != 4u && p->attack_kind == SN_ATK_NONE) {
                     if (p->qSpeedAirY >= jcut_k && (pad_pressed & jump_mask)) {
@@ -2482,7 +2724,7 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
         } else {
             p->qWorldY += (sn_s32)p->qSpeedAirY;
         }
-        {
+        if (!tails_was_flying) {
             /* Source: build/sa1_ref/player.c:146,195-199 (no artificial 0x800 fall cap in SA1) */
             sn_s16 grav = p->underwater ? PHYS_UW_GRAVITY : (p->hurt_air ? PHYS_HURT_GRAVITY : PHYS_GRAVITY);
             p->qSpeedAirY = (sn_s16)(p->qSpeedAirY + grav);
@@ -2594,6 +2836,9 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
                 p->hurt_air = 0u;
                 p->airdash_used = 0u;
                 p->enemy_chain = 0u;
+                p->tails_fly_state = 0u;
+                p->tails_fly_timer = 0u;
+                p->tails_turn_timer = 0u;
                 if (p->attack_kind == SN_ATK_KNUX_UPPERCUT || p->attack_kind == SN_ATK_AIRDASH) {
                     p->attack_kind = SN_ATK_NONE;
                     p->attack_timer = 0u;
@@ -2659,6 +2904,9 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
                     p->hurt_air = 0u;
                     p->airdash_used = 0u;
                     p->enemy_chain = 0u;
+                    p->tails_fly_state = 0u;
+                    p->tails_fly_timer = 0u;
+                    p->tails_turn_timer = 0u;
                     if (p->attack_kind == SN_ATK_KNUX_UPPERCUT || p->attack_kind == SN_ATK_AIRDASH) {
                         p->attack_kind = SN_ATK_NONE;
                         p->attack_timer = 0u;

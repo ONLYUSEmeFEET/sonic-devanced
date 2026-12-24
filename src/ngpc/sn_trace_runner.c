@@ -17,8 +17,8 @@ sn_u8 sn_trace_runner_unused(void) {
 
 extern void ngpc_flash_program_bytes_asm(u32 abs_addr, const void *src, u16 len);
 
-#define SOAK_CHIP1_BASE  0x8F0000UL
-#define SOAK_DATA_START  0x8F1000UL
+#define SOAK_CHIP1_BASE  0x930000UL
+#define SOAK_DATA_START  0x931000UL
 #define SOAK_REC_SIZE    64u
 #define SOAK_MAX_SAMPLES 300u
 
@@ -471,8 +471,8 @@ sn_u8 sn_fps_soak_run_all(
 
 extern void ngpc_flash_program_bytes_asm(u32 abs_addr, const void *src, u16 len);
 
-#define TRACE_CHIP1_BASE   0x8F0000UL
-#define TRACE_DATA_START   0x8F1000UL
+#define TRACE_CHIP1_BASE   0x930000UL
+#define TRACE_DATA_START   0x931000UL
 #define TRACE_DIR_ENTRY_SZ 32u
 #define SNTR_MAX_OBJ_SLOTS 8u
 #define SNTR_FIXED_BYTES   46u
@@ -585,7 +585,8 @@ static sn_u32 pack_move_state(const SnPlayerState *p) {
     if (p->spindashing)     ms |= MS_SPINDASH;
     if (p->ia_override)     ms |= MS_IA_OVERRIDE;
     if (p->act_cleared)     ms |= MS_GOAL_REACHED;
-    if (p->attack_kind != SN_ATK_NONE && p->attack_kind != SN_ATK_INSTASHIELD) ms |= MS_SOME_ATTACK;
+    if (p->attack_kind != SN_ATK_NONE && p->attack_kind != SN_ATK_INSTASHIELD &&
+        p->attack_kind != SN_ATK_TAILS_SWIPE) ms |= MS_SOME_ATTACK;
     if (p->hanging)         ms |= MS_IN_SCRIPTED;
     return ms;
 }
@@ -633,6 +634,7 @@ sn_u8 sn_trace_run_all(
         zero_buf((sn_u8 *)w, (sn_u16)sizeof(*w));
         tctx->map = act->coll_map;
         p->control_swap = 0u;
+        p->active_char = tc->char_id;
         p->emeralds_mask = 0u;
         sn_player_init(p, tctx, act->spawn_x, act->spawn_y);
         p->water_level = act->water_level;
@@ -862,7 +864,7 @@ sn_u8 sn_trace_run_all(
         ngpc_flash_program_bytes_asm(TRACE_CHIP1_BASE + 16UL + (u32)ci * 32UL, s_dir, TRACE_DIR_ENTRY_SZ);
     }
 
-    /* Program 16-byte SNTD v2 DONE header at TRACE_CHIP1_BASE (0x8F0000) */
+    /* Program 16-byte SNTD v2 DONE header at TRACE_CHIP1_BASE (0x930000) */
     zero_buf(s_dir, 16u);
     s_dir[0] = (sn_u8)'S';
     s_dir[1] = (sn_u8)'N';
