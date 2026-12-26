@@ -288,6 +288,64 @@ int main(void) {
               "Time Attack hides banked IA 102 revisit 1-UP monitor");
     }
 
+    /* 8. Character-specific 1-UP monitors (SA1 itembox.c:118-122) for both regular itemboxes
+     * and banked IA 102 replacement monitors across all 4 playable characters */
+    {
+        static const sn_u8 k_chars[4] = {
+            SN_CHAR_ID_SONIC, SN_CHAR_ID_TAILS, SN_CHAR_ID_KNUCKLES, SN_CHAR_ID_AMY
+        };
+        static const sn_u16 k_expected_spr[4] = {
+            OBJ_SPR_ITEMBOX_1UP, OBJ_SPR_ITEMBOX_1UP_TAILS,
+            OBJ_SPR_ITEMBOX_1UP_KNUX, OBJ_SPR_ITEMBOX_1UP_AMY
+        };
+        int ci;
+        int item_idx = -1;
+        int ei;
+        int reg_ok = 1;
+        int banked_ok = 1;
+
+        init_act(SN_ACT_NGHZ_1, &act, &tctx, &p, &w, 0u, 0u);
+        for (ci = 0; ci < (int)act->item_count; ++ci) {
+            if (act->item_type[ci] == SN_ITEM_ONE_UP) {
+                item_idx = ci;
+                break;
+            }
+        }
+        check(item_idx >= 0, "NGHZ Act 1 has at least one regular 1-UP itembox");
+        if (item_idx >= 0) {
+            for (ci = 0; ci < 4; ++ci) {
+                init_act(SN_ACT_NGHZ_1, &act, &tctx, &p, &w, 0u, 0u);
+                p.active_char = k_chars[ci];
+                p.cam_x = (sn_s16)(act->item_x[item_idx] - 80);
+                p.cam_y = (sn_s16)(act->item_y[item_idx] - 60);
+                p.qWorldX = SN_Q(act->item_x[item_idx] - 48);
+                p.qWorldY = SN_Q(act->item_y[item_idx] - 14);
+                sn_entities_begin_frame(&w);
+                sn_entities_step(&w, &p, &tctx, 0u);
+                if (!draw_list_has(&w, k_expected_spr[ci])) {
+                    reg_ok = 0;
+                }
+            }
+        }
+        check(reg_ok, "Regular 1-UP itembox emits active character head sprite for Sonic/Tails/Knuckles/Amy");
+
+        for (ci = 0; ci < 4; ++ci) {
+            init_act(SN_ACT_SBZ_2, &act, &tctx, &p, &w, 0x02u, (sn_u16)(1u << SN_ACT_SBZ_2));
+            p.active_char = k_chars[ci];
+            ei = find_ia_idx(act, SN_IA_HIDDEN_EMERALD);
+            p.cam_x = (sn_s16)(act->ia_x[ei] - 80);
+            p.cam_y = (sn_s16)(act->ia_y[ei] - 60);
+            p.qWorldX = SN_Q(act->ia_x[ei] - 48);
+            p.qWorldY = SN_Q(act->ia_y[ei] - 14);
+            sn_entities_begin_frame(&w);
+            sn_entities_step(&w, &p, &tctx, 0u);
+            if (!draw_list_has(&w, k_expected_spr[ci])) {
+                banked_ok = 0;
+            }
+        }
+        check(banked_ok, "Banked IA 102 revisit 1-UP monitor emits active character head sprite for Sonic/Tails/Knuckles/Amy");
+    }
+
     printf("Result: %d/%d passed\n", g_pass, g_pass + g_fail);
     return (g_fail == 0) ? 0 : 1;
 }

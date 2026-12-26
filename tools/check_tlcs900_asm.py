@@ -96,6 +96,70 @@ def scan_asm_text(txt: str, filename: str) -> List[Tuple[str, str, str]]:
     return findings
 
 
+def scan_dropped_returns(txt: str, filename: str) -> List[Tuple[str, str, str]]:
+    """Detect NgpCraft 0.1.0-alpha dropped-return fallthroughs at the end of if/else-if/else chains."""
+    findings: List[Tuple[str, str, str]] = []
+    parts = re.split(r"\n(_[A-Za-z0-9_]+:)\n", txt)
+    for i in range(1, len(parts), 2):
+        fname = parts[i].rstrip(":")
+        body = parts[i + 1]
+        ep_matches = re.findall(r"^(L5\d+):", body, re.M)
+        if not ep_matches:
+            continue
+        ep = ep_matches[-1]
+        raw_lines = [
+            ln.strip()
+            for ln in body.splitlines()
+            if ln.strip() and not ln.strip().startswith(";")
+        ]
+        blocks = []
+        cur_lbl = None
+        cur_ins = []
+        for idx, ln in enumerate(raw_lines):
+            m = re.match(r"^(L\d+):", ln)
+            if m:
+                if cur_lbl is not None or cur_ins:
+                    blocks.append((cur_lbl, cur_ins))
+                cur_lbl = m.group(1)
+                cur_ins = []
+            else:
+                cur_ins.append((idx, ln))
+        if cur_lbl is not None or cur_ins:
+            blocks.append((cur_lbl, cur_ins))
+
+        def ends_ep(bi: int) -> bool:
+            if bi < 0 or bi >= len(blocks):
+                return False
+            ins = blocks[bi][1]
+            return bool(ins) and bool(re.match(rf"^j\s+{ep}\b", ins[-1][1]))
+
+        for j in range(2, len(blocks) - 1):
+            if not (ends_ep(j - 1) and (ends_ep(j - 2) or (j >= 3 and ends_ep(j - 3)))):
+                continue
+            lbl_else, ins_else = blocks[j]
+            if not lbl_else or lbl_else == ep or not ins_else:
+                continue
+            start_prev = blocks[j - 1][1][0][0]
+            k = j
+            while k < len(blocks) - 1:
+                ins_k = blocks[k][1]
+                if ins_k and re.match(r"^(j|jr|ret)\b", ins_k[-1][1]):
+                    break
+                next_lbl = blocks[k + 1][0]
+                if not next_lbl or next_lbl == ep:
+                    break
+                targeted_before = any(
+                    re.search(rf"\b{next_lbl}\b", raw_lines[pi]) for pi in range(0, start_prev)
+                )
+                if targeted_before:
+                    findings.append(
+                        (fname, filename, f"dropped return: {lbl_else} falls into {next_lbl} (missing j {ep})")
+                    )
+                    break
+                k += 1
+    return findings
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Audit compiled TLCS-900/H ASM for NgpCraft codegen bugs.")
     ap.add_argument("--asm-dir", type=pathlib.Path, default=None, help="Directory of .asm files to scan")
@@ -128,11 +192,14 @@ def main() -> int:
         for fname, fn, ln in scan_asm_text(txt, a.name):
             if fname not in seen_funcs:
                 all_findings.append((fname, fn, ln))
+        for fname, fn, ln in scan_dropped_returns(txt, a.name):
+            if fname not in seen_funcs:
+                all_findings.append((fname, fn, ln))
         for m in re.finditer(r"\n(_[A-Za-z0-9_]+:)\n", txt):
             seen_funcs.add(m.group(1).rstrip(":"))
 
     if all_findings:
-        print(f"FAIL: Found {len(all_findings)} TLCS-900/H uninitialized-register codegen anomaly(ies):")
+        print(f"FAIL: Found {len(all_findings)} TLCS-900/H codegen anomaly(ies):")
         for fname, fn, ln in all_findings:
             print(f"  {fname} ({fn}): {ln}")
         return 1

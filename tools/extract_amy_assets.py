@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 extract_amy_assets.py - Extract playable Amy dual-layer 6-color K2GE
-sprites (116 frames) and 16x16 dual-palette HUD life icon directly from canonical
+sprites (120 frames) and 16x16 dual-palette HUD life icon directly from canonical
 hash-verified sources into Chip 1 (f_const2).
 
 Inputs (verified against manifests/canonical_sonicn_v1.0.14.sha256 & SHA-256):
@@ -270,7 +270,7 @@ def main() -> int:
     # Frame layout matches Sonic/Tails/Knuckles SN_FRAME_* indices 0..31, 40..68, and 80..85,
     # placing Ground Hammer 1 at 32..39, Uncurled Jump/Apex + Hammer Jump at 69..79,
     # Ground Hammer 2 / Giant Step / Step Slide / Step Skid / Air Hammer / Air Swirl at 86..109,
-    # and Standing Idle sway + blink loop at 110..115.
+    # and all 10 extra Standing Idle sway + blink cels (oam 1..10) at 110..119.
     amy_specs: List[Tuple[str, int, int, int, str]] = [
         ("idle_0",        298, 0,  0, "retail"),      #   0: SN_FRAME_IDLE
         ("walk_0",        302, 0,  0, "retail"),      #   1: SN_FRAME_WALK0
@@ -382,12 +382,16 @@ def main() -> int:
         ("air_swirl_1",   377, 0,  3, "retail"),      # 107: SN_AFRAME_AIR_SWIRL1 (swirl hb1)
         ("air_swirl_2",   377, 0,  5, "retail"),      # 108: SN_AFRAME_AIR_SWIRL2 (swirl hb1)
         ("air_swirl_3",   377, 0,  8, "retail"),      # 109: SN_AFRAME_AIR_SWIRL3 (swirl hb1)
-        ("idle_1",        298, 0,  1, "retail"),      # 110: SN_AFRAME_IDLE1
-        ("idle_2",        298, 0,  2, "retail"),      # 111: SN_AFRAME_IDLE2
-        ("idle_3",        298, 0,  4, "retail"),      # 112: SN_AFRAME_IDLE3
-        ("idle_4",        298, 0,  6, "retail"),      # 113: SN_AFRAME_IDLE4
+        ("idle_1",        298, 0,  1, "retail"),      # 110: SN_AFRAME_IDLE1 (oam 1)
+        ("idle_2",        298, 0,  2, "retail"),      # 111: SN_AFRAME_IDLE2 (oam 2)
+        ("idle_3",        298, 0,  4, "retail"),      # 112: SN_AFRAME_IDLE3 (oam 4)
+        ("idle_4",        298, 0,  6, "retail"),      # 113: SN_AFRAME_IDLE4 (oam 6)
         ("idle_blink0",   298, 0,  9, "retail"),      # 114: SN_AFRAME_IDLE_BLINK0 (oam 8)
         ("idle_blink1",   298, 0, 10, "retail"),      # 115: SN_AFRAME_IDLE_BLINK1 (oam 9)
+        ("idle_tuck",     298, 0,  3, "retail"),      # 116: SN_AFRAME_IDLE_TUCK (oam 3)
+        ("idle_open",     298, 0,  5, "retail"),      # 117: SN_AFRAME_IDLE_OPEN (oam 5)
+        ("idle_wide",     298, 0,  7, "retail"),      # 118: SN_AFRAME_IDLE_WIDE (oam 7)
+        ("idle_blink2",   298, 0, 11, "retail"),      # 119: SN_AFRAME_IDLE_BLINK2 (oam 10)
     ]
 
     frames: List[Dict] = []

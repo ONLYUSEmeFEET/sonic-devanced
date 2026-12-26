@@ -61,12 +61,12 @@ def decode_sonicn_oam_with_origin(
 
     vtab_va = rd_va(ex.VA_SPR_ANIMS + aid * 4, "<I")[0]
     scr_va = rd_va(vtab_va + variant * 4, "<I")[0]
-    cmds = rd_va(scr_va, "<160I")
+    cmds = rd_va(scr_va, "<512I")
     tile_idx = 0
     pal_id = 0
     frames: List[Tuple[int, int, int]] = []
     i = 0
-    while i < 152:
+    while i < 504:
         c = cmds[i]
         if c == 0xFFFFFFFF:
             tile_idx = cmds[i + 1]
@@ -411,8 +411,8 @@ def main() -> int:
         ("spring_spin_1", 124, 0, 1, "retail"),      #  49
         ("spring_spin_2", 124, 0, 2, "retail"),      #  50
         ("spring_spin_3", 124, 0, 3, "retail"),      #  51
-        ("air_fall_0",    108, 0, 0, "retail"),      #  52: SN_FRAME_AIR_FALL0
-        ("air_fall_1",    108, 0, 2, "retail"),      #  53: SN_FRAME_AIR_FALL1
+        ("air_fall_0",    109, 2, 0, "retail"),      #  52: SN_FRAME_AIR_FALL0 (SA1 CHARSTATE_19)
+        ("air_fall_1",    109, 2, 2, "retail"),      #  53: SN_FRAME_AIR_FALL1 (SA1 CHARSTATE_19)
         ("grind_0",       106, 0, 1, "retail"),      #  54: SN_FRAME_GRIND
         ("grind_1",       106, 0, 3, "retail"),      #  55: SN_FRAME_GRIND1
         ("balance_fwd0",  112, 0, 1, "retail"),      #  56: SN_FRAME_BALANCE_FWD0

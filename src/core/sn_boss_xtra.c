@@ -1656,10 +1656,11 @@ static void xtra_step_player(SnBossXtra *b, SnPlayerState *p, SnEntityWorld *w,
                 b->dead_phase = 0u;
                 p->invuln_timer = 0u;
                 p->cam.flags &= (sn_u8)(~3u);
-            } else {
-                p->lives = 0u;
-                p->game_over = 1u;
+                return;
             }
+            p->lives = 0u;
+            p->game_over = 1u;
+            return;
         }
         return;
     }

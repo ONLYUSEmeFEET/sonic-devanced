@@ -701,13 +701,13 @@ void sn_boss_z2_step(SnBossZ2 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
                 b->body_var = 0u;
                 b->body_prev_var = 0xFFu;
             }
-        } else {
-            b->timer16--;
-            if (b->timer16 == 0u) {
-                b->body_var = 1u;
-                b->body_prev_var = 0xFFu;
-                b->state = SN_B2_COIL;
-            }
+            return;
+        }
+        b->timer16--;
+        if (b->timer16 == 0u) {
+            b->body_var = 1u;
+            b->body_prev_var = 0xFFu;
+            b->state = SN_B2_COIL;
         }
         return;
     } else if (cur_state == SN_B2_DEFEAT_BOUNCE) {

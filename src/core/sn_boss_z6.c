@@ -1492,11 +1492,12 @@ void sn_boss_z6_step(SnBossZ6 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
                 if (wx > px) {
                     b->sub = 2u;
                     b6_set_egg_var(b, 7u);
-                } else {
-                    b->sub = 1u;
-                    b6_set_body_var(b, 1u);
-                    b6_set_egg_var(b, 9u);
+                    return;
                 }
+                b->sub = 1u;
+                b6_set_body_var(b, 1u);
+                b6_set_egg_var(b, 9u);
+                return;
             }
             return;
         } else if (b->sub == 1u) {
@@ -1513,11 +1514,12 @@ void sn_boss_z6_step(SnBossZ6 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
                     b->sub = 4u;
                     b6_set_egg_var(b, 6u);
                     b->qvx = 0x0280;
-                } else {
-                    b->sub = 3u;
-                    b6_set_body_var(b, 1u);
-                    b6_set_egg_var(b, 9u);
+                    return;
                 }
+                b->sub = 3u;
+                b6_set_body_var(b, 1u);
+                b6_set_egg_var(b, 9u);
+                return;
             }
             return;
         } else if (b->sub == 3u) {

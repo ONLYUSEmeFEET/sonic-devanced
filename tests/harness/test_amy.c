@@ -47,8 +47,8 @@ int main(void) {
 
     printf("=== Playable Amy SA1 Moveset, Assets, Boss/Badnik & Ending Regression Tests ===\n");
 
-    /* 1. Amy K2GE asset integrity (116 dual-layer frames <= 31 VRAM cells + 5-tile life icon) */
-    check(AMY_FRAME_COUNT == 116u, "amy_gfx exports 116 dual-layer frames");
+    /* 1. Amy K2GE asset integrity (120 dual-layer frames <= 31 VRAM cells + 5-tile life icon) */
+    check(AMY_FRAME_COUNT == 120u, "amy_gfx exports 120 dual-layer frames");
     check(AMY_MAX_CELLS <= NGHZ1_SONIC_MAX_CELLS, "amy_gfx peak cells <= 31 Sonic VRAM slots");
     for (fi = 0u; fi < AMY_FRAME_COUNT; ++fi) {
         if (g_amy_frame_count[fi] == 0u || g_amy_frame_count[fi] > NGHZ1_SONIC_MAX_CELLS) {
@@ -56,7 +56,7 @@ int main(void) {
             break;
         }
     }
-    check(all_amy_ok, "all 116 Amy frames have 1..31 cells");
+    check(all_amy_ok, "all 120 Amy frames have 1..31 cells");
     check(g_amy_pal_a[2] != 0u && g_amy_pal_b[2] != 0u && g_amy_pal_b[3] != 0u,
           "Amy dual palettes populated (pink fur, red dress/hammer, yellow hammer)");
     check(g_amy_life_icon_tiles[0] != 0u || g_amy_life_icon_tiles[8] != 0u,
@@ -69,17 +69,26 @@ int main(void) {
     p.active_char = SN_CHAR_ID_AMY;
     sn_player_init(&p, &tctx, nghz1->spawn_x, nghz1->spawn_y);
     check(p.active_char == SN_CHAR_ID_AMY, "sn_player_init preserves active_char == AMY");
-    for (i = 0; i < 100; ++i) {
-        sn_player_step(&p, &tctx, 0u, 0u, 0, 0, 0u);
-        if (p.anim_frame >= SN_AFRAME_IDLE1 && p.anim_frame <= SN_AFRAME_IDLE4) {
-            saw_idle_sway = 1;
+    {
+        sn_u16 seen_idle_mask = 0u;
+        for (i = 0; i < 100; ++i) {
+            sn_player_step(&p, &tctx, 0u, 0u, 0, 0, 0u);
+            if (p.anim_frame == SN_FRAME_IDLE) {
+                seen_idle_mask |= 1u;
+            } else if (p.anim_frame >= SN_AFRAME_IDLE1 && p.anim_frame <= SN_AFRAME_IDLE_BLINK2) {
+                seen_idle_mask |= (sn_u16)(1u << (1u + (sn_u16)(p.anim_frame - SN_AFRAME_IDLE1)));
+            }
+            if (p.anim_frame >= SN_AFRAME_IDLE1 && p.anim_frame <= SN_AFRAME_IDLE4) {
+                saw_idle_sway = 1;
+            }
+            if (p.anim_frame == SN_AFRAME_IDLE_BLINK0 || p.anim_frame == SN_AFRAME_IDLE_BLINK1 ||
+                p.anim_frame == SN_AFRAME_IDLE_BLINK2) {
+                saw_idle_blink = 1;
+            }
         }
-        if (p.anim_frame == SN_AFRAME_IDLE_BLINK0 || p.anim_frame == SN_AFRAME_IDLE_BLINK1) {
-            saw_idle_blink = 1;
-        }
+        check(saw_idle_sway && saw_idle_blink && seen_idle_mask == 0x07FFu,
+              "Amy standing idle cycles all 11 unique retail aid 298 hair-sway and blink cels");
     }
-    check(saw_idle_sway && saw_idle_blink,
-          "Amy standing idle cycles retail hair-sway and periodic blink frames");
 
     /* 3. Uncurled Jump (CHARSTATE_85): NO rolling, off_y=14, hb1 inactive, vulnerable to badniks */
     sn_player_init(&p, &tctx, nghz1->spawn_x, nghz1->spawn_y);

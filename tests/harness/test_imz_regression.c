@@ -105,13 +105,68 @@ static void test_underwater_breath_and_drown(void) {
     sn_player_step(&p, &tctx, 0u, 0u, NULL, NULL, 0u);
     CHECK(p.underwater == 0u && p.air_timer == 0u, "Surfacing clears underwater and air_timer");
 
-    /* Reaching 1800 frames underwater triggers drowning */
+    /* Still alive at 1800 frames (retail '0' digit lasts 2s: 1740..1859); drowns at 1860 (31s) */
     p.qWorldY = SN_Q(act->water_level + 40);
     p.in_air = 0u;
     p.underwater = 1u;
     p.air_timer = 1799u;
     sn_player_step(&p, &tctx, 0u, 0u, NULL, NULL, 0u);
-    CHECK(p.dead_timer == 90u, "Reaching 1800 underwater frames triggers drowning");
+    CHECK(p.dead_timer == 0u && p.air_timer == 1800u,
+          "Player stays alive at 1800 underwater frames during retail '0' countdown");
+    p.air_timer = 1859u;
+    sn_player_step(&p, &tctx, 0u, 0u, NULL, NULL, 0u);
+    CHECK(p.dead_timer == 90u, "Reaching 1860 underwater frames (31s) triggers drowning");
+
+    /* IMZ Moving Spring (IA 81) draws spring mounted on ice platform (PAL 4 spring + PAL 13 ice) */
+    {
+        SnEntityWorld w;
+        sn_u16 ms_idx = 0xFFFFu;
+        sn_u16 ii;
+        sn_u8 saw_idle = 0u;
+        sn_u8 saw_ext = 0u;
+        sn_u8 has_pal4 = 0u;
+        sn_u8 has_pal13 = 0u;
+        sn_u16 c0 = g_nghz1_obj_frame_start[OBJ_SPR_IMZ_SPR_PLAT];
+        sn_u8  cc = g_nghz1_obj_frame_count[OBJ_SPR_IMZ_SPR_PLAT];
+        for (ii = 0u; ii < cc; ++ii) {
+            if (g_nghz1_obj_cell_pal[c0 + ii] == 4u) has_pal4 = 1u;
+            if (g_nghz1_obj_cell_pal[c0 + ii] == 13u) has_pal13 = 1u;
+        }
+        CHECK(cc > 0u && has_pal4 && has_pal13,
+              "OBJ_SPR_IMZ_SPR_PLAT combines PAL 4 red spring and PAL 13 ice platform cells");
+
+        for (ii = 0u; ii < act->ia_count; ++ii) {
+            if (act->ia_type[ii] == SN_IA_MOVING_SPRING) {
+                ms_idx = ii;
+                break;
+            }
+        }
+        CHECK(ms_idx != 0xFFFFu, "IMZ1 contains at least one SN_IA_MOVING_SPRING");
+        if (ms_idx != 0xFFFFu) {
+            sn_player_init(&p, &tctx, act->ia_x[ms_idx], (sn_s16)(act->ia_y[ms_idx] - 48));
+            p.water_level = act->water_level;
+            p.cam_x = (sn_s16)(act->ia_x[ms_idx] - 80);
+            p.cam_y = (sn_s16)(act->ia_y[ms_idx] - 60);
+            sn_entities_init(&w, act);
+            sn_entities_begin_frame(&w);
+            sn_entities_step(&w, &p, &tctx, 0u);
+            for (ii = 0u; ii < w.draw_count; ++ii) {
+                if (w.draw_objs[ii].spr_id == OBJ_SPR_IMZ_SPR_PLAT) saw_idle = 1u;
+            }
+            /* Trigger bounce on moving spring and verify extended ice-platform spring sprite */
+            p.qWorldX = SN_Q(act->ia_x[ms_idx]);
+            p.qWorldY = SN_Q(act->ia_y[ms_idx]);
+            sn_entities_begin_frame(&w);
+            sn_entities_step(&w, &p, &tctx, 1u);
+            sn_entities_begin_frame(&w);
+            sn_entities_step(&w, &p, &tctx, 2u);
+            for (ii = 0u; ii < w.draw_count; ++ii) {
+                if (w.draw_objs[ii].spr_id == OBJ_SPR_IMZ_SPR_PLAT_EX) saw_ext = 1u;
+            }
+            CHECK(saw_idle && saw_ext,
+                  "IMZ1 SN_IA_MOVING_SPRING draws OBJ_SPR_IMZ_SPR_PLAT idle and OBJ_SPR_IMZ_SPR_PLAT_EX on bounce");
+        }
+    }
 }
 
 static void test_chao_export128_and_ring_bank_contract(void) {

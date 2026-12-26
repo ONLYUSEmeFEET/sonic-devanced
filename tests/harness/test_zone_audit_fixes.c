@@ -676,12 +676,12 @@ static void test_z4_fixes(void) {
     w.stage_time = 0u;
     sn_entities_begin_frame(&w);
     sn_entities_step(&w, &p, &tctx, 0u);
-    d_idx = find_draw_idx(&w, OBJ_SPR_SPRING_UP, 1936, 936);
+    d_idx = find_draw_idx(&w, OBJ_SPR_IMZ_SPR_PLAT, 1936, 936 + 16);
     y0 = (d_idx >= 0) ? w.draw_objs[d_idx].y : 0;
     w.stage_time = 64u;
     sn_entities_begin_frame(&w);
     sn_entities_step(&w, &p, &tctx, 64u);
-    d_idx = find_draw_idx(&w, OBJ_SPR_SPRING_UP, 1936, 936 + 24);
+    d_idx = find_draw_idx(&w, OBJ_SPR_IMZ_SPR_PLAT, 1936, 936 + 16 + 24);
     y1 = (d_idx >= 0) ? w.draw_objs[d_idx].y : 0;
     check(d_idx >= 0 && y1 > y0 + 16,
           "Z4 IMZ2 IA 81 (u3 > u2) oscillates vertically");

@@ -2844,16 +2844,18 @@ static sn_u8 step_imz_interactable(SnEntityWorld *w, SnPlayerState *p, SnTerrain
             sdy = (sn_s16)(py - sy);
             w->moving_spring_active = 1u;
             if (sx >= min_x && sx <= max_x && sy >= min_y && sy <= max_y) {
-                sn_u8 mspr;
+                sn_u16 mspr;
                 sn_s16 ms_dy = 0;
+                sn_u8  mext = (sn_u8)(w->anim_ia_timer > 0u && w->anim_ia_idx == idx);
                 if (act->zone_id == SN_ZONE_Z6) {
-                    mspr = (w->anim_ia_timer > 0u && w->anim_ia_idx == idx) ? OBJ_SPR_Z6_SPR_PLAT_EX : OBJ_SPR_Z6_SPR_PLAT;
+                    mspr = mext ? OBJ_SPR_Z6_SPR_PLAT_EX : OBJ_SPR_Z6_SPR_PLAT;
                     ms_dy = 12;
                 } else if (act->zone_id == SN_ZONE_AIZ) {
-                    mspr = OBJ_SPR_AIZ_SPR_PLAT;
+                    mspr = mext ? OBJ_SPR_AIZ_SPR_PLAT_EX : OBJ_SPR_AIZ_SPR_PLAT;
                     ms_dy = 14;
                 } else {
-                    mspr = OBJ_SPR_SPRING_UP;
+                    mspr = mext ? OBJ_SPR_IMZ_SPR_PLAT_EX : OBJ_SPR_IMZ_SPR_PLAT;
+                    ms_dy = 16;
                 }
                 sn_entities_add_draw(w, sx, (sn_s16)(sy + ms_dy), mspr, 0u);
             }
@@ -2866,6 +2868,8 @@ static sn_u8 step_imz_interactable(SnEntityWorld *w, SnPlayerState *p, SnTerrain
                 p->on_platform = 0u;
                 p->rotation = 0u;
                 p->ground_mode = 0u;
+                w->anim_ia_idx = idx;
+                w->anim_ia_timer = 12u;
                 sn_sfx_play(SN_SFX_SPRING);
             }
             return 0u;
@@ -3150,6 +3154,20 @@ static sn_u8 step_imz_interactable(SnEntityWorld *w, SnPlayerState *p, SnTerrain
     }
 }
 
+/* SA1 itembox.c:118-122: ITEM__ONE_UP selects the active character's head sprite. */
+static sn_u16 itembox_1up_spr(sn_u8 active_char) {
+    if (active_char == SN_CHAR_ID_TAILS) {
+        return OBJ_SPR_ITEMBOX_1UP_TAILS;
+    }
+    if (active_char == SN_CHAR_ID_KNUCKLES) {
+        return OBJ_SPR_ITEMBOX_1UP_KNUX;
+    }
+    if (active_char == SN_CHAR_ID_AMY) {
+        return OBJ_SPR_ITEMBOX_1UP_AMY;
+    }
+    return OBJ_SPR_ITEMBOX_1UP;
+}
+
 /* Isolated DV-001 Hidden Chaos Emerald (IA 102) helper so step_sbz_interactable stays compact */
 static void step_ia_hidden_emerald(SnEntityWorld *w, SnPlayerState *p, const SnActDesc *act,
                                    sn_u16 idx, sn_s16 ix, sn_s16 iy,
@@ -3182,7 +3200,7 @@ static void step_ia_hidden_emerald(SnEntityWorld *w, SnPlayerState *p, const SnA
         sn_u8  air_stomp;
 
         if (on_screen) {
-            sn_entities_add_draw(w, ix, (sn_s16)(iy + 4), OBJ_SPR_ITEMBOX_1UP, 0u);
+            sn_entities_add_draw(w, ix, (sn_s16)(iy + 4), itembox_1up_spr(p->active_char), 0u);
         }
         hb_hit = (sn_u8)(px + pox >= (sn_s16)(ix - 13) && px - pox <= (sn_s16)(ix + 13) &&
                          py + poy >= (sn_s16)(iy - 24) && py - poy <= (sn_s16)(iy + 4));
@@ -6343,7 +6361,7 @@ static void step_itemboxes(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_tick) 
             {
                 sn_u8 kind = act->item_type[idx];
                 sn_u16 ispr = OBJ_SPR_ITEMBOX;
-                if (kind == SN_ITEM_ONE_UP) ispr = OBJ_SPR_ITEMBOX_1UP;
+                if (kind == SN_ITEM_ONE_UP) ispr = itembox_1up_spr(p->active_char);
                 else if (kind == SN_ITEM_SHIELD) ispr = OBJ_SPR_ITEMBOX_SHIELD;
                 else if (kind == SN_ITEM_SHIELD_MAGNETIC) ispr = OBJ_SPR_ITEM_MAG_SHIELD;
                 else if (kind == SN_ITEM_SPEED_UP) ispr = OBJ_SPR_ITEMBOX_SHOES;

@@ -202,6 +202,7 @@ AMY_FRAME_NAMES: Tuple[str, ...] = (
     "106_air_swirl_0", "107_air_swirl_1", "108_air_swirl_2", "109_air_swirl_3",
     "110_idle_1", "111_idle_2", "112_idle_3", "113_idle_4",
     "114_idle_blink0", "115_idle_blink1",
+    "116_idle_tuck", "117_idle_open", "118_idle_wide", "119_idle_blink2",
 )
 
 # Generic playable character gfx registry (Knuckles, Tails, Amy)
@@ -311,6 +312,10 @@ SONIC_FRAME_NAMES: Tuple[str, ...] = (
     "78_super_trans0", "79_super_trans1",
     "80_victory_spin0", "81_victory_spin1", "82_victory_spin2",
     "83_victory_spin3", "84_victory_spin4", "85_victory_spin5",
+    "86_idle1", "87_idle2", "88_idle3", "89_idle4",
+    "90_idle5", "91_idle6", "92_idle7",
+    "93_idle8", "94_idle9",
+    "95_idle10", "96_idle11", "97_idle12",
 )
 
 Z1_ONLY_OBJS = frozenset({
@@ -472,6 +477,12 @@ def classify_obj_sprite(sid: int, short_name: str) -> Tuple[str, str]:
         return ("zones/z7_xzone_moon", "z7")
     if short_name == "CHAOS_EMERALD":
         return ("common", "emerald_preview")
+    if short_name == "ITEMBOX_1UP_TAILS":
+        return ("common", "itembox_1up_tails_preview")
+    if short_name == "ITEMBOX_1UP_KNUX":
+        return ("common", "itembox_1up_knux_preview")
+    if short_name == "ITEMBOX_1UP_AMY":
+        return ("common", "itembox_1up_amy_preview")
     return ("common", "nghz")
 
 
@@ -532,6 +543,17 @@ def load_all_palettes() -> Dict[str, Any]:
     em_preview = list(pals["nghz"])
     em_preview[11] = pals["emerald_spr"][3]
     pals["emerald_preview"] = em_preview
+
+    # For character-specific 1-UP monitor previews, load that character's PAL 0/1 with shared PAL 5 shell
+    for cname, pkey in (
+        ("tails", "itembox_1up_tails_preview"),
+        ("knux", "itembox_1up_knux_preview"),
+        ("amy", "itembox_1up_amy_preview"),
+    ):
+        cprev = list(pals["nghz"])
+        cprev[0] = pals[f"{cname}_a"]
+        cprev[1] = pals[f"{cname}_b"]
+        pals[pkey] = cprev
     return pals
 
 
@@ -797,34 +819,146 @@ def encode_dual_layer_sonic(
     return new_cells
 
 
-def encode_dual_layer_obj(
+def encode_multi_layer_obj(
     im: Image.Image,
     orig_cells: List[Dict[str, Any]],
     origin_x: int,
     origin_y: int,
-    pal_a_slot: int,
-    pal_b_slot: int,
-    pal_a: Tuple[int, ...],
-    pal_b: Tuple[int, ...],
+    pal_slots: Sequence[int],
+    pal_table: List[Tuple[int, int, int, int]],
     max_cells: int,
     quantize: bool,
     label: str,
 ) -> List[Dict[str, Any]]:
-    mapped_orig = [
-        {**oc, "pal": 0 if oc["pal"] == pal_a_slot else 1}
-        for oc in orig_cells
+    im = im.convert("RGBA")
+    w, h = im.size
+    px = im.load()
+
+    exact_map: Dict[Tuple[int, int, int], Tuple[int, int]] = {}
+    all_colors: List[Tuple[Tuple[int, int, int], int, int]] = []
+    slot_rgbs: Dict[int, List[Optional[Tuple[int, int, int]]]] = {}
+    for ps in pal_slots:
+        p = pal_table[ps]
+        rgbs: List[Optional[Tuple[int, int, int]]] = [None]
+        for ci in (1, 2, 3):
+            rgb = k2ge_to_rgb8(p[ci])
+            rgbs.append(rgb)
+            exact_map.setdefault(rgb, (ps, ci))
+            all_colors.append((rgb, ps, ci))
+        slot_rgbs[ps] = rgbs
+
+    # Track original pixel palette ownership (lower OAM index wins, matching render_cells_rgba)
+    # so shared colors across palettes (e.g. 0xFFF white in PAL 0 and PAL 5) round-trip losslessly.
+    orig_owner: List[List[Optional[Tuple[int, int, Tuple[int, int, int]]]]] = [
+        [None] * w for _ in range(h)
     ]
-    raw = encode_dual_layer_sonic(
-        im, mapped_orig, origin_x, origin_y, pal_a, pal_b, quantize, label
-    )
-    if len(raw) > max_cells:
+    for oc in reversed(orig_cells):
+        ps = oc["pal"]
+        rgbs = slot_rgbs.get(ps)
+        if rgbs is None:
+            continue
+        bx = oc["dx"] + origin_x
+        by = oc["dy"] + origin_y
+        words = oc["words"]
+        for r in range(8):
+            gy = by + r
+            if 0 <= gy < h:
+                w16 = words[r]
+                for c in range(8):
+                    gx = bx + c
+                    if 0 <= gx < w:
+                        ci = (w16 >> (14 - c * 2)) & 3
+                        if ci != 0:
+                            orig_owner[gy][gx] = (ps, ci, rgbs[ci])
+
+    planes: Dict[int, List[List[int]]] = {
+        ps: [[0] * w for _ in range(h)] for ps in pal_slots
+    }
+    for y in range(h):
+        for x in range(w):
+            r, g, b, a = px[x, y]
+            if a < 128:
+                continue
+            own = orig_owner[y][x]
+            if own is not None and own[2] == (r, g, b):
+                planes[own[0]][y][x] = own[1]
+                continue
+            hit = exact_map.get((r, g, b))
+            if hit is None:
+                if not quantize:
+                    raise ValueError(
+                        f"{label}: invalid color ({r},{g},{b}) at ({x},{y}); "
+                        f"allowed colors={[c[0] for c in all_colors]} (or pass --quantize)"
+                    )
+                best = min(all_colors, key=lambda item: rgb_dist2((r, g, b), item[0]))
+                hit = (best[1], best[2])
+            planes[hit[0]][y][x] = hit[1]
+
+    rem: Dict[int, List[List[int]]] = {
+        ps: [row[:] for row in planes[ps]] for ps in pal_slots
+    }
+    new_cells: List[Dict[str, Any]] = []
+    for oc in orig_cells:
+        ps = oc["pal"]
+        if ps not in rem:
+            continue
+        bx = oc["dx"] + origin_x
+        by = oc["dy"] + origin_y
+        idx64 = [0] * 64
+        any_nz = False
+        for r in range(8):
+            gy = by + r
+            if 0 <= gy < h:
+                for c in range(8):
+                    gx = bx + c
+                    if 0 <= gx < w:
+                        v = rem[ps][gy][gx]
+                        if v != 0:
+                            idx64[r * 8 + c] = v
+                            rem[ps][gy][gx] = 0
+                            any_nz = True
+        if any_nz:
+            new_cells.append({
+                "dx": oc["dx"],
+                "dy": oc["dy"],
+                "pal": ps,
+                "words": encode_tile_words(idx64),
+            })
+
+    for ps in pal_slots:
+        for ty in range((h + 7) // 8):
+            for tx in range((w + 7) // 8):
+                idx64 = [0] * 64
+                any_nz = False
+                for r in range(8):
+                    gy = ty * 8 + r
+                    if gy < h:
+                        for c in range(8):
+                            gx = tx * 8 + c
+                            if gx < w and rem[ps][gy][gx] != 0:
+                                idx64[r * 8 + c] = rem[ps][gy][gx]
+                                rem[ps][gy][gx] = 0
+                                any_nz = True
+                if any_nz:
+                    dx = tx * 8 - origin_x
+                    dy = ty * 8 - origin_y
+                    if not (-128 <= dx <= 127 and -128 <= dy <= 127):
+                        raise ValueError(f"{label}: cell offset ({dx},{dy}) out of s8 range")
+                    new_cells.append({
+                        "dx": dx,
+                        "dy": dy,
+                        "pal": ps,
+                        "words": encode_tile_words(idx64),
+                    })
+
+    if not new_cells:
+        raise ValueError(f"{label}: sprite is completely transparent (0 non-empty cells)")
+    if len(new_cells) > max_cells:
         raise ValueError(
-            f"{label}: {len(raw)} cells exceeds K2GE object budget ({max_cells})"
+            f"{label}: {len(new_cells)} cells exceeds K2GE object budget ({max_cells})"
         )
-    return [
-        {**c, "pal": pal_a_slot if c["pal"] == 0 else pal_b_slot}
-        for c in raw
-    ]
+    check_scanline_limit(new_cells, 16, label)
+    return new_cells
 
 
 def encode_single_layer_obj(
@@ -2811,10 +2945,9 @@ def cmd_check_or_import(
                 pal_key = entry["pal_table"]
                 pslots = [int(x) for x in entry["pal_slots"]]
                 if len(pslots) >= 2:
-                    new_cells = encode_dual_layer_obj(
+                    new_cells = encode_multi_layer_obj(
                         im, orig_cells, int(entry["origin_x"]), int(entry["origin_y"]),
-                        pslots[0], pslots[1], pals[pal_key][pslots[0]], pals[pal_key][pslots[1]],
-                        int(entry["max_cells"]), quantize, rel,
+                        pslots, pals[pal_key], int(entry["max_cells"]), quantize, rel,
                     )
                 else:
                     pal_slot = pslots[0]

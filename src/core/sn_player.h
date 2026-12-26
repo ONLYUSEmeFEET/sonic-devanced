@@ -75,6 +75,22 @@ extern "C" {
 #define SN_FRAME_VICTORY_SPIN4 84u
 #define SN_FRAME_VICTORY_SPIN5 85u
 
+/* Sonic standing idle animation frames (SA1 aid 0, indices 86..97 in g_nghz1_sonic_*).
+ * Frame 0 (SN_FRAME_IDLE) is oam 0; 86..92 are bounce oam 1..7, 93..94 are eye blink
+ * oam 8..9, and 95..97 are heel tap oam 10..12. */
+#define SN_SFRAME_IDLE1        86u
+#define SN_SFRAME_IDLE2        87u
+#define SN_SFRAME_IDLE3        88u
+#define SN_SFRAME_IDLE4        89u
+#define SN_SFRAME_IDLE5        90u
+#define SN_SFRAME_IDLE6        91u
+#define SN_SFRAME_IDLE7        92u
+#define SN_SFRAME_IDLE8        93u
+#define SN_SFRAME_IDLE9        94u
+#define SN_SFRAME_IDLE10       95u
+#define SN_SFRAME_IDLE11       96u
+#define SN_SFRAME_IDLE12       97u
+
 /* Character IDs (mirrors SnCharId in sn_menu_flow.h) */
 #define SN_CHAR_ID_SONIC       0u
 #define SN_CHAR_ID_TAILS       1u
@@ -212,6 +228,10 @@ extern "C" {
 #define SN_AFRAME_IDLE4        113u
 #define SN_AFRAME_IDLE_BLINK0  114u
 #define SN_AFRAME_IDLE_BLINK1  115u
+#define SN_AFRAME_IDLE_TUCK    116u
+#define SN_AFRAME_IDLE_OPEN    117u
+#define SN_AFRAME_IDLE_WIDE    118u
+#define SN_AFRAME_IDLE_BLINK2  119u
 
 /* Shield types */
 #define SN_SHIELD_NONE      0u
@@ -362,7 +382,7 @@ typedef struct SnPlayerState {
     sn_u8  ring_bits[SN_RING_BITS_BYTES];   /* 1 bit per canonical ring (up to 576 rings) */
     sn_s16 water_level;     /* 0 = no water, else world Y of water surface (IMZ1=1546, IMZ2=1664) */
     sn_u8  underwater;      /* 1 while Sonic center is below water_level */
-    sn_u16 air_timer;       /* underwater breath frames (0..1800 = 30s; resets on surface or air bubble) */
+    sn_u16 air_timer;       /* underwater breath frames (0..1860 = 31s; resets on surface or air bubble) */
 
     /* Zone 6 stage flags, Egg Rocket progression/countdown, ScreenShake & SA1 PRNG */
     sn_u16 stage_flags;      /* SN_STG_* bitmask */

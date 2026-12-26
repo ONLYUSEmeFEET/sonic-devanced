@@ -1019,15 +1019,16 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
         }
     }
 
-    /* 2b. Underwater 5-4-3-2-1 drowning countdown above Sonic's head (last 5 seconds of breath) */
-    if (p->underwater && p->air_timer >= 1500u && !p->dead_timer && idx < SPR_MAX) {
+    /* 2b. Underwater 5-4-3-2-1-0 drowning countdown above player's head (SA1 player.c:4361-4379: 2s per digit) */
+    if (p->underwater && p->air_timer >= 1140u && !p->dead_timer && idx < SPR_MAX) {
         sn_u8 cd = 5u;
         sn_s16 cdx_s = (sn_s16)(sonic_wx - cam_x - 4);
         sn_s16 cdy_s = (sn_s16)(sonic_wy - cam_y - 26);
-        if (p->air_timer >= 1740u)      cd = 1u;
-        else if (p->air_timer >= 1680u) cd = 2u;
-        else if (p->air_timer >= 1620u) cd = 3u;
-        else if (p->air_timer >= 1560u) cd = 4u;
+        if (p->air_timer >= 1740u)      cd = 0u;
+        else if (p->air_timer >= 1620u) cd = 1u;
+        else if (p->air_timer >= 1500u) cd = 2u;
+        else if (p->air_timer >= 1380u) cd = 3u;
+        else if (p->air_timer >= 1260u) cd = 4u;
         if ((anim_tick & 8u) == 0u && cdx_s >= 0 && cdx_s < 152 && cdy_s >= 0 && cdy_s < 112) {
             oam = g_shadow_oam + ((u16)idx << 2);
             pal_p = g_shadow_pal + idx;

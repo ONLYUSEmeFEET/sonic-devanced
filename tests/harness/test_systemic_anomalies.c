@@ -886,12 +886,26 @@ static void test_sonic_idle_wait_timer(void) {
     sn_div12_caches_clear(&tctx);
     sn_player_init(&p, &tctx, act->spawn_x, act->spawn_y);
 
-    /* Must stay in normal SN_FRAME_IDLE past the old 140f/176f thresholds up to 350f */
-    for (f = 0; f < 350; ++f) {
-        sn_player_step(&p, &tctx, 0u, 0u, NULL, NULL, 0u);
+    /* Must cycle through normal SA1 aid 0 standing idle frames (bounce, blink, heel tap)
+     * past the old 140f/176f thresholds up to 350f without entering impatient idle */
+    {
+        int saw_bounce = 0;
+        int saw_blink = 0;
+        int saw_heel = 0;
+        int all_standing = 1;
+        for (f = 0; f < 350; ++f) {
+            sn_player_step(&p, &tctx, 0u, 0u, NULL, NULL, 0u);
+            if (!(p.anim_frame == SN_FRAME_IDLE ||
+                  (p.anim_frame >= SN_SFRAME_IDLE1 && p.anim_frame <= SN_SFRAME_IDLE12))) {
+                all_standing = 0;
+            }
+            if (p.anim_frame >= SN_SFRAME_IDLE1 && p.anim_frame <= SN_SFRAME_IDLE7) saw_bounce = 1;
+            if (p.anim_frame == SN_SFRAME_IDLE8 || p.anim_frame == SN_SFRAME_IDLE9) saw_blink = 1;
+            if (p.anim_frame >= SN_SFRAME_IDLE10 && p.anim_frame <= SN_SFRAME_IDLE12) saw_heel = 1;
+        }
+        CHECK(all_standing && saw_bounce && saw_blink && saw_heel,
+              "Sonic cycles SA1 aid 0 standing idle (bounce, blink, heel tap) up to 350f before 360f wait");
     }
-    CHECK(p.anim_frame == SN_FRAME_IDLE,
-          "Sonic stays in normal idle stance at 350 frames (SA1 wait is 360f)");
 
     /* Enter SN_FRAME_IDLE_EXCL at 360 frames (6.0s) */
     for (f = 0; f < 15; ++f) {

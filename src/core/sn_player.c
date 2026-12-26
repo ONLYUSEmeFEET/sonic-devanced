@@ -967,6 +967,373 @@ static void collect_rings(SnPlayerState *p, const sn_u16 *ring_x, const sn_u16 *
     }
 }
 
+static sn_u8 update_anim_knuckles(SnPlayerState *p) {
+    sn_u8 f;
+    if (p->knux_state == SN_KNUX_GLIDE) {
+        sn_s8 sh = p->knux_shift;
+        if ((sh & 0x7F) == 0) {
+            p->anim_accum = (sn_u16)(p->anim_accum + 0x0050u);
+            if (p->underwater) {
+                f = ((p->anim_accum >> 8) & 1u) ? SN_KFRAME_SWIM1 : SN_KFRAME_SWIM0;
+            } else {
+                f = ((p->anim_accum >> 8) & 1u) ? SN_KFRAME_GLIDE1 : SN_KFRAME_GLIDE0;
+            }
+        } else {
+            sn_u8 ash = (sh < 0) ? (sn_u8)(-sh) : (sn_u8)sh;
+            sn_u8 ti = (sn_u8)((ash & 0x7Fu) >> 5);
+            if (ti > 3u) ti = 3u;
+            f = (sn_u8)(SN_KFRAME_GLIDE_TURN0 + ti);
+        }
+        p->anim_frame = f;
+        return 1u;
+    }
+    if (p->knux_state == SN_KNUX_GLIDE_SLIDE) {
+        p->anim_accum = (sn_u16)(p->anim_accum + 0x0060u);
+        p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_KFRAME_GLIDE_SLIDE1 : SN_KFRAME_GLIDE_SLIDE0;
+        return 1u;
+    }
+    if (p->knux_state == SN_KNUX_GLIDE_DROP) {
+        p->anim_accum = (sn_u16)(p->anim_accum + 0x0040u);
+        p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_KFRAME_GLIDE_DROP1 : SN_KFRAME_GLIDE_DROP0;
+        return 1u;
+    }
+    if (p->knux_state == SN_KNUX_LAND_REC) {
+        p->anim_frame = SN_KFRAME_GLIDE_LAND;
+        return 1u;
+    }
+    if (p->knux_state == SN_KNUX_CLIMB) {
+        if (p->knux_timer > 0u) {
+            f = SN_KFRAME_WALL_GRAB;
+        } else {
+            f = (sn_u8)(SN_KFRAME_CLIMB0 + ((p->anim_accum >> 8) & 3u));
+        }
+        p->anim_frame = f;
+        return 1u;
+    }
+    if (p->knux_state == SN_KNUX_LEDGE_1) {
+        p->anim_frame = SN_KFRAME_LEDGE0;
+        return 1u;
+    }
+    if (p->knux_state == SN_KNUX_LEDGE_2) {
+        p->anim_frame = SN_KFRAME_LEDGE1;
+        return 1u;
+    }
+    if (p->knux_state == SN_KNUX_FLOAT) {
+        p->anim_accum = (sn_u16)(p->anim_accum + 0x0040u);
+        p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_KFRAME_FLOAT1 : SN_KFRAME_FLOAT0;
+        return 1u;
+    }
+    if (p->attack_kind == SN_ATK_KNUX_PUNCH1) {
+        if (p->attack_timer >= 11u)     f = SN_KFRAME_PUNCH1_0;
+        else if (p->attack_timer >= 5u) f = SN_KFRAME_PUNCH1_1;
+        else                            f = SN_KFRAME_PUNCH1_2;
+        p->anim_frame = f;
+        return 1u;
+    }
+    if (p->attack_kind == SN_ATK_KNUX_PUNCH2) {
+        if (p->attack_timer >= 13u)     f = SN_KFRAME_PUNCH2_0;
+        else if (p->attack_timer >= 6u) f = SN_KFRAME_PUNCH2_1;
+        else                            f = SN_KFRAME_PUNCH2_2;
+        p->anim_frame = f;
+        return 1u;
+    }
+    if (p->attack_kind == SN_ATK_KNUX_UPPERCUT) {
+        if (p->attack_timer >= 19u)      f = SN_KFRAME_UPPERCUT0;
+        else if (p->attack_timer >= 14u) f = SN_KFRAME_UPPERCUT1;
+        else if (p->attack_timer >= 10u) f = SN_KFRAME_UPPERCUT2;
+        else                             f = SN_KFRAME_UPPERCUT3;
+        p->anim_frame = f;
+        return 1u;
+    }
+    return 0u;
+}
+
+static sn_u8 update_anim_tails(SnPlayerState *p) {
+    sn_u8 f;
+    if (p->tails_fly_state != 0u && p->in_air) {
+        if (p->tails_fly_timer == 0u) {
+            p->anim_accum = (sn_u16)(p->anim_accum + 0x002Au);
+            if (p->underwater) {
+                f = (sn_u8)(SN_TFRAME_SWIM_TIRED0 + ((p->anim_accum >> 8) & 3u));
+            } else {
+                f = (sn_u8)(SN_TFRAME_FLY_TIRED0 + ((p->anim_accum >> 8) & 3u));
+            }
+        } else if (p->underwater) {
+            if (p->tails_turn_timer > 0u) {
+                f = (p->tails_turn_timer > 1u) ? SN_TFRAME_SWIM_TURN0 : SN_TFRAME_SWIM_TURN1;
+            } else {
+                p->anim_accum = (sn_u16)(p->anim_accum + 0x0048u);
+                f = (sn_u8)(SN_TFRAME_SWIM0 + ((p->anim_accum >> 8) & 3u));
+            }
+        } else if (p->tails_turn_timer > 0u) {
+            f = (p->tails_turn_timer > 1u) ? SN_TFRAME_FLY_TURN0 : SN_TFRAME_FLY_TURN1;
+        } else {
+            p->anim_accum = (sn_u16)(p->anim_accum + 0x0080u);
+            f = (sn_u8)(SN_TFRAME_FLY0 + ((p->anim_accum >> 8) & 3u));
+        }
+        p->anim_frame = f;
+        return 1u;
+    }
+    if (p->attack_kind == SN_ATK_TAILS_SWIPE) {
+        /* SA1 aid 149: 9 frames with durations [3,3,3,3,3,3,4,4,4] (30 frames total) */
+        if (p->attack_timer >= 28u)      f = SN_TFRAME_SWIPE0;
+        else if (p->attack_timer >= 25u) f = SN_TFRAME_SWIPE1;
+        else if (p->attack_timer >= 22u) f = SN_TFRAME_SWIPE2;
+        else if (p->attack_timer >= 19u) f = SN_TFRAME_SWIPE3;
+        else if (p->attack_timer >= 16u) f = SN_TFRAME_SWIPE4;
+        else if (p->attack_timer >= 13u) f = SN_TFRAME_SWIPE5;
+        else if (p->attack_timer >= 9u)  f = SN_TFRAME_SWIPE6;
+        else if (p->attack_timer >= 5u)  f = SN_TFRAME_SWIPE7;
+        else                             f = SN_TFRAME_SWIPE8;
+        p->anim_frame = f;
+        return 1u;
+    }
+    return 0u;
+}
+
+static sn_u8 update_anim_amy(SnPlayerState *p) {
+    sn_u8 f;
+    sn_u16 aa;
+    if (p->attack_kind == SN_ATK_AMY_HAMMER1) {
+        /* SA1 aid 348 (28f): attack_timer 28..0 */
+        if (p->attack_timer >= 26u)      f = SN_AFRAME_HAMMER1_0;
+        else if (p->attack_timer >= 23u) f = SN_AFRAME_HAMMER1_1;
+        else if (p->attack_timer >= 19u) f = SN_AFRAME_HAMMER1_2;
+        else if (p->attack_timer >= 18u) f = SN_AFRAME_HAMMER1_3;
+        else if (p->attack_timer >= 14u) f = SN_AFRAME_HAMMER1_4;
+        else if (p->attack_timer >= 10u) f = SN_AFRAME_HAMMER1_5;
+        else if (p->attack_timer >= 5u)  f = SN_AFRAME_HAMMER1_6;
+        else                             f = SN_AFRAME_HAMMER1_7;
+        p->anim_frame = f;
+        return 1u;
+    }
+    if (p->attack_kind == SN_ATK_AMY_HAMMER2) {
+        /* SA1 aid 353 (40f): attack_timer 40..0 */
+        if (p->attack_timer >= 36u)      f = SN_AFRAME_HAMMER2_0;
+        else if (p->attack_timer >= 27u) f = SN_AFRAME_HAMMER2_1;
+        else if (p->attack_timer >= 25u) f = SN_AFRAME_HAMMER2_2;
+        else if (p->attack_timer >= 18u) f = SN_AFRAME_HAMMER2_3;
+        else if (p->attack_timer >= 10u) f = SN_AFRAME_HAMMER2_4;
+        else                             f = SN_AFRAME_HAMMER2_5;
+        p->anim_frame = f;
+        return 1u;
+    }
+    if (p->attack_kind == SN_ATK_AMY_AIR_HAMMER) {
+        /* SA1 aid 376 (44f loop): anim_accum 0..43 */
+        aa = p->anim_accum;
+        if (aa < 7u)       f = SN_AFRAME_AIR_HAMMER0;
+        else if (aa < 10u) f = SN_AFRAME_AIR_HAMMER1;
+        else if (aa < 13u) f = SN_AFRAME_AIR_HAMMER2;
+        else if (aa < 16u) f = SN_AFRAME_AIR_HAMMER3;
+        else               f = SN_AFRAME_AIR_HAMMER4;
+        aa++;
+        if (aa >= 44u) aa = 0u;
+        p->anim_accum = aa;
+        p->anim_frame = f;
+        return 1u;
+    }
+    if (p->attack_kind == SN_ATK_AMY_AIR_SWIRL) {
+        /* SA1 aid 377 (22f loop): anim_accum 0..21 */
+        aa = p->anim_accum;
+        if (aa < 10u)      f = SN_AFRAME_AIR_SWIRL0;
+        else if (aa < 14u) f = SN_AFRAME_AIR_SWIRL1;
+        else if (aa < 18u) f = SN_AFRAME_AIR_SWIRL2;
+        else               f = SN_AFRAME_AIR_SWIRL3;
+        aa++;
+        if (aa >= 22u) aa = 10u; /* loops swirl phase matching aid 377 end=0xfffffffd */
+        p->anim_accum = aa;
+        p->anim_frame = f;
+        return 1u;
+    }
+    if (p->attack_kind == SN_ATK_AMY_STEP_SLIDE) {
+        /* SA1 aid 375 v0 (14f loop): anim_accum 0..13 */
+        aa = p->anim_accum;
+        if (aa < 2u)      f = SN_AFRAME_STEP_SLIDE0;
+        else if (aa < 6u) f = SN_AFRAME_STEP_SLIDE1;
+        else              f = SN_AFRAME_STEP_SLIDE2;
+        aa++;
+        if (aa >= 14u) aa = 6u;
+        p->anim_accum = aa;
+        p->anim_frame = f;
+        return 1u;
+    }
+    if (p->attack_kind == SN_ATK_AMY_STEP_SKID) {
+        /* SA1 aid 375 v1 (42f recovery): attack_timer 42..0 */
+        if (p->attack_timer >= 34u)      f = SN_AFRAME_STEP_SKID0;
+        else if (p->attack_timer >= 18u) f = SN_AFRAME_STEP_SKID1;
+        else                             f = SN_AFRAME_STEP_SKID2;
+        p->anim_frame = f;
+        return 1u;
+    }
+    if (p->in_air && p->amy_air_mode == SN_AMY_AIR_HAMMER_JUMP) {
+        /* SA1 aid 373 (CHARSTATE_86 Hammer Jump) */
+        aa = p->anim_accum;
+        if (aa < 3u)       f = SN_AFRAME_HJUMP0;
+        else if (aa < 6u)  f = SN_AFRAME_HJUMP1;
+        else if (p->qSpeedAirY < 0x0180) {
+            sn_u8 cyc = (sn_u8)(((aa - 6u) >> 2) & 3u);
+            if (cyc == 0u)      f = SN_AFRAME_HJUMP2;
+            else if (cyc == 1u) f = SN_AFRAME_HJUMP3;
+            else if (cyc == 2u) f = SN_AFRAME_HJUMP4;
+            else                f = SN_AFRAME_HJUMP3;
+        } else {
+            f = SN_AFRAME_HJUMP5;
+        }
+        if (aa < 200u) aa++;
+        p->anim_accum = aa;
+        p->anim_frame = f;
+        return 1u;
+    }
+    if (p->in_air && p->amy_air_mode == SN_AMY_AIR_GSTEP) {
+        /* SA1 aid 374 (CHARSTATE_91 Giant Step) */
+        aa = p->anim_accum;
+        if (aa < 3u)      f = SN_AFRAME_GSTEP0;
+        else if (aa < 6u) f = SN_AFRAME_GSTEP1;
+        else              f = SN_AFRAME_GSTEP2;
+        if (aa < 200u) aa++;
+        p->anim_accum = aa;
+        p->anim_frame = f;
+        return 1u;
+    }
+    return 0u;
+}
+
+static void update_anim_in_air(SnPlayerState *p) {
+    sn_u8 f;
+    if (p->spring_state == 2u && p->qSpeedAirY < 0x0200) {
+        /* Full 4-frame 360-degree Spring Twirl */
+        p->anim_accum = (sn_u16)(p->anim_accum + 0x0060u);
+        f = (sn_u8)(SN_FRAME_SPRING_SPIN0 + ((p->anim_accum >> 8) & 3u));
+    } else if ((p->spring_state == 3u || p->spring_state == 4u) && p->qSpeedAirY < 0x0240) {
+        /* Full 4-frame Mid-Air Spring/Ramp Flip */
+        p->anim_accum = (sn_u16)(p->anim_accum + 0x0058u);
+        f = (sn_u8)(SN_FRAME_SPRING_FLIP0 + ((p->anim_accum >> 8) & 3u));
+    } else if (p->spring_state == 1u && p->qSpeedAirY < 0x0100) {
+        p->anim_accum = (sn_u16)(p->anim_accum + 0x0040u);
+        f = ((p->anim_accum >> 8) & 1u) ? SN_FRAME_SPRING_UP1 : SN_FRAME_SPRING_UP0;
+    } else if (p->active_char == SN_CHAR_ID_AMY && p->jumping) {
+        /* SA1 CHARSTATE_85 (aid 308 v0) while vy < -1.5, then CHARSTATE_18/19 falling */
+        if (p->qSpeedAirY < -0x0180) {
+            sn_u8 jf;
+            p->anim_accum = (sn_u16)(p->anim_accum + 0x0055u);
+            jf = (sn_u8)((p->anim_accum >> 8) % 3u);
+            f = (sn_u8)(SN_AFRAME_JUMP_UP0 + jf);
+        } else if (p->qSpeedAirY < 0x0100) {
+            p->anim_accum = (sn_u16)(p->anim_accum + 0x0040u);
+            f = ((p->anim_accum >> 8) & 1u) ? SN_AFRAME_JUMP_APEX1 : SN_AFRAME_JUMP_APEX0;
+        } else {
+            p->anim_accum = (sn_u16)(p->anim_accum + 0x0038u);
+            f = ((p->anim_accum >> 8) & 1u) ? SN_FRAME_AIR_FALL1 : SN_FRAME_AIR_FALL0;
+        }
+    } else if (p->qSpeedAirY < -0x0080) {
+        f = SN_FRAME_SPRING_UP0;
+    } else {
+        p->anim_accum = (sn_u16)(p->anim_accum + 0x0038u);
+        f = ((p->anim_accum >> 8) & 1u) ? SN_FRAME_AIR_FALL1 : SN_FRAME_AIR_FALL0;
+    }
+    p->anim_frame = f;
+}
+
+static sn_u8 update_anim_sonic_idle(SnPlayerState *p) {
+    /* SA1 aid 0 (SA1_ANIM_SONIC_IDLE): 35-cel rhythmic bounce, eye blink, and heel tap (224f cycle) */
+    static const sn_u8 k_sonic_idle_frames[35] = {
+        SN_FRAME_IDLE,    SN_SFRAME_IDLE1,  SN_SFRAME_IDLE2,  SN_SFRAME_IDLE3,
+        SN_SFRAME_IDLE4,  SN_SFRAME_IDLE5,  SN_SFRAME_IDLE6,  SN_SFRAME_IDLE7,
+        SN_FRAME_IDLE,    SN_SFRAME_IDLE1,  SN_SFRAME_IDLE8,  SN_SFRAME_IDLE9,
+        SN_SFRAME_IDLE4,  SN_SFRAME_IDLE5,  SN_SFRAME_IDLE6,  SN_SFRAME_IDLE7,
+        SN_FRAME_IDLE,    SN_SFRAME_IDLE1,  SN_SFRAME_IDLE2,  SN_SFRAME_IDLE3,
+        SN_SFRAME_IDLE4,  SN_SFRAME_IDLE5,  SN_SFRAME_IDLE6,  SN_SFRAME_IDLE7,
+        SN_SFRAME_IDLE10, SN_SFRAME_IDLE11, SN_SFRAME_IDLE12, SN_SFRAME_IDLE11,
+        SN_SFRAME_IDLE12, SN_SFRAME_IDLE11, SN_SFRAME_IDLE10, SN_FRAME_IDLE,
+        SN_SFRAME_IDLE5,  SN_SFRAME_IDLE6,  SN_SFRAME_IDLE7
+    };
+    static const sn_u8 k_sonic_idle_ends[35] = {
+        6u,   12u,  18u,  24u,  30u,  36u,  42u,  48u,
+        54u,  60u,  66u,  72u,  78u,  84u,  90u,  96u,
+        102u, 108u, 114u, 120u, 126u, 132u, 138u, 144u,
+        150u, 162u, 168u, 174u, 180u, 192u, 200u, 206u,
+        212u, 218u, 224u
+    };
+    sn_u8 si;
+    sn_u8 t;
+    sn_u16 next_acc;
+    if (p->idle_timer <= 1u || p->anim_accum >= 224u) {
+        p->anim_accum = 0u;
+    }
+    t = (sn_u8)p->anim_accum;
+    si = 0u;
+    while (si < 34u && t >= k_sonic_idle_ends[si]) {
+        si++;
+    }
+    next_acc = (sn_u16)(p->anim_accum + 1u);
+    if (next_acc >= 224u) {
+        next_acc = 0u;
+    }
+    p->anim_accum = next_acc;
+    return k_sonic_idle_frames[si];
+}
+
+static void update_anim_idle(SnPlayerState *p) {
+    static const sn_u8 k_tails_idle_seq[16] = {
+        SN_FRAME_IDLE,        SN_TFRAME_IDLE1,       SN_TFRAME_IDLE2, SN_TFRAME_IDLE3,
+        SN_TFRAME_IDLE4,      SN_TFRAME_IDLE5,       SN_TFRAME_IDLE6, SN_TFRAME_IDLE7,
+        SN_FRAME_IDLE,        SN_TFRAME_IDLE_BLINK0, SN_TFRAME_IDLE_BLINK1, SN_TFRAME_IDLE3,
+        SN_TFRAME_IDLE4,      SN_TFRAME_IDLE5,       SN_TFRAME_IDLE6, SN_TFRAME_IDLE7
+    };
+    static const sn_u8 k_amy_idle_seq[16] = {
+        SN_FRAME_IDLE,        SN_AFRAME_IDLE1,       SN_AFRAME_IDLE2,       SN_AFRAME_IDLE_TUCK,
+        SN_AFRAME_IDLE3,      SN_AFRAME_IDLE_OPEN,   SN_AFRAME_IDLE4,       SN_AFRAME_IDLE_WIDE,
+        SN_FRAME_IDLE,        SN_AFRAME_IDLE_BLINK0, SN_AFRAME_IDLE_BLINK1, SN_AFRAME_IDLE_BLINK2,
+        SN_AFRAME_IDLE3,      SN_AFRAME_IDLE_OPEN,   SN_AFRAME_IDLE4,       SN_AFRAME_IDLE_WIDE
+    };
+    sn_u8 f;
+    /* SA1 player.c:5876-5887: wait TIME(0, 6) = 360 frames (6.0s) before impatient idle */
+    if (p->idle_timer < 420u) {
+        p->idle_timer++;
+    }
+    if (p->idle_timer >= 396u) {
+        p->anim_accum = (sn_u16)(p->anim_accum + 0x001Cu);
+        f = ((p->anim_accum >> 8) & 1u) ? SN_FRAME_IDLE_TAP1 : SN_FRAME_IDLE_TAP0;
+    } else if (p->idle_timer >= 360u) {
+        if (p->idle_timer == 360u) {
+            p->anim_accum = 0u;
+        }
+        f = SN_FRAME_IDLE_EXCL;
+    } else if (p->active_char == SN_CHAR_ID_KNUCKLES) {
+        /* SA1 anim_0199__v0: 5-frame bobbing fighting stance (5 frames per cel = 25f loop) */
+        p->anim_accum++;
+        if (p->anim_accum >= 25u) {
+            p->anim_accum = 0u;
+        }
+        if (p->anim_accum < 5u)       f = SN_FRAME_IDLE;
+        else if (p->anim_accum < 10u) f = SN_KFRAME_IDLE1;
+        else if (p->anim_accum < 15u) f = SN_KFRAME_IDLE2;
+        else if (p->anim_accum < 20u) f = SN_KFRAME_IDLE3;
+        else                          f = SN_KFRAME_IDLE4;
+    } else if (p->active_char == SN_CHAR_ID_TAILS) {
+        /* SA1 anim_0099__v0: 16-cel tail-wag + periodic blink loop (8f per cel = 128f cycle) */
+        sn_u8 ti;
+        p->anim_accum++;
+        if (p->anim_accum >= 128u) {
+            p->anim_accum = 0u;
+        }
+        ti = (sn_u8)(p->anim_accum >> 3);
+        f = k_tails_idle_seq[ti & 15u];
+    } else if (p->active_char == SN_CHAR_ID_AMY) {
+        /* SA1 aid 298: 16-cel hair-sway + periodic blink loop (6f per cel = 96f cycle) */
+        sn_u8 ai;
+        p->anim_accum++;
+        if (p->anim_accum >= 96u) {
+            p->anim_accum = 0u;
+        }
+        ai = (sn_u8)(p->anim_accum / 6u);
+        f = k_amy_idle_seq[ai & 15u];
+    } else {
+        f = update_anim_sonic_idle(p);
+    }
+    p->anim_frame = f;
+}
+
 static void update_animation(SnPlayerState *p) {
     sn_s16 spd = p->in_air ? p->qSpeedAirX : p->qSpeedGround;
     sn_u16 abs_spd = (sn_u16)((spd < 0) ? -spd : spd);
@@ -1014,216 +1381,20 @@ static void update_animation(SnPlayerState *p) {
         return;
     }
 
-    /* Knuckles-specific animations (Glide, Glide Turn, Slide, Drop, Land, Climb, Ledge, Swim, Float, Punch Combo) */
+    /* Character-specific animations in standalone helpers to avoid NgpCraft 0.1.0-alpha
+     * dropped-return fallthrough on nested if/else chains before return. */
     if (p->active_char == SN_CHAR_ID_KNUCKLES) {
-        if (p->knux_state == SN_KNUX_GLIDE) {
-            sn_s8 sh = p->knux_shift;
-            if ((sh & 0x7F) == 0) {
-                p->anim_accum = (sn_u16)(p->anim_accum + 0x0050u);
-                if (p->underwater) {
-                    p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_KFRAME_SWIM1 : SN_KFRAME_SWIM0;
-                } else {
-                    p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_KFRAME_GLIDE1 : SN_KFRAME_GLIDE0;
-                }
-            } else {
-                sn_u8 ash = (sh < 0) ? (sn_u8)(-sh) : (sn_u8)sh;
-                sn_u8 ti = (sn_u8)((ash & 0x7Fu) >> 5);
-                if (ti > 3u) ti = 3u;
-                p->anim_frame = (sn_u8)(SN_KFRAME_GLIDE_TURN0 + ti);
-            }
-            return;
-        }
-        if (p->knux_state == SN_KNUX_GLIDE_SLIDE) {
-            p->anim_accum = (sn_u16)(p->anim_accum + 0x0060u);
-            p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_KFRAME_GLIDE_SLIDE1 : SN_KFRAME_GLIDE_SLIDE0;
-            return;
-        }
-        if (p->knux_state == SN_KNUX_GLIDE_DROP) {
-            p->anim_accum = (sn_u16)(p->anim_accum + 0x0040u);
-            p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_KFRAME_GLIDE_DROP1 : SN_KFRAME_GLIDE_DROP0;
-            return;
-        }
-        if (p->knux_state == SN_KNUX_LAND_REC) {
-            p->anim_frame = SN_KFRAME_GLIDE_LAND;
-            return;
-        }
-        if (p->knux_state == SN_KNUX_CLIMB) {
-            if (p->knux_timer > 0u) {
-                p->anim_frame = SN_KFRAME_WALL_GRAB;
-            } else {
-                p->anim_frame = (sn_u8)(SN_KFRAME_CLIMB0 + ((p->anim_accum >> 8) & 3u));
-            }
-            return;
-        }
-        if (p->knux_state == SN_KNUX_LEDGE_1) {
-            p->anim_frame = SN_KFRAME_LEDGE0;
-            return;
-        }
-        if (p->knux_state == SN_KNUX_LEDGE_2) {
-            p->anim_frame = SN_KFRAME_LEDGE1;
-            return;
-        }
-        if (p->knux_state == SN_KNUX_FLOAT) {
-            p->anim_accum = (sn_u16)(p->anim_accum + 0x0040u);
-            p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_KFRAME_FLOAT1 : SN_KFRAME_FLOAT0;
-            return;
-        }
-        if (p->attack_kind == SN_ATK_KNUX_PUNCH1) {
-            if (p->attack_timer >= 11u)     p->anim_frame = SN_KFRAME_PUNCH1_0;
-            else if (p->attack_timer >= 5u) p->anim_frame = SN_KFRAME_PUNCH1_1;
-            else                            p->anim_frame = SN_KFRAME_PUNCH1_2;
-            return;
-        }
-        if (p->attack_kind == SN_ATK_KNUX_PUNCH2) {
-            if (p->attack_timer >= 13u)     p->anim_frame = SN_KFRAME_PUNCH2_0;
-            else if (p->attack_timer >= 6u) p->anim_frame = SN_KFRAME_PUNCH2_1;
-            else                            p->anim_frame = SN_KFRAME_PUNCH2_2;
-            return;
-        }
-        if (p->attack_kind == SN_ATK_KNUX_UPPERCUT) {
-            if (p->attack_timer >= 19u)      p->anim_frame = SN_KFRAME_UPPERCUT0;
-            else if (p->attack_timer >= 14u) p->anim_frame = SN_KFRAME_UPPERCUT1;
-            else if (p->attack_timer >= 10u) p->anim_frame = SN_KFRAME_UPPERCUT2;
-            else                             p->anim_frame = SN_KFRAME_UPPERCUT3;
+        if (update_anim_knuckles(p)) {
             return;
         }
     }
-
-    /* Tails-specific animations (Propeller Flight, Tired Fall, Underwater Swim, Tail Swipe) */
     if (p->active_char == SN_CHAR_ID_TAILS) {
-        if (p->tails_fly_state != 0u && p->in_air) {
-            if (p->tails_fly_timer == 0u) {
-                p->anim_accum = (sn_u16)(p->anim_accum + 0x002Au);
-                if (p->underwater) {
-                    p->anim_frame = (sn_u8)(SN_TFRAME_SWIM_TIRED0 + ((p->anim_accum >> 8) & 3u));
-                } else {
-                    p->anim_frame = (sn_u8)(SN_TFRAME_FLY_TIRED0 + ((p->anim_accum >> 8) & 3u));
-                }
-            } else if (p->underwater) {
-                if (p->tails_turn_timer > 0u) {
-                    p->anim_frame = (p->tails_turn_timer > 1u) ? SN_TFRAME_SWIM_TURN0 : SN_TFRAME_SWIM_TURN1;
-                } else {
-                    p->anim_accum = (sn_u16)(p->anim_accum + 0x0048u);
-                    p->anim_frame = (sn_u8)(SN_TFRAME_SWIM0 + ((p->anim_accum >> 8) & 3u));
-                }
-            } else {
-                if (p->tails_turn_timer > 0u) {
-                    p->anim_frame = (p->tails_turn_timer > 1u) ? SN_TFRAME_FLY_TURN0 : SN_TFRAME_FLY_TURN1;
-                } else {
-                    p->anim_accum = (sn_u16)(p->anim_accum + 0x0080u);
-                    p->anim_frame = (sn_u8)(SN_TFRAME_FLY0 + ((p->anim_accum >> 8) & 3u));
-                }
-            }
-            return;
-        }
-        if (p->attack_kind == SN_ATK_TAILS_SWIPE) {
-            /* SA1 aid 149: 9 frames with durations [3,3,3,3,3,3,4,4,4] (30 frames total) */
-            if (p->attack_timer >= 28u)      p->anim_frame = SN_TFRAME_SWIPE0;
-            else if (p->attack_timer >= 25u) p->anim_frame = SN_TFRAME_SWIPE1;
-            else if (p->attack_timer >= 22u) p->anim_frame = SN_TFRAME_SWIPE2;
-            else if (p->attack_timer >= 19u) p->anim_frame = SN_TFRAME_SWIPE3;
-            else if (p->attack_timer >= 16u) p->anim_frame = SN_TFRAME_SWIPE4;
-            else if (p->attack_timer >= 13u) p->anim_frame = SN_TFRAME_SWIPE5;
-            else if (p->attack_timer >= 9u)  p->anim_frame = SN_TFRAME_SWIPE6;
-            else if (p->attack_timer >= 5u)  p->anim_frame = SN_TFRAME_SWIPE7;
-            else                             p->anim_frame = SN_TFRAME_SWIPE8;
+        if (update_anim_tails(p)) {
             return;
         }
     }
-
-    /* Amy-specific animations (Ground Hammer 1/2, Air Hammer, Air Swirl, Hammer Jump, Giant Step, Uncurled Jump) */
     if (p->active_char == SN_CHAR_ID_AMY) {
-        if (p->attack_kind == SN_ATK_AMY_HAMMER1) {
-            /* SA1 aid 348 (28f): attack_timer 28..0 */
-            if (p->attack_timer >= 26u)      p->anim_frame = SN_AFRAME_HAMMER1_0;
-            else if (p->attack_timer >= 23u) p->anim_frame = SN_AFRAME_HAMMER1_1;
-            else if (p->attack_timer >= 19u) p->anim_frame = SN_AFRAME_HAMMER1_2;
-            else if (p->attack_timer >= 18u) p->anim_frame = SN_AFRAME_HAMMER1_3;
-            else if (p->attack_timer >= 14u) p->anim_frame = SN_AFRAME_HAMMER1_4;
-            else if (p->attack_timer >= 10u) p->anim_frame = SN_AFRAME_HAMMER1_5;
-            else if (p->attack_timer >= 5u)  p->anim_frame = SN_AFRAME_HAMMER1_6;
-            else                             p->anim_frame = SN_AFRAME_HAMMER1_7;
-            return;
-        }
-        if (p->attack_kind == SN_ATK_AMY_HAMMER2) {
-            /* SA1 aid 353 (40f): attack_timer 40..0 */
-            if (p->attack_timer >= 36u)      p->anim_frame = SN_AFRAME_HAMMER2_0;
-            else if (p->attack_timer >= 27u) p->anim_frame = SN_AFRAME_HAMMER2_1;
-            else if (p->attack_timer >= 25u) p->anim_frame = SN_AFRAME_HAMMER2_2;
-            else if (p->attack_timer >= 18u) p->anim_frame = SN_AFRAME_HAMMER2_3;
-            else if (p->attack_timer >= 10u) p->anim_frame = SN_AFRAME_HAMMER2_4;
-            else                             p->anim_frame = SN_AFRAME_HAMMER2_5;
-            return;
-        }
-        if (p->attack_kind == SN_ATK_AMY_AIR_HAMMER) {
-            /* SA1 aid 376 (44f loop): anim_accum 0..43 */
-            sn_u16 aa = p->anim_accum;
-            if (aa < 7u)       p->anim_frame = SN_AFRAME_AIR_HAMMER0;
-            else if (aa < 10u) p->anim_frame = SN_AFRAME_AIR_HAMMER1;
-            else if (aa < 13u) p->anim_frame = SN_AFRAME_AIR_HAMMER2;
-            else if (aa < 16u) p->anim_frame = SN_AFRAME_AIR_HAMMER3;
-            else               p->anim_frame = SN_AFRAME_AIR_HAMMER4;
-            aa++;
-            if (aa >= 44u) aa = 0u;
-            p->anim_accum = aa;
-            return;
-        }
-        if (p->attack_kind == SN_ATK_AMY_AIR_SWIRL) {
-            /* SA1 aid 377 (22f loop): anim_accum 0..21 */
-            sn_u16 aa = p->anim_accum;
-            if (aa < 10u)      p->anim_frame = SN_AFRAME_AIR_SWIRL0;
-            else if (aa < 14u) p->anim_frame = SN_AFRAME_AIR_SWIRL1;
-            else if (aa < 18u) p->anim_frame = SN_AFRAME_AIR_SWIRL2;
-            else               p->anim_frame = SN_AFRAME_AIR_SWIRL3;
-            aa++;
-            if (aa >= 22u) aa = 10u; /* loops swirl phase matching aid 377 end=0xfffffffd */
-            p->anim_accum = aa;
-            return;
-        }
-        if (p->attack_kind == SN_ATK_AMY_STEP_SLIDE) {
-            /* SA1 aid 375 v0 (14f loop): anim_accum 0..13 */
-            sn_u16 aa = p->anim_accum;
-            if (aa < 2u)      p->anim_frame = SN_AFRAME_STEP_SLIDE0;
-            else if (aa < 6u) p->anim_frame = SN_AFRAME_STEP_SLIDE1;
-            else              p->anim_frame = SN_AFRAME_STEP_SLIDE2;
-            aa++;
-            if (aa >= 14u) aa = 6u;
-            p->anim_accum = aa;
-            return;
-        }
-        if (p->attack_kind == SN_ATK_AMY_STEP_SKID) {
-            /* SA1 aid 375 v1 (42f recovery): attack_timer 42..0 */
-            if (p->attack_timer >= 34u)      p->anim_frame = SN_AFRAME_STEP_SKID0;
-            else if (p->attack_timer >= 18u) p->anim_frame = SN_AFRAME_STEP_SKID1;
-            else                             p->anim_frame = SN_AFRAME_STEP_SKID2;
-            return;
-        }
-        if (p->in_air && p->amy_air_mode == SN_AMY_AIR_HAMMER_JUMP) {
-            /* SA1 aid 373 (CHARSTATE_86 Hammer Jump) */
-            sn_u16 aa = p->anim_accum;
-            if (aa < 3u)       p->anim_frame = SN_AFRAME_HJUMP0;
-            else if (aa < 6u)  p->anim_frame = SN_AFRAME_HJUMP1;
-            else if (p->qSpeedAirY < 0x0180) {
-                sn_u8 cyc = (sn_u8)(((aa - 6u) >> 2) & 3u);
-                if (cyc == 0u)      p->anim_frame = SN_AFRAME_HJUMP2;
-                else if (cyc == 1u) p->anim_frame = SN_AFRAME_HJUMP3;
-                else if (cyc == 2u) p->anim_frame = SN_AFRAME_HJUMP4;
-                else                p->anim_frame = SN_AFRAME_HJUMP3;
-            } else {
-                p->anim_frame = SN_AFRAME_HJUMP5;
-            }
-            if (aa < 200u) aa++;
-            p->anim_accum = aa;
-            return;
-        }
-        if (p->in_air && p->amy_air_mode == SN_AMY_AIR_GSTEP) {
-            /* SA1 aid 374 (CHARSTATE_91 Giant Step) */
-            sn_u16 aa = p->anim_accum;
-            if (aa < 3u)      p->anim_frame = SN_AFRAME_GSTEP0;
-            else if (aa < 6u) p->anim_frame = SN_AFRAME_GSTEP1;
-            else              p->anim_frame = SN_AFRAME_GSTEP2;
-            if (aa < 200u) aa++;
-            p->anim_accum = aa;
+        if (update_anim_amy(p)) {
             return;
         }
     }
@@ -1267,37 +1438,7 @@ static void update_animation(SnPlayerState *p) {
     }
 
     if (p->in_air) {
-        if (p->spring_state == 2u && p->qSpeedAirY < 0x0200) {
-            /* Full 4-frame 360-degree Spring Twirl */
-            p->anim_accum = (sn_u16)(p->anim_accum + 0x0060u);
-            p->anim_frame = (sn_u8)(SN_FRAME_SPRING_SPIN0 + ((p->anim_accum >> 8) & 3u));
-        } else if ((p->spring_state == 3u || p->spring_state == 4u) && p->qSpeedAirY < 0x0240) {
-            /* Full 4-frame Mid-Air Spring/Ramp Flip */
-            p->anim_accum = (sn_u16)(p->anim_accum + 0x0058u);
-            p->anim_frame = (sn_u8)(SN_FRAME_SPRING_FLIP0 + ((p->anim_accum >> 8) & 3u));
-        } else if (p->spring_state == 1u && p->qSpeedAirY < 0x0100) {
-            p->anim_accum = (sn_u16)(p->anim_accum + 0x0040u);
-            p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_FRAME_SPRING_UP1 : SN_FRAME_SPRING_UP0;
-        } else if (p->active_char == SN_CHAR_ID_AMY && p->jumping) {
-            /* SA1 CHARSTATE_85 (aid 308 v0) while vy < -1.5, then CHARSTATE_18/19 falling */
-            if (p->qSpeedAirY < -0x0180) {
-                sn_u8 jf;
-                p->anim_accum = (sn_u16)(p->anim_accum + 0x0055u);
-                jf = (sn_u8)((p->anim_accum >> 8) % 3u);
-                p->anim_frame = (sn_u8)(SN_AFRAME_JUMP_UP0 + jf);
-            } else if (p->qSpeedAirY < 0x0100) {
-                p->anim_accum = (sn_u16)(p->anim_accum + 0x0040u);
-                p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_AFRAME_JUMP_APEX1 : SN_AFRAME_JUMP_APEX0;
-            } else {
-                p->anim_accum = (sn_u16)(p->anim_accum + 0x0038u);
-                p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_FRAME_AIR_FALL1 : SN_FRAME_AIR_FALL0;
-            }
-        } else if (p->qSpeedAirY < -0x0080) {
-            p->anim_frame = SN_FRAME_SPRING_UP0;
-        } else {
-            p->anim_accum = (sn_u16)(p->anim_accum + 0x0038u);
-            p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_FRAME_AIR_FALL1 : SN_FRAME_AIR_FALL0;
-        }
+        update_anim_in_air(p);
         return;
     }
 
@@ -1327,75 +1468,19 @@ static void update_animation(SnPlayerState *p) {
         return;
     }
     if (p->balancing != 0u) {
+        sn_u8 bf;
         p->anim_accum = (sn_u16)(p->anim_accum + 0x0030u);
         if (p->balancing == 1u) {
-            p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_FRAME_BALANCE_FWD1 : SN_FRAME_BALANCE_FWD0;
+            bf = ((p->anim_accum >> 8) & 1u) ? SN_FRAME_BALANCE_FWD1 : SN_FRAME_BALANCE_FWD0;
         } else {
-            p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_FRAME_BALANCE_BWD1 : SN_FRAME_BALANCE_BWD0;
+            bf = ((p->anim_accum >> 8) & 1u) ? SN_FRAME_BALANCE_BWD1 : SN_FRAME_BALANCE_BWD0;
         }
+        p->anim_frame = bf;
         return;
     }
 
     if (abs_spd < 0x0028u) {
-        /* SA1 player.c:5876-5887: wait TIME(0, 6) = 360 frames (6.0s) before impatient idle */
-        if (p->idle_timer < 420u) {
-            p->idle_timer++;
-        }
-        if (p->idle_timer >= 396u) {
-            p->anim_accum = (sn_u16)(p->anim_accum + 0x001Cu);
-            p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_FRAME_IDLE_TAP1 : SN_FRAME_IDLE_TAP0;
-        } else if (p->idle_timer >= 360u) {
-            if (p->idle_timer == 360u) {
-                p->anim_accum = 0u;
-            }
-            p->anim_frame = SN_FRAME_IDLE_EXCL;
-        } else if (p->active_char == SN_CHAR_ID_KNUCKLES) {
-            /* SA1 anim_0199__v0: 5-frame bobbing fighting stance (5 frames per cel = 25f loop) */
-            sn_u8 kf;
-            p->anim_accum++;
-            if (p->anim_accum >= 25u) {
-                p->anim_accum = 0u;
-            }
-            if (p->anim_accum < 5u)       kf = SN_FRAME_IDLE;
-            else if (p->anim_accum < 10u) kf = SN_KFRAME_IDLE1;
-            else if (p->anim_accum < 15u) kf = SN_KFRAME_IDLE2;
-            else if (p->anim_accum < 20u) kf = SN_KFRAME_IDLE3;
-            else                          kf = SN_KFRAME_IDLE4;
-            p->anim_frame = kf;
-        } else if (p->active_char == SN_CHAR_ID_TAILS) {
-            /* SA1 anim_0099__v0: 16-cel tail-wag + periodic blink loop (8f per cel = 128f cycle) */
-            static const sn_u8 k_tails_idle_seq[16] = {
-                SN_FRAME_IDLE,        SN_TFRAME_IDLE1,       SN_TFRAME_IDLE2, SN_TFRAME_IDLE3,
-                SN_TFRAME_IDLE4,      SN_TFRAME_IDLE5,       SN_TFRAME_IDLE6, SN_TFRAME_IDLE7,
-                SN_FRAME_IDLE,        SN_TFRAME_IDLE_BLINK0, SN_TFRAME_IDLE_BLINK1, SN_TFRAME_IDLE3,
-                SN_TFRAME_IDLE4,      SN_TFRAME_IDLE5,       SN_TFRAME_IDLE6, SN_TFRAME_IDLE7
-            };
-            sn_u8 ti;
-            p->anim_accum++;
-            if (p->anim_accum >= 128u) {
-                p->anim_accum = 0u;
-            }
-            ti = (sn_u8)(p->anim_accum >> 3);
-            p->anim_frame = k_tails_idle_seq[ti & 15u];
-        } else if (p->active_char == SN_CHAR_ID_AMY) {
-            /* SA1 aid 298: 16-cel hair-sway + periodic blink loop (6f per cel = 96f cycle) */
-            static const sn_u8 k_amy_idle_seq[16] = {
-                SN_FRAME_IDLE,        SN_AFRAME_IDLE1,       SN_AFRAME_IDLE2, SN_AFRAME_IDLE2,
-                SN_AFRAME_IDLE3,      SN_AFRAME_IDLE3,       SN_AFRAME_IDLE4, SN_AFRAME_IDLE4,
-                SN_FRAME_IDLE,        SN_AFRAME_IDLE_BLINK0, SN_AFRAME_IDLE_BLINK1, SN_AFRAME_IDLE_BLINK0,
-                SN_AFRAME_IDLE3,      SN_AFRAME_IDLE3,       SN_AFRAME_IDLE4, SN_AFRAME_IDLE4
-            };
-            sn_u8 ai;
-            p->anim_accum++;
-            if (p->anim_accum >= 96u) {
-                p->anim_accum = 0u;
-            }
-            ai = (sn_u8)(p->anim_accum / 6u);
-            p->anim_frame = k_amy_idle_seq[ai & 15u];
-        } else {
-            p->anim_accum = 0u;
-            p->anim_frame = SN_FRAME_IDLE;
-        }
+        update_anim_idle(p);
         return;
     }
 
@@ -2327,8 +2412,8 @@ static void knux_step_ability(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
             p->knux_state = SN_KNUX_NONE;
         }
     } else if (ks == SN_KNUX_FLOAT) {
-        /* SA1 Player_Knuckles_SwimFloat_8048D74 */
-        if ((pad_held & SN_IN_DOWN) || !p->underwater) {
+        /* SA1 player_knuckles.c:831-880, 964-975 (Player_Knuckles_SwimFloat_8048D74) */
+        if ((pad_held & SN_IN_DOWN) || p->water_level <= 0) {
             p->knux_state = SN_KNUX_NONE;
         } else if (pad_pressed & jump_mask) {
             p->qSpeedAirY = -0x0150;
@@ -2339,22 +2424,45 @@ static void knux_step_ability(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
         } else {
             if (pad_held & SN_IN_RIGHT) {
                 p->facing_left = 0u;
-                if (p->qSpeedAirX < top_spd) p->qSpeedAirX = (sn_s16)(p->qSpeedAirX + air_accel);
+                if (p->qSpeedAirX < top_spd) {
+                    p->qSpeedAirX = (sn_s16)(p->qSpeedAirX + air_accel);
+                    if (p->qSpeedAirX > top_spd) p->qSpeedAirX = top_spd;
+                }
             } else if (pad_held & SN_IN_LEFT) {
                 p->facing_left = 1u;
-                if (p->qSpeedAirX > -top_spd) p->qSpeedAirX = (sn_s16)(p->qSpeedAirX - air_accel);
+                if (p->qSpeedAirX > -top_spd) {
+                    p->qSpeedAirX = (sn_s16)(p->qSpeedAirX - air_accel);
+                    if (p->qSpeedAirX < -top_spd) p->qSpeedAirX = -top_spd;
+                }
             }
-            p->qSpeedAirY = (sn_s16)(p->qSpeedAirY - 0x0018);
-            if (p->qSpeedAirY < -0x0100) p->qSpeedAirY = -0x0100;
             p->qWorldX += (sn_s32)p->qSpeedAirX;
             p->qWorldY += (sn_s32)p->qSpeedAirY;
-            if (p->water_level > 0 && ((sn_s16)(p->qWorldY >> 8) - 4) < p->water_level) {
+            if (p->underwater) {
+                p->qSpeedAirY = (sn_s16)(p->qSpeedAirY - 0x0018);
+                if (p->qSpeedAirY < -0x0100) p->qSpeedAirY = -0x0100;
+            }
+            if (((sn_s16)(p->qWorldY >> 8) - 4) < p->water_level) {
                 p->qWorldY = SN_Q((sn_s32)p->water_level + 4);
                 p->qSpeedAirY = 0;
+                p->underwater = 1u;
                 p->air_timer = 0u;
             }
+            p->qSpeedAirY = (sn_s16)(p->qSpeedAirY + PHYS_UW_GRAVITY);
             if (knux_clamp_bounds(p, tctx, grav_inv)) return;
             resolve_wall_collision(p, tctx, pad_held);
+            if (p->qSpeedAirY >= 0) {
+                fill_probe_box(p, &box);
+                dist = sn_player_probe_floor(tctx, &box, grav_inv, rot, (sn_s32 *)0);
+                if (dist <= 0 && dist > -16) {
+                    p->qWorldY += SN_Q(dist);
+                    p->rotation = rot[0];
+                    p->ground_mode = rot_to_mode(rot[0]);
+                    p->qSpeedGround = p->qSpeedAirX;
+                    p->qSpeedAirY = 0;
+                    p->in_air = 0u;
+                    p->knux_state = SN_KNUX_NONE;
+                }
+            }
         }
     }
 
@@ -2599,10 +2707,11 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
                     p->timer_secs = 0u;
                 }
                 sn_player_respawn(p, tctx);
-            } else {
-                p->lives = 0u;
-                p->game_over = 1u;
+                return;
             }
+            p->lives = 0u;
+            p->game_over = 1u;
+            return;
         }
         return;
     }
@@ -2677,12 +2786,14 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
     {
         sn_u8 was_uw = p->underwater;
         sn_u8 now_uw = (sn_u8)(p->water_level > 0 && ((sn_s16)(p->qWorldY >> 8) - 4) >= p->water_level);
+        sn_u8 just_entered_water = 0u;
         /* Do not falsely enter water when curling on a near-surface dry jump shifts qWorldY down by 5 px */
         if (!was_uw && now_uw && p->in_air && p->qSpeedAirY < 0) {
             now_uw = 0u;
         }
         p->underwater = now_uw;
         if (!was_uw && now_uw) {
+            just_entered_water = 1u;
             p->qSpeedAirX = (sn_s16)(p->qSpeedAirX >> 1);
             p->qSpeedAirY = (sn_s16)(p->qSpeedAirY >> 2);
         } else if (was_uw && !now_uw) {
@@ -2690,14 +2801,33 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
                 p->qSpeedAirY = (sn_s16)(p->qSpeedAirY << 1);
             }
         }
+        /* SA1 player_knuckles.c:891-929,1013-1022: Knuckles automatically floats atop water
+         * when entering water downward from air (MOVESTATE_1000 && MOVESTATE_IN_WATER && vy >= 0). */
+        if (p->active_char == SN_CHAR_ID_KNUCKLES && just_entered_water &&
+            p->in_air && p->qSpeedAirY >= 0 && !p->hurt_air && !p->hanging && !p->grinding &&
+            !p->ia_override && p->spring_state != 4u &&
+            (p->knux_state == SN_KNUX_NONE || p->knux_state == SN_KNUX_GLIDE_DROP)) {
+            p->knux_state = SN_KNUX_FLOAT;
+            p->rolling = 0u;
+            p->jumping = 0u;
+            p->spring_state = 0u;
+            p->attack_kind = SN_ATK_NONE;
+            p->attack_timer = 0u;
+            p->combo_stage = 0u;
+            p->combo_next = 0u;
+            if (p->off_y != PHYS_OFF_Y) {
+                change_shift_offsets(p, PHYS_OFF_X, PHYS_OFF_Y);
+            }
+        }
     }
-    /* Hold air_timer at 0 during boss intro cutscene_lock so underwater intros do not drain breath */
+    /* Hold air_timer at 0 during boss intro cutscene_lock so underwater intros do not drain breath.
+     * SA1 player.c:4354-4386: countdown digits 5-4-3-2-1-0 every 120f from 1140f, drown at 1860f (31s). */
     if (p->underwater && !p->act_cleared && !p->cutscene_lock) {
         p->air_timer++;
-        if (p->air_timer == 1200u || p->air_timer == 1500u || p->air_timer == 1560u ||
-            p->air_timer == 1620u || p->air_timer == 1680u || p->air_timer == 1740u) {
+        if (p->air_timer == 1140u || p->air_timer == 1260u || p->air_timer == 1380u ||
+            p->air_timer == 1500u || p->air_timer == 1620u || p->air_timer == 1740u) {
             sn_sfx_play(SN_SFX_MENU_MOVE);
-        } else if (p->air_timer >= 1800u) {
+        } else if (p->air_timer >= 1860u) {
             p->air_timer = 0u;
             p->in_air = 1u;
             p->ia_override = 0u;
@@ -3207,11 +3337,6 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
                 if (p->spring_state != 4u && p->attack_kind == SN_ATK_NONE) {
                     if (p->qSpeedAirY >= jcut_k && (pad_pressed & jump_mask)) {
                         knux_init_glide(p);
-                        update_animation(p);
-                        return;
-                    } else if (p->underwater && p->qSpeedAirY >= 0 && (pad_pressed & atk_mask)) {
-                        p->rolling = 0u;
-                        p->knux_state = SN_KNUX_FLOAT;
                         update_animation(p);
                         return;
                     }

@@ -328,6 +328,7 @@ def extract_dual_layer_sonic_grid(
     grid: List[List[int]],
     sonic_pal12: Sequence[int],
     anchor_mode: str = "floor",
+    anchor_xy: Optional[Tuple[int, int]] = None,
 ) -> Dict:
     """
     Split a decoded 4bpp Sonic pixel grid into K2GE Dual-Layer 6-Color sprites:
@@ -363,7 +364,9 @@ def extract_dual_layer_sonic_grid(
     cy0 = min_y
     cx1 = max_x + 1
     cy1 = max_y + 1
-    if anchor_mode == "wall_right":
+    if anchor_xy is not None:
+        anchor_x, anchor_y = anchor_xy
+    elif anchor_mode == "wall_right":
         anchor_x = (max_x + 1) - 15
         anchor_y = (min_y + max_y + 1) // 2
     elif anchor_mode == "floor_roll":
@@ -544,22 +547,24 @@ def decode_sonicn_oam_sprite(
     aid: int,
     variant: int = 0,
     frame_idx: int = 0,
-) -> Tuple[List[List[int]], List[int]]:
+    return_origin: bool = False,
+):
     """
     Assemble a retail SonicN GBA OAM sprite frame directly from canonical sonicn.app
-    (gRefSpriteTables) and action_char4.bin. Returns (4bpp pixel grid, 16-entry K2GE palette).
+    (gRefSpriteTables) and action_char4.bin. Returns (4bpp pixel grid, 16-entry K2GE palette)
+    or (grid, palette, ox, oy) when return_origin=True.
     """
     def rd_va(va: int, fmt: str):
         return struct.unpack_from(fmt, app, code_off + (va - 0x10000000))
 
     vtab_va = rd_va(VA_SPR_ANIMS + aid * 4, "<I")[0]
     scr_va = rd_va(vtab_va + variant * 4, "<I")[0]
-    cmds = rd_va(scr_va, "<48I")
+    cmds = rd_va(scr_va, "<512I")
     tile_idx = 0
     pal_id = 0
     frames = []
     i = 0
-    while i < 44:
+    while i < 504:
         c = cmds[i]
         if c == 0xFFFFFFFF:
             tile_idx = cmds[i + 1]
@@ -580,7 +585,7 @@ def decode_sonicn_oam_sprite(
 
     dim_tab_va = rd_va(VA_SPR_DIMS + aid * 4, "<I")[0]
     # Canonical SpriteOffset entry is 12 bytes: (u8 flip, u8 oam_idx, u16 num_sub, u16 w, u16 h, s16 ox, s16 oy)
-    oam_idx_f, num_sub, w, h = rd_va(dim_tab_va + oam_fi * 12, "<4H")
+    oam_idx_f, num_sub, w, h, spr_ox, spr_oy = rd_va(dim_tab_va + oam_fi * 12, "<4H2h")
     oam_idx = (oam_idx_f >> 8) & 0xFF
     oam_tab_va = rd_va(VA_SPR_OAM + aid * 4, "<I")[0]
 
@@ -616,6 +621,9 @@ def decode_sonicn_oam_sprite(
 
     pal_raw = rd_va(VA_SPR_PALS + p_id * 32, "<16H")
     pal16_k2ge = [bgr555_to_k2ge(c) for c in pal_raw]
+    if return_origin:
+        assert frame_idx < len(frames), f"aid {aid} v{variant} frame_idx {frame_idx} >= {len(frames)}"
+        return grid, pal16_k2ge, spr_ox, spr_oy
     return grid, pal16_k2ge
 
 
@@ -637,12 +645,12 @@ def decode_sonicn_oam_sprite_8bpp(
 
     vtab_va = rd_va(VA_SPR_ANIMS + aid * 4, "<I")[0]
     scr_va = rd_va(vtab_va + variant * 4, "<I")[0]
-    cmds = rd_va(scr_va, "<48I")
+    cmds = rd_va(scr_va, "<512I")
     tile_idx = 0
     pal_id = 0
     frames = []
     i = 0
-    while i < 44:
+    while i < 504:
         c = cmds[i]
         if c == 0xFFFFFFFF:
             tile_idx = cmds[i + 1] & 0x7FFFFFFF
@@ -777,6 +785,128 @@ def extract_single_layer_obj_frame(
     return {"cells": cells, "pal": pal_slot}
 
 
+def composite_itembox_1up_char(
+    shell_grid: List[List[int]],
+    shell_pal12: Sequence[int],
+    icon_grid: List[List[int]],
+    icon_pal12: Sequence[int],
+    char_pal_a: Tuple[int, int, int, int],
+    char_pal_b: Tuple[int, int, int, int],
+    shell_pal4: Tuple[int, int, int, int],
+    char_name: str,
+    shell_pal_slot: int = 5,
+    dst_w: int = 24,
+    dst_h: int = 24,
+) -> Dict:
+    """
+    Composite a retail SonicN 706 character 1-UP head (v0 Sonic, v1 Tails, v2 Knuckles,
+    v3 Amy) in dual-layer active-character PAL 0 + PAL 1 inside the retail 705 steel-blue
+    ItemBox shell (PAL 5, outer 8 cells with transparent center screen).
+    """
+    sh = downsample_grid_nearest(shell_grid, dst_w, dst_h)
+    ic_w = min(14, dst_w - 8)
+    ic_h = min(14, dst_h - 8)
+    ic = downsample_grid_nearest(icon_grid, ic_w, ic_h)
+    ox = (dst_w - ic_w) // 2
+    oy = (dst_h - ic_h) // 2
+    ax = dst_w // 2
+    ay = dst_h
+
+    def best_in_pal(c12: int, pal4: Sequence[int]) -> Tuple[int, int]:
+        sr, sg, sb = k2ge_to_rgb8(c12)
+        bi, bd = 1, 10**9
+        for di in (1, 2, 3):
+            pr, pg, pb = k2ge_to_rgb8(pal4[di])
+            d = (sr - pr) ** 2 + (sg - pg) ** 2 + (sb - pb) ** 2
+            if d < bd:
+                bd = d
+                bi = di
+        return bi, bd
+
+    g_sh = [[0] * dst_w for _ in range(dst_h)]
+    g_a = [[0] * dst_w for _ in range(dst_h)]
+    g_b = [[0] * dst_w for _ in range(dst_h)]
+
+    for y in range(dst_h):
+        for x in range(dst_w):
+            ix, iy = x - ox, y - oy
+            if 0 <= ix < ic_w and 0 <= iy < ic_h and ic[iy][ix] != 0:
+                ci_raw = ic[iy][ix]
+                c12 = icon_pal12[ci_raw]
+                if char_name == "amy":
+                    if ci_raw in (4, 5, 12):
+                        g_a[y][x] = 1  # dark hair shadow, eyes, outline -> black (PAL 0)
+                        continue
+                    if ci_raw in (2, 3):
+                        g_a[y][x] = 2  # pink hair -> pink (PAL 0)
+                        continue
+                    if ci_raw in (10, 11):
+                        g_b[y][x] = 2  # red headband -> red (PAL 1)
+                        continue
+                    if ci_raw in (8, 9, 14):
+                        g_b[y][x] = 1  # peach face -> peach (PAL 1)
+                        continue
+                ia, da = best_in_pal(c12, char_pal_a)
+                ib, db = best_in_pal(c12, char_pal_b)
+                if db + 400 < da:
+                    g_b[y][x] = ib
+                else:
+                    g_a[y][x] = ia
+            else:
+                sv = sh[y][x]
+                if sv != 0:
+                    g_sh[y][x] = best_in_pal(shell_pal12[sv], shell_pal4)[0]
+
+    def pack_tight(grid: List[List[int]], pal_slot: int) -> List[Dict]:
+        ys = [yy for yy in range(dst_h) for xx in range(dst_w) if grid[yy][xx] != 0]
+        if not ys:
+            return []
+        xs = [xx for yy in range(dst_h) for xx in range(dst_w) if grid[yy][xx] != 0]
+        x0, x1 = min(xs), max(xs)
+        y0, y1 = min(ys), max(ys)
+        out_cells: List[Dict] = []
+        for ty in range(y0, y1 + 1, 8):
+            for tx in range(x0, x1 + 1, 8):
+                idx = [0] * 64
+                nz = False
+                for r in range(8):
+                    gy = ty + r
+                    if gy >= dst_h:
+                        continue
+                    for c in range(8):
+                        gx = tx + c
+                        if gx >= dst_w:
+                            continue
+                        v = grid[gy][gx]
+                        if v != 0:
+                            idx[r * 8 + c] = v
+                            nz = True
+                if nz:
+                    out_cells.append({
+                        "dx": tx - ax,
+                        "dy": ty - ay,
+                        "pal": pal_slot,
+                        "words": encode_k2ge_tile(idx),
+                    })
+        return out_cells
+
+    # K2GE draws lower OAM indices in front: PAL 1 accent -> PAL 0 head -> PAL 5 shell
+    cells: List[Dict] = []
+    cells.extend(pack_tight(g_b, 1))
+    cells.extend(pack_tight(g_a, 0))
+    for ty in range(0, dst_h, 8):
+        for tx in range(0, dst_w, 8):
+            idx = [g_sh[ty + r][tx + c] for r in range(8) for c in range(8)]
+            if any(idx):
+                cells.append({
+                    "dx": tx - ax,
+                    "dy": ty - ay,
+                    "pal": shell_pal_slot,
+                    "words": encode_k2ge_tile(idx),
+                })
+    return {"cells": cells, "pal": shell_pal_slot}
+
+
 def composite_itembox_rgb(
     shell_grid: List[List[int]],
     shell_pal12: Sequence[int],
@@ -845,6 +975,128 @@ def composite_itembox_rgb(
                     "words": encode_k2ge_tile(idx),
                 })
     return {"cells": cells, "pal": pal_slot}
+
+
+def composite_itembox_1up_char(
+    shell_grid: List[List[int]],
+    shell_pal12: Sequence[int],
+    icon_grid: List[List[int]],
+    icon_pal12: Sequence[int],
+    char_pal_a: Tuple[int, int, int, int],
+    char_pal_b: Tuple[int, int, int, int],
+    shell_pal4: Tuple[int, int, int, int],
+    char_name: str,
+    shell_pal_slot: int = 5,
+    dst_w: int = 24,
+    dst_h: int = 24,
+) -> Dict:
+    """
+    Composite a retail SonicN 706 character 1-UP head (v0 Sonic, v1 Tails, v2 Knuckles,
+    v3 Amy) in dual-layer active-character PAL 0 + PAL 1 inside the retail 705 steel-blue
+    ItemBox shell (PAL 5, outer 8 cells with transparent center screen).
+    """
+    sh = downsample_grid_nearest(shell_grid, dst_w, dst_h)
+    ic_w = min(14, dst_w - 8)
+    ic_h = min(14, dst_h - 8)
+    ic = downsample_grid_nearest(icon_grid, ic_w, ic_h)
+    ox = (dst_w - ic_w) // 2
+    oy = (dst_h - ic_h) // 2
+    ax = dst_w // 2
+    ay = dst_h
+
+    def best_in_pal(c12: int, pal4: Sequence[int]) -> Tuple[int, int]:
+        sr, sg, sb = k2ge_to_rgb8(c12)
+        bi, bd = 1, 10**9
+        for di in (1, 2, 3):
+            pr, pg, pb = k2ge_to_rgb8(pal4[di])
+            d = (sr - pr) ** 2 + (sg - pg) ** 2 + (sb - pb) ** 2
+            if d < bd:
+                bd = d
+                bi = di
+        return bi, bd
+
+    g_sh = [[0] * dst_w for _ in range(dst_h)]
+    g_a = [[0] * dst_w for _ in range(dst_h)]
+    g_b = [[0] * dst_w for _ in range(dst_h)]
+
+    for y in range(dst_h):
+        for x in range(dst_w):
+            ix, iy = x - ox, y - oy
+            if 0 <= ix < ic_w and 0 <= iy < ic_h and ic[iy][ix] != 0:
+                ci_raw = ic[iy][ix]
+                c12 = icon_pal12[ci_raw]
+                if char_name == "amy":
+                    if ci_raw in (4, 5, 12):
+                        g_a[y][x] = 1  # dark hair shadow, eyes, outline -> black (PAL 0)
+                        continue
+                    if ci_raw in (2, 3):
+                        g_a[y][x] = 2  # pink hair -> pink (PAL 0)
+                        continue
+                    if ci_raw in (10, 11):
+                        g_b[y][x] = 2  # red headband -> red (PAL 1)
+                        continue
+                    if ci_raw in (8, 9, 14):
+                        g_b[y][x] = 1  # peach face -> peach (PAL 1)
+                        continue
+                ia, da = best_in_pal(c12, char_pal_a)
+                ib, db = best_in_pal(c12, char_pal_b)
+                if db + 400 < da:
+                    g_b[y][x] = ib
+                else:
+                    g_a[y][x] = ia
+            else:
+                sv = sh[y][x]
+                if sv != 0:
+                    g_sh[y][x] = best_in_pal(shell_pal12[sv], shell_pal4)[0]
+
+    def pack_tight(grid: List[List[int]], pal_slot: int) -> List[Dict]:
+        ys = [yy for yy in range(dst_h) for xx in range(dst_w) if grid[yy][xx] != 0]
+        if not ys:
+            return []
+        xs = [xx for yy in range(dst_h) for xx in range(dst_w) if grid[yy][xx] != 0]
+        x0, x1 = min(xs), max(xs)
+        y0, y1 = min(ys), max(ys)
+        out_cells: List[Dict] = []
+        for ty in range(y0, y1 + 1, 8):
+            for tx in range(x0, x1 + 1, 8):
+                idx = [0] * 64
+                nz = False
+                for r in range(8):
+                    gy = ty + r
+                    if gy >= dst_h:
+                        continue
+                    for c in range(8):
+                        gx = tx + c
+                        if gx >= dst_w:
+                            continue
+                        v = grid[gy][gx]
+                        if v != 0:
+                            idx[r * 8 + c] = v
+                            nz = True
+                if nz:
+                    out_cells.append({
+                        "dx": tx - ax,
+                        "dy": ty - ay,
+                        "pal": pal_slot,
+                        "words": encode_k2ge_tile(idx),
+                    })
+        return out_cells
+
+    # K2GE draws lower OAM indices in front: PAL 1 accent -> PAL 0 head -> PAL 5 shell
+    cells: List[Dict] = []
+    cells.extend(pack_tight(g_b, 1))
+    cells.extend(pack_tight(g_a, 0))
+    for ty in range(0, dst_h, 8):
+        for tx in range(0, dst_w, 8):
+            idx = [g_sh[ty + r][tx + c] for r in range(8) for c in range(8)]
+            if any(idx):
+                cells.append({
+                    "dx": tx - ax,
+                    "dy": ty - ay,
+                    "pal": shell_pal_slot,
+                    "words": encode_k2ge_tile(idx),
+                })
+    return {"cells": cells, "pal": shell_pal_slot}
 
 
 def downsample_grid_nearest(grid: List[List[int]], dst_w: int, dst_h: int) -> List[List[int]]:
@@ -1575,8 +1827,8 @@ def main() -> int:
         ("spring_spin_1",25,  0, 1),  # 49: 360-deg spring twirl 1
         ("spring_spin_2",25,  0, 2),  # 50: 360-deg spring twirl 2
         ("spring_spin_3",25,  0, 3),  # 51: 360-deg spring twirl 3
-        ("air_fall_0",    9,  0, 1),  # 52: authentic air fall 0
-        ("air_fall_1",    9,  0, 2),  # 53: authentic air fall 1
+        ("air_fall_0",   10,  2, 0),  # 52: SA1 CHARSTATE_19 air fall 0
+        ("air_fall_1",   10,  2, 1),  # 53: SA1 CHARSTATE_19 air fall 1
         ("grind_0",      44,  0, 0),  # 54: grind rail 0
         ("grind_1",      44,  0, 1),  # 55: grind rail 1
         ("balance_fwd0", 13,  0, 1),  # 56: forward edge balance 0
@@ -1656,6 +1908,41 @@ def main() -> int:
     for name, aid, var, fi in victory_spin_spec:
         sgrid, _spal = decode_sonicn_oam_sprite(app, app_code_off, chr4, aid, var, fi)
         fr = extract_dual_layer_sonic_grid(sgrid, sonic_pal12, anchor_mode="floor")
+        fr["name"] = name
+        sonic_frames.append(fr)
+        total_specks_pruned += fr["specks_pruned"]
+        if len(fr["cells"]) > max_sonic_cells:
+            max_sonic_cells = len(fr["cells"])
+        for scan_y in range(-64, 64):
+            cnt = sum(1 for c in fr["cells"] if c["dy"] <= scan_y < c["dy"] + 8)
+            if cnt > max_sonic_per_scanline:
+                max_sonic_per_scanline = cnt
+
+    # Retail SA1 Sonic standing idle animation (aid 0, oam 1..12 -> indices 86..97)
+    # Full 35-cel loop: bounce (oam 0..7), eye blink (oam 8..9), heel tap (oam 10..12).
+    sonic_idle_spec = [
+        ("idle_1",  0, 0,  1),  # 86: oam 1 bounce
+        ("idle_2",  0, 0,  2),  # 87: oam 2 bounce
+        ("idle_3",  0, 0,  3),  # 88: oam 3 bounce
+        ("idle_4",  0, 0,  4),  # 89: oam 4 bounce
+        ("idle_5",  0, 0,  5),  # 90: oam 5 bounce
+        ("idle_6",  0, 0,  6),  # 91: oam 6 bounce
+        ("idle_7",  0, 0,  7),  # 92: oam 7 bounce
+        ("idle_8",  0, 0, 10),  # 93: oam 8 blink 0
+        ("idle_9",  0, 0, 11),  # 94: oam 9 blink 1
+        ("idle_10", 0, 0, 24),  # 95: oam 10 heel-tap windup
+        ("idle_11", 0, 0, 25),  # 96: oam 11 heel-tap up
+        ("idle_12", 0, 0, 26),  # 97: oam 12 heel-tap down
+    ]
+    for name, aid, var, fi in sonic_idle_spec:
+        sgrid, _spal, sox, soy = decode_sonicn_oam_sprite(
+            app, app_code_off, chr4, aid, var, fi, return_origin=True
+        )
+        # Align all 12 idle frames to idle_0's (ox, oy) coordinate space (+2, +1)
+        # so Sonic's standing foot never shifts horizontally during bounce or heel-kick cels.
+        fr = extract_dual_layer_sonic_grid(
+            sgrid, sonic_pal12, anchor_mode="floor", anchor_xy=(sox + 2, soy + 1)
+        )
         fr["name"] = name
         sonic_frames.append(fr)
         total_specks_pruned += fr["specks_pruned"]
@@ -2365,10 +2652,17 @@ def main() -> int:
         zpals = zone_spr_pal_map[item["zone"]]
         pal_slot = item["pal_slot"]
         if item["kind"] == "itembox":
-            ofr = composite_itembox_rgb(
-                item_shell_grid, item_shell_pal, item["ic_grid"], item["ic_pal"],
-                zpals[pal_slot], pal_slot, 24, 24
-            )
+            if item["name"] == "itembox_1up":
+                ofr = composite_itembox_1up_char(
+                    item_shell_grid, item_shell_pal, item["ic_grid"], item["ic_pal"],
+                    sonic_frames[0]["pal_a"], sonic_frames[0]["pal_b"],
+                    zpals[pal_slot], "sonic", pal_slot, 24, 24
+                )
+            else:
+                ofr = composite_itembox_rgb(
+                    item_shell_grid, item_shell_pal, item["ic_grid"], item["ic_pal"],
+                    zpals[pal_slot], pal_slot, 24, 24
+                )
         elif item["name"].startswith("boss5_p1_"):
             ofr = extract_dual_layer_boss5_p1(item["grid"], 6, 2, item["anchor"])
         else:
@@ -2563,6 +2857,89 @@ def main() -> int:
                             r, g, b = k2ge_to_rgb8(cpal[ci])
                             epx[bx + lx, by + ly] = (r, g, b, 255)
         em_prev.resize((144, 72), Image.NEAREST).save(out_prev / "chaos_emerald_3x.png")
+
+    # Character-specific 1-UP monitors (indices 346..348: Tails, Knuckles, Amy).
+    # Runtime HW_PAL_SPR[0..7] holds the active character's dual-layer PAL 0 + PAL 1,
+    # while PAL 5 holds the shared steel-blue ItemBox shell across all zones.
+    char_1up_specs = [
+        ("itembox_1up_tails", "tails",    1, (0x0000, 0x0111, 0x02BF, 0x0FFF), (0x0000, 0x015B, 0x022F, 0x0F90)),  # 346
+        ("itembox_1up_knux",  "knuckles", 2, (0x0000, 0x0007, 0x002F, 0x0FFF), (0x0000, 0x0059, 0x05AF, 0x00F7)),  # 347
+        ("itembox_1up_amy",   "amy",      3, (0x0000, 0x0000, 0x0B9F, 0x0FFF), (0x0000, 0x05AF, 0x000F, 0x00FF)),  # 348
+    ]
+    assert len(obj_frames) == 346, f"Expected character 1-UP monitors at 346, got {len(obj_frames)}"
+    for iname, cname, ic_var, cpal_a, cpal_b in char_1up_specs:
+        ic_grid, ic_pal = decode_sonicn_oam_sprite(app, app_code_off, chr4, 706, ic_var, 0)
+        iofr = composite_itembox_1up_char(
+            item_shell_grid, item_shell_pal, ic_grid, ic_pal,
+            cpal_a, cpal_b, spr_pals[5], cname, 5, 24, 24
+        )
+        iofr["name"] = iname
+        assert 0 < len(iofr["cells"]) <= 20, f"1-UP monitor {iname} cells={len(iofr['cells'])} out of budget"
+        obj_frames.append(iofr)
+        obj_frame_start.append(len(obj_cell_dx))
+        obj_frame_count.append(len(iofr["cells"]))
+        for cell in iofr["cells"]:
+            obj_cell_dx.append(cell["dx"])
+            obj_cell_dy.append(cell["dy"])
+            obj_cell_pal.append(cell["pal"])
+            obj_tile_words.extend(cell["words"])
+
+    # IMZ Moving Spring on Ice Platform (indices 349..350: SA1_ANIM_SPRING_PLATFORM_4 aid 526).
+    # Split cleanly at the retail origin row y=oy so the spring top uses IMZ PAL 4 (red/silver)
+    # and the ice-crystal platform block beneath uses IMZ PAL 13 (deep blue/cyan/snow white).
+    assert len(obj_frames) == 349, f"Expected IMZ spring platforms at 349, got {len(obj_frames)}"
+    imz_pal_spr = zone_spr_pal_map["imz"][4]
+    imz_pal_ice = zone_spr_pal_map["imz"][13]
+    for sname, svar, sfi, top_h in (
+        ("imz_spr_plat",     1, 0, 16),  # 349: SA1_ANIM_SPRING_PLATFORM_4 v1 retracted on ice platform
+        ("imz_spr_plat_ext", 0, 2, 24),  # 350: SA1_ANIM_SPRING_PLATFORM_4 v0 extended on ice platform
+    ):
+        sgrid, spal12, _sox, soy = decode_sonicn_oam_sprite(
+            app, app_code_off, chr4, 526, svar, sfi, return_origin=True
+        )
+        top_src = sgrid[:soy]
+        bot_src = sgrid[soy:]
+        top_ds = downsample_grid_clean(top_src, spal12, 24, top_h)
+        bot_ds = downsample_grid_clean(bot_src, spal12, 24, 16)
+        tot_h = top_h + 16
+        ms_cells = []
+        for part_grid, part_pal, part_slot, y_off in (
+            (top_ds, imz_pal_spr, 4, -tot_h),
+            (bot_ds, imz_pal_ice, 13, -16),
+        ):
+            ph = len(part_grid)
+            pw = len(part_grid[0])
+            for ty in range(0, ph, 8):
+                for tx in range(0, pw, 8):
+                    cols64 = []
+                    has_px = False
+                    for r in range(8):
+                        for c in range(8):
+                            ci = part_grid[ty + r][tx + c]
+                            if ci == 0:
+                                cols64.append(-1)
+                            else:
+                                cols64.append(spal12[ci])
+                                has_px = True
+                    if not has_px:
+                        continue
+                    _, idx64 = quantize_tile_to_best_pal(cols64, [part_pal])
+                    ms_cells.append({
+                        "dx": tx - 12,
+                        "dy": y_off + ty,
+                        "pal": part_slot,
+                        "words": encode_k2ge_tile(idx64),
+                    })
+        ms_fr = {"name": sname, "cells": ms_cells}
+        assert 0 < len(ms_cells) <= 15, f"IMZ spring platform {sname} cells={len(ms_cells)} out of budget"
+        obj_frames.append(ms_fr)
+        obj_frame_start.append(len(obj_cell_dx))
+        obj_frame_count.append(len(ms_cells))
+        for cell in ms_cells:
+            obj_cell_dx.append(cell["dx"])
+            obj_cell_dy.append(cell["dy"])
+            obj_cell_pal.append(cell["pal"])
+            obj_tile_words.extend(cell["words"])
 
     assert boss_total_cells <= 34, f"Boss 1 total cells {boss_total_cells} exceeds K2GE zero-flicker budget (34)!"
     print(f"[extract] Boss 1 (Egg Hammer Tank II): {boss_total_cells} total cells across 4 parts")
@@ -3441,6 +3818,11 @@ extern const sn_u16 g_nghz1_ring_spawn_y[{len(ring_y_u16)}];
 #define OBJ_SPR_BOSS5_P1_HIT_2  343u
 #define OBJ_SPR_BOSS5_P1_GROUND_0 344u
 #define OBJ_SPR_BOSS5_P1_GROUND_2 345u
+#define OBJ_SPR_ITEMBOX_1UP_TAILS 346u
+#define OBJ_SPR_ITEMBOX_1UP_KNUX  347u
+#define OBJ_SPR_ITEMBOX_1UP_AMY   348u
+#define OBJ_SPR_IMZ_SPR_PLAT      349u
+#define OBJ_SPR_IMZ_SPR_PLAT_EX   350u
 
 extern const sn_u16 g_nghz1_ia_x[{len(ia_x_u16)}];
 extern const sn_u16 g_nghz1_ia_y[{len(ia_y_u16)}];

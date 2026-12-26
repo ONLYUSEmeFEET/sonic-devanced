@@ -254,8 +254,8 @@ def main() -> int:
         ("spring_spin_1", 224, 0, 1, "floor"),       # 49
         ("spring_spin_2", 224, 0, 2, "floor"),       # 50
         ("spring_spin_3", 224, 0, 3, "floor"),       # 51
-        ("air_fall_0",    208, 0, 0, "floor"),       # 52: SN_FRAME_AIR_FALL0
-        ("air_fall_1",    208, 0, 2, "floor"),       # 53: SN_FRAME_AIR_FALL1
+        ("air_fall_0",    209, 2, 0, "floor"),       # 52: SN_FRAME_AIR_FALL0 (SA1 CHARSTATE_19)
+        ("air_fall_1",    209, 2, 2, "floor"),       # 53: SN_FRAME_AIR_FALL1 (SA1 CHARSTATE_19)
         ("grind_0",       206, 0, 1, "floor"),       # 54: SN_FRAME_GRIND
         ("grind_1",       206, 0, 3, "floor"),       # 55: SN_FRAME_GRIND1
         ("balance_fwd0",  212, 0, 1, "floor"),       # 56: SN_FRAME_BALANCE_FWD0
@@ -293,12 +293,12 @@ def main() -> int:
         ("climb_1",       265, 0, 2, "floor"),       # 88
         ("climb_2",       265, 0, 3, "floor"),       # 89
         ("climb_3",       265, 0, 5, "floor"),       # 90
-        ("ledge_0",       269, 0, 2, "floor"),       # 91: SN_KFRAME_LEDGE0
-        ("ledge_1",       270, 0, 0, "floor"),       # 92: SN_KFRAME_LEDGE1
-        ("swim_0",        281, 0, 0, "center"),      # 93: SN_KFRAME_SWIM0
-        ("swim_1",        281, 0, 2, "center"),      # 94: SN_KFRAME_SWIM1
-        ("float_0",       280, 0, 0, "center"),      # 95: SN_KFRAME_FLOAT0
-        ("float_1",       280, 0, 2, "center"),      # 96: SN_KFRAME_FLOAT1
+        ("ledge_0",       265, 3, 0, "floor"),       # 91: SN_KFRAME_LEDGE0 (SA1 CHARSTATE_74)
+        ("ledge_1",       265, 4, 0, "floor"),       # 92: SN_KFRAME_LEDGE1 (SA1 CHARSTATE_75)
+        ("swim_0",        245, 0, 0, "center"),      # 93: SN_KFRAME_SWIM0 (SA1 CHARSTATE_KNUCKLES_SWIM)
+        ("swim_1",        245, 0, 2, "center"),      # 94: SN_KFRAME_SWIM1 (SA1 CHARSTATE_KNUCKLES_SWIM)
+        ("float_0",       269, 0, 0, "center"),      # 95: SN_KFRAME_FLOAT0 (SA1 CHARSTATE_KNUCKLES_FLOAT)
+        ("float_1",       269, 0, 2, "center"),      # 96: SN_KFRAME_FLOAT1 (SA1 CHARSTATE_KNUCKLES_FLOAT)
         ("idle_1",        199, 0, 1, "floor"),       # 97: SN_KFRAME_IDLE1 (bob stance 1)
         ("idle_2",        199, 0, 2, "floor"),       # 98: SN_KFRAME_IDLE2 (bob stance 2)
         ("idle_3",        199, 0, 3, "floor"),       # 99: SN_KFRAME_IDLE3 (bob stance peak)

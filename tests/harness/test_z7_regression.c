@@ -975,14 +975,38 @@ static void test_u16_spr_ids_and_shield_palettes(void) {
     sn_u8 pal_norm_item;
     sn_u8 pal_mag_item;
 
-    CHECK(NGHZ1_OBJ_SPR_COUNT == 346u && NGHZ1_SONIC_FRAME_COUNT == 86u,
-          "Widened tables contain 346 object sprites and 86 Sonic/Super Sonic frames");
+    CHECK(NGHZ1_OBJ_SPR_COUNT == 351u && NGHZ1_SONIC_FRAME_COUNT == 98u,
+          "Widened tables contain 351 object sprites and 98 Sonic/Super Sonic frames");
+    {
+        /* Guard against OAM script truncation clamping Sonic aid 0 heel-kick (idle10..12) to idle5 */
+        int heel_distinct = 0;
+        sn_u16 s5 = g_nghz1_sonic_frame_start[SN_SFRAME_IDLE5];
+        sn_u16 s11 = g_nghz1_sonic_frame_start[SN_SFRAME_IDLE11];
+        sn_u8 c5 = g_nghz1_sonic_frame_count[SN_SFRAME_IDLE5];
+        sn_u8 c11 = g_nghz1_sonic_frame_count[SN_SFRAME_IDLE11];
+        if (c5 != c11) {
+            heel_distinct = 1;
+        } else {
+            sn_u16 ci;
+            for (ci = 0u; ci < (sn_u16)c5 * 8u; ++ci) {
+                if (g_nghz1_sonic_tiles[s5 * 8u + ci] != g_nghz1_sonic_tiles[s11 * 8u + ci]) {
+                    heel_distinct = 1;
+                    break;
+                }
+            }
+        }
+        CHECK(heel_distinct,
+              "Sonic aid 0 heel-kick idle11 has distinct tile data from idle5 (not script-truncated)");
+    }
     CHECK(OBJ_SPR_ITEM_MAG_SHIELD == 255u && OBJ_SPR_ITEM_INVINC == 256u &&
           OBJ_SPR_Z7_FALL_BLOCK == 257u && OBJ_SPR_XTRA_TORSO_0 == 293u &&
           OBJ_SPR_CHAOS_EMERALD == 309u && OBJ_SPR_SPINDASH_DUST_0 == 310u &&
           OBJ_SPR_GRIND_SPARK_1 == 315u && OBJ_SPR_INVINC_SPARKLE_0 == 316u &&
-          OBJ_SPR_CPZ_FLIPPER_V == 318u && OBJ_SPR_CPZ_FLIPPER_V_KICK == 319u,
-          "Key Zone 7, monitor, Chaos Emerald, VFX, and CPZ vertical flipper IDs match widened indices >= 255");
+          OBJ_SPR_CPZ_FLIPPER_V == 318u && OBJ_SPR_CPZ_FLIPPER_V_KICK == 319u &&
+          OBJ_SPR_ITEMBOX_1UP_TAILS == 346u && OBJ_SPR_ITEMBOX_1UP_KNUX == 347u &&
+          OBJ_SPR_ITEMBOX_1UP_AMY == 348u && OBJ_SPR_IMZ_SPR_PLAT == 349u &&
+          OBJ_SPR_IMZ_SPR_PLAT_EX == 350u,
+          "Key Zone 7, monitor, Chaos Emerald, VFX, CPZ flipper, char 1-UP, and IMZ spring plat IDs match");
 
     CHECK(g_nghz1_obj_frame_count[OBJ_SPR_ITEM_MAG_SHIELD] > 0u &&
           g_nghz1_obj_frame_count[OBJ_SPR_ITEM_INVINC] > 0u &&

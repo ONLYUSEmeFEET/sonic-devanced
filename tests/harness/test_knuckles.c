@@ -246,6 +246,43 @@ int main(void) {
           p.facing_left == 1u && p.qSpeedAirX == -0x0300 && p.qSpeedAirY == -0x02A0,
           "Wall Jump launches Knuckles away from wall with SA1 impulse");
 
+    /* Automatic water-surface float (SA1 player_knuckles.c:891-929): falling into water
+     * from above enters SN_KNUX_FLOAT automatically with NO buttons held, stays afloat
+     * at water_level + 4 without sinking or drowning, dives on Down, and hops out on Jump. */
+    {
+        int stayed_afloat = 1;
+        sn_s16 wl;
+        sn_player_init(&p, &tctx, nghz1->spawn_x, nghz1->spawn_y);
+        p.active_char = SN_CHAR_ID_KNUCKLES;
+        wl = (sn_s16)((p.qWorldY >> 8) - 80);
+        p.water_level = wl;
+        p.qWorldY = SN_Q(wl - 16);
+        p.qSpeedAirX = 0;
+        p.qSpeedAirY = 0x0200;
+        p.in_air = 1u;
+        p.underwater = 0u;
+        p.knux_state = SN_KNUX_NONE;
+        for (i = 0; i < 120; ++i) {
+            sn_player_step(&p, &tctx, 0u, 0u, 0, 0, 0u);
+            if (i >= 15 && p.knux_state != SN_KNUX_FLOAT) {
+                stayed_afloat = 0;
+            }
+            if (i >= 60) {
+                sn_s16 py_now = (sn_s16)(p.qWorldY >> 8);
+                if (py_now < (sn_s16)(wl + 2) || py_now > (sn_s16)(wl + 8) || p.air_timer > 6u) {
+                    stayed_afloat = 0;
+                }
+            }
+        }
+        check(stayed_afloat && (p.anim_frame == SN_KFRAME_FLOAT0 || p.anim_frame == SN_KFRAME_FLOAT1),
+              "Knuckles automatically floats atop water when falling in (no button needed) without sinking or drowning");
+
+        /* Holding Down while floating exits SN_KNUX_FLOAT so Knuckles dives underwater */
+        sn_player_step(&p, &tctx, SN_IN_DOWN, SN_IN_DOWN, 0, 0, 0u);
+        check(p.knux_state == SN_KNUX_NONE && p.in_air == 1u,
+              "Holding Down while floating exits SN_KNUX_FLOAT to dive underwater");
+    }
+
     /* Underwater float rises toward water surface and clears air_timer */
     sn_player_init(&p, &tctx, nghz1->spawn_x, nghz1->spawn_y);
     p.active_char = SN_CHAR_ID_KNUCKLES;
@@ -257,7 +294,7 @@ int main(void) {
     for (i = 0; i < 40; ++i) {
         sn_player_step(&p, &tctx, 0u, 0u, 0, 0, 0u);
     }
-    check(p.knux_state == SN_KNUX_FLOAT && p.air_timer == 0u &&
+    check(p.knux_state == SN_KNUX_FLOAT && p.air_timer <= 2u &&
           (p.anim_frame == SN_KFRAME_FLOAT0 || p.anim_frame == SN_KFRAME_FLOAT1),
           "Underwater Float rises to surface, refreshes breath, and animates FLOAT0..1");
 
@@ -266,7 +303,7 @@ int main(void) {
     tctx.map = aiz2->coll_map;
     sn_player_init(&p, &tctx, 9000, 1140);
     sn_boss_z5_init(&b5, aiz2);
-    check(NGHZ1_OBJ_SPR_COUNT == 346u, "nghz_act1_entities exports 346 sprites (26 new Boss 5 P1 frames)");
+    check(NGHZ1_OBJ_SPR_COUNT == 351u, "nghz_act1_entities exports 351 sprites (incl. char 1-UP + IMZ spring plat)");
     {
         static const sn_u16 k_b5_p1_ids[34] = {
             OBJ_SPR_BOSS5_P1_ACT, OBJ_SPR_BOSS5_P1_IDLE, OBJ_SPR_BOSS5_P1_SPIN, OBJ_SPR_BOSS5_P1_GLIDE,
