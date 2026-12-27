@@ -98,6 +98,7 @@ static sn_u8           g_state;
 static sn_u8           g_act_idx;
 static sn_u8           g_clear_started;
 static sn_u8           g_clear_delay;
+static sn_u8           g_z4_cavern_loaded;
 static sn_u8           g_invinc_bgm_active;
 static sn_u16          g_respawn_rings;
 static sn_u8           g_time_attack;
@@ -446,6 +447,42 @@ static sn_u8 parallax_id_for_act(const SnActDesc *act)
     return act->zone_id;
 }
 
+static sn_u8 sync_z4_water_and_cavern(sn_s16 vy)
+{
+    const SnActDesc *act = g_cur_act;
+    sn_u8 in_water_bg = 0u;
+    sn_u8 want_cav = 0u;
+    sn_u8 act_idx;
+    sn_s16 wl;
+    if (act->water_level <= 0) {
+        return 0u;
+    }
+    wl = g_player.water_level;
+    if (wl > 0) {
+        if (g_player.underwater != 0u) {
+            in_water_bg = 1u;
+        } else if ((sn_s16)(vy + 60) > wl) {
+            in_water_bg = 1u;
+        }
+    }
+    HW_PAL_BG[0] = in_water_bg ? 0x0940u : act->bg_color;
+    act_idx = act->act_index;
+    if (act_idx == SN_ACT_IMZ_1 || act_idx == SN_ACT_IMZ_2) {
+        want_cav = in_water_bg;
+        if (act_idx == SN_ACT_IMZ_2 && g_boss4.state >= 2u) {
+            want_cav = 1u;
+        }
+        if (want_cav != g_z4_cavern_loaded) {
+            HW_WIN_W = 0u;
+            HW_WIN_H = 0u;
+            k2ge_stream_load_parallax(want_cav ? SN_BG_Z4_IMZ_CAVERN : act->zone_id);
+            g_z4_cavern_loaded = want_cav;
+            return 1u;
+        }
+    }
+    return 0u;
+}
+
 static void start_act_at(sn_u8 act_index, sn_s16 spawn_x, sn_s16 spawn_y, sn_u16 start_rings)
 {
     g_act_idx = (act_index < SN_ACT_COUNT) ? act_index : 0u;
@@ -454,6 +491,7 @@ static void start_act_at(sn_u8 act_index, sn_s16 spawn_x, sn_s16 spawn_y, sn_u16
     g_state = STATE_PLAYING;
     g_clear_started = 0u;
     g_clear_delay = 0u;
+    g_z4_cavern_loaded = 0u;
     g_invinc_bgm_active = 0u;
     g_respawn_rings = start_rings;
 #if SN_DEBUG_BUILD
@@ -1409,11 +1447,8 @@ void main(void)
                         HW_WIN_W = 0u;
                         HW_WIN_H = 0u;
                     }
-                    if (g_cur_act->water_level > 0) {
-                        HW_PAL_BG[0] = (g_player.water_level > 0 &&
-                                        (g_player.underwater || (vy + 60 > g_player.water_level)))
-                            ? 0x0940u
-                            : g_cur_act->bg_color;
+                    if (sync_z4_water_and_cavern(vy)) {
+                        blank_reset = 1u;
                     }
 #if SN_DEBUG_BUILD
                     if (g_perf_hud) {

@@ -53,6 +53,7 @@ ZONE_ROM_SPECS = [
     ("z7_xzone", "xzone", 0x64C36C, 20480, 0x65136C, 37, 23,  0x5F1574,  0, 32,     0, False,  0, True),
     ("z7_moon",  "moon",  0x651A30,  6656, 0x653430, 32, 20,  0x5F905C,  2, 32,     0, False,  0, True),
     ("z2_sbz2",  "sbz2",  0x636594,  5120, 0x637994, 32, 64,  0x4DD5D4,  0, 32,     0, False,  0, True),
+    ("z4_imz_cavern", "imz_cavern", 0x63A3CC, 16384, 0x63E3CC, 32, 64, 0x544840, 32, 32, 0, False, 0, True),
 ]
 
 # Per-zone column maps and border-continuity-aware L1 pruning rules (all tiles remain strictly
@@ -113,12 +114,16 @@ ZONE_EXTRACTION_TUNING = {
     "z6_caz": {
         "border_w": 3,
     },
+    "z4_imz_cavern": {
+        "same_pal_remap": True,
+        "border_w": 4,
+    },
     "z7_xzone": {
         "col_map_split_row": 8,
         "split_row": 8,
         "region_split": True,
         "col_map_top": list(range(5, 37)),
-        "col_map_bot": list(range(5, 37)),
+        "col_map_bot": list(range(16, 32)) + list(range(16, 32)),
         "border_w": 5,
         "weight_fn": lambda ty, tx: 5.0 if (ty < 5 and tx >= 27) else 1.5,
     },
@@ -699,6 +704,7 @@ def main() -> int:
         "#define SN_BG_Z7_XZONE    7u",
         "#define SN_BG_Z7_MOON     8u",
         "#define SN_BG_Z2_SBZ2     9u",
+        "#define SN_BG_Z4_IMZ_CAVERN 10u",
         "",
         "typedef struct SnParallaxBgDesc {",
         "    const sn_u16 *pals;       /* 8 palettes x 4 BGR444 = 32 u16 */",

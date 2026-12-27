@@ -773,7 +773,10 @@ void spr_render_ending_frame(const SnEndingState *st) {
             sn_u8  vtile = (sn_u8)(NGHZ1_SONIC_VRAM_BASE & 0xFFu);
             sn_u8  fl1 = (sn_u8)(SPR_FRONT | SPR_HFLIP | 1u);
             sn_u8 *pal_p = g_shadow_pal + idx;
-            const sn_u16 *spal = ((st->phase_timer >> 2) & 1u) ? g_supersonic_pal_b : g_supersonic_pal_a;
+            /* ART-01: cycle between base gold and bright radiant gold shimmer in PAL 0
+               (never swap Layer B shoe/skin g_supersonic_pal_b into PAL 0). */
+            static const sn_u16 s_supersonic_pal_a_hi[4] = { 0x0000u, 0x008Bu, 0x06FFu, 0x0FFFu };
+            const sn_u16 *spal = ((st->phase_timer >> 2) & 1u) ? s_supersonic_pal_a_hi : g_supersonic_pal_a;
 
             ngpc_copy_words(HW_PAL_SPR, spal, 4u);
             upload_sonic_frame_ex(frame_idx, 0u);
