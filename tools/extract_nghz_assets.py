@@ -42,6 +42,7 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 if str(REPO_ROOT / "tools") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "tools"))
 
+import k2ge_art_standard as kstd
 import k2ge_palette_from_gba as kpal
 import provenance
 from k2ge_slot_color import color_fg_slots, pack_fg_meta_word
@@ -175,22 +176,9 @@ def sn_etc_decomp(buf: bytes, off: int) -> bytes:
     return bytes(out)
 
 
-def bgr555_to_k2ge(c15: int) -> int:
-    r4 = (c15 & 0x1F) >> 1
-    g4 = ((c15 >> 5) & 0x1F) >> 1
-    b4 = ((c15 >> 10) & 0x1F) >> 1
-    return (b4 << 8) | (g4 << 4) | r4
-
-
-def k2ge_to_rgb8(c12: int) -> Tuple[int, int, int]:
-    return ((c12 & 0xF) * 17, ((c12 >> 4) & 0xF) * 17, ((c12 >> 8) & 0xF) * 17)
-
-
-def k2ge_dist2(a: int, b: int) -> int:
-    dr = (a & 0xF) - (b & 0xF)
-    dg = ((a >> 4) & 0xF) - ((b >> 4) & 0xF)
-    db = ((a >> 8) & 0xF) - ((b >> 8) & 0xF)
-    return 2 * dr * dr + 4 * dg * dg + db * db
+bgr555_to_k2ge = kstd.bgr555_to_k2ge
+k2ge_to_rgb8 = kstd.k2ge_to_rgb8
+k2ge_dist2 = kstd.k2ge_dist2
 
 
 def decode_4bpp_tile(buf: bytes, off: int) -> List[int]:
@@ -722,20 +710,9 @@ def extract_single_layer_obj_frame(
     w = len(grid[0])
     prune_detached_specks(grid, max_speck_px=2)
 
-    dst_rgb = [k2ge_to_rgb8(c) for c in dst_pal4]
     col_map = {0: 0}
     for ci in range(1, 16):
-        sr, sg, sb = k2ge_to_rgb8(src_pal12[ci])
-        best_i = 1
-        best_d = 10**9
-        for di in (1, 2, 3):
-            dr = sr - dst_rgb[di][0]
-            dg = sg - dst_rgb[di][1]
-            db = sb - dst_rgb[di][2]
-            d = dr * dr + dg * dg + db * db
-            if d < best_d:
-                best_d = d
-                best_i = di
+        best_i, _ = kstd.nearest_k2ge_index(src_pal12[ci], dst_pal4)
         col_map[ci] = best_i
 
     min_x, max_x, min_y, max_y = w, -1, h, -1
@@ -928,18 +905,8 @@ def composite_itembox_rgb(
     ox = (dst_w - ic_w) // 2
     oy = (dst_h - ic_h) // 2
 
-    dst_rgb = [k2ge_to_rgb8(c) for c in dst_pal4]
     def best_idx(c12: int) -> int:
-        sr, sg, sb = k2ge_to_rgb8(c12)
-        bi, bd = 1, 10**9
-        for di in (1, 2, 3):
-            dr = sr - dst_rgb[di][0]
-            dg = sg - dst_rgb[di][1]
-            db = sb - dst_rgb[di][2]
-            d = dr * dr + dg * dg + db * db
-            if d < bd:
-                bd = d
-                bi = di
+        bi, _ = kstd.nearest_k2ge_index(c12, dst_pal4)
         return bi
 
     qgrid = [[0] * dst_w for _ in range(dst_h)]
@@ -1133,72 +1100,64 @@ def downsample_grid_clean(
     dark_ratio: float = 0.30,
     op_thresh: float = 0.38,
 ) -> List[List[int]]:
-    """Area-box downsampler with dark-outline preservation for high-detail retail boss sprites."""
-    h = len(grid)
-    w = len(grid[0])
-    min_x, max_x, min_y, max_y = w, -1, h, -1
-    for y in range(h):
-        for x in range(w):
-            if grid[y][x] != 0:
-                if x < min_x: min_x = x
-                if x > max_x: max_x = x
-                if y < min_y: min_y = y
-                if y > max_y: max_y = y
-    if max_x < min_x:
-        return [[0] * dst_w for _ in range(dst_h)]
-    src_w = max_x - min_x + 1
-    src_h = max_y - min_y + 1
-    prgb = [k2ge_to_rgb8(c) for c in src_pal12]
-    pluma = [kpal.k2ge_luma(c) for c in src_pal12]
+    """Area-box downsampler with dark-outline preservation via k2ge_art_standard (2:4:3)."""
+    dark_luma = max(0, (dark_thresh * 135 + 750) // 1500)
+    return kstd.downsample_indexed_grid_outline_preserving(
+        grid,
+        src_pal12,
+        dst_w,
+        dst_h,
+        crop_tight=True,
+        dark_luma_thresh=dark_luma,
+        dark_ratio=dark_ratio,
+        op_thresh=op_thresh,
+    )
 
-    out = [[0] * dst_w for _ in range(dst_h)]
-    for dy in range(dst_h):
-        sy0 = min_y + (dy * src_h) / dst_h
-        sy1 = min_y + ((dy + 1) * src_h) / dst_h
-        iy0 = int(sy0)
-        iy1 = min(max_y + 1, max(iy0 + 1, int(sy1 + 0.9999)))
-        for dx in range(dst_w):
-            sx0 = min_x + (dx * src_w) / dst_w
-            sx1 = min_x + ((dx + 1) * src_w) / dst_w
-            ix0 = int(sx0)
-            ix1 = min(max_x + 1, max(ix0 + 1, int(sx1 + 0.9999)))
-            opaque = []
-            tot_area = 0.0
-            op_area = 0.0
-            for sy in range(iy0, iy1):
-                wy = min(sy + 1.0, sy1) - max(float(sy), sy0)
-                if wy <= 0.0:
-                    continue
-                for sx in range(ix0, ix1):
-                    wx = min(sx + 1.0, sx1) - max(float(sx), sx0)
-                    if wx <= 0.0:
+
+def extract_sonic_life_icon_5tiles(zf: zipfile.ZipFile) -> List[int]:
+    """
+    Extract Sonic's 16x16 dual-palette HUD life icon from
+    sa2-main/graphics/sa1/ui/icon_lives/Sonic.png into the exact 5-tile layout
+    at VRAM 459..463 used by _ngpc_emit_hud_oam:
+      - Tiles 0..3 (PAL 0): 16x16 cobalt quills, navy outline, white eyes + inner ear
+      - Tile 4     (PAL 1): 8x8 overlay at (x=+6, y=+8) for peach muzzle/cheek + brown chin shade
+    Flipped horizontally to face right (matching Tails/Knuckles/Amy life icons).
+    """
+    im = Image.open(io.BytesIO(zf.read("sa2-main/graphics/sa1/ui/icon_lives/Sonic.png")))
+    px = im.load()
+    grid = [[px[15 - x, y] for x in range(16)] for y in range(16)]
+
+    la_map = {2: 2, 3: 2, 4: 1, 5: 1, 12: 1, 13: 3}
+    lb_map = {6: 2, 8: 1, 9: 2}
+
+    words: List[int] = []
+    for ty in (0, 8):
+        for tx in (0, 8):
+            idx64 = [0] * 64
+            for r in range(8):
+                gy = ty + r
+                for c in range(8):
+                    gx = tx + c
+                    p = grid[gy][gx]
+                    if 6 <= gx < 14 and 8 <= gy < 16 and p in lb_map:
                         continue
-                    a = wx * wy
-                    tot_area += a
-                    v = grid[sy][sx]
-                    if v != 0:
-                        op_area += a
-                        opaque.append((v, a))
-            if op_area < tot_area * op_thresh or not opaque:
-                out[dy][dx] = 0
-                continue
-            dark_w = sum(a for v, a in opaque if pluma[v] <= dark_thresh)
-            if dark_w >= op_area * dark_ratio:
-                dark_cands: Dict[int, float] = {}
-                for v, a in opaque:
-                    if pluma[v] <= dark_thresh:
-                        dark_cands[v] = dark_cands.get(v, 0.0) + a
-                out[dy][dx] = max(dark_cands.items(), key=lambda kv: (kv[1], -kv[0]))[0]
-                continue
-            ar = sum(prgb[v][0] * a for v, a in opaque) / op_area
-            ag = sum(prgb[v][1] * a for v, a in opaque) / op_area
-            ab = sum(prgb[v][2] * a for v, a in opaque) / op_area
-            seen_vs = sorted({v for v, _ in opaque})
-            out[dy][dx] = min(
-                seen_vs,
-                key=lambda v: (prgb[v][0] - ar) ** 2 + (prgb[v][1] - ag) ** 2 + (prgb[v][2] - ab) ** 2,
-            )
-    return out
+                    if p in la_map:
+                        idx64[r * 8 + c] = la_map[p]
+                    elif p in (6, 9):
+                        idx64[r * 8 + c] = 3
+            words.extend(encode_k2ge_tile(idx64))
+
+    ov_idx64 = [0] * 64
+    for r in range(8):
+        gy = 8 + r
+        for c in range(8):
+            gx = 6 + c
+            p = grid[gy][gx]
+            if p in lb_map:
+                ov_idx64[r * 8 + c] = lb_map[p]
+    words.extend(encode_k2ge_tile(ov_idx64))
+    assert len(words) == 40
+    return words
 
 
 def parse_etc_ring_grid(rings_raw: bytes) -> List[Tuple[int, int]]:
@@ -3350,6 +3309,8 @@ extern const SnCollisionMap g_nghz1_coll_map;
             sonic_tile_words.extend(cell["words"])
 
     ring_tile_words = [w for fr in ring_frames for cell in fr["cells"] for w in cell["words"]]
+    with zipfile.ZipFile(sa2_zip_path, "r") as zf_life:
+        sonic_life_icon_words = extract_sonic_life_icon_5tiles(zf_life)
 
     with open(out_gen / "nghz_act1_gfx.h", "w", encoding="utf-8", newline="\n") as f:
         f.write(f"""#ifndef NGHZ_ACT1_GFX_H
@@ -3398,6 +3359,7 @@ extern const sn_s8  g_nghz1_sonic_cell_dy[{len(sonic_cell_dy)}];
 extern const sn_u8  g_nghz1_sonic_cell_pal[{len(sonic_cell_pal)}];
 extern const sn_u16 g_nghz1_sonic_tiles[{len(sonic_tile_words)}];
 extern const sn_u16 g_nghz1_ring_tiles[{len(ring_tile_words)}];
+extern const sn_u16 g_sonic_life_icon_tiles[{len(sonic_life_icon_words)}];
 extern const sn_u16 g_nghz1_ring_spawn_x[{len(ring_x_u16)}];
 extern const sn_u16 g_nghz1_ring_spawn_y[{len(ring_y_u16)}];
 
@@ -3429,6 +3391,7 @@ extern const sn_u16 g_nghz1_ring_spawn_y[{len(ring_y_u16)}];
             format_c_array_u8("g_nghz1_sonic_cell_pal", sonic_cell_pal),
             format_c_array_u16("g_nghz1_sonic_tiles", sonic_tile_words),
             format_c_array_u16("g_nghz1_ring_tiles", ring_tile_words),
+            format_c_array_u16("g_sonic_life_icon_tiles", sonic_life_icon_words, 8),
             format_c_array_u16("g_nghz1_ring_spawn_x", ring_x_u16),
             format_c_array_u16("g_nghz1_ring_spawn_y", ring_y_u16),
         ]) + "\n")
@@ -4126,7 +4089,7 @@ extern const sn_u8  g_nghz2_enemy_d3[{len(a2_en_d3_u8)}];
     chr4_path = retail_root / "system/apps/sonicn/action_char4.bin"
     chr8_path = retail_root / "system/apps/sonicn/action_char8.bin"
     coll_srcs = [(etc_path, sha_etc), (app_path, sha_app)]
-    gfx_srcs = [(etc_path, sha_etc), (chr4_path, sha_chr4), (chr8_path, sha_chr8), (app_path, sha_app), kpal.DEFAULT_OVERRIDES_PATH]
+    gfx_srcs = [(etc_path, sha_etc), (chr4_path, sha_chr4), (chr8_path, sha_chr8), (app_path, sha_app), kpal.DEFAULT_OVERRIDES_PATH, sa2_zip_path]
     ent_srcs = [(etc_path, sha_etc), (chr4_path, sha_chr4), (chr8_path, sha_chr8), (app_path, sha_app), kpal.DEFAULT_OVERRIDES_PATH, sa2_zip_path]
     for fn, srcs, notes in [
         ("nghz_act1_coll.h", coll_srcs, None),
@@ -4170,7 +4133,7 @@ extern const sn_u8  g_nghz2_enemy_d3[{len(a2_en_d3_u8)}];
     print(f"[extract] Previews rendered (spawn active FG tiles={u0}, run active FG tiles={u1})")
     try:
         import sprite_studio
-        sprite_studio.apply_saved_overrides(("nghz_gfx", "nghz_ent"))
+        sprite_studio.apply_saved_overrides(("nghz_gfx", "nghz_ent", "hud_life"))
     except Exception as exc:
         print(f"[extract] Warning: sprite_studio override pass skipped: {exc}")
     return 0

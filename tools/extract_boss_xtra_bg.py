@@ -28,6 +28,7 @@ REPO = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "tools"))
 
 import extract_nghz_assets as ex  # noqa: E402
+import k2ge_art_standard as kstd  # noqa: E402
 import k2ge_palette_from_gba as kpal  # noqa: E402
 import provenance  # noqa: E402
 
@@ -52,11 +53,7 @@ PART_OX     = (0, 4, 11, 0, 0, 0, 0, -5, 0, 0, 0, 0, 2, -9, 3, -6, -9, 3)
 PART_OY     = (0, -28, -23, 20, 18, 18, 8, -25, 20, 18, 18, 8, 5, 12, 27, 5, 11, 27)
 
 
-def rgb_dist2(a: Tuple[int, int, int], b: Tuple[int, int, int]) -> int:
-    dr = a[0] - b[0]
-    dg = a[1] - b[1]
-    db = a[2] - b[2]
-    return dr * dr + dg * dg + db * db
+rgb_dist2 = kstd.rgb8_dist2
 
 
 def get_dim_info(app: bytes, code_off: int, aid: int, var: int = 0, fi: int = 0) -> Tuple[int, int, int, int]:

@@ -21,6 +21,7 @@ from PIL import Image
 REPO = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "tools"))
 import extract_nghz_assets as ex
+import k2ge_art_standard as kstd
 import k2ge_palette_from_gba as kpal
 import provenance
 from k2ge_slot_color import color_fg_slots, pack_fg_meta_word
@@ -169,13 +170,7 @@ def extract_boss3_scr1_pipes(
         )
         idx_map = {0: 0}
         for ci in range(1, 16):
-            r, gg, b = ex.k2ge_to_rgb8(pal16[ci])
-            best_j, best_d = 1, 10**9
-            for j in (1, 2, 3):
-                pr, pg, pb = ex.k2ge_to_rgb8(pal4[j])
-                d = (r - pr) ** 2 + (gg - pg) ** 2 + (b - pb) ** 2
-                if d < best_d:
-                    best_d, best_j = d, j
+            best_j, _ = kstd.nearest_k2ge_index(pal16[ci], pal4)
             idx_map[ci] = best_j
         entries: List[int] = []
         for ty in range(exp_th):
@@ -671,6 +666,11 @@ def main() -> int:
     render_cpz_preview(out_prev / "cpz2_spawn_3x.png", cpz2, cpz_scr1_pals, bg_backdrop_k2ge, 56, 560)
     render_cpz_preview(out_prev / "cpz2_boss_3x.png", cpz2, cpz_scr1_pals, bg_backdrop_k2ge, 7504, 2128)
     print("[cpz] Rendered offline K2GE previews in build/ngpc_preview/cpz*_3x.png")
+    try:
+        import sprite_studio
+        sprite_studio.apply_saved_overrides(("cpz_boss3",))
+    except Exception as exc:
+        print(f"[cpz] Warning: sprite_studio override pass skipped: {exc}")
     return 0
 
 

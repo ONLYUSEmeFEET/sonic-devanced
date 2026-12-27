@@ -53,6 +53,9 @@ NGHZ_ENT_H = GEN_DIR / "nghz_act1_entities.h"
 NGHZ_ENT_C = GEN_DIR / "nghz_act1_entities.c"
 BOSS_XTRA_H = GEN_DIR / "boss_xtra_scr1.h"
 BOSS_XTRA_C = GEN_DIR / "boss_xtra_scr1.c"
+CPZ1_GFX_C = GEN_DIR / "cpz_act1_gfx.c"
+CPZ2_GFX_H = GEN_DIR / "cpz_act2_gfx.h"
+CPZ2_GFX_C = GEN_DIR / "cpz_act2_gfx.c"
 SA1_MENU_H = GEN_DIR / "sa1_menu_gfx.h"
 SA1_MENU_C = GEN_DIR / "sa1_menu_gfx.c"
 KNUX_GFX_H = GEN_DIR / "knuckles_gfx.h"
@@ -71,6 +74,7 @@ SN_PLAYER_H = REPO_ROOT / "src" / "core" / "sn_player.h"
 SONIC_MAX_CELLS = 31
 SONIC_MAX_PER_SCANLINE = 16
 BOSS_XTRA_MAX_TILES = 255
+BOSS3_PIPE_MAX_TILES = 55
 BANNER_MAX_TILES = 256
 TITLE_MAX_TILES = 320
 END_SKY_MAX_TILES = 64
@@ -494,6 +498,7 @@ def load_all_palettes() -> Dict[str, Any]:
     gfx_c = NGHZ_GFX_C.read_text(encoding="utf-8")
     menu_c = SA1_MENU_C.read_text(encoding="utf-8")
     xtra_c = BOSS_XTRA_C.read_text(encoding="utf-8")
+    cpz1_c = CPZ1_GFX_C.read_text(encoding="utf-8")
     knux_c = KNUX_GFX_C.read_text(encoding="utf-8")
     tails_c = TAILS_GFX_C.read_text(encoding="utf-8")
     amy_c = AMY_GFX_C.read_text(encoding="utf-8")
@@ -527,6 +532,7 @@ def load_all_palettes() -> Dict[str, Any]:
         "emerald_spr": split16(parse_c_int_array(menu_c, "g_sa1_emerald_spr_pals")),
         "menu_banner": tuple(parse_c_int_array(menu_c, "g_sa1_menu_banner_pal")),
         "boss_xtra_scr1": split16(parse_c_int_array(xtra_c, "g_boss_xtra_scr1_pals")),
+        "cpz_scr1": split16(parse_c_int_array(cpz1_c, "g_cpz_scr1_pals")),
         "title_scr1": split16(parse_c_int_array(title_c, "g_title_gfx_pals")),
         "title_bg": parse_h_define(title_h, "TITLE_GFX_BACKDROP_COLOR"),
         "end_sky": split16(parse_c_int_array(end_c, "g_end_sky_pals")),
@@ -558,40 +564,15 @@ def load_all_palettes() -> Dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
-# Life Icon (5-tile layout in src/ngpc/spr_render.c)
+# Life Icon (5-tile layout in build/gen_assets/nghz_act1_gfx.c)
 # ---------------------------------------------------------------------------
 
-LIFE_ARRAY_RE = re.compile(
-    r"(static const sn_u16 s_life_icon_tiles\[5\]\[8\]\s*=\s*\{)(.*?)(\};)",
-    re.S,
-)
 
-
-def parse_life_icon_tiles(spr_c_text: str) -> List[List[int]]:
-    m = LIFE_ARRAY_RE.search(spr_c_text)
-    if not m:
-        raise RuntimeError("Could not find s_life_icon_tiles[5][8] in src/ngpc/spr_render.c")
-    rows = re.findall(r"\{([^}]+)\}", m.group(2))
-    if len(rows) != 5:
-        raise RuntimeError(f"Expected 5 tiles in s_life_icon_tiles, found {len(rows)}")
-    tiles = []
-    for row in rows:
-        vals = [int(v.strip().rstrip("uU"), 0) for v in row.split(",") if v.strip()]
-        if len(vals) != 8:
-            raise RuntimeError(f"Expected 8 words per life icon tile, found {len(vals)}")
-        tiles.append(vals)
-    return tiles
-
-
-def format_life_icon_c(tiles: List[List[int]]) -> str:
-    lines = ["static const sn_u16 s_life_icon_tiles[5][8] = {"]
-    for tidx, (_, _, _, comment) in enumerate(LIFE_ICON_LAYOUT):
-        lines.append(f"    /* {comment} */")
-        wstr = ", ".join(f"0x{w:04X}u" for w in tiles[tidx])
-        comma = "," if tidx < 4 else ""
-        lines.append(f"    {{ {wstr} }}{comma}")
-    lines.append("};")
-    return "\n".join(lines)
+def parse_life_icon_tiles(gfx_c_text: str) -> List[List[int]]:
+    flat = parse_c_int_array(gfx_c_text, "g_sonic_life_icon_tiles")
+    if len(flat) != 40:
+        raise RuntimeError(f"Expected 40 words in g_sonic_life_icon_tiles, found {len(flat)}")
+    return [flat[i * 8 : (i + 1) * 8] for i in range(5)]
 
 
 def render_life_icon_rgba(tiles: List[List[int]], pal0: Tuple[int, ...], pal1: Tuple[int, ...]) -> Image.Image:
@@ -1855,14 +1836,23 @@ def load_workspace_state() -> Dict[str, Any]:
     xtra_tiles = parse_c_int_array(xtra_c, "g_boss_xtra_scr1_tiles")
     xtra_map = parse_c_int_array(xtra_c, "g_boss_xtra_scr1_map")
 
+    # 4b. CPZ Act 2 Boss 3 SCR1 Pipes (7x4 horizontal + 4x7 vertical)
+    cpz2_h = CPZ2_GFX_H.read_text(encoding="utf-8")
+    cpz2_c = CPZ2_GFX_C.read_text(encoding="utf-8")
+    b3_vram_base = parse_h_define(cpz2_h, "CPZ2_BOSS3_PIPE_VRAM_BASE")
+    b3_pal_slot = parse_h_define(cpz2_h, "CPZ2_BOSS3_PIPE_PAL")
+    b3_tiles = parse_c_int_array(cpz2_c, "g_cpz_act2_boss3_pipe_tiles")
+    b3_h_map = parse_c_int_array(cpz2_c, "g_cpz_act2_boss3_pipe_h_map")
+    b3_v_map = parse_c_int_array(cpz2_c, "g_cpz_act2_boss3_pipe_v_map")
+
     # 5. SA1 Menus
     menu_char_tiles = parse_c_int_array(menu_c, "g_sa1_menu_char_tiles")
     menu_em_tile = parse_c_int_array(menu_c, "g_sa1_menu_emerald_tile")
     menu_banner_tiles = parse_c_int_array(menu_c, "g_sa1_menu_banner_tiles")
     menu_banner_maps = parse_c_int_array(menu_c, "g_sa1_menu_banner_maps")
 
-    # 6. HUD Sonic Life Icon (5 tiles)
-    life_tiles = parse_life_icon_tiles(spr_c)
+    # 6. HUD Sonic Life Icon (5 tiles in nghz_act1_gfx.c)
+    life_tiles = parse_life_icon_tiles(gfx_c)
 
     # 7. Playable character tables (Knuckles; M2 Tails & M3 Amy plug in via CHAR_GFX_REGISTRY)
     char_states: Dict[str, Dict[str, Any]] = {}
@@ -1942,6 +1932,11 @@ def load_workspace_state() -> Dict[str, Any]:
         "obj_frames": obj_frames,
         "xtra_tiles": xtra_tiles,
         "xtra_map": xtra_map,
+        "b3_vram_base": b3_vram_base,
+        "b3_pal_slot": b3_pal_slot,
+        "b3_tiles": b3_tiles,
+        "b3_h_map": b3_h_map,
+        "b3_v_map": b3_v_map,
         "menu_char_tiles": menu_char_tiles,
         "menu_em_tile": menu_em_tile,
         "menu_banner_tiles": menu_banner_tiles,
@@ -2047,7 +2042,7 @@ def cmd_export(only: Optional[str] = None) -> int:
             [list(k2ge_to_rgb8(c)) for c in pals["nghz"][0][1:]],
             [list(k2ge_to_rgb8(c)) for c in pals["nghz"][1][1:]],
         ],
-        "source_c": "src/ngpc/spr_render.c",
+        "source_c": "build/gen_assets/nghz_act1_gfx.c",
         "tile_sha256": sha256_ints([w for t in st["life_tiles"] for w in t]),
     }, life_im)
 
@@ -2120,6 +2115,27 @@ def cmd_export(only: Optional[str] = None) -> int:
         "source_c": "build/gen_assets/boss_xtra_scr1.c",
         "tile_sha256": sha256_ints(st["xtra_tiles"] + st["xtra_map"]),
     }, xtra_im)
+
+    # 4b. CPZ Act 2 Boss 3 SCR1 Pipes (56x88 sheet: top 7x4 H pipe, bottom-left 4x7 V pipe)
+    b3_pal = pals["cpz_scr1"][st["b3_pal_slot"]]
+    b3_im = render_boss3_pipes_scr1(
+        b3_pal, st["b3_tiles"], st["b3_h_map"], st["b3_v_map"], st["b3_vram_base"]
+    )
+    save_entry({
+        "id": "cpz_boss3/pipes_scr1",
+        "group": "cpz_boss3",
+        "rel_path": "zones/z3_cpz/boss3_pipes_scr1.png",
+        "width": 56,
+        "height": 88,
+        "origin_x": 0,
+        "origin_y": 0,
+        "cell_count": len(st["b3_tiles"]) // 8,
+        "max_cells": BOSS3_PIPE_MAX_TILES,
+        "pal_slots": [st["b3_pal_slot"]],
+        "pal_rgbs": [[list(k2ge_to_rgb8(c)) for c in b3_pal[1:]]],
+        "source_c": "build/gen_assets/cpz_act2_gfx.c",
+        "tile_sha256": sha256_ints(st["b3_tiles"] + st["b3_h_map"] + st["b3_v_map"]),
+    }, b3_im)
 
     # 5. SA1 Menu portraits (4), mini emerald (1), and zone banners (9)
     for ci, cname in enumerate(CHAR_NAMES):
@@ -2507,6 +2523,152 @@ def patch_boss_xtra_scr1(tiles_words: List[int], map_entries: List[int]) -> None
     BOSS_XTRA_C.write_text(xtra_c, encoding="utf-8", newline="\n")
 
 
+def render_boss3_pipes_scr1(
+    pal4: Tuple[int, int, int, int],
+    tiles_words: List[int],
+    h_map: List[int],
+    v_map: List[int],
+    vram_base: int,
+) -> Image.Image:
+    """Render CPZ Act 2 Boss 3 SCR1 pipes (top 56x32 H pipe, bottom-left 32x56 V pipe)."""
+    im = Image.new("RGBA", (56, 88), (0, 0, 0, 0))
+    px = im.load()
+    lut = [None] + [k2ge_to_rgb8(c) for c in pal4[1:]]
+
+    def draw_map(entries: List[int], tw: int, th: int, oy_px: int) -> None:
+        for ty in range(th):
+            for tx in range(tw):
+                e = entries[ty * tw + tx]
+                if e == 0:
+                    continue
+                vram_tid = (e & 0xFF) | (((e >> 8) & 1) << 8)
+                tid = vram_tid - vram_base
+                hf = (e >> 15) & 1
+                vf = (e >> 14) & 1
+                if tid < 0 or (tid + 1) * 8 > len(tiles_words):
+                    continue
+                w8 = tiles_words[tid * 8 : (tid + 1) * 8]
+                for r in range(8):
+                    sr = (7 - r) if vf else r
+                    word = w8[sr]
+                    for c in range(8):
+                        sc = (7 - c) if hf else c
+                        ci = (word >> (14 - sc * 2)) & 3
+                        if ci != 0:
+                            px[tx * 8 + c, oy_px + ty * 8 + r] = (*lut[ci], 255)
+
+    draw_map(h_map, 7, 4, 0)
+    draw_map(v_map, 4, 7, 32)
+    return im
+
+
+def encode_boss3_pipes_scr1(
+    im: Image.Image,
+    pal4: Tuple[int, int, int, int],
+    vram_base: int,
+    pal_slot: int,
+    quantize: bool,
+    label: str,
+) -> Tuple[List[int], List[int], List[int]]:
+    """Encode a 56x88 RGBA sheet back into deduplicated Boss 3 SCR1 pipe tiles + H/V maps."""
+    if im.size != (56, 88):
+        raise ValueError(f"{label}: expected 56x88 RGBA PNG, got {im.size[0]}x{im.size[1]}")
+    rgba = im.convert("RGBA")
+    px = rgba.load()
+    lut = [k2ge_to_rgb8(c) for c in pal4[1:]]
+
+    def flip_idx(idx64: Tuple[int, ...], hf: int, vf: int) -> Tuple[int, ...]:
+        out = [0] * 64
+        for r in range(8):
+            sr = (7 - r) if vf else r
+            for c in range(8):
+                sc = (7 - c) if hf else c
+                out[r * 8 + c] = idx64[sr * 8 + sc]
+        return tuple(out)
+
+    uniq_tiles: List[Tuple[int, ...]] = []
+    lookup: Dict[Tuple[int, ...], Tuple[int, int, int]] = {}
+
+    def encode_region(tw: int, th: int, oy_px: int) -> List[int]:
+        entries: List[int] = []
+        for ty in range(th):
+            for tx in range(tw):
+                idx = [0] * 64
+                for r in range(8):
+                    for c in range(8):
+                        r8, g8, b8, a8 = px[tx * 8 + c, oy_px + ty * 8 + r]
+                        if a8 < 128:
+                            continue
+                        rgb = (r8, g8, b8)
+                        ci = -1
+                        for j, prgb in enumerate(lut, start=1):
+                            if rgb == prgb:
+                                ci = j
+                                break
+                        if ci < 0:
+                            if not quantize:
+                                raise ValueError(
+                                    f"{label}: pixel ({tx*8+c},{oy_px+ty*8+r}) RGB {rgb} not in CPZ SCR1 PAL {pal_slot}"
+                                )
+                            best_j, best_d = 1, 10**9
+                            for j, prgb in enumerate(lut, start=1):
+                                d = (r8 - prgb[0]) ** 2 * 2 + (g8 - prgb[1]) ** 2 * 4 + (b8 - prgb[2]) ** 2 * 3
+                                if d < best_d:
+                                    best_d, best_j = d, j
+                            ci = best_j
+                        idx[r * 8 + c] = ci
+                t = tuple(idx)
+                if all(v == 0 for v in t):
+                    entries.append(0)
+                    continue
+                hit = lookup.get(t)
+                if hit is None:
+                    tid = len(uniq_tiles)
+                    if tid >= BOSS3_PIPE_MAX_TILES:
+                        raise ValueError(
+                            f"{label}: Boss 3 SCR1 pipe tiles ({tid + 1}) exceed max ({BOSS3_PIPE_MAX_TILES})"
+                        )
+                    uniq_tiles.append(t)
+                    for hf in (0, 1):
+                        for vf in (0, 1):
+                            ft = flip_idx(t, hf, vf)
+                            if ft not in lookup:
+                                lookup[ft] = (tid, hf, vf)
+                    tid, hf, vf = tid, 0, 0
+                else:
+                    tid, hf, vf = hit
+                vram_tid = vram_base + tid
+                entry = (
+                    (vram_tid & 0xFF)
+                    | ((hf & 1) << 15)
+                    | ((vf & 1) << 14)
+                    | ((pal_slot & 0xF) << 9)
+                    | (((vram_tid >> 8) & 1) << 8)
+                )
+                entries.append(entry)
+        return entries
+
+    h_map = encode_region(7, 4, 0)
+    v_map = encode_region(4, 7, 32)
+    flat_words: List[int] = []
+    for t in uniq_tiles:
+        flat_words.extend(encode_tile_words(t))
+    return flat_words, h_map, v_map
+
+
+def patch_cpz_boss3_pipes(tiles_words: List[int], h_map: List[int], v_map: List[int]) -> None:
+    cpz2_h = CPZ2_GFX_H.read_text(encoding="utf-8")
+    cpz2_c = CPZ2_GFX_C.read_text(encoding="utf-8")
+    tile_count = len(tiles_words) // 8
+    cpz2_c = replace_c_array(cpz2_c, "sn_u16", "g_cpz_act2_boss3_pipe_tiles", tiles_words, "hex16", 16)
+    cpz2_c = replace_c_array(cpz2_c, "sn_u16", "g_cpz_act2_boss3_pipe_h_map", h_map, "hex16", 16)
+    cpz2_c = replace_c_array(cpz2_c, "sn_u16", "g_cpz_act2_boss3_pipe_v_map", v_map, "hex16", 16)
+    cpz2_h = replace_h_define(cpz2_h, "CPZ2_BOSS3_PIPE_TILE_COUNT", tile_count, True)
+    cpz2_h = replace_h_extern_len(cpz2_h, "sn_u16", "g_cpz_act2_boss3_pipe_tiles", len(tiles_words))
+    CPZ2_GFX_H.write_text(cpz2_h, encoding="utf-8", newline="\n")
+    CPZ2_GFX_C.write_text(cpz2_c, encoding="utf-8", newline="\n")
+
+
 def patch_sa1_menu_tables(
     char_overrides: Dict[int, List[int]],
     emerald_override: Optional[List[int]],
@@ -2746,12 +2908,12 @@ def patch_sa1_ending_gfx(
 
 
 def patch_life_icon(tiles: List[List[int]]) -> None:
-    spr_c = SPR_RENDER_C.read_text(encoding="utf-8")
-    new_block = format_life_icon_c(tiles)
-    updated, n = LIFE_ARRAY_RE.subn(new_block, spr_c, count=1)
-    if n != 1:
-        raise RuntimeError("Failed to replace s_life_icon_tiles[5][8] in src/ngpc/spr_render.c")
-    SPR_RENDER_C.write_text(updated, encoding="utf-8", newline="\n")
+    gfx_c = NGHZ_GFX_C.read_text(encoding="utf-8")
+    flat = [w for t in tiles for w in t]
+    if len(flat) != 40:
+        raise RuntimeError(f"Expected 40 words for g_sonic_life_icon_tiles, got {len(flat)}")
+    gfx_c = replace_c_array(gfx_c, "sn_u16", "g_sonic_life_icon_tiles", flat, "hex16", 8)
+    NGHZ_GFX_C.write_text(gfx_c, encoding="utf-8", newline="\n")
 
 
 def load_saved_overrides() -> Dict[str, Any]:
@@ -2771,7 +2933,7 @@ def save_overrides(ov: Dict[str, Any]) -> None:
 
 def apply_saved_overrides(
     targets: Sequence[str] = (
-        "nghz_gfx", "nghz_ent", "boss_xtra", "sa1_menu", "hud_life",
+        "nghz_gfx", "nghz_ent", "boss_xtra", "cpz_boss3", "sa1_menu", "hud_life",
         "knuckles_gfx", "tails_gfx", "amy_gfx", "title_gfx", "sa1_ending",
     )
 ) -> int:
@@ -2794,6 +2956,10 @@ def apply_saved_overrides(
     if "boss_xtra" in targets and "boss_xtra_scr1" in ov:
         bx = ov["boss_xtra_scr1"]
         patch_boss_xtra_scr1(bx["tiles"], bx["map"])
+        applied += 1
+    if "cpz_boss3" in targets and "cpz_boss3" in ov:
+        b3 = ov["cpz_boss3"]
+        patch_cpz_boss3_pipes(b3["tiles"], b3["h_map"], b3["v_map"])
         applied += 1
     if "sa1_menu" in targets:
         c_ov = {int(k): v for k, v in ov.get("menu_char", {}).items()}
@@ -2869,6 +3035,7 @@ def cmd_check_or_import(
     ring_ov: Dict[int, List[int]] = {}
     obj_ov: Dict[int, List[Dict[str, Any]]] = {}
     xtra_ov: Optional[Tuple[List[int], List[int]]] = None
+    b3_ov: Optional[Tuple[List[int], List[int], List[int]]] = None
     char_ov: Dict[int, List[int]] = {}
     emerald_ov: Optional[List[int]] = None
     banner_ov: Dict[int, List[Tuple[int, ...]]] = {}
@@ -2920,7 +3087,7 @@ def cmd_check_or_import(
                 new_tiles = encode_life_icon_rgba(im, pals["nghz"][0], pals["nghz"][1], quantize, rel)
                 is_diff = new_tiles != st["life_tiles"]
                 if strict_roundtrip and is_diff:
-                    errors.append(f"{rel}: round-trip mismatch vs s_life_icon_tiles")
+                    errors.append(f"{rel}: round-trip mismatch vs g_sonic_life_icon_tiles")
                 elif is_diff or force_all:
                     life_ov = new_tiles
                     if is_diff:
@@ -2978,6 +3145,30 @@ def cmd_check_or_import(
                         errors.append(f"{rel}: visual round-trip mismatch vs boss_xtra_scr1")
                 elif is_diff or force_all:
                     xtra_ov = (new_tiles, new_map)
+                    if is_diff:
+                        changed += 1
+
+            elif grp == "cpz_boss3":
+                b3_pal = pals["cpz_scr1"][st["b3_pal_slot"]]
+                new_tiles, new_h, new_v = encode_boss3_pipes_scr1(
+                    im, b3_pal, st["b3_vram_base"], st["b3_pal_slot"], quantize, rel,
+                )
+                is_diff = (
+                    new_tiles != st["b3_tiles"]
+                    or new_h != st["b3_h_map"]
+                    or new_v != st["b3_v_map"]
+                )
+                if strict_roundtrip and is_diff:
+                    im_a = render_boss3_pipes_scr1(
+                        b3_pal, st["b3_tiles"], st["b3_h_map"], st["b3_v_map"], st["b3_vram_base"]
+                    )
+                    im_b = render_boss3_pipes_scr1(
+                        b3_pal, new_tiles, new_h, new_v, st["b3_vram_base"]
+                    )
+                    if im_a.tobytes() != im_b.tobytes():
+                        errors.append(f"{rel}: visual round-trip mismatch vs cpz_boss3")
+                elif is_diff or force_all:
+                    b3_ov = (new_tiles, new_h, new_v)
                     if is_diff:
                         changed += 1
 
@@ -3203,6 +3394,8 @@ def cmd_check_or_import(
             ov["obj_spr"][str(sid)] = cells
     if xtra_ov is not None:
         ov["boss_xtra_scr1"] = {"tiles": xtra_ov[0], "map": xtra_ov[1]}
+    if b3_ov is not None:
+        ov["cpz_boss3"] = {"tiles": b3_ov[0], "h_map": b3_ov[1], "v_map": b3_ov[2]}
     if char_ov:
         ov.setdefault("menu_char", {})
         for ci, cw in char_ov.items():
@@ -3242,6 +3435,8 @@ def cmd_check_or_import(
     patch_nghz_ent_tables(obj_ov)
     if xtra_ov is not None:
         patch_boss_xtra_scr1(xtra_ov[0], xtra_ov[1])
+    if b3_ov is not None:
+        patch_cpz_boss3_pipes(b3_ov[0], b3_ov[1], b3_ov[2])
     patch_sa1_menu_tables(char_ov, emerald_ov, banner_ov)
     if life_ov is not None:
         patch_life_icon(life_ov)
@@ -3277,6 +3472,7 @@ def main() -> int:
     g.add_argument("--export", action="store_true", help="Export NGPC sprites to assets/sprites/ PNGs + manifest.json")
     g.add_argument("--check", action="store_true", help="Validate exported/edited PNGs without writing C files")
     g.add_argument("--import", dest="do_import", action="store_true", help="Repack edited PNGs into C tables + overrides.json")
+    g.add_argument("--apply-overrides", action="store_true", help="Re-apply saved assets/sprites/overrides.json across all targets")
     g.add_argument("--list", action="store_true", help="List sprites in assets/sprites/manifest.json")
     ap.add_argument("--only", default=None, help="Filter by substring or glob pattern (e.g. 'sonic/*', '*boss5*', '*emerald*')")
     ap.add_argument("--all", dest="force_all", action="store_true", help="With --import, repack all matched sprites even if unchanged")
@@ -3294,6 +3490,11 @@ def main() -> int:
         return cmd_check_or_import(
             do_import=True, only=args.only, force_all=args.force_all, quantize=args.quantize
         )
+    if args.apply_overrides:
+        n = apply_saved_overrides()
+        if n == 0:
+            print("[sprite_studio] No saved sprite overrides to apply.")
+        return 0
     if args.list:
         return cmd_list(only=args.only)
     return 0

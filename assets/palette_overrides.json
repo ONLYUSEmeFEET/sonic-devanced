@@ -1,5 +1,5 @@
 {
-  "_comment": "Explicit K2GE 3-color + transparent palette overrides logged under DV-007 in docs/divergences.md. All non-overridden slots are derived algorithmically by tools/k2ge_palette_from_gba.py from canonical GBA SA1 / SonicN BGR555 palettes.",
+  "_comment": "Explicit K2GE 3-color + transparent palette overrides logged under DV-007 in docs/divergences.md and validated by tools/k2ge_art_standard.py. All non-overridden stage slots are derived algorithmically by tools/k2ge_palette_from_gba.py from canonical GBA SA1 / SonicN BGR555 palettes.",
   "divergence_id": "DV-007",
   "overrides": [
     {
@@ -7,6 +7,7 @@
       "layer": "spr",
       "slot": 3,
       "colors": ["0x0000", "0x0222", "0x00BF", "0x0FFF"],
+      "outline_required": true,
       "reason": "NGPC-native HUD digits, icons, and pause overlay text (not a GBA OAM sprite; requires dark drop-shadow, gold ring icon, and white text)."
     },
     {
@@ -35,6 +36,7 @@
       "layer": "spr",
       "slot": 11,
       "colors": ["0x0000", "0x0112", "0x012D", "0x08CF"],
+      "outline_required": true,
       "reason": "Boss 1-4 Eggman cockpit sprites mix dark outline, crimson coat, peach skin, and white goggles in one 4bpp GBA cell; K2GE 3-color reduction needs explicit red coat + peach skin to avoid muddy brown."
     },
     {
@@ -43,6 +45,257 @@
       "slot": 0,
       "colors": ["0x0400"],
       "reason": "SA1 title BG palette[0] is transparent border; deep royal blue matches the outer check/portrait sky fill on NGPC."
+    },
+    {
+      "zone": "sa1_menu",
+      "layer": "char",
+      "slot": 0,
+      "colors": ["0x0000", "0x0211", "0x0F40", "0x08BF"],
+      "outline_required": true,
+      "reason": "SA1 Character Select 16x16 Sonic portrait K2GE 3-color ramp (dark outline, vibrant cobalt blue, peach/white highlight)."
+    },
+    {
+      "zone": "sa1_menu",
+      "layer": "char",
+      "slot": 1,
+      "colors": ["0x0000", "0x0136", "0x009F", "0x0FFF"],
+      "reason": "SA1 Character Select 16x16 Tails portrait K2GE 3-color ramp (warm brown outline, golden orange fur, white muzzle)."
+    },
+    {
+      "zone": "sa1_menu",
+      "layer": "char",
+      "slot": 2,
+      "colors": ["0x0000", "0x0115", "0x012E", "0x08BF"],
+      "outline_required": true,
+      "reason": "SA1 Character Select 16x16 Knuckles portrait K2GE 3-color ramp (dark crimson outline, bright red fur, peach muzzle)."
+    },
+    {
+      "zone": "sa1_menu",
+      "layer": "char",
+      "slot": 3,
+      "colors": ["0x0000", "0x0315", "0x0A5F", "0x0FFF"],
+      "reason": "SA1 Character Select 16x16 Amy portrait K2GE 3-color ramp (dark rose outline, sakura pink, white highlight)."
+    },
+    {
+      "zone": "sa1_menu",
+      "layer": "char",
+      "slot": 4,
+      "colors": ["0x0000", "0x0222", "0x0555", "0x0888"],
+      "outline_required": true,
+      "reason": "SA1 Character Select locked portrait greyscale ramp."
+    },
+    {
+      "zone": "sa1_menu",
+      "layer": "banner",
+      "slot": 0,
+      "colors": ["0x0000", "0x0310", "0x00CF", "0x0FFF"],
+      "outline_required": true,
+      "reason": "SA1 Stage Intro zone banner palette (deep navy shadow, SA1 gold lower highlight, crisp white letter face)."
+    },
+    {
+      "zone": "sa1_menu",
+      "layer": "emerald_ui",
+      "slot": 0,
+      "colors": ["0x0000", "0x0410", "0x0632", "0x0754"],
+      "reason": "SA1 Menu SCR2 Chaos Emerald UI socket: empty uncollected slot on opaque 0x0410 navy panel."
+    },
+    {
+      "zone": "sa1_menu",
+      "layer": "emerald_ui",
+      "slot": 1,
+      "colors": ["0x0000", "0x0410", "0x002F", "0x09AF"],
+      "reason": "SA1 Menu SCR2 Chaos Emerald UI badge bit 0 (Z1A1 Red) on opaque 0x0410 navy panel."
+    },
+    {
+      "zone": "sa1_menu",
+      "layer": "emerald_ui",
+      "slot": 2,
+      "colors": ["0x0000", "0x0410", "0x0F51", "0x0FD9"],
+      "reason": "SA1 Menu SCR2 Chaos Emerald UI badge bit 1 (Z2A2 Blue) on opaque 0x0410 navy panel."
+    },
+    {
+      "zone": "sa1_menu",
+      "layer": "emerald_ui",
+      "slot": 3,
+      "colors": ["0x0000", "0x0410", "0x00DF", "0x0BFF"],
+      "reason": "SA1 Menu SCR2 Chaos Emerald UI badge bit 2 (Z3A1 Yellow) on opaque 0x0410 navy panel."
+    },
+    {
+      "zone": "sa1_menu",
+      "layer": "emerald_ui",
+      "slot": 4,
+      "colors": ["0x0000", "0x0410", "0x02E2", "0x0BFB"],
+      "reason": "SA1 Menu SCR2 Chaos Emerald UI badge bit 3 (Z4A1 Green) on opaque 0x0410 navy panel."
+    },
+    {
+      "zone": "sa1_menu",
+      "layer": "emerald_ui",
+      "slot": 5,
+      "colors": ["0x0000", "0x0410", "0x0FE2", "0x0FFB"],
+      "reason": "SA1 Menu SCR2 Chaos Emerald UI badge bit 4 (Z4A2 Cyan) on opaque 0x0410 navy panel."
+    },
+    {
+      "zone": "sa1_menu",
+      "layer": "emerald_ui",
+      "slot": 6,
+      "colors": ["0x0000", "0x0410", "0x0E3A", "0x0FBF"],
+      "reason": "SA1 Menu SCR2 Chaos Emerald UI badge bit 5 (Z5A2 Purple) on opaque 0x0410 navy panel."
+    },
+    {
+      "zone": "sa1_menu",
+      "layer": "emerald_ui",
+      "slot": 7,
+      "colors": ["0x0000", "0x0410", "0x0CCB", "0x0FFF"],
+      "reason": "SA1 Menu SCR2 Chaos Emerald UI badge bit 6 (Z6A2 White) on opaque 0x0410 navy panel."
+    },
+    {
+      "zone": "sa1_menu",
+      "layer": "emerald_spr",
+      "slot": 0,
+      "colors": ["0x0000", "0x0006", "0x002F", "0x0FFF"],
+      "outline_required": true,
+      "reason": "In-stage collectible Chaos Emerald sprite palette bit 0 (Z1A1 Red) for dynamic PAL 11."
+    },
+    {
+      "zone": "sa1_menu",
+      "layer": "emerald_spr",
+      "slot": 1,
+      "colors": ["0x0000", "0x0600", "0x0F40", "0x0FFF"],
+      "outline_required": true,
+      "reason": "In-stage collectible Chaos Emerald sprite palette bit 1 (Z2A2 Blue) for dynamic PAL 11."
+    },
+    {
+      "zone": "sa1_menu",
+      "layer": "emerald_spr",
+      "slot": 2,
+      "colors": ["0x0000", "0x0058", "0x00EF", "0x0FFF"],
+      "reason": "In-stage collectible Chaos Emerald sprite palette bit 2 (Z3A1 Yellow) for dynamic PAL 11."
+    },
+    {
+      "zone": "sa1_menu",
+      "layer": "emerald_spr",
+      "slot": 3,
+      "colors": ["0x0000", "0x0040", "0x02E2", "0x0FFF"],
+      "outline_required": true,
+      "reason": "In-stage collectible Chaos Emerald sprite palette bit 3 (Z4A1 Green) for dynamic PAL 11."
+    },
+    {
+      "zone": "sa1_menu",
+      "layer": "emerald_spr",
+      "slot": 4,
+      "colors": ["0x0000", "0x0750", "0x0FE2", "0x0FFF"],
+      "reason": "In-stage collectible Chaos Emerald sprite palette bit 4 (Z4A2 Cyan) for dynamic PAL 11."
+    },
+    {
+      "zone": "sa1_menu",
+      "layer": "emerald_spr",
+      "slot": 5,
+      "colors": ["0x0000", "0x0604", "0x0E3A", "0x0FFF"],
+      "reason": "In-stage collectible Chaos Emerald sprite palette bit 5 (Z5A2 Purple) for dynamic PAL 11."
+    },
+    {
+      "zone": "sa1_menu",
+      "layer": "emerald_spr",
+      "slot": 6,
+      "colors": ["0x0000", "0x0655", "0x0CCB", "0x0FFF"],
+      "reason": "In-stage collectible Chaos Emerald sprite palette bit 6 (Z6A2 White) for dynamic PAL 11."
+    },
+    {
+      "zone": "sa1_ending",
+      "layer": "clouds",
+      "slot": 0,
+      "colors": ["0x0000", "0x0FA6", "0x0FDA", "0x0FFF"],
+      "reason": "SA1 Ending SCR1 multi-size drifting cloud bank palette (sky-blue underside, pale cyan midtone, white highlight)."
+    },
+    {
+      "zone": "sa1_ending",
+      "layer": "few_days",
+      "slot": 0,
+      "colors": ["0x0000", "0x0421", "0x0B86", "0x0FFF"],
+      "reason": "SA1 Ending 'A few days later' title card palette (dark blue-grey outline, ice-blue shading, pure white face)."
+    },
+    {
+      "zone": "sa1_ending",
+      "layer": "spr",
+      "slot": 0,
+      "colors": ["0x0000", "0x0112", "0x002F", "0x00CF"],
+      "outline_required": true,
+      "reason": "SA1 Ending Tornado red fuselage + gold wing stripe sprite palette."
+    },
+    {
+      "zone": "sa1_ending",
+      "layer": "spr",
+      "slot": 1,
+      "colors": ["0x0000", "0x0333", "0x0EBB", "0x0FFF"],
+      "reason": "SA1 Ending Tornado metallic engine + cyan thrust + white tail sprite palette."
+    },
+    {
+      "zone": "sa1_ending",
+      "layer": "spr",
+      "slot": 2,
+      "colors": ["0x0000", "0x0112", "0x0F40", "0x0FFF"],
+      "outline_required": true,
+      "reason": "SA1 Ending Sonic blue + white sprite palette."
+    },
+    {
+      "zone": "sa1_ending",
+      "layer": "spr",
+      "slot": 3,
+      "colors": ["0x0000", "0x0112", "0x002E", "0x08BF"],
+      "outline_required": true,
+      "reason": "SA1 Ending Sonic red shoes + peach skin sprite palette."
+    },
+    {
+      "zone": "sa1_ending",
+      "layer": "spr",
+      "slot": 4,
+      "colors": ["0x0000", "0x0136", "0x009F", "0x0FFF"],
+      "reason": "SA1 Ending Tails golden orange + white sprite palette."
+    },
+    {
+      "zone": "sa1_ending",
+      "layer": "spr",
+      "slot": 5,
+      "colors": ["0x0000", "0x0114", "0x012E", "0x08BF"],
+      "outline_required": true,
+      "reason": "SA1 Ending Knuckles red + peach sprite palette."
+    },
+    {
+      "zone": "sa1_ending",
+      "layer": "spr",
+      "slot": 6,
+      "colors": ["0x0000", "0x0214", "0x0A5F", "0x0FFF"],
+      "outline_required": true,
+      "reason": "SA1 Ending Amy pink + white sprite palette."
+    },
+    {
+      "zone": "sa1_ending",
+      "layer": "spr",
+      "slot": 7,
+      "colors": ["0x0000", "0x0D82", "0x0FEA", "0x0FFF"],
+      "reason": "SA1 Ending space sparkle cyan-white glow palette."
+    },
+    {
+      "zone": "sa1_ending",
+      "layer": "spr",
+      "slot": 8,
+      "colors": ["0x0000", "0x0FA6", "0x0FDA", "0x0FFF"],
+      "reason": "SA1 Ending foreground XS cloud sprite palette."
+    },
+    {
+      "zone": "sa1_ending",
+      "layer": "spr",
+      "slot": 9,
+      "colors": ["0x0000", "0x0057", "0x00FF", "0x0FFF"],
+      "reason": "SA1 Ending Super Sonic golden glow sprite palette."
+    },
+    {
+      "zone": "sa1_ending",
+      "layer": "spr",
+      "slot": 10,
+      "colors": ["0x0000", "0x0112", "0x002F", "0x0FFF"],
+      "outline_required": true,
+      "reason": "SA1 Ending Tornado red + crisp white SONIC tail stripe sprite palette."
     }
   ]
 }

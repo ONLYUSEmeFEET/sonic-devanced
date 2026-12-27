@@ -204,7 +204,7 @@ static int verify_life_icon_tiles_intact(void) {
     for (t = 0u; t < 5u; ++t) {
         for (r = 0u; r < 8u; ++r) {
             sn_u16 got = g_mock_tile_data[(((u32)SN_LIFE_VRAM_BASE + (u32)t) << 3) + r];
-            sn_u16 exp = s_life_icon_tiles[t][r];
+            sn_u16 exp = g_sonic_life_icon_tiles[(u32)t * 8u + r];
             if (got != exp) return 0;
         }
     }

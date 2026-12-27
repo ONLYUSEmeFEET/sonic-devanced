@@ -92,12 +92,23 @@ def main() -> int:
     if not args.skip_core:
         steps = list(CORE_TABLE_GENERATORS) + steps
 
+    rc = run_step([sys.executable, "tools/k2ge_art_standard.py", "--self-test"], dry_run=args.dry_run)
+    if rc != 0:
+        return rc
+
     for script in steps:
         rc = run_step([sys.executable, script], dry_run=args.dry_run)
         if rc != 0:
             return rc
 
-    return run_step([sys.executable, "tools/provenance.py", "--audit"], dry_run=args.dry_run)
+    rc = run_step([sys.executable, "tools/provenance.py", "--audit"], dry_run=args.dry_run)
+    if rc != 0:
+        return rc
+
+    return run_step(
+        [sys.executable, "tools/sprite_studio.py", "--apply-overrides"],
+        dry_run=args.dry_run,
+    )
 
 
 if __name__ == "__main__":

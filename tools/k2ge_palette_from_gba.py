@@ -15,41 +15,16 @@ import pathlib
 import struct
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
+import k2ge_art_standard as kstd
+
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_OVERRIDES_PATH = REPO_ROOT / "assets" / "palette_overrides.json"
 
-
-def bgr555_to_k2ge(c15: int) -> int:
-    """Convert 15-bit GBA/SonicN BGR555 color to 12-bit NGPC K2GE 0x0BGR."""
-    r4 = (c15 & 0x1F) >> 1
-    g4 = ((c15 >> 5) & 0x1F) >> 1
-    b4 = ((c15 >> 10) & 0x1F) >> 1
-    return (b4 << 8) | (g4 << 4) | r4
-
-
-def rgb8_to_k2ge(r: int, g: int, b: int) -> int:
-    r4 = min(15, (r + 8) >> 4)
-    g4 = min(15, (g + 8) >> 4)
-    b4 = min(15, (b + 8) >> 4)
-    return (b4 << 8) | (g4 << 4) | r4
-
-
-def k2ge_to_rgb8(c12: int) -> Tuple[int, int, int]:
-    return ((c12 & 0xF) * 17, ((c12 >> 4) & 0xF) * 17, ((c12 >> 8) & 0xF) * 17)
-
-
-def k2ge_luma(c12: int) -> int:
-    r = c12 & 0xF
-    g = (c12 >> 4) & 0xF
-    b = (c12 >> 8) & 0xF
-    return r * 30 + g * 59 + b * 11
-
-
-def k2ge_dist2(a: int, b: int) -> int:
-    dr = (a & 0xF) - (b & 0xF)
-    dg = ((a >> 4) & 0xF) - ((b >> 4) & 0xF)
-    db = ((a >> 8) & 0xF) - ((b >> 8) & 0xF)
-    return 2 * dr * dr + 4 * dg * dg + 3 * db * db
+bgr555_to_k2ge = kstd.bgr555_to_k2ge
+k2ge_to_rgb8 = kstd.k2ge_to_rgb8
+k2ge_luma = kstd.k2ge_luma
+k2ge_dist2 = kstd.k2ge_dist2
+jasc_rgb8_to_k2ge = kstd.jasc_rgb8_to_k2ge
 
 
 def unpack_bgr555_palette(raw: bytes, offset: int = 0, count: int = 256) -> List[int]:
@@ -89,7 +64,31 @@ def get_override_map(
         e_layer = entry.get("layer", "scr1")
         if e_zone == zone and e_layer == layer:
             slot = int(entry["slot"])
-            out[slot] = tuple(_parse_k2ge_hex(c) for c in entry["colors"])
+            cols = tuple(_parse_k2ge_hex(c) for c in entry["colors"])
+            if len(cols) == 4:
+                kstd.assert_distinct_opaque_palette(cols, f"{zone}/{layer}/{slot}")
+                if entry.get("outline_required", False):
+                    kstd.assert_dark_outline(cols, f"{zone}/{layer}/{slot}")
+            out[slot] = cols
+    return out
+
+
+def get_required_palettes(
+    zone: str,
+    layer: str,
+    count: int,
+    overrides_path: pathlib.Path = DEFAULT_OVERRIDES_PATH,
+) -> List[Tuple[int, int, int, int]]:
+    """Load an ordered 0..count-1 list of 4-color K2GE palettes from palette_overrides.json."""
+    ov = get_override_map(zone, layer, overrides_path)
+    out: List[Tuple[int, int, int, int]] = []
+    for slot in range(count):
+        if slot not in ov or len(ov[slot]) != 4:
+            raise ValueError(
+                f"Missing required 4-color override {zone}/{layer}/{slot} in {overrides_path}"
+            )
+        p = ov[slot]
+        out.append((p[0], p[1], p[2], p[3]))
     return out
 
 

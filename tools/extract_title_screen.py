@@ -3,6 +3,9 @@
 extract_title_screen.py - Extract GBA Sonic Advance (Europe ASOP) title screen artwork
 (sa1_title_bg + sa1_title_logo) directly from the hash-verified ROM into a 160x152 K2GE
 2bpp SCR1 tilemap (<= 380 VRAM tiles, 16 palettes) with SHA-256 provenance headers.
+
+Complies with tools/k2ge_art_standard.py (ART-09): single-pass BGR555 -> 12-bit K2GE,
+outline-preserving K2GE area resampling, and universal 2:4:3 perceptual distance.
 """
 from __future__ import annotations
 
@@ -17,6 +20,7 @@ from PIL import Image
 REPO = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "tools"))
 
+import k2ge_art_standard as kstd
 import k2ge_palette_from_gba as kpal
 import provenance
 
@@ -38,13 +42,6 @@ TITLE_LOGO_TILES_CNT = 222
 TITLE_LOGO_MAP_OFF = 0x0C2634    # 240 B (24x10 u8)
 
 
-def rgb_dist2(a: Tuple[int, int, int], b: Tuple[int, int, int]) -> int:
-    dr = a[0] - b[0]
-    dg = a[1] - b[1]
-    db = a[2] - b[2]
-    return dr * dr * 2 + dg * dg * 4 + db * db * 3
-
-
 def encode_k2ge_tile(idx64: Tuple[int, ...]) -> List[int]:
     words: List[int] = []
     for y in range(8):
@@ -56,40 +53,39 @@ def encode_k2ge_tile(idx64: Tuple[int, ...]) -> List[int]:
 
 
 def build_16_palettes(
-    cell_rgbs: List[List[Tuple[int, int, int]]],
+    cell_k2ges: List[List[int]],
     backdrop_k: int,
 ) -> List[Tuple[int, int, int, int]]:
     """Greedy error-minimizing 16 K2GE palettes (3 opaque colors + transparent backdrop)."""
     cand_set = set()
     freq: Dict[int, int] = {}
     tile_color_counts: List[List[Tuple[int, int]]] = []
-    for trgb in cell_rgbs:
+    for tk2 in cell_k2ges:
         counts: Dict[int, int] = {}
-        for rgb in trgb:
-            k = kpal.rgb8_to_k2ge(*rgb)
-            if k == backdrop_k:
+        for k in tk2:
+            if k < 0 or k == backdrop_k:
                 continue
             counts[k] = counts.get(k, 0) + 1
             freq[k] = freq.get(k, 0) + 1
         if counts:
             items = sorted(counts.items(), key=lambda x: (-x[1], x[0]))
             tile_color_counts.append(items)
-            top3 = sorted([c for c, _ in items[:3]], key=kpal.k2ge_luma)
+            top3 = sorted([c for c, _ in items[:3]], key=kstd.k2ge_luma)
             while len(top3) < 3:
                 top3.append(top3[-1])
             cand_set.add((0, top3[0], top3[1], top3[2]))
+            if len(items) >= 4:
+                cand_set.add(kpal.reduce_color_hist_to_3(counts))
 
     candidates = sorted(cand_set)
-    k_rgb = {k: kpal.k2ge_to_rgb8(k) for k in freq}
 
     def tile_err(items: List[Tuple[int, int]], p: Tuple[int, int, int, int]) -> int:
-        p1, p2, p3 = k_rgb[p[1]], k_rgb[p[2]], k_rgb[p[3]]
+        p1, p2, p3 = p[1], p[2], p[3]
         tot = 0
         for ck, cnt in items:
-            c = k_rgb[ck]
-            d1 = rgb_dist2(c, p1)
-            d2 = rgb_dist2(c, p2)
-            d3 = rgb_dist2(c, p3)
+            d1 = kstd.k2ge_dist2(ck, p1)
+            d2 = kstd.k2ge_dist2(ck, p2)
+            d3 = kstd.k2ge_dist2(ck, p3)
             m = d1 if d1 < d2 else d2
             if d3 < m:
                 m = d3
@@ -143,16 +139,12 @@ def main() -> int:
     ]
 
     pal_raw = struct.unpack_from("<256H", rom, TITLE_PAL_OFF)
-    pal_rgb = [
-        ((c & 31) * 255 // 31, ((c >> 5) & 31) * 255 // 31, ((c >> 10) & 31) * 255 // 31)
-        for c in pal_raw
-    ]
-    pal_k2ge = [kpal.bgr555_to_k2ge(c) for c in pal_raw]
+    pal_k2ge = [kstd.bgr555_to_k2ge(c) for c in pal_raw]
+    backdrop_k = kpal.derive_backdrop_k2ge(pal_k2ge, "title")
 
-    # 1. Decode SA1 title background (240x160, 8bpp tiles)
+    # 1. Decode SA1 title background (240x160, 8bpp tiles) directly in 12-bit K2GE space
     tm_bg = struct.unpack_from("<600H", rom, TITLE_BG_MAP_OFF)
-    bg = Image.new("RGB", (240, 160), (0, 24, 96))
-    bpx = bg.load()
+    bg_grid = [[backdrop_k] * 240 for _ in range(160)]
     for ty in range(20):
         for tx in range(30):
             e = tm_bg[ty * 30 + tx]
@@ -162,16 +154,17 @@ def main() -> int:
             toff = TITLE_BG_TILES_OFF + tid * 64
             for y in range(8):
                 sy = 7 - y if vf else y
+                row = bg_grid[ty * 8 + y]
                 for x in range(8):
                     sx = 7 - x if hf else x
                     v = rom[toff + sy * 8 + sx]
                     if v != 0:
-                        bpx[tx * 8 + x, ty * 8 + y] = pal_rgb[v]
+                        row[tx * 8 + x] = pal_k2ge[v]
 
-    # 2. Decode SA1 title logo (192x80, 8bpp tiles) and flood-fill outer white border to transparent
+    # 2. Decode SA1 title logo (192x80, 8bpp tiles) in 12-bit K2GE space and flood-fill
+    # outer white border (r4>=14, g4>=14, b4>=14) to transparent (-1).
     tm_lg = rom[TITLE_LOGO_MAP_OFF : TITLE_LOGO_MAP_OFF + 240]
-    logo = Image.new("RGBA", (192, 80), (0, 0, 0, 0))
-    lpx = logo.load()
+    logo_grid = [[-1] * 192 for _ in range(80)]
     for ty in range(10):
         for tx in range(24):
             tid = tm_lg[ty * 24 + tx]
@@ -179,11 +172,11 @@ def main() -> int:
                 continue
             toff = TITLE_LOGO_TILES_OFF + tid * 64
             for y in range(8):
+                row = logo_grid[ty * 8 + y]
                 for x in range(8):
                     v = rom[toff + y * 8 + x]
                     if v != 0:
-                        r, g, b = pal_rgb[v]
-                        lpx[tx * 8 + x, ty * 8 + y] = (r, g, b, 255)
+                        row[tx * 8 + x] = pal_k2ge[v]
 
     vis = [[False] * 192 for _ in range(80)]
     q: collections.deque[Tuple[int, int]] = collections.deque()
@@ -198,52 +191,54 @@ def main() -> int:
         if vis[y][x]:
             continue
         vis[y][x] = True
-        r, g, b, a = lpx[x, y]
-        if a == 0 or (r >= 235 and g >= 235 and b >= 235):
-            lpx[x, y] = (0, 0, 0, 0)
+        c = logo_grid[y][x]
+        is_border = c < 0
+        if not is_border:
+            r4, g4, b4 = kstd.k2ge_channels(c)
+            if r4 >= 14 and g4 >= 14 and b4 >= 14:
+                is_border = True
+        if is_border:
+            logo_grid[y][x] = -1
             for nx, ny in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
                 if 0 <= nx < 192 and 0 <= ny < 80 and not vis[ny][nx]:
                     q.append((nx, ny))
 
-    # 3. Compose 160x152 NGPC title screen
-    bg_crop = bg.crop((0, 0, 210, 160)).resize((160, 152), Image.LANCZOS)
-    logo_scaled = logo.resize((152, 64), Image.BILINEAR)
-    comp = bg_crop.convert("RGBA")
-    comp.alpha_composite(logo_scaled, (4, 10))
-    comp_rgb = comp.convert("RGB")
-    cpx = comp_rgb.load()
+    # 3. Compose 160x152 NGPC title screen strictly in 12-bit K2GE space (zero LANCZOS/BILINEAR)
+    bg_crop = [row[:210] for row in bg_grid]
+    bg_scaled = kstd.downsample_k2ge_grid_outline_preserving(
+        bg_crop, 160, 152, transparent_val=-1, dark_luma_thresh=24, dark_ratio=0.45
+    )
+    logo_scaled = kstd.downsample_k2ge_grid_outline_preserving(
+        logo_grid, 152, 64, transparent_val=-1, dark_luma_thresh=24, dark_ratio=0.40, op_thresh=0.38
+    )
 
-    backdrop_k = kpal.derive_backdrop_k2ge(pal_k2ge, "title")
-    backdrop_rgb = kpal.k2ge_to_rgb8(backdrop_k)
-    cell_rgbs: List[List[Tuple[int, int, int]]] = []
+    comp = [list(row) for row in bg_scaled]
+    for y in range(64):
+        lrow = logo_scaled[y]
+        crow = comp[10 + y]
+        for x in range(152):
+            c = lrow[x]
+            if c >= 0:
+                crow[4 + x] = c
+
+    cell_k2ges: List[List[int]] = []
     for ty in range(TITLE_H_TILES):
         for tx in range(TITLE_W_TILES):
-            trgb = [cpx[tx * 8 + x, ty * 8 + y] for y in range(8) for x in range(8)]
-            cell_rgbs.append(trgb)
+            tk2 = [comp[ty * 8 + y][tx * 8 + x] for y in range(8) for x in range(8)]
+            cell_k2ges.append(tk2)
 
-    pals = build_16_palettes(cell_rgbs, backdrop_k)
-    pal_rgbs = [[kpal.k2ge_to_rgb8(c) for c in p] for p in pals]
+    pals = build_16_palettes(cell_k2ges, backdrop_k)
 
     cell_quant: List[Tuple[Tuple[int, ...], int]] = []
-    for trgb in cell_rgbs:
+    for tk2 in cell_k2ges:
         best_err = 1 << 60
         best_idx = tuple([0] * 64)
         best_pal = 0
-        for pi, prgb in enumerate(pal_rgbs):
+        for pi, pal in enumerate(pals):
             err = 0
             idxs = [0] * 64
-            for k, rgb in enumerate(trgb):
-                d0 = rgb_dist2(rgb, backdrop_rgb)
-                d1 = rgb_dist2(rgb, prgb[1])
-                d2 = rgb_dist2(rgb, prgb[2])
-                d3 = rgb_dist2(rgb, prgb[3])
-                m, bi = d0, 0
-                if d1 < m:
-                    m, bi = d1, 1
-                if d2 < m:
-                    m, bi = d2, 2
-                if d3 < m:
-                    m, bi = d3, 3
+            for k, c in enumerate(tk2):
+                bi, m = kstd.nearest_k2ge_index(c, pal, include_bg=True, bg_k2ge=backdrop_k)
                 idxs[k] = bi
                 err += m
             if err < best_err:
@@ -276,15 +271,15 @@ def main() -> int:
             if u >= 0:
                 use_cnt[u] += 1
                 tile_pal[u] = pi
-        uniq_rgbs = [
-            [backdrop_rgb if ci == 0 else pal_rgbs[tile_pal[u]][ci] for ci in uniq_tiles[u]]
+        uniq_k2s = [
+            [backdrop_k if ci == 0 else pals[tile_pal[u]][ci] for ci in uniq_tiles[u]]
             for u in range(n_u)
         ]
         dist_mat = [[0] * n_u for _ in range(n_u)]
         for i in range(n_u):
-            ri = uniq_rgbs[i]
+            ri = uniq_k2s[i]
             for j in range(i + 1, n_u):
-                d = sum(rgb_dist2(a, b) for a, b in zip(ri, uniq_rgbs[j]))
+                d = sum(kstd.k2ge_dist2(a, b) for a, b in zip(ri, uniq_k2s[j]))
                 dist_mat[i][j] = d
                 dist_mat[j][i] = d
         active = [True] * n_u
@@ -314,7 +309,7 @@ def main() -> int:
             n_active -= 1
         kept = [i for i in range(n_u) if active[i]]
         old_to_new = {old: ni for ni, old in enumerate(kept)}
-        kept_rgbs = [uniq_rgbs[k] for k in kept]
+        kept_k2s = [uniq_k2s[k] for k in kept]
         kept_pals = [tile_pal[k] for k in kept]
         new_cm: List[Tuple[int, int]] = []
         for ci, (u, pi) in enumerate(cell_map):
@@ -323,11 +318,11 @@ def main() -> int:
             elif u in old_to_new:
                 new_cm.append((old_to_new[u], pi))
             else:
-                srgb = cell_rgbs[ci]
+                sk2 = cell_k2ges[ci]
                 bd = 1 << 60
                 be = (0, 0)
-                for ni, drgb in enumerate(kept_rgbs):
-                    d = sum(rgb_dist2(a, b) for a, b in zip(srgb, drgb))
+                for ni, dk2 in enumerate(kept_k2s):
+                    d = sum(kstd.k2ge_dist2(a, b) for a, b in zip(sk2, dk2))
                     if d < bd:
                         bd = d
                         be = (ni, kept_pals[ni])
@@ -349,6 +344,8 @@ def main() -> int:
     flat_pals = [c for p in pals for c in p]
 
     PREV_DIR.mkdir(parents=True, exist_ok=True)
+    backdrop_rgb = kstd.k2ge_to_rgb8(backdrop_k)
+    pal_rgbs = [[kstd.k2ge_to_rgb8(c) for c in p] for p in pals]
     prev = Image.new("RGB", (160, 152), backdrop_rgb)
     ppx = prev.load()
     for ty in range(TITLE_H_TILES):

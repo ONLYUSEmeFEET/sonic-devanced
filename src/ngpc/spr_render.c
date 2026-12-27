@@ -219,20 +219,6 @@ static void update_hud_sec_bcd(sn_u16 sec) {
     s_hud_vals[6] = (sn_u8)sec;
 }
 
-/* Extracted from canonical SA1 ui/icon_lives/Sonic.png (16x16, flipped right, K2GE PAL 0 + PAL 1) */
-static const sn_u16 s_life_icon_tiles[5][8] = {
-    /* 0 (tile 459, PAL 0, top-left): quills + crown */
-    { 0x00AAu, 0x0AAAu, 0x2AAAu, 0xAAAAu, 0x96AAu, 0x5AAAu, 0x1AAAu, 0x6AAAu },
-    /* 1 (tile 460, PAL 0, top-right): ears + brow + upper white eye */
-    { 0xA500u, 0x9900u, 0xAD81u, 0xBE9Au, 0xAAA6u, 0xAAA9u, 0xAEA9u, 0xBFA5u },
-    /* 2 (tile 461, PAL 0, bottom-left): lower quills + cheek outline */
-    { 0x6AAAu, 0x6AA8u, 0x69A0u, 0x69A0u, 0x1A60u, 0x1A10u, 0x0604u, 0x0100u },
-    /* 3 (tile 462, PAL 0, bottom-right): white eye + dark pupil + nose */
-    { 0xB7A5u, 0x37D4u, 0x47D4u, 0x0005u, 0x0004u, 0x0000u, 0x0000u, 0x0000u },
-    /* 4 (tile 463, PAL 1, x=+6 y=+8 overlay): combined peach cheek + muzzle + brown chin shade */
-    { 0x0000u, 0x2800u, 0xA200u, 0xA6AAu, 0x69AAu, 0x1AA5u, 0x0150u, 0x0000u }
-};
-
 static void upload_life_icon(void) {
     const sn_u16 *src;
     if (s_active_char == (sn_u8)SN_CHAR_KNUCKLES) {
@@ -242,7 +228,7 @@ static void upload_life_icon(void) {
     } else if (s_active_char == (sn_u8)SN_CHAR_AMY) {
         src = g_amy_life_icon_tiles;
     } else {
-        src = &s_life_icon_tiles[0][0];
+        src = g_sonic_life_icon_tiles;
     }
     ngpc_copy_words(
         HW_TILE_DATA + ((u32)SN_LIFE_VRAM_BASE << 3),
