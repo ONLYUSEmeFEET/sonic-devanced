@@ -655,7 +655,7 @@ void ui_overlay_draw_pause(sn_u8 cursor, sn_u8 control_swap, sn_u8 bgm_enabled,
     }
     HW_SCR_PRIO = 0x80u;
 #if SN_DEBUG_BUILD
-    draw_box(2u, 3u, 16u, 13u, 0u);
+    draw_box(1u, 3u, 18u, 13u, 0u);
     draw_text_pal(3u, 4u, time_attack_mode ? "TA" : "PAUSE", 1u);
     draw_text_pal(9u, 4u, act_short_label(act_index), 1u);
     draw_text_pal(3u, 5u, "SCORE:", 2u);
@@ -675,7 +675,7 @@ void ui_overlay_draw_pause(sn_u8 cursor, sn_u8 control_swap, sn_u8 bgm_enabled,
     draw_text(4u, 14u, (cursor == 5u) ? "> EXIT MENU" : "  EXIT MENU");
 #else
     (void)perf_hud;
-    draw_box(2u, 2u, 16u, 14u, 0u);
+    draw_box(1u, 2u, 18u, 14u, 0u);
     draw_text_pal(3u, 3u, time_attack_mode ? "TA" : "PAUSE", 1u);
     draw_text_pal(9u, 3u, act_short_label(act_index), 1u);
     draw_text_pal(3u, 4u, "SCORE:", 2u);

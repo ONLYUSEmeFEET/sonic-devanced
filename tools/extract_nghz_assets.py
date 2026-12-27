@@ -1989,7 +1989,7 @@ def main() -> int:
     ]
 
     boss_sprite_specs = [
-        ("boss_body",   607, 0, 0, 10, "bottom", 32, 24),  # 18
+        ("boss_body",   607, 0, 0, 10, "bottom", 40, 24),  # 18: ART-11 wider Egg Hammer Tank II (fits 34-cell zero-flicker budget)
         ("boss_eggman", 610, 0, 0, 11, "bottom", 24, 15),  # 19
         ("boss_hammer", 609, 0, 0, 12, "center", 22, 23),  # 20
         ("boss_seg",    608, 0, 0, 12, "center",  8,  8),  # 21
@@ -1999,12 +1999,12 @@ def main() -> int:
         ("buzzer_1",         403, 0, 1,  2, "center", 25, 32),  # 22
         ("gamigami_1",       404, 0, 2,  6, "bottom", 32, 24),  # 23
         ("rhinotank_1",      405, 0, 1, 15, "bottom", 32, 28),  # 24
-        ("kerokero_1",       406, 0, 2,  9, "bottom", 27, 32),  # 25
+        ("kerokero_1",       406, 0, 2,  9, "bottom",  0,  0),  # 25: unscaled to match kerokero (no scale pop)
         ("platform",         463, 0, 0, 13, "center", 32, 16),  # 26
         ("bounce_block",     462, 0, 0,  2, "center", 28, 17),  # 27
         ("crumble",          462, 1, 0, 13, "center", 24, 18),  # 28
         ("trampoline",       461, 0, 0, 14, "bottom", 40, 15),  # 29
-        ("kiki_1",           401, 0, 1,  6, "bottom",  0,  0),  # 30
+        ("kiki_1",           401, 1, 0,  6, "bottom",  0,  0),  # 30: real bomb-throw frame (aid 401 v1 f0)
         ("spring_up_ext",    455, 1, 1,  4, "bottom", 26, 32),  # 31
         ("spring_right_ext", 455, 3, 1,  4, "bottom",  0,  0),  # 32
         ("spring_diag_ext",  455, 5, 1,  4, "bottom",  0,  0),  # 33
@@ -2036,11 +2036,11 @@ def main() -> int:
         ("water_arch1",   473, 0, 1,  5, "bottom", 32, 32),  # 53
         ("shrub_leaf",    467, 0, 1, 13, "center", 24, 24),  # 54
         ("proj_claw",     410, 0, 0,  8, "center",  0,  0),  # 55
-        ("eggmobile",     693, 0, 0, 10, "bottom", 32, 26),  # 56
+        ("eggmobile",     693, 0, 0, 12, "bottom", 32, 26),  # 56: locked metallic PAL 12 (0 cross-zone bleeds)
         ("eggman_shock",  694, 2, 0, 11, "bottom", 24, 18),  # 57
-        ("capsule",       575, 0, 0, 10, "bottom", 36, 32),  # 58
-        ("capsule_open",  575, 2, 0, 10, "bottom", 36, 32),  # 59
-        ("capsule_btn",   576, 0, 0, 10, "bottom", 16, 10),  # 60
+        ("capsule",       575, 0, 0, 12, "bottom", 36, 32),  # 58: locked metallic PAL 12
+        ("capsule_open",  575, 2, 0, 12, "bottom", 36, 32),  # 59: locked metallic PAL 12
+        ("capsule_btn",   576, 0, 0, 12, "bottom", 16, 10),  # 60: locked metallic PAL 12
     ]
 
     z2_specs = [
@@ -2111,7 +2111,7 @@ def main() -> int:
         ("boss3_eggman",       622, 0, 0, 11, "bottom", 16, 14, False),  # 122
         ("boss3_eggman_laugh", 622, 1, 0, 11, "bottom", 16, 14, False),  # 123
         ("boss3_eggman_hurt",  622, 2, 0, 11, "bottom", 16, 14, False),  # 124
-        ("boss3_spikeball",    625, 0, 0,  6, "center", 16, 16, False),  # 125
+        ("boss3_spikeball",    625, 0, 0,  6, "center", 24, 24, False),  # 125: ART-11 crisp 24x24 skull/spikes
         ("cpz_bowl_1",         486, 0, 1, 14, "center", 40, 18, False),  # 126
         ("boss3_pipe_v",       593, 1, 0, 14, "center",  8, 16, False),  # 127
     ]
