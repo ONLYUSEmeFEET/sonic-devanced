@@ -3,7 +3,7 @@
 
 #include "../core/sn_types.h"
 #include "sn_save_v2.h"
-#include "../../TCG/include/tcg_api.h"
+#include "../../external/tcg_ngpc/include/tcg_api.h"
 
 #ifdef __cplusplus
 extern "C" {

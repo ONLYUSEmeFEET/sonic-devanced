@@ -39,6 +39,17 @@ if ($Clean) {
     exit 0
 }
 
+$TcgCore = Join-Path $RepoRoot "external\tcg_ngpc\src\tcg_core.c"
+if (-not (Test-Path $TcgCore)) {
+    Write-Error "Missing external/tcg_ngpc submodule. Run 'git submodule update --init --recursive' first."
+    exit 1
+}
+$TcgAssets = Join-Path $RepoRoot "external\tcg_ngpc\build\gen_assets\tcg_assets.c"
+if (-not (Test-Path $TcgAssets)) {
+    Write-Error "Missing external/tcg_ngpc/build/gen_assets/tcg_assets.c. Run 'python external/tcg_ngpc/tools/extract_tcg_assets.py' or 'python tools/rebuild_all_assets.py' first."
+    exit 1
+}
+
 New-Item -ItemType Directory -Force -Path $BuildDir | Out-Null
 $DebugVal = if ($Debug) { "1" } else { "0" }
 $TraceVal = if ($Trace) { "1" } else { "0" }

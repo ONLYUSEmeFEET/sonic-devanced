@@ -1,6 +1,6 @@
 #include "sn_tcg_bridge.h"
 #include "../audio/sn_sfx.h"
-#include "../../TCG/build/gen_assets/tcg_assets.h"
+#include "../../external/tcg_ngpc/build/gen_assets/tcg_assets.h"
 
 #ifndef SN_HOST_TEST
 #include "../hw/ngpc_regs.h"

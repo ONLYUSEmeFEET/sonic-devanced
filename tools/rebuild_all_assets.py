@@ -49,6 +49,7 @@ ASSET_GENERATORS: Tuple[str, ...] = (
     "tools/extract_sa1_menus.py",
     "tools/extract_sa1_endings.py",
     "tools/extract_sa1_audio.py",
+    "external/tcg_ngpc/tools/extract_tcg_assets.py",
 )
 
 

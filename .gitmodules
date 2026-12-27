@@ -1,0 +1,3 @@
+[submodule "external/tcg_ngpc"]
+	path = external/tcg_ngpc
+	url = https://github.com/ONLYUSEmeFEET/tcg_ngpc.git

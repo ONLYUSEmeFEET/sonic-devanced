@@ -86,10 +86,10 @@ OBJS = \
     $(OBJ_DIR)/build/gen_assets/boss_xtra_scr1.rel \
     $(OBJ_DIR)/src/ngpc/sn_save_v2.rel \
     $(OBJ_DIR)/src/ngpc/sn_tcg_bridge.rel \
-    $(OBJ_DIR)/TCG/src/tcg_core.rel \
-    $(OBJ_DIR)/TCG/src/tcg_render.rel \
-    $(OBJ_DIR)/TCG/src/tcg_audio.rel \
-    $(OBJ_DIR)/TCG/build/gen_assets/tcg_assets.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/src/tcg_core.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/src/tcg_render.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/src/tcg_audio.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/build/gen_assets/tcg_assets.rel \
     $(OBJ_DIR)/src/ngpc/sn_trace_runner.rel \
     $(OBJ_DIR)/src/ngpc/ngpc_fast_asm.rel \
     $(OBJ_DIR)/src/ngpc/ngpc_flash_asm.rel

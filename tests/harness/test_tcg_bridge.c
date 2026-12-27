@@ -3,7 +3,7 @@
 #include "sn_save_v2.h"
 #include "sn_tcg_bridge.h"
 #include "../audio/sn_sfx.h"
-#include "../../TCG/build/gen_assets/tcg_assets.h"
+#include "../../external/tcg_ngpc/build/gen_assets/tcg_assets.h"
 
 static int g_fail = 0;
 
