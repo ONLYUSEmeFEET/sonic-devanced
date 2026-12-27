@@ -20,7 +20,7 @@ extern void ngpc_flash_program_bytes_asm(u32 abs_addr, const void *src, u16 len)
 #define SOAK_CHIP1_BASE  0x930000UL
 #define SOAK_DATA_START  0x931000UL
 #define SOAK_REC_SIZE    64u
-#define SOAK_MAX_SAMPLES 300u
+#define SOAK_MAX_SAMPLES 240u
 
 #define SNTR_BTN_A       (1u << 0)
 #define SNTR_BTN_B       (1u << 1)
@@ -30,8 +30,8 @@ extern void ngpc_flash_program_bytes_asm(u32 abs_addr, const void *src, u16 len)
 #define SNTR_BTN_UP      (1u << 6)
 #define SNTR_BTN_DOWN    (1u << 7)
 
-static sn_u8  s_soak_hdr[64];
 static sn_u16 s_soak_ras[SOAK_MAX_SAMPLES];
+#define s_soak_hdr ((sn_u8 *)s_soak_ras)
 
 static void soak_wr_u16(sn_u8 *p, sn_u16 v) {
     p[0] = (sn_u8)(v & 0xFFu);
@@ -90,17 +90,22 @@ static void soak_wait_vblank(volatile sn_u8 *vblank_flag) {
     }
 }
 
-static sn_u16 soak_ras_now(volatile sn_u8 *vblank_ticks) {
+static sn_u16 soak_ras_now(volatile sn_u8 *vblank_ticks, volatile sn_u8 *vblank_ras) {
     sn_u8 vb1;
     sn_u8 vb2;
     sn_u8 r;
+    sn_u8 vbl;
     sn_u16 s;
     do {
         vb1 = *vblank_ticks;
         r = HW_RAS_V;
         vb2 = *vblank_ticks;
     } while (vb1 != vb2);
-    s = (r >= 152u) ? (sn_u16)(r - 152u) : (sn_u16)(r + 47u);
+    vbl = *vblank_ras;
+    if (vbl >= 199u) {
+        vbl = (sn_u8)(VIEW_WIN_Y + VIEW_WIN_H);
+    }
+    s = (r >= vbl) ? (sn_u16)(r - vbl) : (sn_u16)(r + (sn_u8)(199u - vbl));
     return (sn_u16)(s + (sn_u16)vb1 * 199u);
 }
 
@@ -145,7 +150,8 @@ sn_u8 sn_fps_soak_run_all(
     SnBossZ7 *b7,
     SnBossXtra *bx,
     volatile sn_u8 *vblank_flag,
-    volatile sn_u8 *vblank_ticks
+    volatile sn_u8 *vblank_ticks,
+    volatile sn_u8 *vblank_ras
 ) {
     u32 flash_pos = SOAK_DATA_START;
     sn_u16 ci;
@@ -176,6 +182,12 @@ sn_u8 sn_fps_soak_run_all(
         sn_u16 pk_boss = 0u;
         sn_u16 pk_ent = 0u;
         sn_u16 pk_spr = 0u;
+        sn_u8  pkf_idx = 0u;
+        sn_u8  pkf_vbl = 0u;
+        sn_u8  pkf_pr  = 0u;
+        sn_u8  pkf_bos = 0u;
+        sn_u8  pkf_ent = 0u;
+        sn_u8  pkf_spr = 0u;
         sn_u16 k;
         u32 sample_flash_off;
 
@@ -191,8 +203,10 @@ sn_u8 sn_fps_soak_run_all(
         soak_zero((sn_u8 *)w, (sn_u16)sizeof(*w));
         tctx->map = act->coll_map;
         sn_div12_caches_clear(tctx);
+        p->active_char = (act->act_index == SN_ACT_Z7_2) ? SN_CHAR_ID_SONIC : sc->char_id;
         sn_player_init(p, tctx, act->spawn_x, act->spawn_y);
         p->water_level = act->water_level;
+        spr_render_set_char(p->active_char);
         sn_entities_init(w, act);
 
         if (sc->has_warp_x) p->qWorldX = SN_Q(sc->warp_x);
@@ -207,13 +221,13 @@ sn_u8 sn_fps_soak_run_all(
         }
         if (sc->init_rings > 0u) p->ring_count = sc->init_rings;
 
-        sn_boss_z1_init(b1, act);
-        sn_boss_z2_init(b2, act);
-        sn_boss_z3_init(b3, act);
-        sn_boss_z4_init(b4, act);
-        sn_boss_z5_init(b5, act);
-        sn_boss_z6_init(b6, act);
-        sn_boss_z7_init(b7, act);
+        if (act->zone_id == SN_ZONE_NGHZ) sn_boss_z1_init(b1, act);
+        else if (act->zone_id == SN_ZONE_SBZ) sn_boss_z2_init(b2, act);
+        else if (act->zone_id == SN_ZONE_CPZ) sn_boss_z3_init(b3, act);
+        else if (act->zone_id == SN_ZONE_IMZ) sn_boss_z4_init(b4, act);
+        else if (act->zone_id == SN_ZONE_AIZ) sn_boss_z5_init(b5, act);
+        else if (act->zone_id == SN_ZONE_Z6) sn_boss_z6_init(b6, act);
+        else if (act->act_index == SN_ACT_Z7_1) sn_boss_z7_init(b7, act);
         if (act->act_index == SN_ACT_Z7_2) {
             sn_boss_xtra_init(bx, p, act);
             if (sc->init_rings > 0u) p->ring_count = sc->init_rings;
@@ -308,7 +322,7 @@ sn_u8 sn_fps_soak_run_all(
             HW_WATCHDOG = WATCHDOG_CLEAR;
 
             /* VBlank commit phase (mirrors main.c right after wait_vblank) */
-            t0 = soak_ras_now(vblank_ticks);
+            t0 = soak_ras_now(vblank_ticks, vblank_ras);
             if (act->water_level > 0) {
                 HW_PAL_BG[0] = (p->water_level > 0 && (p->underwater || (vc->vy + 60 > p->water_level)))
                     ? 0x0940u : act->bg_color;
@@ -335,13 +349,13 @@ sn_u8 sn_fps_soak_run_all(
                 }
             }
             sn_sfx_update();
-            t1 = soak_ras_now(vblank_ticks);
+            t1 = soak_ras_now(vblank_ticks, vblank_ras);
 
             /* Active gameplay step */
             if (act->act_index == SN_ACT_Z7_2) {
                 sn_entities_begin_frame(w);
                 sn_boss_xtra_frame(bx, p, w, tctx, act, pad_h, pad_p);
-                t2 = soak_ras_now(vblank_ticks);
+                t2 = soak_ras_now(vblank_ticks, vblank_ras);
                 d_pr = 0u;
                 d_boss = soak_delta(t1, t2);
                 d_ent = 0u;
@@ -350,16 +364,16 @@ sn_u8 sn_fps_soak_run_all(
                 sn_entities_begin_frame(w);
                 sn_player_update_camera(p, tctx->map);
                 sn_player_collect_rings(p, act->ring_x, act->ring_y, act->ring_count);
-                t2 = soak_ras_now(vblank_ticks);
+                t2 = soak_ras_now(vblank_ticks, vblank_ras);
                 soak_step_boss(act, tctx, p, w, b1, b2, b3, b4, b5, b6, b7);
                 sn_entities_mark_prio_end(w);
-                t3 = soak_ras_now(vblank_ticks);
+                t3 = soak_ras_now(vblank_ticks, vblank_ras);
                 sn_entities_step(w, p, tctx, anim_tick);
-                t4 = soak_ras_now(vblank_ticks);
+                t4 = soak_ras_now(vblank_ticks, vblank_ras);
                 sn_player_step_after_cam(p, tctx, pad_h, pad_p, (const sn_u16 *)0, (const sn_u16 *)0, 0u);
-                t5 = soak_ras_now(vblank_ticks);
+                t5 = soak_ras_now(vblank_ticks, vblank_ras);
                 sn_entities_step_post_player(w, p);
-                t6 = soak_ras_now(vblank_ticks);
+                t6 = soak_ras_now(vblank_ticks, vblank_ras);
                 d_pr = (sn_u16)(soak_delta(t1, t2) + soak_delta(t4, t5));
                 d_boss = soak_delta(t2, t3);
                 d_ent = (sn_u16)(soak_delta(t3, t4) + soak_delta(t5, t6));
@@ -369,7 +383,7 @@ sn_u8 sn_fps_soak_run_all(
             sn_view_cam_update(vc, &p->cam, (sn_s16)(p->qWorldX >> 8), (sn_s16)(p->qWorldY >> 8), p->facing_left, p->in_air);
             sn_camera_set_active_view(vc->vx, vc->vy);
             spr_render_prepare(p, w, act, anim_tick);
-            t_end = soak_ras_now(vblank_ticks);
+            t_end = soak_ras_now(vblank_ticks, vblank_ras);
             vb_missed = *vblank_ticks;
             anim_tick++;
 
@@ -387,7 +401,15 @@ sn_u8 sn_fps_soak_run_all(
             if (!is_scatter) {
                 norm_frames++;
                 sum_norm += (sn_u32)t_end;
-                if (t_end > peak_norm) peak_norm = t_end;
+                if (t_end > peak_norm) {
+                    peak_norm = t_end;
+                    pkf_idx = (sn_u8)((m_idx > 0u) ? (m_idx - 1u) : 0u);
+                    pkf_vbl = (d_vbl <= 255u) ? (sn_u8)d_vbl : 255u;
+                    pkf_pr  = (d_pr  <= 255u) ? (sn_u8)d_pr  : 255u;
+                    pkf_bos = (d_boss<= 255u) ? (sn_u8)d_boss: 255u;
+                    pkf_ent = (d_ent <= 255u) ? (sn_u8)d_ent : 255u;
+                    pkf_spr = (d_spr <= 255u) ? (sn_u8)d_spr : 255u;
+                }
                 if (vb_missed > 0u || t_end >= 199u) missed_norm++;
                 sum_vbl += (sn_u32)d_vbl;
                 sum_pr += (sn_u32)d_pr;
@@ -436,6 +458,12 @@ sn_u8 sn_fps_soak_run_all(
         soak_wr_u16(s_soak_hdr + 52u, pk_boss);
         soak_wr_u16(s_soak_hdr + 54u, pk_ent);
         soak_wr_u16(s_soak_hdr + 56u, pk_spr);
+        s_soak_hdr[58] = pkf_idx;
+        s_soak_hdr[59] = pkf_vbl;
+        s_soak_hdr[60] = pkf_pr;
+        s_soak_hdr[61] = pkf_bos;
+        s_soak_hdr[62] = pkf_ent;
+        s_soak_hdr[63] = pkf_spr;
         ngpc_flash_program_bytes_asm(SOAK_CHIP1_BASE + 16UL + (u32)ci * SOAK_REC_SIZE, s_soak_hdr, SOAK_REC_SIZE);
     }
 
@@ -790,7 +818,7 @@ sn_u8 sn_trace_run_all(
                             boss_state = p->boss_index;
                         }
                     }
-                } else if (act->act_index == SN_ACT_Z6_1) {
+                } else if (!act->has_boss) {
                     boss_state = p->boss_index;
                 }
 
@@ -803,7 +831,7 @@ sn_u8 sn_trace_run_all(
             if ((p->stage_flags & SN_STG_TIMER_REVERSED) != 0u) {
                 timer_val = (timer_val >= 2UL) ? (timer_val - 2UL) : 0UL;
             }
-            if (act->act_index == SN_ACT_Z6_1) {
+            if (!act->has_boss) {
                 boss_state = p->boss_index;
             }
 

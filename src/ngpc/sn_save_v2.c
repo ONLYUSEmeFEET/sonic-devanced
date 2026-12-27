@@ -234,7 +234,7 @@ void sn_save_v2_pack(const SnSaveData *in, sn_u32 seq, sn_u8 *out_rec) {
 }
 
 /* --------------------------------------------------------------------------
- * Dedicated 12-stage Time Attack record ("SNTA" v1, 256 B at Chip 1 0x9FC000)
+ * Dedicated 12-stage Time Attack record ("SNTA" v1, 256 B in F16_B32/B33 journal)
  * Layout:
  *   0x00..0x03 : "SNTA"
  *   0x04       : version (1)
@@ -344,7 +344,8 @@ sn_u8 sn_ta_save_submit(SnTimeAttackSave *ta, sn_u8 act_index, sn_u16 secs, sn_u
 
 #ifndef SN_HOST_TEST
 
-#define HW_CART_SIZE  (*(volatile u8 *)0x6C58)
+#define HW_CART_SIZE_CS0 (*(volatile u8 *)0x6C58)
+#define HW_CART_SIZE_CS1 (*(volatile u8 *)0x6C59)
 #define BANK_BYTES    8192UL
 #define SAVE_SHIFT    8u
 #define SLOTS         32u
@@ -360,6 +361,7 @@ static u32   s_offset;
 static u32   s_sequence;
 static sn_u8 s_chip;
 static sn_u8 s_current;
+static sn_u8 s_active_bank;
 static sn_u8 s_buf[SN_SAVE_RECORD_SIZE];
 static u32   s_ta_sequence;
 static sn_u8 s_ta_current;
@@ -401,6 +403,16 @@ static sn_u8 bank_of(sn_u8 slot) {
     return (slot >= SLOTS) ? SLOTS : 0u;
 }
 
+static sn_u8 bank_find_erased(sn_u8 bank) {
+    sn_u8 s;
+    for (s = bank; s < (sn_u8)(bank + SLOTS); ++s) {
+        if (slot_erased(s)) {
+            return s;
+        }
+    }
+    return SLOT_NONE;
+}
+
 static sn_u8 erase_bank(sn_u8 bank) {
     sn_u8 i;
     ngpc_flash_erase_asm(s_cart_base + slot_offset(bank));
@@ -412,12 +424,85 @@ static sn_u8 erase_bank(sn_u8 bank) {
     return 1u;
 }
 
+static sn_u8 journal_write_slot(sn_u8 slot, const sn_u8 *rec) {
+    sn_u16 i;
+    volatile u8 *p;
+    ngpc_flash_write_chip_bios(rec, slot_offset(slot), PAGES, s_chip);
+    p = slot_ptr(slot);
+    for (i = 0u; i < SN_SAVE_RECORD_SIZE; ++i) {
+        if (p[i] != rec[i]) {
+            return 0u;
+        }
+    }
+    return 1u;
+}
+
+static sn_u8 journal_commit(sn_u8 is_ta, u32 next_seq) {
+    sn_u8 slot;
+    sn_u8 old_bank = s_active_bank;
+    sn_u8 rolled_over = 0u;
+    sn_u8 other_slot;
+    sn_u16 i;
+
+    slot = bank_find_erased(s_active_bank);
+    if (slot == SLOT_NONE) {
+        sn_u8 new_bank = (sn_u8)(s_active_bank ^ SLOTS);
+        for (i = new_bank; i < (sn_u16)(new_bank + SLOTS); ++i) {
+            if (!slot_erased((sn_u8)i)) {
+                break;
+            }
+        }
+        if (i != (sn_u16)(new_bank + SLOTS) && !erase_bank(new_bank)) {
+            return 0u;
+        }
+        s_active_bank = new_bank;
+        slot = new_bank;
+        rolled_over = 1u;
+    }
+
+    if (!journal_write_slot(slot, s_buf)) {
+        return 0u;
+    }
+
+    if (is_ta) {
+        s_ta_current = slot;
+        s_ta_sequence = next_seq;
+    } else {
+        s_current = slot;
+        s_sequence = next_seq;
+    }
+
+    /* On bank rollover, preserve the latest record of the sibling type into the new bank
+     * so both SNDV and SNTA survive the next rollover's erase of old_bank. */
+    if (rolled_over) {
+        other_slot = is_ta ? s_current : s_ta_current;
+        if (other_slot != SLOT_NONE && bank_of(other_slot) == old_bank) {
+            volatile u8 *src = slot_ptr(other_slot);
+            sn_u8 dst_slot = (sn_u8)(slot + 1u);
+            for (i = 0u; i < SN_SAVE_RECORD_SIZE; ++i) {
+                s_buf[i] = src[i];
+            }
+            if (journal_write_slot(dst_slot, s_buf)) {
+                if (is_ta) {
+                    s_current = dst_slot;
+                } else {
+                    s_ta_current = dst_slot;
+                }
+            }
+        }
+    }
+
+    return 1u;
+}
+
 void sn_save_v2_init(SnSaveData *out) {
     sn_u8 slot;
     sn_u16 i;
     u32 seq;
     u32 bank_b_abs;
     u32 code_end_est;
+    u8 cs0;
+    u8 cs1;
     volatile u8 *p;
 
     s_cart_base = SN_ROM_CHIP0_BASE;
@@ -425,32 +510,31 @@ void sn_save_v2_init(SnSaveData *out) {
     s_offset = 0UL;
     s_sequence = 0UL;
     s_current = SLOT_NONE;
+    s_active_bank = 0u;
     sn_save_v2_defaults(out);
 
-    switch (HW_CART_SIZE) {
-        case 1u:
-            s_chip = SN_FLASH_CHIP0;
-            s_cart_base = SN_ROM_CHIP0_BASE;
-            s_offset = SN_SAVE_CHIP0_512K_OFF; /* 4 Mbit (512 KB) */
-            break;
-        case 2u:
-            s_chip = SN_FLASH_CHIP0;
-            s_cart_base = SN_ROM_CHIP0_BASE;
-            s_offset = SN_SAVE_CHIP0_1M_OFF;   /* 8 Mbit (1 MB) */
-            break;
-        case 3u:
-            s_chip = SN_FLASH_CHIP0;
-            s_cart_base = SN_ROM_CHIP0_BASE;
-            s_offset = SN_SAVE_CHIP0_2M_OFF;   /* 16 Mbit (2 MB) */
-            break;
-        case 4u:
-            s_chip = SN_FLASH_CHIP1;
-            s_cart_base = SN_ROM_CHIP1_BASE;
-            s_offset = SN_SAVE_CHIP1_BANK_A_OFF; /* 32 Mbit (4 MB, Chip 1: Bank B 0x9F8000, Bank A 0x9FA000) */
-            break;
-        default:
-            s_offset = 0UL;
-            break;
+    /* TD-01: NGPC BIOS stores CS0 size (1..3) at 0x6C58 and CS1 size (0..3) at 0x6C59.
+     * Dual-chip 4 MiB (32 Mbit) cart reports cs0 == 3 && cs1 != 0. */
+    cs0 = HW_CART_SIZE_CS0;
+    cs1 = HW_CART_SIZE_CS1;
+    if ((cs0 == 3u && cs1 != 0u) || cs0 == 4u) {
+        s_chip = SN_FLASH_CHIP1;
+        s_cart_base = SN_ROM_CHIP1_BASE;
+        s_offset = SN_SAVE_CHIP1_BANK_A_OFF; /* 32 Mbit (4 MiB): CS1 Bank B 0x9F8000, Bank A 0x9FA000 */
+    } else if (cs0 == 3u) {
+        s_chip = SN_FLASH_CHIP0;
+        s_cart_base = SN_ROM_CHIP0_BASE;
+        s_offset = SN_SAVE_CHIP0_2M_OFF;     /* 16 Mbit (2 MiB) */
+    } else if (cs0 == 2u) {
+        s_chip = SN_FLASH_CHIP0;
+        s_cart_base = SN_ROM_CHIP0_BASE;
+        s_offset = SN_SAVE_CHIP0_1M_OFF;     /* 8 Mbit (1 MiB) */
+    } else if (cs0 == 1u) {
+        s_chip = SN_FLASH_CHIP0;
+        s_cart_base = SN_ROM_CHIP0_BASE;
+        s_offset = SN_SAVE_CHIP0_512K_OFF;   /* 4 Mbit (512 KiB) */
+    } else {
+        s_offset = 0UL;
     }
     if (s_offset == 0UL) {
         return;
@@ -491,6 +575,7 @@ void sn_save_v2_init(SnSaveData *out) {
     }
 
     if (s_current != SLOT_NONE) {
+        s_active_bank = bank_of(s_current);
         p = slot_ptr(s_current);
         for (i = 0u; i < SN_SAVE_RECORD_SIZE; ++i) {
             s_buf[i] = p[i];
@@ -504,96 +589,44 @@ sn_u8 sn_save_v2_is_ready(void) {
 }
 
 sn_u8 sn_save_v2_write(const SnSaveData *in) {
-    sn_u16 i;
-    sn_u8  bank;
-    sn_u8  slot;
-    u32    seq;
-    volatile u8 *p;
+    u32 seq;
 
     if (s_offset == 0UL || !in) {
         return 0u;
     }
 
-    bank = (s_current == SLOT_NONE) ? 0u : bank_of(s_current);
-    slot = (s_current == SLOT_NONE) ? bank : (sn_u8)(s_current + 1u);
-    while (slot < (sn_u8)(bank + SLOTS) && !slot_erased(slot)) {
-        slot++;
-    }
-    if (slot >= (sn_u8)(bank + SLOTS)) {
-        bank = (sn_u8)(bank ^ SLOTS);
-        for (i = bank; i < (sn_u16)(bank + SLOTS); ++i) {
-            if (!slot_erased((sn_u8)i)) {
-                break;
-            }
-        }
-        if (i != (sn_u16)(bank + SLOTS) && !erase_bank(bank)) {
-            return 0u;
-        }
-        slot = bank;
-    }
-
     seq = s_sequence + 1UL;
     sn_save_v2_pack(in, seq, s_buf);
-    ngpc_flash_write_chip_bios(s_buf, slot_offset(slot), PAGES, s_chip);
-
-    p = slot_ptr(slot);
-    for (i = 0u; i < SN_SAVE_RECORD_SIZE; ++i) {
-        if (p[i] != s_buf[i]) {
-            return 0u;
-        }
-    }
-
-    s_current = slot;
-    s_sequence = seq;
-    return 1u;
-}
-
-static volatile u8 *ta_slot_ptr(sn_u8 slot) {
-    return (volatile u8 *)(SN_ROM_CHIP1_BASE + SN_SAVE_CHIP1_TA_OFF + ((u32)slot << SAVE_SHIFT));
-}
-
-static sn_u8 ta_slot_erased(sn_u8 slot) {
-    volatile u8 *p = ta_slot_ptr(slot);
-    sn_u16 i;
-    for (i = 0u; i < SN_SAVE_RECORD_SIZE; ++i) {
-        if (p[i] != 0xFFu) {
-            return 0u;
-        }
-    }
-    return 1u;
+    return journal_commit(0u, seq);
 }
 
 void sn_ta_save_init(SnTimeAttackSave *out) {
     sn_u8 slot;
     sn_u16 i;
     u32 seq;
-    u8 csz;
     volatile u8 *p;
 
     s_ta_sequence = 0UL;
     s_ta_current = SLOT_NONE;
-    csz = HW_CART_SIZE;
-    s_ta_ready = (csz == 4u) ? 1u : 0u;
+    s_ta_ready = (s_offset != 0UL) ? 1u : 0u;
     sn_ta_save_defaults(out);
     if (!s_ta_ready) {
         return;
     }
 
-    for (slot = 0u; slot < SLOTS; ++slot) {
+    /* TD-10: Scan shared F16_B32/F16_B33 ping-pong journal (never CS1 Block 34 0x9FC000) */
+    for (slot = 0u; slot < (sn_u8)(SLOTS + SLOTS); ++slot) {
         if ((slot & 7u) == 0u) {
             HW_WATCHDOG = WATCHDOG_CLEAR;
         }
-        p = ta_slot_ptr(slot);
+        p = slot_ptr(slot);
         if (p[0] != (u8)'S' || p[1] != (u8)'N' || p[2] != (u8)'T' || p[3] != (u8)'A') {
             continue;
         }
         if (p[4] != SN_TA_VERSION_V1 || p[TAG_AT] != SN_SAVE_TAG || p[COMMIT_AT] != SN_SAVE_COMMIT) {
             continue;
         }
-        seq = (u32)p[SEQ_AT]
-            | ((u32)p[SEQ_AT + 1u] << 8)
-            | ((u32)p[SEQ_AT + 2u] << 16)
-            | ((u32)p[SEQ_AT + 3u] << 24);
+        seq = slot_sequence(slot);
         if (s_ta_current != SLOT_NONE && !sn_save_v2_seq_newer(seq, s_ta_sequence)) {
             continue;
         }
@@ -607,7 +640,11 @@ void sn_ta_save_init(SnTimeAttackSave *out) {
     }
 
     if (s_ta_current != SLOT_NONE) {
-        p = ta_slot_ptr(s_ta_current);
+        if (s_current == SLOT_NONE ||
+            (bank_of(s_ta_current) != s_active_bank && bank_find_erased(s_active_bank) == SLOT_NONE)) {
+            s_active_bank = bank_of(s_ta_current);
+        }
+        p = slot_ptr(s_ta_current);
         for (i = 0u; i < SN_SAVE_RECORD_SIZE; ++i) {
             s_buf[i] = p[i];
         }
@@ -616,41 +653,14 @@ void sn_ta_save_init(SnTimeAttackSave *out) {
 }
 
 sn_u8 sn_ta_save_write(const SnTimeAttackSave *in) {
-    sn_u16 i;
-    sn_u8  slot;
-    u32    seq;
-    volatile u8 *p;
+    u32 seq;
 
     if (!s_ta_ready || !in) {
         return 0u;
     }
-    slot = (s_ta_current == SLOT_NONE) ? 0u : (sn_u8)(s_ta_current + 1u);
-    while (slot < SLOTS && !ta_slot_erased(slot)) {
-        slot++;
-    }
-    if (slot >= SLOTS) {
-        ngpc_flash_erase_asm(SN_SAVE_CHIP1_TA_ABS);
-        for (i = 0u; i < SLOTS; ++i) {
-            if (!ta_slot_erased((sn_u8)i)) {
-                return 0u;
-            }
-        }
-        slot = 0u;
-    }
-
     seq = s_ta_sequence + 1UL;
     sn_ta_save_pack(in, seq, s_buf);
-    ngpc_flash_write_chip_bios(s_buf, SN_SAVE_CHIP1_TA_OFF + ((u32)slot << SAVE_SHIFT), PAGES, SN_FLASH_CHIP1);
-
-    p = ta_slot_ptr(slot);
-    for (i = 0u; i < SN_SAVE_RECORD_SIZE; ++i) {
-        if (p[i] != s_buf[i]) {
-            return 0u;
-        }
-    }
-    s_ta_current = slot;
-    s_ta_sequence = seq;
-    return 1u;
+    return journal_commit(1u, seq);
 }
 
 #endif /* !SN_HOST_TEST */

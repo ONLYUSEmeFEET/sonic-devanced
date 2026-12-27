@@ -25,14 +25,16 @@
 #define SN_ROM_CHIP1_SIZE        0x200000UL
 #define SN_ROM_CHIP1_END         0xA00000UL
 
-/* Chip 1 reserved flash save area (top 32 KiB of 4 MiB dual-chip cart) */
+/* Chip 1 reserved flash save area (top 32 KiB of 4 MiB dual-chip cart).
+ * Both SNDV v3 Story and SNTA v1 Time Attack records share the 2-bank
+ * ping-pong journal in F16_B32 (0x9F8000) and F16_B33 (0x9FA000).
+ * CS1 Block 34 (F16_B34, 0x9FC000..0x9FFFFF) is SNK-prohibited (FlashMem.PDF p. 7)
+ * and must never be written. */
 #define SN_SAVE_CHIP1_RESERVED   0x008000UL  /* 32 KiB reserved at 0x9F8000..0x9FFFFF */
-#define SN_SAVE_CHIP1_BANK_B_ABS 0x9F8000UL  /* Bank B (8 KiB) */
-#define SN_SAVE_CHIP1_BANK_A_ABS 0x9FA000UL  /* Bank A (8 KiB) */
-#define SN_SAVE_CHIP1_TA_ABS     0x9FC000UL  /* Upper save sector: SNTA v1 Time Attack (8 KiB) */
+#define SN_SAVE_CHIP1_BANK_B_ABS 0x9F8000UL  /* Bank B (8 KiB, F16_B32) */
+#define SN_SAVE_CHIP1_BANK_A_ABS 0x9FA000UL  /* Bank A (8 KiB, F16_B33) */
 #define SN_SAVE_CHIP1_BANK_B_OFF 0x1F8000UL  /* Chip 1 relative offset for Bank B */
 #define SN_SAVE_CHIP1_BANK_A_OFF 0x1FA000UL  /* Chip 1 relative offset for Bank A */
-#define SN_SAVE_CHIP1_TA_OFF     0x1FC000UL  /* Chip 1 relative offset for Time Attack sector */
 #define SN_SAVE_CHIP1_DATA_END   0x9F8000UL  /* Absolute ceiling before flash save */
 
 /* Chip 1 reserved 512 KiB Tiny Chao Garden (TCG) slice */

@@ -423,8 +423,8 @@ int main(int argc, char **argv) {
                         boss_state = p.boss_index;
                     }
                 }
-            } else if (act->act_index == SN_ACT_Z6_1) {
-                /* Egg Rocket Zone records gBossIndex (0..3) in trace boss_state */
+            } else if (!act->has_boss) {
+                /* Non-boss Act 1 stages record gBossIndex (checkpoint progress) in trace boss_state */
                 boss_state = p.boss_index;
             }
 
@@ -458,7 +458,7 @@ int main(int argc, char **argv) {
             /* Mirror run_trace.py ct - ct0 (ct0=2 warmup frames in GBA _enter_act(10)) */
             timer_val = (timer_val >= 2u) ? (timer_val - 2u) : 0u;
         }
-        if (act->act_index == SN_ACT_Z6_1) {
+        if (!act->has_boss) {
             boss_state = p.boss_index;
         }
 

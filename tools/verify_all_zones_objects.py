@@ -105,10 +105,26 @@ def main() -> int:
     enum_map = {int(m.group(2)): m.group(1) for m in re.finditer(r"#define\s+(SN_IA_\w+)\s+(\d+)u?", eh)}
     handled = set(re.findall(r"case\s+(SN_IA_\w+):", ec))
 
-    # Extract scan_pad minimum from step_interactables
-    m_pad = re.search(r"sn_s16\s+scan_pad\s*=\s*([^;]+);", ec)
-    pad_vals = [int(x) for x in re.findall(r"\b(\d+)\b", m_pad.group(1))] if m_pad else [128]
-    min_scan_pad = min(pad_vals) if pad_vals else 128
+    # Extract per-zone asymmetric (pad_l, pad_r) from step_interactables
+    m_def_l = re.search(r"sn_s16\s+pad_l\s*=\s*(\d+)\s*;", ec)
+    m_def_r = re.search(r"sn_s16\s+pad_r\s*=\s*(\d+)\s*;", ec)
+    def_pad_l = int(m_def_l.group(1)) if m_def_l else 128
+    def_pad_r = int(m_def_r.group(1)) if m_def_r else 128
+    zone_pads = {}
+    for m_z in re.finditer(
+        r"act->zone_id\s*==\s*(SN_ZONE_\w+)\)\s*\{([^}]+)\}", ec
+    ):
+        zname, zbody = m_z.group(1), m_z.group(2)
+        ml = re.search(r"pad_l\s*=\s*([^;]+);", zbody)
+        mr = re.search(r"pad_r\s*=\s*([^;]+);", zbody)
+        pl = min(int(x) for x in re.findall(r"\b(\d+)\b", ml.group(1))) if ml else def_pad_l
+        pr = min(int(x) for x in re.findall(r"\b(\d+)\b", mr.group(1))) if mr else def_pad_r
+        zone_pads[zname] = (pl, pr)
+    act_zone_map = {
+        "z1": "SN_ZONE_NGHZ", "z2": "SN_ZONE_SBZ", "z3": "SN_ZONE_CPZ",
+        "z4": "SN_ZONE_IMZ",  "z5": "SN_ZONE_AIZ", "z6": "SN_ZONE_Z6",
+        "z7": "SN_ZONE_Z7",
+    }
 
     total_errs = 0
     with zipfile.ZipFile(SA2_ZIP) as zf:
@@ -180,18 +196,19 @@ def main() -> int:
             if unhandled:
                 act_errs.append(f"Unhandled IA types: {unhandled}")
 
-            # Check wide IAs (conveyors, swing ropes, security gates) against scan_pad
+            # Check wide IAs (conveyors, swing ropes, security gates) against per-zone (pad_l, pad_r)
+            z_pad_l, z_pad_r = zone_pads.get(act_zone_map[act_id[:2]], (def_pad_l, def_pad_r))
             for i in range(len(ia_t)):
                 if ia_t[i] in (69, 77, 78):  # conveyor, security gate, swing rope
                     span_r = ia_d2[i] * 8
                     span_l = -ia_d0[i] * 8 if ia_d0[i] < 0 else 0
-                    if span_r > min_scan_pad and act_id not in ("z1_a1", "z1_a2"):
+                    if span_r > z_pad_l and act_id not in ("z1_a1", "z1_a2"):
                         act_errs.append(
-                            f"Wide IA[{i}] type={ia_t[i]} at ({ia_x[i]},{ia_y[i]}) span_r={span_r}px > scan_pad={min_scan_pad}px"
+                            f"Wide IA[{i}] type={ia_t[i]} at ({ia_x[i]},{ia_y[i]}) span_r={span_r}px > pad_l={z_pad_l}px"
                         )
-                    if span_l > min_scan_pad and act_id not in ("z1_a1", "z1_a2"):
+                    if span_l > z_pad_r and act_id not in ("z1_a1", "z1_a2"):
                         act_errs.append(
-                            f"Wide IA[{i}] type={ia_t[i]} at ({ia_x[i]},{ia_y[i]}) span_l={span_l}px > scan_pad={min_scan_pad}px"
+                            f"Wide IA[{i}] type={ia_t[i]} at ({ia_x[i]},{ia_y[i]}) span_l={span_l}px > pad_r={z_pad_r}px"
                         )
 
             if act_errs:

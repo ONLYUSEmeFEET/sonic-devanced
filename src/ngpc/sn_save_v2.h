@@ -31,7 +31,7 @@
 #define SN_SAVE_CHAO_BYTES   128u
 #define SN_SAVE_GARDEN_BYTES 87u
 
-/* Dedicated 12-stage Time Attack flash record ("SNTA" v1 at Chip 1 0x9FC000) */
+/* Dedicated 12-stage Time Attack flash record ("SNTA" v1, co-located in F16_B32/B33 journal) */
 #define SN_TA_STAGE_COUNT    12u  /* Z1A1..Z6A2 */
 #define SN_TA_VERSION_V1     1u
 #define SN_TA_TIME_UNSET     0xFFFFu

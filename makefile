@@ -6,6 +6,7 @@ OBJ_DIR = build/obj
 
 OBJS = \
     $(OBJ_DIR)/src/main.rel \
+    $(OBJ_DIR)/src/ngpc/crt0.rel \
     $(OBJ_DIR)/src/audio/sn_sfx.rel \
     $(OBJ_DIR)/src/core/sn_math.rel \
     $(OBJ_DIR)/src/core/sn_terrain.rel \
@@ -84,5 +85,5 @@ OBJS = \
     $(OBJ_DIR)/build/gen_assets/boss_xtra_scr1.rel \
     $(OBJ_DIR)/src/ngpc/sn_save_v2.rel \
     $(OBJ_DIR)/src/ngpc/sn_trace_runner.rel \
-    $(OBJ_DIR)/src/ngpc/ngpc_flash_asm.rel \
-    $(OBJ_DIR)/src/ngpc/ngpc_fast_asm.rel
+    $(OBJ_DIR)/src/ngpc/ngpc_fast_asm.rel \
+    $(OBJ_DIR)/src/ngpc/ngpc_flash_asm.rel

@@ -45,7 +45,8 @@ sn_u8 sn_fps_soak_run_all(
     SnBossZ7 *b7,
     SnBossXtra *bx,
     volatile sn_u8 *vblank_flag,
-    volatile sn_u8 *vblank_ticks
+    volatile sn_u8 *vblank_ticks,
+    volatile sn_u8 *vblank_ras
 );
 #else
 sn_u8 sn_trace_runner_unused(void);

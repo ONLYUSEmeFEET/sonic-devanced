@@ -578,7 +578,7 @@ void sn_boss_z3_step(SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
             p->rng_state = w->stage_time;
             b->state = SN_B3_WAIT121;
             b->sub = 0u;
-            b->hp = SN_BOSS_Z3_MAX_HP;
+            b->hp = p->easy_mode ? 6u : SN_BOSS_Z3_MAX_HP;
             b->invuln = 0u;
             b->timer = 0u;
             b->pipe_active = 1u;
@@ -622,7 +622,17 @@ void sn_boss_z3_step(SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
 
     if (b->state == SN_B3_WAIT121) {
         /* Task_EggBallMain */
-        sn_camera_set_boss_view((sn_u8)(SN_BV_CENTER_X | SN_BV_ARENA_Y), 0, 0);
+        if (b->egg_active != 0u) {
+            sn_s16 ex = (sn_s16)(b->qx >> 8);
+            sn_s16 fx = ex;
+            if (b->ball_state == 2u) {
+                sn_s16 bx = (sn_s16)(b->ball_qx >> 8);
+                fx = (sn_s16)(ex + ((bx - ex) >> 1));
+            }
+            sn_camera_set_boss_view((sn_u8)(SN_BV_FOCUS_X | SN_BV_ARENA_Y), fx, 0);
+        } else {
+            sn_camera_set_boss_view((sn_u8)(SN_BV_CENTER_X | SN_BV_ARENA_Y), 0, 0);
+        }
         if (b->timer > 120u) {
             b->timer = (sn_u16)(b->timer + 1u);
             b->qx = SN_Q((sn_s32)B3_OX - 85);
@@ -696,7 +706,17 @@ void sn_boss_z3_step(SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
         return;
     } else if (b->state == SN_B3_WAIT_VOLLEY) {
         /* Task_802F804 */
-        sn_camera_set_boss_view((sn_u8)(SN_BV_CENTER_X | SN_BV_ARENA_Y), 0, 0);
+        if (b->egg_active != 0u) {
+            sn_s16 ex = (sn_s16)(b->qx >> 8);
+            sn_s16 fx = ex;
+            if (b->ball_state == 2u) {
+                sn_s16 bx = (sn_s16)(b->ball_qx >> 8);
+                fx = (sn_s16)(ex + ((bx - ex) >> 1));
+            }
+            sn_camera_set_boss_view((sn_u8)(SN_BV_FOCUS_X | SN_BV_ARENA_Y), fx, 0);
+        } else {
+            sn_camera_set_boss_view((sn_u8)(SN_BV_CENTER_X | SN_BV_ARENA_Y), 0, 0);
+        }
         b->egg_active = 0u;
         b->timer = (sn_u16)(b->timer - 1u);
         if (b->timer == 0u) {
@@ -727,7 +747,17 @@ void sn_boss_z3_step(SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
         qy_next = b->qy + (sn_s32)b->qvy;
         b->qx = qx_next;
         b->qy = qy_next;
-        sn_camera_set_boss_view((sn_u8)(SN_BV_CENTER_X | SN_BV_ARENA_Y), 0, 0);
+        if (b->egg_active != 0u) {
+            sn_s16 ex = (sn_s16)(b->qx >> 8);
+            sn_s16 fx = ex;
+            if (b->ball_state == 2u) {
+                sn_s16 bx = (sn_s16)(b->ball_qx >> 8);
+                fx = (sn_s16)(ex + ((bx - ex) >> 1));
+            }
+            sn_camera_set_boss_view((sn_u8)(SN_BV_FOCUS_X | SN_BV_ARENA_Y), fx, 0);
+        } else {
+            sn_camera_set_boss_view((sn_u8)(SN_BV_CENTER_X | SN_BV_ARENA_Y), 0, 0);
+        }
         if (b3_out_of_bounds(b->qx, b->qy)) {
             b->timer = 60u;
             b->state = SN_B3_WAIT_VOLLEY;

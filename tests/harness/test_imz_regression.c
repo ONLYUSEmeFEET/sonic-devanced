@@ -37,8 +37,8 @@ static void test_underwater_jump_and_spring(void) {
     sn_player_init(&p, &tctx, act->spawn_x, act->spawn_y);
     p.water_level = act->water_level;
 
-    /* Submerge Sonic at y = water_level + 40 in open water */
-    p.qWorldX = SN_Q(500);
+    /* Submerge Sonic at y = water_level + 40 in open water (x = 3488 is real open water in IMZ1) */
+    p.qWorldX = SN_Q(3488);
     p.qWorldY = SN_Q(act->water_level + 40);
     p.in_air = 0u;
     p.qSpeedGround = 0;
@@ -153,15 +153,19 @@ static void test_underwater_breath_and_drown(void) {
             for (ii = 0u; ii < w.draw_count; ++ii) {
                 if (w.draw_objs[ii].spr_id == OBJ_SPR_IMZ_SPR_PLAT) saw_idle = 1u;
             }
-            /* Trigger bounce on moving spring and verify extended ice-platform spring sprite */
+            /* SA1 moving_spring.c sub_808B7A0: Coll_Player_Platform lands Sonic on the top (hb top -13)
+             * first, then launches on the next frame. Drop in from above instead of spawning inside. */
             p.qWorldX = SN_Q(act->ia_x[ms_idx]);
-            p.qWorldY = SN_Q(act->ia_y[ms_idx]);
-            sn_entities_begin_frame(&w);
-            sn_entities_step(&w, &p, &tctx, 1u);
-            sn_entities_begin_frame(&w);
-            sn_entities_step(&w, &p, &tctx, 2u);
-            for (ii = 0u; ii < w.draw_count; ++ii) {
-                if (w.draw_objs[ii].spr_id == OBJ_SPR_IMZ_SPR_PLAT_EX) saw_ext = 1u;
+            p.qWorldY = SN_Q(act->ia_y[ms_idx] - 13 - 14 + 1); /* feet 1 px into the top edge */
+            p.in_air = 1u;
+            p.qSpeedAirY = 0x0100;
+            for (ii = 1u; ii <= 4u; ++ii) {
+                sn_u16 di;
+                sn_entities_begin_frame(&w);
+                sn_entities_step(&w, &p, &tctx, (sn_u8)ii);
+                for (di = 0u; di < w.draw_count; ++di) {
+                    if (w.draw_objs[di].spr_id == OBJ_SPR_IMZ_SPR_PLAT_EX) saw_ext = 1u;
+                }
             }
             CHECK(saw_idle && saw_ext,
                   "IMZ1 SN_IA_MOVING_SPRING draws OBJ_SPR_IMZ_SPR_PLAT idle and OBJ_SPR_IMZ_SPR_PLAT_EX on bounce");

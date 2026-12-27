@@ -50,8 +50,8 @@ static void test_view_cam_smoothness(void) {
     CHECK(vc.vy >= cam.y && vc.vy <= cam.y + (SN_VIRT_H - SN_VIEW_H), "init vy inside DV-002 box");
     prev_vx = vc.vx;
 
-    /* Flip facing direction: must slew smoothly (+/-2 px/f), never snap 40-56 px in 1 frame */
-    for (f = 0; f < 30; ++f) {
+    /* Flip facing direction: must slew smoothly (+/-4 px/f), never snap 40-56 px in 1 frame */
+    for (f = 0; f < 10; ++f) {
         sn_s16 dvx;
         sn_view_cam_update(&vc, &cam, 300, 380, 1u, 0u);
         dvx = (sn_s16)(vc.vx - prev_vx);
@@ -62,7 +62,87 @@ static void test_view_cam_smoothness(void) {
         prev_vx = vc.vx;
     }
     CHECK(max_dvx <= 4, "direction reversal slew must stay <= 4 px/frame");
-    CHECK(vc.anchor_x == 100, "anchor_x should converge to 100 when facing left");
+    CHECK(vc.anchor_x == 100, "anchor_x should converge to 100 in 10 frames at 4 px/f");
+
+    /* TD-29: Spindash cam->delay > 0 must not freeze SnViewCam or snap backward on release */
+    {
+        sn_s16 px_sd = 400;
+        sn_s16 min_ahead = 160;
+        sn_s16 prev_sd_vx;
+        int snapped_back = 0;
+        memset(&cam, 0, sizeof(cam));
+        cam.min_x = 0; cam.max_x = 4096;
+        cam.min_y = 0; cam.max_y = 1024;
+        cam.x = 280; cam.y = 300;
+        cam.max_dx = 16; cam.max_dy = 12; cam.dead_x = 8;
+        sn_view_cam_reset(&vc);
+        sn_view_cam_update(&vc, &cam, px_sd, 380, 0u, 0u);
+        prev_sd_vx = vc.vx;
+        cam.delay = 10;
+        for (f = 0; f < 20; ++f) {
+            sn_s16 ahead;
+            px_sd = (sn_s16)(px_sd + 12);
+            sn_camera_update(&cam, px_sd, 380, 14, 0u, 0u);
+            sn_view_cam_update(&vc, &cam, px_sd, 380, 0u, 0u);
+            ahead = (sn_s16)((vc.vx + SN_VIEW_W) - px_sd);
+            if (ahead < min_ahead) min_ahead = ahead;
+            if (vc.vx < prev_sd_vx) snapped_back = 1;
+            prev_sd_vx = vc.vx;
+        }
+        CHECK(min_ahead >= 80, "TD-29: Spindash delay keeps >= 80 px forward sightline");
+        CHECK(!snapped_back, "TD-29: Spindash delay catch-up never snaps vx backward");
+    }
+
+    /* TD-29: Airborne downward fall tracks faster than old 4 px/f throttle */
+    {
+        sn_s16 py_fall = 360;
+        sn_s16 max_dvy = 0;
+        sn_s16 prev_vy;
+        memset(&cam, 0, sizeof(cam));
+        cam.min_x = 0; cam.max_x = 4096;
+        cam.min_y = 0; cam.max_y = 2048;
+        cam.x = 200; cam.y = 300;
+        cam.max_dx = 16; cam.max_dy = 12; cam.dead_x = 8;
+        sn_view_cam_reset(&vc);
+        sn_view_cam_update(&vc, &cam, 300, py_fall, 0u, 1u);
+        prev_vy = vc.vy;
+        for (f = 0; f < 10; ++f) {
+            sn_s16 dvy;
+            py_fall = (sn_s16)(py_fall + 10);
+            sn_camera_update(&cam, 300, py_fall, 14, 1u, 0u);
+            sn_view_cam_update(&vc, &cam, 300, py_fall, 0u, 1u);
+            dvy = (sn_s16)(vc.vy - prev_vy);
+            if (dvy > max_dvy) max_dvy = dvy;
+            prev_vy = vc.vy;
+        }
+        CHECK(max_dvy >= 8, "TD-29: Airborne downward fall tracks >= 8 px/f (no 4 px/f throttle)");
+    }
+
+    /* TD-29 / ART-07: Z6 inverted gravity flips y_anchor (40) to expose floor spikes below */
+    {
+        memset(&cam, 0, sizeof(cam));
+        cam.min_x = 0; cam.max_x = 4096;
+        cam.min_y = 0; cam.max_y = 1024;
+        cam.x = 3510; cam.y = 567;
+        sn_view_cam_reset(&vc);
+        sn_camera_set_grav_inv(1u);
+        sn_view_cam_update(&vc, &cam, 3627, 636, 0u, 1u);
+        CHECK(vc.vy + SN_VIEW_H >= 716, "ART-07: Z6 grav_inv exposes floor spikes below upside-down Sonic");
+        sn_camera_set_grav_inv(0u);
+    }
+
+    /* ART-07: Boss 2 SN_BV_FOCUS_X | SN_BV_BIAS_Y_UP | SN_BV_CLAMP_MAX_X raises vy & respects max_x */
+    {
+        memset(&cam, 0, sizeof(cam));
+        cam.min_x = 8708; cam.max_x = 9008;
+        cam.min_y = 1296; cam.max_y = 1456;
+        cam.x = 8720; cam.y = 1296;
+        sn_view_cam_reset(&vc);
+        sn_camera_set_boss_view((sn_u8)(SN_BV_FOCUS_X | SN_BV_BIAS_Y_UP | SN_BV_CLAMP_MAX_X), 8900, 0);
+        sn_view_cam_update(&vc, &cam, 8844, 1384, 0u, 1u);
+        CHECK(vc.vy <= 1300, "ART-07: Boss 2 SN_BV_BIAS_Y_UP raises viewport to show jumping Egg Press");
+        CHECK(vc.vx + SN_VIEW_W <= 9008, "ART-07: Boss 2 SN_BV_CLAMP_MAX_X stays inside map right edge");
+    }
 }
 
 static void test_score_arithmetic(void) {

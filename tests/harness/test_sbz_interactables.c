@@ -28,7 +28,7 @@ static void step_both(SnPlayerState *p, SnEntityWorld *w, SnTerrainCtx *tctx,
 static void test_conveyors(void) {
     const SnActDesc *act = sn_act_get(SN_ACT_SBZ_1);
     SnTerrainCtx tctx;
-    SnPlayerState p;
+    SnPlayerState p = {0};
     SnEntityWorld w;
     sn_s32 x0, x1;
     int f;
@@ -65,7 +65,7 @@ static void test_conveyors(void) {
 static void test_security_gate(void) {
     const SnActDesc *act = sn_act_get(SN_ACT_SBZ_1);
     SnTerrainCtx tctx;
-    SnPlayerState p;
+    SnPlayerState p = {0};
     SnEntityWorld w;
     int f;
     sn_s16 max_x = 0;
@@ -101,7 +101,7 @@ static void test_security_gate(void) {
 static void test_hook_rails(void) {
     const SnActDesc *act = sn_act_get(SN_ACT_SBZ_1);
     SnTerrainCtx tctx;
-    SnPlayerState p;
+    SnPlayerState p = {0};
     SnEntityWorld w;
     int f, grabbed = 0, released = 0;
     sn_s16 min_x = 32767, max_x = 0, end_x = 0, end_y = 0;
@@ -157,7 +157,7 @@ static void test_hook_rails(void) {
 static void test_swinging_hook(void) {
     const SnActDesc *act = sn_act_get(SN_ACT_SBZ_1);
     SnTerrainCtx tctx;
-    SnPlayerState p;
+    SnPlayerState p = {0};
     SnEntityWorld w;
     int f, grabbed = 0, stayed = 1;
     char buf[128];
@@ -186,7 +186,7 @@ static void test_swinging_hook(void) {
 static void test_swing_rope(void) {
     const SnActDesc *act = sn_act_get(SN_ACT_SBZ_1);
     SnTerrainCtx tctx;
-    SnPlayerState p;
+    SnPlayerState p = {0};
     SnEntityWorld w;
     int f, grabbed = 0;
     sn_s16 x_start = 0, x_slide = 0;
@@ -224,7 +224,7 @@ static void test_swing_rope(void) {
 static void test_steam_exhaust(void) {
     const SnActDesc *act = sn_act_get(SN_ACT_SBZ_2);
     SnTerrainCtx tctx;
-    SnPlayerState p;
+    SnPlayerState p = {0};
     SnEntityWorld w;
     int f;
     sn_s16 min_y = 32767;
@@ -257,7 +257,7 @@ static void test_steam_exhaust(void) {
 static void test_crane_claw(void) {
     const SnActDesc *act = sn_act_get(SN_ACT_SBZ_1);
     SnTerrainCtx tctx;
-    SnPlayerState p;
+    SnPlayerState p = {0};
     SnEntityWorld w;
     int f, grabbed = 0, released = 0;
     sn_s16 min_y = 32767, end_x = 0, end_y = 0;
@@ -291,7 +291,7 @@ static void test_pipe_network(sn_u8 act_idx, const char *name,
                               sn_s16 sx, sn_s16 sy, sn_s16 exp_ex, sn_s16 exp_ey, int exp_dir_x) {
     const SnActDesc *act = sn_act_get(act_idx);
     SnTerrainCtx tctx;
-    SnPlayerState p;
+    SnPlayerState p = {0};
     SnEntityWorld w;
     int f, entered = 0, exited = 0;
     sn_s16 exit_vx = 0, exit_x = 0, exit_y = 0;
@@ -323,7 +323,7 @@ static void test_pipe_network(sn_u8 act_idx, const char *name,
 static void test_drop_chute(sn_u8 act_idx, const char *name, sn_s16 sx, sn_s16 sy, sn_s16 exp_end_y) {
     const SnActDesc *act = sn_act_get(act_idx);
     SnTerrainCtx tctx;
-    SnPlayerState p;
+    SnPlayerState p = {0};
     SnEntityWorld w;
     int f, entered = 0, exited = 0;
     sn_s16 end_y = 0;
@@ -349,7 +349,7 @@ static void test_drop_chute(sn_u8 act_idx, const char *name, sn_s16 sx, sn_s16 s
 static void test_crumble_wide_landing(void) {
     const SnActDesc *act = sn_act_get(SN_ACT_SBZ_1);
     SnTerrainCtx tctx;
-    SnPlayerState p;
+    SnPlayerState p = {0};
     SnEntityWorld w;
     int f, landed = 0;
     char buf[128];
@@ -373,7 +373,7 @@ static void test_crumble_wide_landing(void) {
 static void test_layer_toggle_offset(void) {
     const SnActDesc *act = sn_act_get(SN_ACT_SBZ_2);
     SnTerrainCtx tctx;
-    SnPlayerState p;
+    SnPlayerState p = {0};
     SnEntityWorld w;
     char buf[128];
 
@@ -406,14 +406,14 @@ static void test_layer_toggle_offset(void) {
 static void test_z1_loops_regression(void) {
     const SnActDesc *act = sn_act_get(SN_ACT_NGHZ_1);
     SnTerrainCtx tctx;
-    SnPlayerState p;
+    SnPlayerState p = {0};
     SnEntityWorld w;
     int f, saw_m3 = 0, saw_m2 = 0, saw_m1 = 0, fell = 0;
     char buf[128];
 
     tctx.map = act->coll_map;
     sn_div12_caches_clear(&tctx);
-    sn_player_init(&p, &tctx, 2740, 420);
+    sn_player_init(&p, &tctx, 2740, 350);
     p.qSpeedGround = 0x0800;
     sn_entities_init(&w, act);
     for (f = 0; f < 140; ++f) {

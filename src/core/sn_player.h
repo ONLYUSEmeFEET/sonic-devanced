@@ -318,6 +318,7 @@ typedef struct SnPlayerState {
     sn_u8  last_pad_pressed;/* pad_pressed snapshot for interactable controls */
     sn_u16 idle_timer;      /* stationary frames for idle impatience anim (SA1 TIME(0, 6) = 360f) */
     sn_u8  rolling;         /* 1 if curled/jumping/rolling */
+    sn_u8  air_roll_lock;   /* 1 when SA1 MOVESTATE_FLIP_WITH_MOVE_DIR locks air X steering */
     sn_u8  spindashing;     /* 1 if charging spindash */
     sn_u8  facing_left;     /* 0 = facing right, 1 = facing left */
     sn_u8  crouching;       /* 1 if crouching still */
@@ -332,35 +333,36 @@ typedef struct SnPlayerState {
     sn_u8  control_lock;    /* horizontal lock frames after slope slip / hurt */
     sn_u8  hurt_air;        /* 1 while in knockback hurt arc */
     sn_u8  invuln_timer;    /* post-hit blink invulnerability frames */
-    sn_u8  shield;          /* SN_SHIELD_* */
     sn_u16 invinc_timer;    /* monitor invincibility frames */
     sn_u16 speed_timer;     /* speed shoes frames */
     sn_s16 spindash_charge; /* Q8.8 spindash rev charge */
     sn_u8  anim_frame;      /* 0..17 current sprite frame */
+    sn_u8  shield;          /* SN_SHIELD_* */
     sn_u16 anim_accum;      /* animation speed accumulator */
 
     /* Controls & progression */
     sn_u8  control_swap;    /* 0 = NGPC default (B=Jump, A=Attack), 1 = swapped (A=Jump, B=Attack) */
     sn_u8  time_limit_off;  /* 0 = SA1 default 10:00 limit ON, 1 = OPTION TIME LIMIT OFF */
     sn_u8  time_attack_mode;/* 0 = Story/Course, 1 = Time Attack (hides IA 102 per SA1 special_spring.c:29) */
+    sn_u8  easy_mode;       /* 0 = Normal (8 HP bosses), 1 = Easy (6 HP bosses per SA1 difficultyLevel) */
     sn_u8  lives;           /* starts at 3, max 9 */
     sn_u8  dead_timer;      /* >0 while dying/respawning */
     sn_u8  game_over;       /* 1 once lives reach 0 after death */
     sn_u8  time_over;       /* 1 if act timer reaches 10:00 (600s) */
-    sn_u8  enemy_chain;     /* airborne/rolling badnik chain counter (100/200/500/1000) */
     sn_u32 score;           /* cumulative stage score (0..999999) */
     sn_u32 next_1up_score;  /* 50000, 100000, ... */
     sn_u8  act_cleared;       /* 1 once Goal Ring crossed */
     sn_u8  emerald_awarded;   /* 1 if DV-001 Hidden Chaos Emerald collected during this act run */
     sn_u8  emeralds_mask;     /* bitmask of earned Chaos Emeralds (bits 0..6, one per retail IA 102 act) */
+    sn_u8  enemy_chain;     /* airborne/rolling badnik chain counter (100/200/500/1000) */
     sn_u16 act_emeralds_mask; /* per-act emerald already-awarded bitmask (matches SNDV v3 0x16..0x17) */
-    sn_u8  timer_sub;       /* 0..59 sub-second frame counter */
     sn_u16 timer_secs;      /* elapsed act seconds (avoids 32-bit div in VBlank) */
     sn_s16 spawn_x;         /* current act initial spawn X */
     sn_s16 spawn_y;         /* current act initial spawn Y */
     sn_s16 respawn_x;       /* active checkpoint or spawn X */
     sn_s16 respawn_y;       /* active checkpoint or spawn Y */
     sn_u8  respawn_layer;   /* active checkpoint or spawn layer */
+    sn_u8  timer_sub;       /* 0..59 sub-second frame counter */
 
     /* Virtual 240x160 camera (Tier A oracle) + synced cam_x/cam_y aliases */
     SnCamera cam;
@@ -369,7 +371,6 @@ typedef struct SnPlayerState {
     sn_s16 cam_anchor_x;
     sn_u8  cam_delay;
     sn_u8  cam_air_dead_y;
-    sn_u8  cam_lock_active; /* 1 while locked inside boss arena */
     sn_s16 cam_lock_x;
     sn_s16 cam_lock_y;
 
@@ -382,12 +383,12 @@ typedef struct SnPlayerState {
     sn_u8  ring_bits[SN_RING_BITS_BYTES];   /* 1 bit per canonical ring (up to 576 rings) */
     sn_s16 water_level;     /* 0 = no water, else world Y of water surface (IMZ1=1546, IMZ2=1664) */
     sn_u8  underwater;      /* 1 while Sonic center is below water_level */
+    sn_u8  cam_lock_active; /* 1 while locked inside boss arena */
     sn_u16 air_timer;       /* underwater breath frames (0..1860 = 31s; resets on surface or air bubble) */
 
     /* Zone 6 stage flags, Egg Rocket progression/countdown, ScreenShake & SA1 PRNG */
     sn_u16 stage_flags;      /* SN_STG_* bitmask */
     sn_u16 prev_stage_flags; /* previous-frame stage_flags (edge detection for gravity flip) */
-    sn_u8  boss_index;       /* SA1 gBossIndex (Egg Rocket launch/sep phase 0..3) */
     sn_u32 rng_state;        /* SA1 gPseudoRandom LCG state */
     sn_u8  shake_active;
     sn_u8  shake_flags;      /* SN_SHAKE_* */
@@ -407,6 +408,7 @@ typedef struct SnPlayerState {
     sn_u8  tails_turn_timer; /* 2f fly/swim turnaround anim timer (CHARSTATE_54 / 58) */
     sn_u8  amy_air_mode;     /* SN_AMY_AIR_* (Hammer Jump / Giant Step mode) */
     sn_u8  amy_step_stage;   /* SA1 Giant Step slide sub-state: 0=hop, 1=slide air, 2=slide ground */
+    sn_u8  boss_index;       /* SA1 gBossIndex (Egg Rocket launch/sep phase 0..3) */
     /* SA1 player_controls.c 11-frame D-pad history for GetAirDashDirection(10) */
     sn_u8  dpad_hist_held[11];
     sn_u8  dpad_hist_press[11];

@@ -49,23 +49,30 @@ BTN_MAP = {
     "L": 1 << 9,
 }
 
-# (label, corpus_filename, warmup_frames, measure_frames)
-SOAK_SCENARIOS: List[Tuple[str, str, int, int]] = [
-    ("z1_a1_run",    "z1_a1.inputs",           0, 240),
-    ("z1_boss1",     "scen_boss_z1.inputs",  540, 240),
-    ("z2_a2_run",    "z2_a2.inputs",           0, 240),
-    ("z2_boss2",     "scen_boss_z2.inputs",  440, 240),
-    ("z3_a2_dense",  "z3_a2.inputs",           0, 240),
-    ("z3_boss3",     "scen_boss_z3.inputs",  140, 240),
-    ("z4_a2_water",  "z4_a2.inputs",           0, 240),
-    ("z4_boss4",     "scen_boss_z4.inputs",  720, 240),
-    ("z5_a1_run",    "z5_a1.inputs",           0, 240),
-    ("z5_boss5",     "scen_boss_z5.inputs",  500, 240),
-    ("z6_a1_dense",  "z6_a1.inputs",           0, 240),
-    ("z6_a2_dense",  "z6_a2.inputs",           0, 240),
-    ("z6_boss6",     "scen_boss_z6.inputs",  280, 240),
-    ("z7_bossx3",    "scen_boss_x3.inputs",  570, 240),
-    ("z7_moon_xtra", "scen_boss_xtra.inputs",420, 240),
+# (label, corpus_filename, warmup_frames, measure_frames, char_override, init_rings_override)
+SOAK_SCENARIOS: List[Tuple[str, str, int, int, int | None, int | None]] = [
+    ("z1_a1_run",    "z1_a1.inputs",           0, 240, None, None),
+    ("z1_scatter32", "scen_hurt_scatter.inputs", 0, 180, None, 32),
+    ("z1_tails_fly", "scen_tails_fly.inputs",  0, 240, 1,    None),
+    ("z1_amy_hammr", "scen_amy_combo_swirl.inputs", 0, 240, 3, None),
+    ("z1_boss1",     "scen_boss_z1.inputs",  540, 240, None, None),
+    ("z1_tails_b1",  "scen_boss_z1.inputs",  540, 240, 1,    None),
+    ("z1_knux_b1",   "scen_boss_z1.inputs",  540, 240, 2,    None),
+    ("z1_amy_b1",    "scen_boss_z1.inputs",  540, 240, 3,    None),
+    ("z2_a2_run",    "z2_a2.inputs",           0, 240, None, None),
+    ("z2_boss2",     "scen_boss_z2.inputs",  440, 240, None, None),
+    ("z3_a2_dense",  "z3_a2.inputs",           0, 240, None, None),
+    ("z3_knux_run",  "z3_a2.inputs",           0, 240, 2,    None),
+    ("z3_boss3",     "scen_boss_z3.inputs",  140, 240, None, None),
+    ("z4_a2_water",  "z4_a2.inputs",           0, 240, None, None),
+    ("z4_boss4",     "scen_boss_z4.inputs",  720, 240, None, None),
+    ("z5_a1_run",    "z5_a1.inputs",           0, 240, None, None),
+    ("z5_boss5",     "scen_boss_z5.inputs",  500, 240, None, None),
+    ("z6_a1_dense",  "z6_a1.inputs",           0, 240, None, None),
+    ("z6_a2_dense",  "z6_a2.inputs",           0, 240, None, None),
+    ("z6_boss6",     "scen_boss_z6.inputs",  280, 240, None, None),
+    ("z7_bossx3",    "scen_boss_x3.inputs",  570, 240, None, None),
+    ("z7_moon_xtra", "scen_boss_xtra.inputs",420, 240, None, None),
 ]
 
 
@@ -85,6 +92,7 @@ def parse_btns(tok: str) -> int:
 def parse_inputs(path: pathlib.Path) -> dict:
     cfg = {
         "act_id": 0,
+        "char_id": 0,
         "frames": 300,
         "has_warp_x": 0,
         "has_warp_y": 0,
@@ -100,6 +108,7 @@ def parse_inputs(path: pathlib.Path) -> dict:
         if s.startswith("#"):
             for key, field in (
                 ("act=", "act_id"),
+                ("char=", "char_id"),
                 ("frames=", "frames"),
                 ("init_rings=", "init_rings"),
                 ("rings=", "init_rings"),
@@ -134,16 +143,18 @@ def parse_inputs(path: pathlib.Path) -> dict:
 def generate_header() -> None:
     segs_flat: List[Tuple[int, int, int]] = []
     case_lines: List[str] = []
-    for label, fname, warmup, measure in SOAK_SCENARIOS:
+    for label, fname, warmup, measure, char_ov, rings_ov in SOAK_SCENARIOS:
         cfg = parse_inputs(CORPUS_DIR / fname)
+        char_id = cfg["char_id"] if char_ov is None else char_ov
+        init_rings = cfg["init_rings"] if rings_ov is None else rings_ov
         seg_off = len(segs_flat)
         end_frame = warmup + measure
         kept = [(a, b, m) for (a, b, m) in cfg["segs"] if a <= end_frame]
         segs_flat.extend(kept)
         case_lines.append(
-            f'    {{ "{label[:15]}", {cfg["act_id"]}u, {warmup}u, {measure}u, '
+            f'    {{ "{label[:15]}", {cfg["act_id"]}u, {char_id}u, {warmup}u, {measure}u, '
             f'{cfg["has_warp_x"]}u, {cfg["has_warp_y"]}u, '
-            f'{cfg["warp_x"]}, {cfg["warp_y"]}, {cfg["init_rings"]}u, '
+            f'{cfg["warp_x"]}, {cfg["warp_y"]}, {init_rings}u, '
             f'{seg_off}u, {len(kept)}u }},'
         )
     if not segs_flat:
@@ -165,6 +176,7 @@ def generate_header() -> None:
         "typedef struct SnSoakCase {",
         "    const char *name;",
         "    sn_u8  act_id;",
+        "    sn_u8  char_id;",
         "    sn_u16 warmup_frames;",
         "    sn_u16 measure_frames;",
         "    sn_u8  has_warp_x;",
@@ -444,36 +456,55 @@ def main() -> int:
     print("")
     print("=== ares-v131 Real-Time 60 fps Soak Profile (Budget: < 199 scanlines/frame) ===")
     hdr = (
-        f"{'Scenario':<14} {'Act':>3} {'NormF':>5} {'Avg':>5} {'P99':>4} {'Peak':>4} {'Miss':>4} | "
+        f"{'Scenario':<14} {'Act':>3} {'NormF':>5} {'ScatF':>5} {'Avg':>5} {'P99':>4} {'PkN':>4} {'PkA':>4} {'MissA':>5} | "
         f"{'VBl':>3} {'Plr':>3} {'Bos':>3} {'Ent':>3} {'Spr':>3} (avg) | "
         f"{'VBl':>3} {'Plr':>3} {'Bos':>3} {'Ent':>3} {'Spr':>3} (pk)"
     )
     print(hdr)
     print("-" * len(hdr))
     total_missed_norm = 0
+    total_missed_all = 0
+    total_scatter_frames = 0
     worst_peak = 0
+    worst_peak_all = 0
     for r in rows:
         total_missed_norm += int(r["missed_norm"])
+        total_missed_all += int(r["missed_all"])
+        total_scatter_frames += int(r["scatter_frames"])
         if int(r["peak_norm"]) > worst_peak:
             worst_peak = int(r["peak_norm"])
+        if int(r["peak_all"]) > worst_peak_all:
+            worst_peak_all = int(r["peak_all"])
         print(
-            f"{r['name']:<14} {r['act_id']:>3} {r['norm_frames']:>5} {r['avg_ras']:>5.1f} {r['p99_ras']:>4} {r['peak_norm']:>4} {r['missed_norm']:>4} | "
+            f"{r['name']:<14} {r['act_id']:>3} {r['norm_frames']:>5} {r['scatter_frames']:>5} {r['avg_ras']:>5.1f} {r['p99_ras']:>4} {r['peak_norm']:>4} {r['peak_all']:>4} {r['missed_all']:>5} | "
             f"{r['avg_vbl']:>3} {r['avg_pr']:>3} {r['avg_boss']:>3} {r['avg_ent']:>3} {r['avg_spr']:>3}       | "
             f"{r['pk_vbl']:>3} {r['pk_pr']:>3} {r['pk_boss']:>3} {r['pk_ent']:>3} {r['pk_spr']:>3}"
         )
     print("-" * len(hdr))
-    print(f"Summary: {len(rows)} scenarios, worst normal peak = {worst_peak} scanlines, total missed VBlanks (normal) = {total_missed_norm}")
+    print(
+        f"Summary: {len(rows)} scenarios, scatter_frames = {total_scatter_frames}, "
+        f"worst peak_norm = {worst_peak}, worst peak_all = {worst_peak_all} scanlines, "
+        f"missed_norm = {total_missed_norm}, missed_all = {total_missed_all}"
+    )
 
     if args.save_json:
         args.save_json.parent.mkdir(parents=True, exist_ok=True)
         args.save_json.write_text(json.dumps(rows, indent=2), encoding="utf-8")
         print(f"[soak] Saved JSON report to {args.save_json}")
 
+    if args.gate and total_scatter_frames <= 0:
+        print("[FAIL] 60 fps soak gate failed: scatter_frames == 0 (32-ring scatter not exercised).", file=sys.stderr)
+        return 1
     if args.gate and total_missed_norm > 0:
-        print(f"[FAIL] 60 fps soak gate failed: {total_missed_norm} missed VBlank(s) across normal Z1-Z7 frames.", file=sys.stderr)
+        print(
+            f"[FAIL] 60 fps soak gate failed: missed_norm={total_missed_norm}, worst peak_norm={worst_peak} (budget < 199 scanlines).",
+            file=sys.stderr,
+        )
         return 1
     if args.gate:
-        print("[PASS] 60 fps soak gate passed: 0 missed VBlanks across all Z1-Z7 normal traversal & boss fights!")
+        if worst_peak > 190:
+            print(f"[WARN] Tight scanline headroom: worst peak_norm={worst_peak} / 199 (0 missed normal VBlanks).")
+        print(f"[PASS] 60 fps soak gate passed: 0 missed normal VBlanks (worst peak_norm={worst_peak} < 199, scatter_frames={total_scatter_frames})!")
     return 0
 
 

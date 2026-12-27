@@ -72,6 +72,7 @@ typedef struct SnViewCam {
     sn_s16 vx;
     sn_s16 vy;
     sn_u8  initialized;
+    sn_u8  delay_lead;  /* 1 while easing out of Spindash cam->delay lead */
     sn_s16 look_y;      /* -56..+56 presentation-only vertical look pan */
     sn_u8  look_timer;  /* stationary hold frames before look pan begins */
 } SnViewCam;
@@ -93,6 +94,7 @@ typedef struct SnViewCam {
 
 void sn_camera_set_boss_view(sn_u8 mode, sn_s16 focus_x, sn_s16 focus_y);
 void sn_camera_set_look_dir(sn_s8 dir); /* -1 = look up, +1 = look down, 0 = neutral */
+void sn_camera_set_grav_inv(sn_u8 grav_inv); /* presentation-only inverted gravity Y anchor */
 
 void sn_view_cam_reset(SnViewCam *vc);
 void sn_view_cam_update(
@@ -105,6 +107,7 @@ void sn_view_cam_update(
 );
 void sn_camera_set_active_view(sn_s16 vx, sn_s16 vy);
 void sn_camera_get_active_view(sn_s16 *out_vx, sn_s16 *out_vy);
+sn_u8 sn_camera_has_active_view(void);
 
 /*
  * Derive the NGPC 160x120 LetterBox presentation window (DV-002) strictly from

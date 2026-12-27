@@ -37,11 +37,11 @@
 /* --------------------------------------------------------------------------
  * Cartridge header (must remain the first constants in the first object)
  * -------------------------------------------------------------------------- */
-extern void main(void);
+extern void sn_crt0_start(void);
 typedef void (*Entry)(void);
 
 const char  cart_licensed[28] = " LICENSED BY SNK CORPORATION";
-const Entry cart_entry        = main;
+const Entry cart_entry        = sn_crt0_start;
 const short cart_id           = 0;
 const short cart_system       = 0x1000;          /* 0x10 = NGPC color mode */
 const char  cart_title[12]    = "SONIC DEVANC";  /* exactly 12 characters  */
@@ -63,18 +63,31 @@ const long  cart_reserved[4]  = { 0, 0, 0, 0 };
  * -------------------------------------------------------------------------- */
 static volatile u8     g_vblank_flag;
 static volatile u8     g_vblank_ticks;
+static volatile u8     g_vblank_ras;
+static volatile u8     g_power_off_req;
 static SnTerrainCtx    g_terrain;
 static SnPlayerState   g_player;
 static SnViewCam       g_view_cam;
 static SnEntityWorld   g_world;
-static SnBossZ1        g_boss1;
-static SnBossZ2        g_boss2;
-static SnBossZ3        g_boss3;
-static SnBossZ4        g_boss4;
-static SnBossZ5        g_boss5;
-static SnBossZ6        g_boss6;
-static SnBossZ7        g_boss7;
-static SnBossXtra      g_boss_xtra;
+typedef union SnBossUnion {
+    SnBossZ1   z1;
+    SnBossZ2   z2;
+    SnBossZ3   z3;
+    SnBossZ4   z4;
+    SnBossZ5   z5;
+    SnBossZ6   z6;
+    SnBossZ7   z7;
+    SnBossXtra xtra;
+} SnBossUnion;
+static SnBossUnion     g_boss;
+#define g_boss1        (g_boss.z1)
+#define g_boss2        (g_boss.z2)
+#define g_boss3        (g_boss.z3)
+#define g_boss4        (g_boss.z4)
+#define g_boss5        (g_boss.z5)
+#define g_boss6        (g_boss.z6)
+#define g_boss7        (g_boss.z7)
+#define g_boss_xtra    (g_boss.xtra)
 static SnSaveData      g_save;
 static SnTimeAttackSave g_ta_save;
 static SnMenuFlow      g_menu;
@@ -114,10 +127,22 @@ static sn_u16          g_perf_dp, g_perf_de, g_perf_ds, g_perf_dk;
 
 static sn_u16 ras_now(void)
 {
-    sn_u8 vb = g_vblank_ticks;
-    sn_u8 r  = HW_RAS_V;
-    sn_u16 s = (r >= 152u) ? (sn_u16)(r - 152u) : (sn_u16)(r + 47u);
-    return (sn_u16)(s + (sn_u16)vb * 199u);
+    sn_u8 vb1;
+    sn_u8 vb2;
+    sn_u8 r;
+    sn_u8 vbl;
+    sn_u16 s;
+    do {
+        vb1 = g_vblank_ticks;
+        r   = HW_RAS_V;
+        vb2 = g_vblank_ticks;
+    } while (vb1 != vb2);
+    vbl = g_vblank_ras;
+    if (vbl >= 199u) {
+        vbl = (sn_u8)(VIEW_WIN_Y + VIEW_WIN_H);
+    }
+    s = (r >= vbl) ? (sn_u16)(r - vbl) : (sn_u16)(r + (sn_u8)(199u - vbl));
+    return (sn_u16)(s + (sn_u16)vb1 * 199u);
 }
 #endif
 
@@ -126,14 +151,32 @@ static sn_u16 ras_now(void)
  * -------------------------------------------------------------------------- */
 static void bios_shutdown(void)
 {
+    HW_WATCHDOG = WATCHDOG_CLEAR;
+    __asm(" ld ra3,3");
     __asm(" ld rw3,0");            /* VECT_SHUTDOWN */
-    __asm(" ldf 3");
-    __asm(" add w,w");
-    __asm(" add w,w");
-    __asm(" ld xix,0xfffe00");
-    __asm(" ld xix,(xix+w)");
-    __asm(" call xix");
+    __asm(" swi 1");
+    for (;;) {
+        HW_WATCHDOG = WATCHDOG_CLEAR;
+    }
 }
+
+#if !SN_TRACE_BUILD && !SN_FPS_SOAK_BUILD
+static void bios_load_sysfont(void)
+{
+    HW_WATCHDOG = WATCHDOG_CLEAR;
+    __asm(" ld ra3,3");
+    __asm(" ld rw3,5");            /* VECT_SYSFONTSET */
+    __asm(" swi 1");
+}
+
+static void mono_print_line(u8 x, u8 y, const char *s)
+{
+    volatile u16 *dst = HW_SCR1_MAP + (u16)y * SCR_MAP_W + x;
+    while (*s) {
+        *dst++ = (u16)(u8)(*s++);
+    }
+}
+#endif
 
 /* --------------------------------------------------------------------------
  * Interrupt handlers
@@ -145,12 +188,11 @@ void __interrupt isr_none(void)
 void __interrupt isr_vblank(void)
 {
     HW_WATCHDOG = WATCHDOG_CLEAR;
+    g_vblank_ras = HW_RAS_V;
     if (HW_USR_SHUTDOWN) {
-        bios_shutdown();
-        for (;;) {
-        }
+        g_power_off_req = 1u;
     }
-    g_vblank_flag = 1;
+    g_vblank_flag = 1u;
     if (g_vblank_ticks < 9u) {
         g_vblank_ticks++;
     }
@@ -158,8 +200,11 @@ void __interrupt isr_vblank(void)
 
 static void wait_vblank(void)
 {
-    g_vblank_flag = 0;
+    g_vblank_flag = 0u;
     while (!g_vblank_flag) {
+    }
+    if (g_power_off_req || HW_USR_SHUTDOWN) {
+        bios_shutdown();
     }
 }
 
@@ -433,27 +478,34 @@ static void start_act_at(sn_u8 act_index, sn_s16 spawn_x, sn_s16 spawn_y, sn_u16
     g_player.control_swap = g_save.control_swap;
     g_player.time_limit_off = g_time_attack ? 0u : g_save.time_limit_off;
     g_player.time_attack_mode = g_time_attack ? 1u : 0u;
+    g_player.easy_mode = g_save.difficulty_easy ? 1u : 0u;
     g_player.emeralds_mask = g_save.emeralds_mask;
     g_player.act_emeralds_mask = g_save.act_emeralds_mask;
     g_player.water_level = g_cur_act->water_level;
     g_player.ring_count = start_rings;
     spr_render_set_char(g_player.active_char);
     sn_entities_init(&g_world, g_cur_act);
-    sn_boss_z1_init(&g_boss1, g_cur_act);
-    sn_boss_z2_init(&g_boss2, g_cur_act);
-    sn_boss_z3_init(&g_boss3, g_cur_act);
-    sn_boss_z4_init(&g_boss4, g_cur_act);
-    sn_boss_z5_init(&g_boss5, g_cur_act);
-    sn_boss_z6_init(&g_boss6, g_cur_act);
-    sn_boss_z7_init(&g_boss7, g_cur_act);
-    if (g_save.difficulty_easy) {
-        /* SA1 Easy mode reduces main boss HP (8 -> 6 hits) without altering trace builds */
-        if (g_boss1.hp > 6u) g_boss1.hp = 6u;
-        if (g_boss2.hp > 6u) g_boss2.hp = 6u;
-        if (g_boss3.hp > 6u) g_boss3.hp = 6u;
-        if (g_boss4.hp > 6u) g_boss4.hp = 6u;
-        if (g_boss5.hp > 6u) g_boss5.hp = 6u;
-        if (g_boss6.hits < 2u) g_boss6.hits = 2u;
+    /* Mutually exclusive boss union: only init the boss belonging to the active zone/act */
+    if (g_cur_act->zone_id == SN_ZONE_NGHZ) {
+        sn_boss_z1_init(&g_boss1, g_cur_act);
+        if (g_save.difficulty_easy && g_boss1.hp > 6u) g_boss1.hp = 6u;
+    } else if (g_cur_act->zone_id == SN_ZONE_SBZ) {
+        sn_boss_z2_init(&g_boss2, g_cur_act);
+        if (g_save.difficulty_easy && g_boss2.hp > 6u) g_boss2.hp = 6u;
+    } else if (g_cur_act->zone_id == SN_ZONE_CPZ) {
+        sn_boss_z3_init(&g_boss3, g_cur_act);
+        if (g_save.difficulty_easy && g_boss3.hp > 6u) g_boss3.hp = 6u;
+    } else if (g_cur_act->zone_id == SN_ZONE_IMZ) {
+        sn_boss_z4_init(&g_boss4, g_cur_act);
+        if (g_save.difficulty_easy && g_boss4.hp > 6u) g_boss4.hp = 6u;
+    } else if (g_cur_act->zone_id == SN_ZONE_AIZ) {
+        sn_boss_z5_init(&g_boss5, g_cur_act);
+        if (g_save.difficulty_easy && g_boss5.hp > 6u) g_boss5.hp = 6u;
+    } else if (g_cur_act->zone_id == SN_ZONE_Z6) {
+        sn_boss_z6_init(&g_boss6, g_cur_act);
+        if (g_save.difficulty_easy && g_boss6.hits < 2u) g_boss6.hits = 2u;
+    } else if (g_cur_act->act_index == SN_ACT_Z7_1) {
+        sn_boss_z7_init(&g_boss7, g_cur_act);
     }
     if (g_cur_act->act_index == SN_ACT_Z7_2) {
         sn_boss_xtra_init(&g_boss_xtra, &g_player, g_cur_act);
@@ -470,10 +522,6 @@ static void start_act_at(sn_u8 act_index, sn_s16 spawn_x, sn_s16 spawn_y, sn_u16
         g_player.is_super = 0u;
         spr_render_set_super(0u);
         sn_entities_begin_frame(&g_world);
-        step_active_boss();
-        sn_entities_mark_prio_end(&g_world);
-        sn_entities_step(&g_world, &g_player, &g_terrain, 0u);
-        sn_entities_step_post_player(&g_world, &g_player);
     }
     /* Always unpause and restart stage BGM from the beginning on act start/restart */
     sn_bgm_restart(g_cur_act->bgm_id);
@@ -639,10 +687,12 @@ void main(void)
     u8 pause_cursor = 0u;
     u8 clear_lock = 0u;
 
-    /* Clear BIOS ten-minute idle auto-off bit while keeping shutdown active */
-    HW_USR_ANSWER &= (u8)0x9F;
+    /* Explicitly initialize HW_USR_ANSWER: preserve bit 7 (resume), clear bits 0..6 */
+    HW_USR_ANSWER = (u8)(HW_USR_ANSWER & 0x80u);
     g_vblank_flag = 0u;
     g_vblank_ticks = 0u;
+    g_vblank_ras = (u8)(VIEW_WIN_Y + VIEW_WIN_H);
+    g_power_off_req = 0u;
 #if SN_DEBUG_BUILD
     g_perf_hud = 0u; /* off by default; toggleable in Pause menu (PERF ON/OFF) */
 #endif
@@ -656,6 +706,34 @@ void main(void)
     }
     HW_INT_VECTORS[HW_VEC_VBLANK] = isr_vblank;
     __asm(" ei");
+
+#if !SN_TRACE_BUILD && !SN_FPS_SOAK_BUILD
+    /* SysPro.PDF p. 11: guard against monochrome Neo Geo Pocket (OS_VERSION == 0x00) */
+    if (HW_OS_VERSION == 0x00u) {
+        u16 c;
+        wait_vblank();
+        HW_WIN_X = 0u;
+        HW_WIN_Y = 0u;
+        HW_WIN_W = SCREEN_W;
+        HW_WIN_H = SCREEN_H;
+        HW_SCR1_OFS_X = 0u;
+        HW_SCR1_OFS_Y = 0u;
+        HW_SCR2_OFS_X = 0u;
+        HW_SCR2_OFS_Y = 0u;
+        bios_load_sysfont();
+        for (c = 0u; c < (u16)(SCR_MAP_W * SCR_MAP_H); c++) {
+            HW_SCR1_MAP[c] = (u16)' ';
+            HW_SCR2_MAP[c] = 0u;
+        }
+        mono_print_line(1u, 7u, "THIS GAME IS ONLY");
+        mono_print_line(2u, 9u, "FOR NEO GEO POCKET");
+        mono_print_line(7u, 11u, "COLOR.");
+        for (;;) {
+            HW_WATCHDOG = WATCHDOG_CLEAR;
+            wait_vblank();
+        }
+    }
+#endif
 
 #if SN_TRACE_BUILD
     HW_SOUNDCPU_CTRL = Z80_STOP;
@@ -688,7 +766,7 @@ void main(void)
         sn_u8 ok = sn_fps_soak_run_all(
             &g_terrain, &g_player, &g_view_cam, &g_world,
             &g_boss1, &g_boss2, &g_boss3, &g_boss4, &g_boss5, &g_boss6, &g_boss7, &g_boss_xtra,
-            &g_vblank_flag, &g_vblank_ticks
+            &g_vblank_flag, &g_vblank_ticks, &g_vblank_ras
         );
         wait_vblank();
         HW_WIN_X = 0u;
@@ -1018,9 +1096,11 @@ void main(void)
                 if (g_menu.bgm_enabled) {
                     sn_bgm_pause(0u);
                 }
+                /* Blank display window across VRAM restore so parallax/sprite reloads never tear active scanlines */
                 wait_vblank();
+                HW_WIN_W = 0u;
+                HW_WIN_H = 0u;
                 HW_WIN_Y = VIEW_WIN_Y;
-                HW_WIN_H = VIEW_WIN_H;
                 HW_SPR_OFS_Y = VIEW_WIN_Y;
                 g_vblank_ticks = 0u;
                 ui_overlay_clear();
@@ -1043,6 +1123,10 @@ void main(void)
                 spr_render_invalidate_obj_cache();
                 spr_render_frame(&g_player, &g_world, g_cur_act, anim_tick);
                 sn_sfx_update();
+                wait_vblank();
+                HW_WIN_W = SCREEN_W;
+                HW_WIN_H = VIEW_WIN_H;
+                g_vblank_ticks = 0u;
             } else if (resumed == 0u) {
                 wait_vblank();
                 if (redraw) {
@@ -1091,7 +1175,12 @@ void main(void)
 #if SN_DEBUG_BUILD
                 if (g_perf_hud) t1 = ras_now();
 #endif
-                if (was_dead > 0u && g_player.dead_timer == 0u && !g_player.game_over) {
+                if (was_dead > 0u && g_player.dead_timer == 0u && (!g_player.game_over || g_time_attack)) {
+                    if (g_time_attack) {
+                        /* Time Attack: zero lives loss, restart Moon Zone cleanly */
+                        start_act(g_act_idx);
+                        continue;
+                    }
                     sn_view_cam_reset(&g_view_cam);
                     sn_entities_on_respawn(&g_world);
                     sn_boss_xtra_init(&g_boss_xtra, &g_player, g_cur_act);
@@ -1099,14 +1188,17 @@ void main(void)
                     sn_bgm_restart(g_cur_act->bgm_id);
                 }
             } else {
-                /* Match SA1 task priority order (Camera 0xF00 -> Boss/Entities 0x2000..0x2100 -> Player 0x3000)
-                 * while keeping boss sprites before sn_entities_mark_prio_end for K2GE OAM priority. */
+                /* Match SA1 task priority order (Camera 0xF00 -> Entities/Boss 0x2000..0x2100 -> Player 0x3000)
+                 * unified with pc_trace.c & sn_trace_runner.c; promote boss draws for K2GE OAM priority. */
                 sn_entities_begin_frame(&g_world);
                 sn_player_update_camera(&g_player, g_terrain.map);
                 sn_player_collect_rings(&g_player, g_cur_act->ring_x, g_cur_act->ring_y, g_cur_act->ring_count);
-                step_active_boss();
-                sn_entities_mark_prio_end(&g_world);
                 sn_entities_step(&g_world, &g_player, &g_terrain, anim_tick);
+                {
+                    sn_u8 pre_boss = g_world.draw_count;
+                    step_active_boss();
+                    sn_entities_promote_draws(&g_world, pre_boss);
+                }
                 sn_player_step_after_cam(
                     &g_player, &g_terrain, pad, pressed,
                     (const sn_u16 *)0, (const sn_u16 *)0, 0u
@@ -1129,20 +1221,26 @@ void main(void)
                     g_player.emerald_awarded = 0u;
                     sn_view_cam_reset(&g_view_cam);
                     sn_entities_on_respawn(&g_world);
-                    sn_boss_z1_init(&g_boss1, g_cur_act);
-                    sn_boss_z2_init(&g_boss2, g_cur_act);
-                    sn_boss_z3_init(&g_boss3, g_cur_act);
-                    sn_boss_z4_init(&g_boss4, g_cur_act);
-                    sn_boss_z5_init(&g_boss5, g_cur_act);
-                    sn_boss_z6_init(&g_boss6, g_cur_act);
-                    sn_boss_z7_on_respawn(&g_boss7, g_cur_act);
-                    if (g_save.difficulty_easy) {
-                        if (g_boss1.hp > 6u) g_boss1.hp = 6u;
-                        if (g_boss2.hp > 6u) g_boss2.hp = 6u;
-                        if (g_boss3.hp > 6u) g_boss3.hp = 6u;
-                        if (g_boss4.hp > 6u) g_boss4.hp = 6u;
-                        if (g_boss5.hp > 6u) g_boss5.hp = 6u;
-                        if (g_boss6.hits < 2u) g_boss6.hits = 2u;
+                    if (g_cur_act->zone_id == SN_ZONE_NGHZ) {
+                        sn_boss_z1_init(&g_boss1, g_cur_act);
+                        if (g_save.difficulty_easy && g_boss1.hp > 6u) g_boss1.hp = 6u;
+                    } else if (g_cur_act->zone_id == SN_ZONE_SBZ) {
+                        sn_boss_z2_init(&g_boss2, g_cur_act);
+                        if (g_save.difficulty_easy && g_boss2.hp > 6u) g_boss2.hp = 6u;
+                    } else if (g_cur_act->zone_id == SN_ZONE_CPZ) {
+                        sn_boss_z3_init(&g_boss3, g_cur_act);
+                        if (g_save.difficulty_easy && g_boss3.hp > 6u) g_boss3.hp = 6u;
+                    } else if (g_cur_act->zone_id == SN_ZONE_IMZ) {
+                        sn_boss_z4_init(&g_boss4, g_cur_act);
+                        if (g_save.difficulty_easy && g_boss4.hp > 6u) g_boss4.hp = 6u;
+                    } else if (g_cur_act->zone_id == SN_ZONE_AIZ) {
+                        sn_boss_z5_init(&g_boss5, g_cur_act);
+                        if (g_save.difficulty_easy && g_boss5.hp > 6u) g_boss5.hp = 6u;
+                    } else if (g_cur_act->zone_id == SN_ZONE_Z6) {
+                        sn_boss_z6_init(&g_boss6, g_cur_act);
+                        if (g_save.difficulty_easy && g_boss6.hits < 2u) g_boss6.hits = 2u;
+                    } else if (g_cur_act->act_index == SN_ACT_Z7_1) {
+                        sn_boss_z7_on_respawn(&g_boss7, g_cur_act);
                     }
                     g_invinc_bgm_active = 0u;
                     sn_bgm_restart(g_cur_act->bgm_id);
@@ -1269,14 +1367,10 @@ void main(void)
 
             if (!entered_overlay) {
 #if SN_DEBUG_BUILD
-                /* Measure HW_RAS_V scanlines elapsed since last VBlank start (scanline 152) */
+                /* Measure HW_RAS_V scanlines elapsed since LetterBox VBlank start (scanline 136) */
                 if (g_perf_hud) {
-                    sn_u8  ras = HW_RAS_V;
+                    sn_u16 used = ras_now();
                     sn_u8  vb_pre = g_vblank_ticks;
-                    sn_u16 used = (ras >= 152u) ? (sn_u16)(ras - 152u) : (sn_u16)(ras + 47u);
-                    if (vb_pre > 0u) {
-                        used = (sn_u16)(used + (sn_u16)vb_pre * 199u);
-                    }
                     if (used > g_perf_peak_ras) {
                         g_perf_peak_ras = used;
                     }
@@ -1301,6 +1395,13 @@ void main(void)
                 {
                     sn_s16 vx = g_view_cam.vx;
                     sn_s16 vy = g_view_cam.vy;
+                    sn_u8 blank_reset = (g_cur_act->act_index != SN_ACT_Z7_2 &&
+                                         k2ge_stream_needs_reset(vx, vy)) ? 1u : 0u;
+                    if (blank_reset) {
+                        /* Blank display window across >48 px k2ge_stream_reset_view() VRAM rebuild */
+                        HW_WIN_W = 0u;
+                        HW_WIN_H = 0u;
+                    }
                     if (g_cur_act->water_level > 0) {
                         HW_PAL_BG[0] = (g_player.water_level > 0 &&
                                         (g_player.underwater || (vy + 60 > g_player.water_level)))
@@ -1335,8 +1436,10 @@ void main(void)
                             }
                         }
                         tr2 = ras_now();
-                        if (tr1 >= tr0 && (sn_u16)(tr1 - tr0) > g_perf_ds) g_perf_ds = (sn_u16)(tr1 - tr0);
-                        if (tr2 >= tr1 && (sn_u16)(tr2 - tr1) > g_perf_dk) g_perf_dk = (sn_u16)(tr2 - tr1);
+                        if (!blank_reset) {
+                            if (tr1 >= tr0 && (sn_u16)(tr1 - tr0) > g_perf_ds) g_perf_ds = (sn_u16)(tr1 - tr0);
+                            if (tr2 >= tr1 && (sn_u16)(tr2 - tr1) > g_perf_dk) g_perf_dk = (sn_u16)(tr2 - tr1);
+                        }
                     } else {
                         spr_render_commit();
                         if (g_cur_act->act_index == SN_ACT_Z7_2) {
@@ -1383,8 +1486,14 @@ void main(void)
                         }
                     }
 #endif
+                    sn_sfx_update();
+                    if (blank_reset) {
+                        wait_vblank();
+                        HW_WIN_W = SCREEN_W;
+                        HW_WIN_H = VIEW_WIN_H;
+                        g_vblank_ticks = 0u;
+                    }
                 }
-                sn_sfx_update();
             }
         }
     }

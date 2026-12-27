@@ -320,9 +320,12 @@ static void test_aiz_badniks(void) {
     /* 2. Leon (EN 11) defeated by rolling attack awards +100 score */
     {
         setup_act(SN_ACT_AIZ_1, &act, &tctx, &p, &w, 712, 740);
+        /* Leon settles onto the AIZ1 floor at y=770; roll on that floor (off_y=9) into its body */
         p.qWorldX = SN_Q(712);
-        p.qWorldY = SN_Q(740);
+        p.qWorldY = SN_Q(770 - 9);
         p.rolling = 1u;
+        p.off_x = 6;
+        p.off_y = 9;
         p.cam_x = 600;
         p.cam_y = 660;
         for (f = 0; f < 10; ++f) {

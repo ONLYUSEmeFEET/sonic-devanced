@@ -613,21 +613,21 @@ static void test_moon_priority_blink_and_vram_eviction(void) {
         tmp_obj.x = 0;
         tmp_obj.y = 0;
         tmp_obj.hflip = 0u;
-        for (sid = 0u; sid < NGHZ1_OBJ_SPR_COUNT && s_cached_obj_cnt < 64u; ++sid) {
+        for (sid = 0u; sid < NGHZ1_OBJ_SPR_COUNT && g_spr_cached_cnt < 64u; ++sid) {
             if (g_nghz1_obj_frame_count[sid] == 1u && sid != OBJ_SPR_XTRA_CHARGE) {
                 tmp_obj.spr_id = sid;
                 prealloc_vis_list(&tmp_obj, &tmp_idx, 1u);
-                s_pending_obj_cnt = 0u;
+                g_spr_pending_cnt = 0u;
             }
         }
         /* Fill remaining cache slots up to 64 with small sprites if needed */
-        for (sid = 0u; sid < NGHZ1_OBJ_SPR_COUNT && s_cached_obj_cnt < 64u; ++sid) {
+        for (sid = 0u; sid < NGHZ1_OBJ_SPR_COUNT && g_spr_cached_cnt < 64u; ++sid) {
             if (g_spr_obj_vram_base[sid] == 0u && g_nghz1_obj_frame_count[sid] > 0u &&
                 g_nghz1_obj_frame_count[sid] <= 2u && sid != OBJ_SPR_XTRA_CHARGE &&
-                (sn_u16)s_obj_vram_used + (sn_u16)g_nghz1_obj_frame_count[sid] <= SN_OBJ_VRAM_POOL_CAP) {
+                (sn_u16)g_spr_vram_used + (sn_u16)g_nghz1_obj_frame_count[sid] <= SN_OBJ_VRAM_POOL_CAP) {
                 tmp_obj.spr_id = sid;
                 prealloc_vis_list(&tmp_obj, &tmp_idx, 1u);
-                s_pending_obj_cnt = 0u;
+                g_spr_pending_cnt = 0u;
             }
         }
         sn_entities_begin_frame(&w);

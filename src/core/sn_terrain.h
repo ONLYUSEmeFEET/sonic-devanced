@@ -34,7 +34,8 @@ typedef struct SnTerrainCtx {
     const SnCollisionMap *map;
     SnDiv12Cache          cache_x;
     SnDiv12Cache          cache_y;
-    sn_u8                 last_rot_valid; /* 1 if last probe/sensor hit solid/partial tile, 0 on 3-tile air miss */
+    sn_u8                 last_rot_valid;  /* 1 if last probe/sensor hit solid/partial tile, 0 on 3-tile air miss */
+    sn_s32                last_other_dist; /* TD-04: secondary sensor distance (avoids &local stack out-pointer) */
 } SnTerrainCtx;
 
 typedef enum SnProbeKind {
@@ -65,6 +66,8 @@ sn_s32 sn_coll_probe_1tile_rot(SnTerrainCtx *ctx, sn_s32 primary, sn_s32 seconda
                                sn_u32 flags, sn_s32 dir, sn_u8 *out_rot, SnProbeKind kind);
 sn_s32 sn_coll_raycast_3tile_rot(SnTerrainCtx *ctx, sn_s32 primary, sn_s32 secondary,
                                  sn_u32 flags, sn_s32 dir, sn_u8 *out_rot, SnProbeKind kind);
+sn_s16 sn_coll_ground_wall_probe16(SnTerrainCtx *ctx, sn_u8 quad, sn_s16 px, sn_s16 py,
+                                   sn_s16 ox, sn_u8 layer);
 
 /* Player dual-sensor terrain probes (ref: sonicn.app 0x100B7400..0x100B7B3C) */
 typedef struct SnPlayerProbeBox {

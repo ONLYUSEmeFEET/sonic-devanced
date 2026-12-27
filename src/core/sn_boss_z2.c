@@ -467,8 +467,8 @@ void sn_boss_z2_step(SnBossZ2 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
         if (!b->done && p->cam.x >= B2_TRIG_CAM_X) {
             /* CreateEntity_EggPress at (9008, 1440) */
             b->state = SN_B2_WAIT121;
-            b->hp = SN_BOSS_Z2_MAX_HP;
-            b->hits = 0u;
+            b->hits = p->easy_mode ? 2u : 0u;
+            b->hp = (sn_u8)(SN_BOSS_Z2_MAX_HP - b->hits);
             b->invuln = 0u;
             b->x_flip = 0u;
             b->high_cnt = 0u;
@@ -498,7 +498,11 @@ void sn_boss_z2_step(SnBossZ2 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
     }
 
     if (act->coll_map) {
-        sn_camera_set_boss_view(SN_BV_CLAMP_MAX_X, (sn_s16)act->coll_map->px_width, 0);
+        sn_camera_set_boss_view(
+            (sn_u8)(SN_BV_FOCUS_X | SN_BV_BIAS_Y_UP | SN_BV_CLAMP_MAX_X),
+            (sn_s16)(b->qx >> 8),
+            0
+        );
     }
 
     cur_state = b->state;

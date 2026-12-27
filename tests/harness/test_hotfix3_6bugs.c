@@ -63,8 +63,11 @@ int main(void) {
         sn_div12_caches_clear(&tctx);
         sn_player_init(&p, &tctx, 2200, 420);
         sn_entities_init(&w, nghz1);
-        sn_entities_begin_frame(&w);
-        sn_entities_step(&w, &p, &tctx, 0);
+        /* SA1 gamigami.c: spawns at worldY-6 and settles via post-collision sub_801F07C (+8/frame) */
+        for (int sf = 0; sf < 4; sf++) {
+            sn_entities_begin_frame(&w);
+            sn_entities_step(&w, &p, &tctx, (sn_u8)sf);
+        }
         int crab_y1 = -1;
         for (unsigned i = 0; i < SN_MAX_ACTIVE_ENEMIES; i++) {
             if (w.enemies[i].active && w.enemies[i].type == SN_ENEMY_GAMIGAMI) crab_y1 = w.enemies[i].y;
@@ -75,10 +78,13 @@ int main(void) {
         const SnActDesc *nghz2 = sn_act_get(SN_ACT_NGHZ_2);
         tctx.map = nghz2->coll_map;
         sn_div12_caches_clear(&tctx);
-        sn_player_init(&p, &tctx, 5360, 880);
+        /* Stand Sonic clear of the crab so the contact does not kill him before it settles */
+        sn_player_init(&p, &tctx, 5300, 880);
         sn_entities_init(&w, nghz2);
-        sn_entities_begin_frame(&w);
-        sn_entities_step(&w, &p, &tctx, 0);
+        for (int sf = 0; sf < 4; sf++) {
+            sn_entities_begin_frame(&w);
+            sn_entities_step(&w, &p, &tctx, (sn_u8)sf);
+        }
         int crab_y2 = -1;
         for (unsigned i = 0; i < SN_MAX_ACTIVE_ENEMIES; i++) {
             if (w.enemies[i].active && w.enemies[i].type == SN_ENEMY_GAMIGAMI) crab_y2 = w.enemies[i].y;
@@ -124,6 +130,9 @@ int main(void) {
         sn_div12_caches_clear(&tctx);
         sn_player_init(&p, &tctx, 1512, 400);
         sn_entities_init(&w, cpz1);
+        /* SA1 Task_MarbleTrack_Entrance enters on Coll_Player_Platform & 0x8 (landing on top);
+         * a grounded spawn inside the 36x56 body is side-pushed by sub_800CBBC, so drop in from above. */
+        p.qWorldY = SN_Q(340); p.in_air = 1u; p.qSpeedAirY = 0;
         int entered = 0, hit_dir = 0, hit_exit = 0, saw_marble_orb = 0;
         for (int f = 0; f < 220; f++) {
             sn_player_step(&p, &tctx, 0, 0, cpz1->ring_x, cpz1->ring_y, cpz1->ring_count);

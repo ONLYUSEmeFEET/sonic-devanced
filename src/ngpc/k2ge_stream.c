@@ -12,6 +12,27 @@
 #include "spr_render.h"
 
 extern void ngpc_copy_words(volatile void *dst, const void *src, sn_u16 word_count);
+#if !defined(__GNUC__) && !defined(_MSC_VER) && !defined(SN_HOST_BUILD) && !defined(SN_HOST_TEST)
+extern void ngpc_copy_words_xor(volatile void *dst, const void *src, sn_u16 word_count, sn_u16 xor_mask);
+extern void ngpc_copy_words_rev_xor(volatile void *dst, const void *src_first, sn_u16 word_count, sn_u16 xor_mask);
+#else
+static void ngpc_copy_words_xor(volatile void *dst, const void *src, sn_u16 word_count, sn_u16 xor_mask) {
+    volatile u16 *d = (volatile u16 *)dst;
+    const sn_u16 *s = (const sn_u16 *)src;
+    while (word_count--) {
+        sn_u16 e = *s++;
+        *d++ = (e != 0u) ? (sn_u16)(e ^ xor_mask) : 0u;
+    }
+}
+static void ngpc_copy_words_rev_xor(volatile void *dst, const void *src_first, sn_u16 word_count, sn_u16 xor_mask) {
+    volatile u16 *d = (volatile u16 *)dst;
+    const sn_u16 *s = (const sn_u16 *)src_first;
+    while (word_count--) {
+        sn_u16 e = *s--;
+        *d++ = (e != 0u) ? (sn_u16)(e ^ xor_mask) : 0u;
+    }
+}
+#endif
 
 /*
  * Offline-colored K2GE FG tile streamer (~520 B RAM, down from ~4.1 KiB):
@@ -47,6 +68,10 @@ static sn_s16 s_moon_prev_sx;
 static sn_u16 s_moon_wrap_acc;
 static sn_u8  s_moon_boss_flash_cur;
 static sn_u8  s_b3_prev_pipe_rows;
+static sn_s16 s_b3_prev_tx;
+static sn_s16 s_b3_prev_ty;
+static sn_u16 s_z7_prev_omit_lo;
+static sn_u16 s_z7_prev_omit_hi;
 
 void k2ge_stream_init_moon_boss(void) {
     sn_u16 i;
@@ -700,6 +725,10 @@ void k2ge_stream_reset_view(sn_s16 cam_x, sn_s16 cam_y) {
                 (sn_u16)((sn_u16)fcount << 3)
             );
         }
+        s_b3_prev_tx = -32768;
+        s_b3_prev_ty = -32768;
+        s_z7_prev_omit_lo = 0xFFFFu;
+        s_z7_prev_omit_hi = 0xFFFFu;
     } else if (s_act->act_index == SN_ACT_CPZ_2) {
         ngpc_copy_words(
             HW_TILE_DATA + ((u32)CPZ2_BOSS3_PIPE_VRAM_BASE << 3),
@@ -707,6 +736,8 @@ void k2ge_stream_reset_view(sn_s16 cam_x, sn_s16 cam_y) {
             (sn_u16)((sn_u16)CPZ2_BOSS3_PIPE_TILE_COUNT << 3)
         );
         s_b3_prev_pipe_rows = 0u;
+        s_b3_prev_tx = -32768;
+        s_b3_prev_ty = -32768;
     }
 
     for (c = -1; c < 22; ++c) {
@@ -722,6 +753,25 @@ void k2ge_stream_reset_view(sn_s16 cam_x, sn_s16 cam_y) {
     HW_SCR2_OFS_Y = (u8)((sn_u16)(0 - (sn_s16)VIEW_WIN_Y) & 0xFFu);
 }
 
+#define K2GE_RESET_TILE_THRESH 6
+
+sn_u8 k2ge_stream_needs_reset(sn_s16 cam_x, sn_s16 cam_y) {
+    sn_s16 dx;
+    sn_s16 dy;
+
+    if (!s_act) {
+        return 0u;
+    }
+
+    dx = (sn_s16)((cam_x >> 3) - s_prev_tx);
+    dy = (sn_s16)((cam_y >> 3) - s_prev_ty);
+    if (dx < -K2GE_RESET_TILE_THRESH || dx > K2GE_RESET_TILE_THRESH ||
+        dy < -K2GE_RESET_TILE_THRESH || dy > K2GE_RESET_TILE_THRESH) {
+        return 1u;
+    }
+    return 0u;
+}
+
 void k2ge_stream_update(sn_s16 cam_x, sn_s16 cam_y) {
     sn_s16 tx0 = cam_x >> 3;
     sn_s16 ty0 = cam_y >> 3;
@@ -733,7 +783,8 @@ void k2ge_stream_update(sn_s16 cam_x, sn_s16 cam_y) {
         return;
     }
 
-    if (dx < -6 || dx > 6 || dy < -6 || dy > 6) {
+    if (dx < -K2GE_RESET_TILE_THRESH || dx > K2GE_RESET_TILE_THRESH ||
+        dy < -K2GE_RESET_TILE_THRESH || dy > K2GE_RESET_TILE_THRESH) {
         k2ge_stream_reset_view(cam_x, cam_y);
         return;
     }
@@ -767,6 +818,8 @@ void k2ge_stream_sync_z7_fall_blocks(sn_s16 cam_x, sn_s16 cam_y,
                                      sn_u16 omit_lo, sn_u16 omit_hi) {
     sn_u16 i;
     sn_u16 ia_cnt;
+    sn_s16 cam_tx;
+    sn_s16 cam_ty;
     sn_s16 vis_tx0;
     sn_s16 vis_tx1;
     sn_s16 vis_ty0;
@@ -775,14 +828,24 @@ void k2ge_stream_sync_z7_fall_blocks(sn_s16 cam_x, sn_s16 cam_y,
     if (!s_act || s_act->act_index != SN_ACT_Z7_1) {
         return;
     }
+    cam_tx = (sn_s16)(cam_x >> 3);
+    cam_ty = (sn_s16)(cam_y >> 3);
+    if (cam_tx == s_b3_prev_tx && cam_ty == s_b3_prev_ty &&
+        omit_lo == s_z7_prev_omit_lo && omit_hi == s_z7_prev_omit_hi) {
+        return;
+    }
+    s_b3_prev_tx = cam_tx;
+    s_b3_prev_ty = cam_ty;
+    s_z7_prev_omit_lo = omit_lo;
+    s_z7_prev_omit_hi = omit_hi;
     ia_cnt = s_act->ia_count;
     if (ia_cnt > 32u) {
         ia_cnt = 32u;
     }
-    vis_tx0 = (sn_s16)((cam_x >> 3) - 1);
-    vis_tx1 = (sn_s16)((cam_x >> 3) + 21);
-    vis_ty0 = (sn_s16)((cam_y >> 3) - 1);
-    vis_ty1 = (sn_s16)((cam_y >> 3) + 16);
+    vis_tx0 = (sn_s16)(cam_tx - 1);
+    vis_tx1 = (sn_s16)(cam_tx + 21);
+    vis_ty0 = (sn_s16)(cam_ty - 1);
+    vis_ty1 = (sn_s16)(cam_ty + 16);
 
     for (i = 0u; i < ia_cnt; ++i) {
         sn_s16 tx0;
@@ -829,16 +892,144 @@ void k2ge_stream_sync_z7_fall_blocks(sn_s16 cam_x, sn_s16 cam_y,
     }
 }
 
+static void sync_boss3_pipes_box(sn_s16 vis_tx0, sn_s16 vis_tx1,
+                                 sn_s16 vis_ty0, sn_s16 vis_ty1,
+                                 sn_u8 rows, sn_u8 max_rows) {
+    static const sn_u8 k_mul7[4] = { 0u, 7u, 14u, 21u };
+    sn_u8 frows;
+    sn_u8 max_frows = (max_rows > 2u) ? (sn_u8)(max_rows - 2u) : 0u;
+    sn_u8 p;
+    sn_u8 r;
+    sn_u8 c;
+
+    /* Left wall pipes (i=6,7: tx=923..926 -> SCR1 cols 27..30, never wraps) and
+     * Right wall pipes (i=2,3: tx=954..957 -> SCR1 cols 26..29, H-flipped, never wraps). */
+    for (p = 0u; p < 4u; ++p) {
+        sn_u8  is_right = (sn_u8)(p >= 2u);
+        sn_s16 tx0 = is_right ? 954 : 923;
+        sn_s16 ty0 = ((p & 1u) == 0u) ? 263 : 273;
+        sn_u8  r0, r1, c0, c1;
+        if ((sn_s16)(tx0 + 3) < vis_tx0 || tx0 > vis_tx1 ||
+            (sn_s16)(ty0 + 6) < vis_ty0 || ty0 > vis_ty1) {
+            continue;
+        }
+        r0 = (ty0 < vis_ty0) ? (sn_u8)(vis_ty0 - ty0) : 0u;
+        r1 = ((sn_s16)(ty0 + 6) > vis_ty1) ? (sn_u8)(vis_ty1 - ty0 + 1) : 7u;
+        c0 = (tx0 < vis_tx0) ? (sn_u8)(vis_tx0 - tx0) : 0u;
+        c1 = ((sn_s16)(tx0 + 3) > vis_tx1) ? (sn_u8)(vis_tx1 - tx0 + 1) : 4u;
+        if (!is_right) {
+            sn_u8 nz_end;
+            if (c1 > max_rows) c1 = max_rows;
+            if (c0 >= c1) continue;
+            nz_end = (c1 < rows) ? c1 : rows;
+            for (r = r0; r < r1; ++r) {
+                volatile u16 *dst = HW_SCR1_MAP + ((((sn_u16)(ty0 + (sn_s16)r)) & 31u) << 5) + (sn_u16)(27u + c0);
+                sn_u8 zc = c0;
+                if (c0 < nz_end) {
+                    sn_u16 n_cp = (sn_u16)(nz_end - c0);
+                    ngpc_copy_words(dst, g_cpz_act2_boss3_pipe_v_map + (sn_u16)(r << 2) + (sn_u8)((4u - rows) + c0), n_cp);
+                    dst += n_cp;
+                    zc = nz_end;
+                }
+                for (c = zc; c < c1; ++c) {
+                    *dst++ = 0u;
+                }
+            }
+        } else {
+            sn_u8 min_c = (sn_u8)(4u - max_rows);
+            sn_u8 z_end = (sn_u8)(4u - rows);
+            sn_u8 nz_start;
+            if (c0 < min_c) c0 = min_c;
+            if (c0 >= c1) continue;
+            nz_start = (c0 > z_end) ? c0 : z_end;
+            for (r = r0; r < r1; ++r) {
+                volatile u16 *dst = HW_SCR1_MAP + ((((sn_u16)(ty0 + (sn_s16)r)) & 31u) << 5) + (sn_u16)(26u + c0);
+                for (c = c0; c < nz_start && c < c1; ++c) {
+                    *dst++ = 0u;
+                }
+                if (nz_start < c1) {
+                    const sn_u16 *src_first = g_cpz_act2_boss3_pipe_v_map + (sn_u16)(r << 2) + (sn_u8)((7u - rows) - nz_start);
+                    ngpc_copy_words_rev_xor(dst, src_first, (sn_u16)(c1 - nz_start), 0x8000u);
+                }
+            }
+        }
+    }
+
+    /* Ceiling pipes (i=4,5: tx=930..936 -> cols 2..8 & tx=944..950 -> cols 16..22, V-flipped). */
+    for (p = 0u; p < 2u; ++p) {
+        sn_s16 tx0 = (p == 0u) ? 930 : 944;
+        sn_s16 ty0 = 259;
+        sn_u8  r0, r1, c0, c1;
+        sn_u16 xbase;
+        sn_u8  n_cols;
+        if ((sn_s16)(tx0 + 6) < vis_tx0 || tx0 > vis_tx1 ||
+            (sn_s16)(ty0 + 3) < vis_ty0 || ty0 > vis_ty1) {
+            continue;
+        }
+        r0 = (ty0 < vis_ty0) ? (sn_u8)(vis_ty0 - ty0) : 0u;
+        r1 = ((sn_s16)(ty0 + 3) > vis_ty1) ? (sn_u8)(vis_ty1 - ty0 + 1) : 4u;
+        if (r1 > max_rows) r1 = max_rows;
+        if (r0 >= r1) continue;
+        c0 = (tx0 < vis_tx0) ? (sn_u8)(vis_tx0 - tx0) : 0u;
+        c1 = ((sn_s16)(tx0 + 6) > vis_tx1) ? (sn_u8)(vis_tx1 - tx0 + 1) : 7u;
+        xbase = (p == 0u) ? (sn_u16)(2u + c0) : (sn_u16)(16u + c0);
+        n_cols = (sn_u8)(c1 - c0);
+        for (r = r0; r < r1; ++r) {
+            volatile u16 *dst = HW_SCR1_MAP + ((((sn_u16)(ty0 + (sn_s16)r)) & 31u) << 5) + xbase;
+            if (r < rows) {
+                const sn_u16 *src = g_cpz_act2_boss3_pipe_h_map + k_mul7[(sn_u8)((rows - 1u) - r)] + c0;
+                ngpc_copy_words_xor(dst, src, (sn_u16)n_cols, 0x4000u);
+            } else {
+                for (c = n_cols; c > 0u; --c) {
+                    *dst++ = 0u;
+                }
+            }
+        }
+    }
+
+    /* Floor pipes (i=0,1: tx=930..936 -> cols 2..8 & tx=944..950 -> cols 16..22, ty=280..281).
+     * Drawn last so Floor 1's top lip wins over RWall 3's bottom corner (SA1 OAM_ORDER 14 vs 18). */
+    frows = (rows > 2u) ? (sn_u8)(rows - 2u) : 0u;
+    for (p = 0u; p < 2u; ++p) {
+        sn_s16 tx0 = (p == 0u) ? 930 : 944;
+        sn_s16 ty0 = 280;
+        sn_u8  r0, r1, c0, c1;
+        sn_u16 xbase;
+        sn_u16 n_cols;
+        if ((sn_s16)(tx0 + 6) < vis_tx0 || tx0 > vis_tx1 ||
+            (sn_s16)(ty0 + 1) < vis_ty0 || ty0 > vis_ty1) {
+            continue;
+        }
+        r0 = (ty0 < vis_ty0) ? (sn_u8)(vis_ty0 - ty0) : 0u;
+        r1 = ((sn_s16)(ty0 + 1) > vis_ty1) ? (sn_u8)(vis_ty1 - ty0 + 1) : 2u;
+        if (r0 < (sn_u8)(2u - max_frows)) r0 = (sn_u8)(2u - max_frows);
+        if (r0 >= r1) continue;
+        c0 = (tx0 < vis_tx0) ? (sn_u8)(vis_tx0 - tx0) : 0u;
+        c1 = ((sn_s16)(tx0 + 6) > vis_tx1) ? (sn_u8)(vis_tx1 - tx0 + 1) : 7u;
+        xbase = (p == 0u) ? (sn_u16)(2u + c0) : (sn_u16)(16u + c0);
+        n_cols = (sn_u16)(c1 - c0);
+        for (r = r0; r < r1; ++r) {
+            volatile u16 *dst = HW_SCR1_MAP + ((((sn_u16)(ty0 + (sn_s16)r)) & 31u) << 5) + xbase;
+            if (r >= (sn_u8)(2u - frows)) {
+                ngpc_copy_words(dst, g_cpz_act2_boss3_pipe_h_map + k_mul7[(sn_u8)(r - (sn_u8)(2u - frows))] + c0, n_cols);
+            } else {
+                for (c = (sn_u8)n_cols; c > 0u; --c) {
+                    *dst++ = 0u;
+                }
+            }
+        }
+    }
+}
+
 void k2ge_stream_sync_boss3_pipes(sn_s16 cam_x, sn_s16 cam_y, sn_u8 pipe_ext) {
     sn_u8  rows;
-    sn_u8  frows;
+    sn_u8  max_rows;
+    sn_s16 cam_tx;
+    sn_s16 cam_ty;
     sn_s16 vis_tx0;
     sn_s16 vis_tx1;
     sn_s16 vis_ty0;
     sn_s16 vis_ty1;
-    sn_u8  p;
-    sn_u8  r;
-    sn_u8  c;
 
     if (!s_act || s_act->act_index != SN_ACT_CPZ_2) {
         return;
@@ -850,118 +1041,55 @@ void k2ge_stream_sync_boss3_pipes(sn_s16 cam_x, sn_s16 cam_y, sn_u8 pipe_ext) {
     if (rows == 0u && s_b3_prev_pipe_rows == 0u) {
         return;
     }
-
-    vis_tx0 = (sn_s16)((cam_x >> 3) - 1);
-    vis_tx1 = (sn_s16)((cam_x >> 3) + 21);
-    vis_ty0 = (sn_s16)((cam_y >> 3) - 1);
-    vis_ty1 = (sn_s16)((cam_y >> 3) + 16);
-
-    /* Left wall pipes (i=6,7: tx=923..926, ty=263..269 & 273..279) and
-     * Right wall pipes (i=2,3: tx=954..957, ty=263..269 & 273..279, H-flipped). */
-    for (p = 0u; p < 4u; ++p) {
-        sn_u8  is_right = (sn_u8)(p >= 2u);
-        sn_s16 tx0 = is_right ? 954 : 923;
-        sn_s16 ty0 = ((p & 1u) == 0u) ? 263 : 273;
-        if ((sn_s16)(tx0 + 3) < vis_tx0 || tx0 > vis_tx1 ||
-            (sn_s16)(ty0 + 6) < vis_ty0 || ty0 > vis_ty1) {
-            continue;
-        }
-        for (r = 0u; r < 7u; ++r) {
-            sn_s16 ty = (sn_s16)(ty0 + (sn_s16)r);
-            sn_u16 row_base;
-            if (ty < vis_ty0 || ty > vis_ty1) {
-                continue;
-            }
-            row_base = (sn_u16)(((sn_u16)ty & 31u) << 5);
-            for (c = 0u; c < 4u; ++c) {
-                sn_s16 tx = (sn_s16)(tx0 + (sn_s16)c);
-                sn_u16 entry = 0u;
-                if (tx < vis_tx0 || tx > vis_tx1) {
-                    continue;
-                }
-                if (!is_right) {
-                    if (c < rows) {
-                        sn_u8 sc = (sn_u8)((4u - rows) + c);
-                        entry = g_cpz_act2_boss3_pipe_v_map[(sn_u16)(r << 2) + (sn_u16)sc];
-                    }
-                } else {
-                    if (c >= (sn_u8)(4u - rows)) {
-                        sn_u8 sc = (sn_u8)((7u - rows) - c);
-                        entry = g_cpz_act2_boss3_pipe_v_map[(sn_u16)(r << 2) + (sn_u16)sc];
-                        if (entry != 0u) {
-                            entry = (sn_u16)(entry ^ 0x8000u);
-                        }
-                    }
-                }
-                HW_SCR1_MAP[row_base | ((sn_u16)tx & 31u)] = entry;
-            }
-        }
+    cam_tx = (sn_s16)(cam_x >> 3);
+    cam_ty = (sn_s16)(cam_y >> 3);
+    if (rows == s_b3_prev_pipe_rows && cam_tx == s_b3_prev_tx && cam_ty == s_b3_prev_ty) {
+        return;
     }
 
-    /* Ceiling pipes (i=4,5: tx=930..936 & 944..950, ty=259..262, V-flipped). */
-    for (p = 0u; p < 2u; ++p) {
-        sn_s16 tx0 = (p == 0u) ? 930 : 944;
-        sn_s16 ty0 = 259;
-        if ((sn_s16)(tx0 + 6) < vis_tx0 || tx0 > vis_tx1 ||
-            (sn_s16)(ty0 + 3) < vis_ty0 || ty0 > vis_ty1) {
-            continue;
-        }
-        for (r = 0u; r < 4u; ++r) {
-            sn_s16 ty = (sn_s16)(ty0 + (sn_s16)r);
-            sn_u16 row_base;
-            if (ty < vis_ty0 || ty > vis_ty1) {
-                continue;
+    vis_tx0 = (sn_s16)(cam_tx - 1);
+    vis_tx1 = (sn_s16)(cam_tx + 21);
+    vis_ty0 = (sn_s16)(cam_ty - 1);
+    vis_ty1 = (sn_s16)(cam_ty + 16);
+
+    /* If rows did not change and camera scrolled normally (<=6 tiles in X/Y),
+     * restrict redraw strictly to the newly streamed edge columns and/or rows. */
+    if (rows == s_b3_prev_pipe_rows && s_b3_prev_tx != -32768 &&
+        cam_tx >= (sn_s16)(s_b3_prev_tx - 6) && cam_tx <= (sn_s16)(s_b3_prev_tx + 6) &&
+        cam_ty >= (sn_s16)(s_b3_prev_ty - 6) && cam_ty <= (sn_s16)(s_b3_prev_ty + 6)) {
+        if (cam_tx > s_b3_prev_tx) {
+            sn_s16 ex0 = (sn_s16)(s_b3_prev_tx + 22);
+            if (vis_tx1 >= 923 && ex0 <= 957) {
+                sync_boss3_pipes_box(ex0, vis_tx1, vis_ty0, vis_ty1, rows, rows);
             }
-            row_base = (sn_u16)(((sn_u16)ty & 31u) << 5);
-            for (c = 0u; c < 7u; ++c) {
-                sn_s16 tx = (sn_s16)(tx0 + (sn_s16)c);
-                sn_u16 entry = 0u;
-                if (tx < vis_tx0 || tx > vis_tx1) {
-                    continue;
-                }
-                if (r < rows) {
-                    sn_u8 sr = (sn_u8)((rows - 1u) - r);
-                    entry = g_cpz_act2_boss3_pipe_h_map[(sn_u16)(sr * 7u) + (sn_u16)c];
-                    if (entry != 0u) {
-                        entry = (sn_u16)(entry ^ 0x4000u);
-                    }
-                }
-                HW_SCR1_MAP[row_base | ((sn_u16)tx & 31u)] = entry;
+        } else if (cam_tx < s_b3_prev_tx) {
+            sn_s16 ex1 = (sn_s16)(s_b3_prev_tx - 2);
+            if (ex1 >= 923 && vis_tx0 <= 957) {
+                sync_boss3_pipes_box(vis_tx0, ex1, vis_ty0, vis_ty1, rows, rows);
             }
         }
+        if (cam_ty > s_b3_prev_ty) {
+            sn_s16 ey0 = (sn_s16)(s_b3_prev_ty + 17);
+            if (vis_ty1 >= 259 && ey0 <= 281) {
+                sync_boss3_pipes_box(vis_tx0, vis_tx1, ey0, vis_ty1, rows, rows);
+            }
+        } else if (cam_ty < s_b3_prev_ty) {
+            sn_s16 ey1 = (sn_s16)(s_b3_prev_ty - 2);
+            if (ey1 >= 259 && vis_ty0 <= 281) {
+                sync_boss3_pipes_box(vis_tx0, vis_tx1, vis_ty0, ey1, rows, rows);
+            }
+        }
+        s_b3_prev_tx = cam_tx;
+        s_b3_prev_ty = cam_ty;
+        return;
     }
 
-    /* Floor pipes (i=0,1: tx=930..936 & 944..950, ty=280..281 above y=2256 floor deck).
-     * Drawn last so Floor 1's top lip wins over RWall 3's bottom corner (SA1 OAM_ORDER 14 vs 18). */
-    frows = (rows > 2u) ? (sn_u8)(rows - 2u) : 0u;
-    for (p = 0u; p < 2u; ++p) {
-        sn_s16 tx0 = (p == 0u) ? 930 : 944;
-        sn_s16 ty0 = 280;
-        if ((sn_s16)(tx0 + 6) < vis_tx0 || tx0 > vis_tx1 ||
-            (sn_s16)(ty0 + 1) < vis_ty0 || ty0 > vis_ty1) {
-            continue;
-        }
-        for (r = 0u; r < 2u; ++r) {
-            sn_s16 ty = (sn_s16)(ty0 + (sn_s16)r);
-            sn_u16 row_base;
-            if (ty < vis_ty0 || ty > vis_ty1) {
-                continue;
-            }
-            row_base = (sn_u16)(((sn_u16)ty & 31u) << 5);
-            for (c = 0u; c < 7u; ++c) {
-                sn_s16 tx = (sn_s16)(tx0 + (sn_s16)c);
-                sn_u16 entry = 0u;
-                if (tx < vis_tx0 || tx > vis_tx1) {
-                    continue;
-                }
-                if (r >= (sn_u8)(2u - frows)) {
-                    sn_u8 sr = (sn_u8)(r - (sn_u8)(2u - frows));
-                    entry = g_cpz_act2_boss3_pipe_h_map[(sn_u16)(sr * 7u) + (sn_u16)c];
-                }
-                HW_SCR1_MAP[row_base | ((sn_u16)tx & 31u)] = entry;
-            }
-        }
-    }
+    max_rows = (s_b3_prev_tx != -32768)
+        ? ((rows > s_b3_prev_pipe_rows) ? rows : s_b3_prev_pipe_rows)
+        : 4u;
+    sync_boss3_pipes_box(vis_tx0, vis_tx1, vis_ty0, vis_ty1, rows, max_rows);
 
     s_b3_prev_pipe_rows = rows;
+    s_b3_prev_tx = cam_tx;
+    s_b3_prev_ty = cam_ty;
 }

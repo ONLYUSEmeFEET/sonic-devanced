@@ -160,10 +160,78 @@ def scan_dropped_returns(txt: str, filename: str) -> List[Tuple[str, str, str]]:
     return findings
 
 
+ODD_LDA_RE = re.compile(r"^lda\s+(X[A-Z]{2}),\s*XSP\+0x([0-9a-fA-F]+)$")
+STACK_RMW16_RE = re.compile(
+    r"^(add|sub)\s+\(XSP(?:\+0x([0-9a-fA-F]+))?\),\s*(WA|BC|DE|HL|IX|IY|IZ)$"
+)
+STACK_LD16_ZERO_RE = re.compile(
+    r"^ld\s+\(XSP(?:\+0x0)?\),\s*(WA|BC|DE|HL|IX|IY|IZ)$"
+)
+
+
+def scan_odd_stack_ptr_args(txt: str, filename: str) -> List[Tuple[str, str, str]]:
+    """Detect TD-04: odd stack-pointer out-arg (lda X*, XSP+odd immediately followed by push X*)."""
+    findings: List[Tuple[str, str, str]] = []
+    parts = re.split(r"\n(_[A-Za-z0-9_]+:)\n", txt)
+    for i in range(1, len(parts), 2):
+        fname = parts[i].rstrip(":")
+        lines = [ln.strip() for ln in parts[i + 1].splitlines() if ln.strip() and not ln.strip().startswith(";")]
+        # Collect byte-typed odd stack offsets initialized via ldb (XSP+odd) (e.g. u8 rots[2])
+        byte_odd_offs = set()
+        for s in lines:
+            mb = re.match(r"^ldb\s+\(XSP\+0x([0-9a-fA-F]+)\),", s)
+            if mb:
+                bo = int(mb.group(1), 16)
+                if bo & 1:
+                    byte_odd_offs.add(bo)
+        for idx, s in enumerate(lines[:-1]):
+            m = ODD_LDA_RE.match(s)
+            if not m:
+                continue
+            off = int(m.group(2), 16)
+            if (off & 1) == 0:
+                continue
+            reg = m.group(1)
+            nxt = lines[idx + 1]
+            if not re.match(rf"^push\s+{reg}\b", nxt):
+                continue
+            # Allow legitimate &u8_arr[1] when immediately preceded by pushw shifting a known ldb odd slot
+            if (off - 2) in byte_odd_offs and idx > 0 and lines[idx - 1].startswith("pushw"):
+                continue
+            findings.append((fname, filename, f"odd stack-pointer arg (TD-04): {s} ; {nxt}"))
+    return findings
+
+
+def scan_narrow_stack_writes(txt: str, filename: str) -> List[Tuple[str, str, str]]:
+    """Detect TD-08: 16-bit partial writes/adds onto 32-bit stack struct slots."""
+    findings: List[Tuple[str, str, str]] = []
+    parts = re.split(r"\n(_[A-Za-z0-9_]+:)\n", txt)
+    for i in range(1, len(parts), 2):
+        fname = parts[i].rstrip(":")
+        body = parts[i + 1]
+        lines = [ln.strip() for ln in body.splitlines() if ln.strip() and not ln.strip().startswith(";")]
+        has_probe_box = ("_fill_probe_box" in body) or ("_sn_player_probe_" in body)
+        for idx, s in enumerate(lines):
+            # Pattern A: add/sub (XSP+off), <reg16> preceded by a 32-bit ld X<reg16>, ...
+            m1 = STACK_RMW16_RE.match(s)
+            if m1:
+                reg16 = m1.group(3)
+                win_start = max(0, idx - 8)
+                if any(re.match(rf"^ld\s+X{reg16},", lines[k]) for k in range(win_start, idx)):
+                    findings.append((fname, filename, f"16-bit RMW on 32-bit stack slot (TD-08): {s}"))
+                continue
+            # Pattern B: ld (XSP), <reg16> or ld (XSP+0x0), <reg16> inside a function with stack SnPlayerProbeBox
+            if has_probe_box:
+                m2 = STACK_LD16_ZERO_RE.match(s)
+                if m2:
+                    findings.append((fname, filename, f"16-bit partial write to stack struct slot 0 (TD-08): {s}"))
+    return findings
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Audit compiled TLCS-900/H ASM for NgpCraft codegen bugs.")
     ap.add_argument("--asm-dir", type=pathlib.Path, default=None, help="Directory of .asm files to scan")
-    ap.add_argument("--latest", type=int, default=45, help="Number of most recent .asm files to scan from cache")
+    ap.add_argument("--latest", type=int, default=120, help="Number of most recent .asm files to scan from cache")
     ap.add_argument("--since-minutes", type=float, default=0.0, help="Only scan .asm files modified within N minutes")
     args = ap.parse_args()
 
@@ -184,15 +252,30 @@ def main() -> int:
     else:
         asms = asms[: args.latest]
 
-    # Deduplicate by function symbol: keep newest occurrence per symbol
+    # Deduplicate by module (newest .asm per C translation unit) and by function symbol
+    seen_modules = set()
     seen_funcs = set()
+    scanned_units = 0
     all_findings: List[Tuple[str, str, str]] = []
     for a in asms:
         txt = a.read_text(errors="ignore")
+        mod_m = re.search(r"^\s*module\s+(\S+)", txt, re.M)
+        if mod_m:
+            mod_name = mod_m.group(1)
+            if mod_name in seen_modules:
+                continue
+            seen_modules.add(mod_name)
+        scanned_units += 1
         for fname, fn, ln in scan_asm_text(txt, a.name):
             if fname not in seen_funcs:
                 all_findings.append((fname, fn, ln))
         for fname, fn, ln in scan_dropped_returns(txt, a.name):
+            if fname not in seen_funcs:
+                all_findings.append((fname, fn, ln))
+        for fname, fn, ln in scan_odd_stack_ptr_args(txt, a.name):
+            if fname not in seen_funcs:
+                all_findings.append((fname, fn, ln))
+        for fname, fn, ln in scan_narrow_stack_writes(txt, a.name):
             if fname not in seen_funcs:
                 all_findings.append((fname, fn, ln))
         for m in re.finditer(r"\n(_[A-Za-z0-9_]+:)\n", txt):
@@ -204,7 +287,7 @@ def main() -> int:
             print(f"  {fname} ({fn}): {ln}")
         return 1
 
-    print(f"PASS: Scanned {len(asms)} compiled TLCS-900/H ASM units ({len(seen_funcs)} functions), 0 codegen anomalies.")
+    print(f"PASS: Scanned {scanned_units} compiled TLCS-900/H ASM units ({len(seen_funcs)} functions), 0 codegen anomalies.")
     return 0
 
 

@@ -1845,7 +1845,7 @@ void sn_boss_xtra_init(SnBossXtra *b, SnPlayerState *p, const SnActDesc *act) {
 
     b->state = 0u;
     b->next_state = 0u;
-    b->hp = 8u;
+    b->hp = (p && p->easy_mode) ? 6u : 8u;
     b->invuln = 0u;
     b->cleared = 0u;
     b->dead_phase = 0u;

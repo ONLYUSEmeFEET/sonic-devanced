@@ -104,7 +104,9 @@ static void test_z1_fixes(void) {
           "Z1/Z2 IA 10 left spring launches left without control_lock");
 
     init_act(SN_ACT_SBZ_2, &act, &tctx, &p, &w);
-    p.qWorldX = SN_Q(432); p.qWorldY = SN_Q(1784); /* IA 11 @ 432, 1784 */
+    /* SA1 sub_80228D0 + Coll_Player_Spring_Sideways: IA 11 (anim_0455 v2 hb -2,-29,16,0) launches only
+     * from its RIGHT face (I(qWorldX) > worldX, qSpeedAirX <= 0); stand Sonic against that face. */
+    p.qWorldX = SN_Q(432 + 16 + 11); p.qWorldY = SN_Q(1784 - 14); /* IA 11 @ 432, 1784 */
     p.cam_x = 360; p.cam_y = 1710;
     p.control_lock = 0u;
     sn_entities_begin_frame(&w);
@@ -147,8 +149,9 @@ static void test_z1_fixes(void) {
     p.qWorldX = SN_Q(848); p.qWorldY = SN_Q(1568 - 20); /* IA 5 @ 848, 1568 */
     p.cam_x = 760; p.cam_y = 1500;
     p.in_air = 1u; p.qSpeedAirY = 0x0100; p.invinc_timer = 120u; p.ring_count = 5u;
+    w.stage_time = 64UL; /* SA1 spikes.c sub_8020F2C: solid window is (gStageTime & 127) in 64..123 */
     sn_entities_begin_frame(&w);
-    sn_entities_step(&w, &p, &tctx, 64u); /* extended phase: (anim_tick & 64u) != 0 */
+    sn_entities_step(&w, &p, &tctx, 64u);
     check(p.on_platform == 1u && p.in_air == 0u,
           "Z1/Z2 IA 5 extended spike is solid on top");
 
@@ -165,8 +168,9 @@ static void test_z1_fixes(void) {
     init_act(SN_ACT_CPZ_1, &act, &tctx, &p, &w);
     p.qWorldX = SN_Q(2808); p.qWorldY = SN_Q(864); /* IA 6 @ 2808, 864 */
     p.cam_x = 2720; p.cam_y = 780;
+    w.stage_time = 64UL; /* SA1 spikes.c sub_8021208: visible when (gStageTime & 127) >= 60 */
     sn_entities_begin_frame(&w);
-    sn_entities_step(&w, &p, &tctx, 64u); /* extended phase: (anim_tick & 64u) != 0 */
+    sn_entities_step(&w, &p, &tctx, 64u);
     d_idx = find_draw_idx(&w, OBJ_SPR_SPIKES_UP, 2808, 864);
     check(d_idx >= 0 && (w.draw_objs[d_idx].hflip & 0x02u) != 0u,
           "Z1/Z3 IA 6 hiding downward spikes set V-flip (hflip & 0x02u)");
@@ -297,7 +301,9 @@ static void test_z3_fixes(void) {
 
     /* 1. IA 73 blue flipper launches at -0x0C90 in ride_kind=10u & reaches CPZ1 IA 65 @ (2704,1520) */
     init_act(SN_ACT_CPZ_1, &act, &tctx, &p, &w);
-    p.qWorldX = SN_Q(2688); p.qWorldY = SN_Q(1960); /* IA 73 @ 2688, 1960 */
+    /* SA1 flipper_small_blue.c keeps qWorldX from capture; IA 65 (Task_MarbleTrack_Dir) captures only
+     * within worldX +/- 8, so enter the IA 73 flipper inside that column (IA 65 @ 2704). */
+    p.qWorldX = SN_Q(2700); p.qWorldY = SN_Q(1960); /* IA 73 @ 2688, 1960 */
     p.cam_x = 2600; p.cam_y = 1880;
     p.in_air = 1u; p.qSpeedAirY = 0x0100;
     sn_entities_begin_frame(&w);
@@ -365,6 +371,8 @@ static void test_z3_fixes(void) {
         }
         check(saw_drop == 1,
               "Z3 CPZ1 IA 65 hands off into IA 66 drop chute (substate=4)");
+        /* SA1 Task_MarbleTrack_Unk: no X centering outside ZONE_2; IA 65 #248 leaves Sonic at x=3844,
+         * inside IA 65 #250's worldX +/- 8 capture column (3840), so the chain continues at order 33. */
         check(saw_exit == 1,
               "Z3 CPZ1 IA 66 drop chute clears IA 2 spike and hands off cleanly to IA 65");
     }
@@ -777,9 +785,11 @@ static void test_z4_fixes(void) {
     /* 7. IA 95 cleans up player air/roll state (IMZ1 #6 @ 1056, 632) */
     init_act(SN_ACT_IMZ_1, &act, &tctx, &p, &w);
     p.cam_x = 940; p.cam_y = 560;
-    p.qWorldX = SN_Q(1056); p.qWorldY = SN_Q(632 - 20);
+    /* SA1 ice_block.c Coll_Player_Platform hb (-18,-38,18,1): feet 1 px into the top edge (y=594) */
+    p.qWorldX = SN_Q(1056); p.qWorldY = SN_Q(632 - 38 - 14 + 1);
     p.in_air = 1u; p.qSpeedAirY = 0x0100;
-    p.jumping = 1u; p.rolling = 1u; p.spring_state = 1u; p.hurt_air = 1u;
+    /* SA1 ice_block.c: CHARSTATE_SPINATTACK landing breaks the block, so land in a non-spin state */
+    p.jumping = 1u; p.rolling = 0u; p.spring_state = 1u; p.hurt_air = 1u;
     p.rotation = 0x20u; p.ground_mode = 1u; p.qSpeedAirX = 0x0240;
     sn_entities_begin_frame(&w);
     sn_entities_step(&w, &p, &tctx, 0u);

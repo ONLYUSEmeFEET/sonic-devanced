@@ -527,6 +527,7 @@ static void b7_x1_step_children(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w)
         /* 77 * 4 = 308 -> SN_MUL_S16_SHR8(c14, 308) >> 8 == (c14 * 77) >> 14 */
         sn_s16 bx = (sn_s16)(b->cur_x + (SN_MUL_S16_SHR8(c14, 308) >> 8));
         sn_s16 by = (sn_s16)(b->cur_y + (SN_MUL_S16_SHR8(s14, 308) >> 8) + 22);
+        b->sslot[17] = bx;
         if (b->hits < 4u) {
             if (b7_coll_hazard_player(p, w, bx, by, -14, -14, 14, 14, 0u) == 2u) {
                 b7_set_egg_var(b, 1u);
@@ -1213,12 +1214,12 @@ static void b7_x2_step(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w,
  * Boss X3: Egg X (2504, 280), 8 hits
  * ========================================================================= */
 
-static void b7_x3_activate(SnBossZ7 *b) {
+static void b7_x3_activate(SnBossZ7 *b, sn_u8 easy_mode) {
     b7_clear_slots(b);
     b->active_boss = SN_BZ7_X3;
     b->state = SN_BZ7_INIT;
     b->sub = 0u;
-    b->hits = 0u;
+    b->hits = easy_mode ? 2u : 0u;
     b->invuln = 0u;
     b->combat_ready = 0u;
     b->hflip = 0u;
@@ -2529,7 +2530,7 @@ void sn_boss_z7_step(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w,
             b7_x2_activate(b);
             return;
         } else if (b->x3_done == 0u && cx >= (X3_ORIG_X - 368) && cx <= (X3_ORIG_X + SN_VIRT_CENTER_X)) {
-            b7_x3_activate(b);
+            b7_x3_activate(b, p->easy_mode);
             return;
         } else {
             return;
@@ -2537,9 +2538,14 @@ void sn_boss_z7_step(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w,
     }
 
     if (b->active_boss == SN_BZ7_X1) {
+        sn_s16 fx;
         b7_x1_step(b, p, w, act);
         sn_entities_mark_prio_end(w);
-        sn_camera_set_boss_view(SN_BV_FOCUS_X | SN_BV_ARENA_Y, b->cur_x, b->cur_y);
+        fx = b->cur_x;
+        if (b->bslot[X1_B_BALL_ST] == 2u) {
+            fx = (sn_s16)(b->cur_x + ((b->sslot[17] - b->cur_x) >> 1));
+        }
+        sn_camera_set_boss_view(SN_BV_FOCUS_X | SN_BV_ARENA_Y, fx, b->cur_y);
         return;
     } else if (b->active_boss == SN_BZ7_X2) {
         b7_x2_step(b, p, w, act, tctx);

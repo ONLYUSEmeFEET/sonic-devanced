@@ -463,34 +463,44 @@ static void b6_step_bridge(SnBossZ6 *b, SnPlayerState *p, sn_s16 spawn_x, sn_s16
 
             /* NONMATCH fix (b): keep separate denom temp without mutating stand_idx */
             {
+            sn_s16 *seg_y = b->seg_y;
             sn_u16 acur = (sn_u16)((cur < 0) ? (sn_s16)(-cur) : cur);
-            sn_u16 rl = k_b6_recip10[stand_idx + 1u];
-            sn_u16 rr = k_b6_recip10[9u - stand_idx];
+            sn_u16 step_l = (sn_u16)(acur * k_b6_recip10[stand_idx + 1u]);
+            sn_u16 step_r = (sn_u16)(acur * k_b6_recip10[9u - stand_idx]);
+            sn_u16 acc = 0u;
             sn_u8  neg = (sn_u8)(cur < 0);
-            for (i = 0u; i < stand_idx; ++i) {
+            i = stand_idx;
+            while (i > 0u) {
                 sn_s16 tgt = 0;
-                sn_s16 sy_i = b->seg_y[i];
+                sn_s16 sy_i;
+                i--;
+                sy_i = seg_y[i];
                 if (acur != 0u) {
-                    sn_s16 q = (sn_s16)(((sn_u16)((sn_u16)(acur * (sn_u16)(stand_idx - i)) * rl)) >> 10);
+                    sn_s16 q;
+                    acc = (sn_u16)(acc + step_l);
+                    q = (sn_s16)(acc >> 10);
                     tgt = neg ? (sn_s16)(cur + q) : (sn_s16)(cur - q);
                 }
                 if (tgt > sy_i) {
-                    b->seg_y[i] = (sn_s16)(sy_i + 1);
+                    seg_y[i] = (sn_s16)(sy_i + 1);
                 } else if (tgt < sy_i) {
-                    b->seg_y[i] = (sn_s16)(sy_i - 1);
+                    seg_y[i] = (sn_s16)(sy_i - 1);
                 }
             }
+            acc = 0u;
             for (i = (sn_u8)(stand_idx + 1u); i < SN_B6_NUM_SEGS; ++i) {
                 sn_s16 tgt = 0;
-                sn_s16 sy_i = b->seg_y[i];
+                sn_s16 sy_i = seg_y[i];
                 if (acur != 0u) {
-                    sn_s16 q = (sn_s16)(((sn_u16)((sn_u16)(acur * (sn_u16)(i - stand_idx)) * rr)) >> 10);
+                    sn_s16 q;
+                    acc = (sn_u16)(acc + step_r);
+                    q = (sn_s16)(acc >> 10);
                     tgt = neg ? (sn_s16)(cur + q) : (sn_s16)(cur - q);
                 }
                 if (tgt > sy_i) {
-                    b->seg_y[i] = (sn_s16)(sy_i + 1);
+                    seg_y[i] = (sn_s16)(sy_i + 1);
                 } else if (tgt < sy_i) {
-                    b->seg_y[i] = (sn_s16)(sy_i - 1);
+                    seg_y[i] = (sn_s16)(sy_i - 1);
                 }
             }
             }
@@ -556,47 +566,57 @@ static void b6_step_bridge(SnBossZ6 *b, SnPlayerState *p, sn_s16 spawn_x, sn_s16
             if (cur != 0) any_nz = 1u;
 
             {
+            sn_s16 *seg_y = b->seg_y;
             sn_u16 acur = (sn_u16)((cur < 0) ? (sn_s16)(-cur) : cur);
-            sn_u16 rl = k_b6_recip10[sidx + 1u];
-            sn_u16 rr = k_b6_recip10[9u - sidx];
+            sn_u16 step_l = (sn_u16)(acur * k_b6_recip10[sidx + 1u]);
+            sn_u16 step_r = (sn_u16)(acur * k_b6_recip10[9u - sidx]);
+            sn_u16 acc = 0u;
             sn_u8  neg = (sn_u8)(cur < 0);
-            for (i = 0u; i < sidx; ++i) {
+            i = sidx;
+            while (i > 0u) {
                 sn_s16 tgt = 0;
-                sn_s16 sy_i = b->seg_y[i];
+                sn_s16 sy_i;
+                i--;
+                sy_i = seg_y[i];
                 if (acur != 0u) {
-                    sn_s16 q = (sn_s16)(((sn_u16)((sn_u16)(acur * (sn_u16)(sidx - i)) * rl)) >> 10);
+                    sn_s16 q;
+                    acc = (sn_u16)(acc + step_l);
+                    q = (sn_s16)(acc >> 10);
                     tgt = neg ? (sn_s16)(cur + q) : (sn_s16)(cur - q);
                 }
                 if (tgt > sy_i) {
                     sy_i = (sn_s16)(sy_i + 1);
-                    b->seg_y[i] = sy_i;
+                    seg_y[i] = sy_i;
                 } else if (tgt < sy_i) {
                     sy_i = (sn_s16)(sy_i - 1);
-                    b->seg_y[i] = sy_i;
+                    seg_y[i] = sy_i;
                 }
                 if (i == 0u && sy_i > 8) {
                     sy_i = 8;
-                    b->seg_y[0] = 8;
+                    seg_y[0] = 8;
                 }
                 if (sy_i != 0) any_nz = 1u;
             }
+            acc = 0u;
             for (i = (sn_u8)(sidx + 1u); i < SN_B6_NUM_SEGS; ++i) {
                 sn_s16 tgt = 0;
-                sn_s16 sy_i = b->seg_y[i];
+                sn_s16 sy_i = seg_y[i];
                 if (acur != 0u) {
-                    sn_s16 q = (sn_s16)(((sn_u16)((sn_u16)(acur * (sn_u16)(i - sidx)) * rr)) >> 10);
+                    sn_s16 q;
+                    acc = (sn_u16)(acc + step_r);
+                    q = (sn_s16)(acc >> 10);
                     tgt = neg ? (sn_s16)(cur + q) : (sn_s16)(cur - q);
                 }
                 if (tgt > sy_i) {
                     sy_i = (sn_s16)(sy_i + 1);
-                    b->seg_y[i] = sy_i;
+                    seg_y[i] = sy_i;
                 } else if (tgt < sy_i) {
                     sy_i = (sn_s16)(sy_i - 1);
-                    b->seg_y[i] = sy_i;
+                    seg_y[i] = sy_i;
                 }
                 if (i == 8u && sy_i > 8) {
                     sy_i = 8;
-                    b->seg_y[8] = 8;
+                    seg_y[8] = 8;
                 }
                 if (sy_i != 0) any_nz = 1u;
             }
@@ -647,6 +667,23 @@ static void b6_draw_bridge(const SnBossZ6 *b, SnEntityWorld *w, sn_s16 spawn_x, 
     sn_s16 rel_v = (sn_s16)(vx_lo - (sn_s16)(spawn_x - 112));
     i = (rel_v > 0) ? (sn_u8)(rel_v >> 5) : 0u;
     sx = (sn_s16)((spawn_x - 112) + (sn_s16)((sn_u16)i << 5));
+    /* Fast path: at most 6 segments (32px spacing) can fit in 176px view; skip staging when max_segs >= 6 */
+    if (max_segs >= 6u) {
+        for (; i < SN_B6_NUM_SEGS; ++i, sx = (sn_s16)(sx + 32)) {
+            sn_s16 sy;
+            if (sx < vx_lo) {
+                continue;
+            }
+            if (sx > vx_hi) {
+                break;
+            }
+            sy = (sn_s16)(spawn_y + b->seg_y[i]);
+            if (sy >= vy_lo && sy <= vy_hi) {
+                sn_entities_add_draw(w, sx, (sn_s16)(sy - 5), OBJ_SPR_BOSS6_SEG, 0u);
+            }
+        }
+        return;
+    }
     for (; i < SN_B6_NUM_SEGS; ++i, sx = (sn_s16)(sx + 32)) {
         sn_s16 sy;
         if (sx < vx_lo) {
@@ -1078,6 +1115,7 @@ void sn_boss_z6_step(SnBossZ6 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
             p->cam.y >= (sn_s16)(oy - 160) &&
             p->cam.y <= (sn_s16)(spawn_y + 160)) {
             sn_boss_z6_init(b, act);
+            b->hits = p->easy_mode ? 2u : 0u;
             b->state = SN_B6_INIT;
             sn_camera_set_boss_bounds(&p->cam, oy, (sn_s16)(spawn_y + 32),
                                       (sn_s16)(spawn_x - 144), (sn_s16)(spawn_x + 176));

@@ -176,10 +176,10 @@ extern "C" {
 
 /* Fixed-RAM pool limits (compact for 11 KiB NGPC user RAM) */
 #define SN_MAX_ACTIVE_ENEMIES       8u
-#define SN_MAX_PROJS                4u
+#define SN_MAX_PROJS                8u
 #define SN_MAX_SCATTER_RINGS        32u
 #define SN_MAX_PARTICLES            6u
-#define SN_MAX_DRAW_OBJS            20u
+#define SN_MAX_DRAW_OBJS            28u
 #define SN_MAX_PLATS                16u
 
 typedef struct SnPlatState {
@@ -214,14 +214,15 @@ typedef struct SnActiveEnemy {
 } SnActiveEnemy;
 
 typedef struct SnProj {
-    sn_u8  active;
+    /* Packed for RAM: 16-bit fields first, then bytes (velocities are whole px/frame, |v| < 128) */
     sn_u16 spr_id;
-    sn_u8  gravity;
-    sn_u8  timer;
     sn_s16 x;
     sn_s16 y;
-    sn_s16 vx;
-    sn_s16 vy;
+    sn_s8  vx;
+    sn_s8  vy;
+    sn_u8  active;
+    sn_u8  gravity;
+    sn_u8  timer;
 } SnProj;
 
 typedef struct SnScatterRing {
@@ -234,11 +235,11 @@ typedef struct SnScatterRing {
 } SnScatterRing;
 
 typedef struct SnParticle {
-    sn_u8  active;
     sn_u16 spr_id;
-    sn_u8  timer;
     sn_s16 x;
     sn_s16 y;
+    sn_u8  active;
+    sn_u8  timer;
 } SnParticle;
 
 typedef struct SnDrawObj {
@@ -263,6 +264,7 @@ typedef struct SnEntityWorld {
     sn_u8         plat_active;        /* live count of active dynamic platforms for O(1) idle skip */
     sn_u8         draw_count;
     sn_u8         prio_draw_count;    /* high-priority prefix (Boss) that never flickers */
+    sn_u8         goal_spin_timer;    /* remaining signpost spin frames after act clear */
 
     sn_u8         item_broken[SN_ITEM_BITS_BYTES];    /* up to 32 itemboxes (Z6A2 has 30) */
     sn_u8         enemy_dead[SN_ENEMY_BITS_BYTES];    /* up to 64 enemies (Z6A2 has 63) */
@@ -270,7 +272,6 @@ typedef struct SnEntityWorld {
     sn_u16        anim_ia_idx;        /* last triggered spring/trampoline/bounce block IA index */
     sn_u8         anim_ia_timer;      /* remaining boing/recoil animation frames */
     sn_u8         anim_ia_flip;       /* H-flip direction for last triggered flipper kick */
-    sn_u8         goal_spin_timer;    /* remaining signpost spin frames after act clear */
     /* Compact Zone 2, Zone 3 & Zone 4 active ride/tube/steam/ferris state */
     sn_u32        stage_time;         /* SA1 gStageTime frame counter for periodic IAs (FerrisWheel) */
     sn_u16        sega_tick;          /* stage_time mod 6000 (LCM of 300,400,500) for SA1 SegaSonicLetters */
@@ -279,7 +280,6 @@ typedef struct SnEntityWorld {
     sn_u8         moving_spring_active; /* SA1 moving_spring.c:254 active IA 81 clears MOVESTATE_20 */
     sn_u8         steam_tick;         /* 0..159 ref: sa2-main sa1 160-frame steam cycle */
     sn_u16        steam_ride_idx;     /* IA idx holding SA1 SteamExhaust2 unk74 carry bit, or 0xFFFF */
-    sn_u8         ride_kind;          /* 0=none, 1..9=Z1/Z2, 10=marble, 11=bowl, 12=ia107, 13=rod, 14=flipper, 15=carousel, 16=teleport, 17=hangbar, 18=lift */
     sn_u16        ride_ia_idx;
     sn_u8         ride_substate;
     sn_u8         ride_node_order;
@@ -312,6 +312,7 @@ typedef struct SnEntityWorld {
     sn_u8         boulder_air;        /* SA1 unkB0: 0=ground, 1=air */
     sn_u8         boulder_bounces;    /* SA1 unkB1: remaining bounces */
     sn_u8         boulder_tick;       /* 0..119 mod-120 spawn counter (zero 32-bit div) */
+    sn_u8         ride_kind;          /* 0=none, 1..9=Z1/Z2, 10=marble, 11=bowl, 12=ia107, 13=rod, 14=flipper, 15=carousel, 16=teleport, 17=hangbar, 18=lift */
     sn_s32        boulder_qx;         /* Q24.8 world X */
     sn_s32        boulder_qy;         /* Q24.8 world Y */
     sn_s16        boulder_qvx;        /* SA1 qUnkA0 */
@@ -352,6 +353,7 @@ void sn_entities_init(SnEntityWorld *w, const SnActDesc *act);
 void sn_entities_on_respawn(SnEntityWorld *w);
 void sn_entities_begin_frame(SnEntityWorld *w);
 void sn_entities_mark_prio_end(SnEntityWorld *w);
+void sn_entities_promote_draws(SnEntityWorld *w, sn_u8 from_idx);
 void sn_entities_add_draw(SnEntityWorld *w, sn_s16 x, sn_s16 y, sn_u16 spr_id, sn_u8 hflip);
 void sn_entities_spawn_particle(SnEntityWorld *w, sn_s16 x, sn_s16 y, sn_u16 spr_id, sn_u8 life);
 void sn_entities_spawn_boss_explosion(SnEntityWorld *w, SnPlayerState *p, sn_s16 x, sn_s16 y);

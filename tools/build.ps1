@@ -23,10 +23,19 @@ $OutRom = if ($Trace) {
 }
 
 if ($Clean) {
-    if (Test-Path $BuildDir) {
-        Remove-Item -Path $BuildDir -Recurse -Force
-        Write-Host "Cleaned $BuildDir"
+    $CleanTargets = @(
+        (Join-Path $BuildDir "ngpcraft"),
+        (Join-Path $BuildDir "test_obj"),
+        (Join-Path $BuildDir "test_bin"),
+        (Join-Path $BuildDir "sn_build_config.h")
+    )
+    foreach ($Target in $CleanTargets) {
+        if (Test-Path $Target) {
+            Remove-Item -Path $Target -Recurse -Force
+            Write-Host "Cleaned $Target"
+        }
     }
+    Write-Host "[build] Preserved build/gen_assets/ and build/traces/"
     exit 0
 }
 

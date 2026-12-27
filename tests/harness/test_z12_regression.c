@@ -185,7 +185,8 @@ int main(void) {
     {
         sn_s16 min_ky = 9999, max_ky = -9999;
         int threw_bomb = 0;
-        for (i = 0; i < 160; ++i) {
+        /* SA1 kiki.c Task_KikiMain: throws only on every 2nd top crossing (unk3E even), ~2 climb cycles */
+        for (i = 0; i < 260; ++i) {
             sn_u8 j;
             sn_entities_begin_frame(&w);
             sn_entities_step(&w, &p, &tctx, (sn_u8)i);

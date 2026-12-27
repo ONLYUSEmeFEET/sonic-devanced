@@ -508,6 +508,24 @@ sn_s32 sn_coll_probe_1tile_rot(SnTerrainCtx *ctx, sn_s32 primary, sn_s32 seconda
     return (sn_s32)SN_PARTIAL_DIST16(h, sub);
 }
 
+sn_s16 sn_coll_ground_wall_probe16(SnTerrainCtx *ctx, sn_u8 quad, sn_s16 px, sn_s16 py,
+                                   sn_s16 ox, sn_u8 layer) {
+    sn_s16 off = (sn_s16)(ox + 2);
+    if (quad == 3u) {
+        return raycast_3tile_x_rot(ctx, (sn_s16)(px + off), py, layer, 8, (sn_u8 *)0);
+    }
+    if (quad == 1u) {
+        return raycast_3tile_x_rot(ctx, (sn_s16)(px - off), py, layer, -8, (sn_u8 *)0);
+    }
+    if (quad == 0u) {
+        return raycast_3tile_y_rot(ctx, (sn_s16)(py + off), px, layer, 8, (sn_u8 *)0);
+    }
+    if (quad == 2u) {
+        return raycast_3tile_y_rot(ctx, (sn_s16)(py - off), px, layer, -8, (sn_u8 *)0);
+    }
+    return 0;
+}
+
 sn_s32 sn_coll_raycast_3tile_rot(SnTerrainCtx *ctx, sn_s32 primary, sn_s32 secondary,
                                  sn_u32 flags, sn_s32 dir, sn_u8 *out_rot, SnProbeKind kind) {
     sn_u8 tmp_rot[1];
@@ -572,11 +590,13 @@ sn_s32 sn_coll_raycast_3tile_rot(SnTerrainCtx *ctx, sn_s32 primary, sn_s32 secon
     sn_u8 _rot; \
     if ((d1) < (d2)) { \
         (ctx)->last_rot_valid = (v1); \
+        (ctx)->last_other_dist = (sn_s32)(d2); \
         _rot = (r1); \
         if (out_other) *(out_other) = (sn_s32)(d2); \
         (res_d) = (sn_s32)(d1); \
     } else { \
         (ctx)->last_rot_valid = (v2); \
+        (ctx)->last_other_dist = (sn_s32)(d1); \
         _rot = (r2); \
         if (out_other) *(out_other) = (sn_s32)(d1); \
         (res_d) = (sn_s32)(d2); \

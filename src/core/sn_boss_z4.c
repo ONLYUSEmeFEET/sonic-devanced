@@ -489,7 +489,7 @@ void sn_boss_z4_step(SnBossZ4 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
         if (p->cam.x >= B4_TRIGGER_X) {
             b->state = SN_B4_INTRO_WAIT;
             b->substate = 0u;
-            b->hp = SN_BOSS_Z4_MAX_HP;
+            b->hp = p->easy_mode ? 6u : SN_BOSS_Z4_MAX_HP;
             b->invuln = 0u;
             b->timer = 120u;
             b->icicle_cd = 0u;

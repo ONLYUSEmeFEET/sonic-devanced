@@ -375,7 +375,7 @@ static void b1_step_phase1(SnBossZ1 *b, SnPlayerState *p, SnEntityWorld *w) {
         }
     }
 
-    sn_camera_set_boss_view(SN_BV_FOCUS_X, wx, 0);
+    sn_camera_set_boss_view((sn_u8)(SN_BV_FOCUS_X | SN_BV_BIAS_Y_UP), wx, (sn_s16)(B1_TANK_OY - 14));
     if (vis) {
         b1_draw_tank_body(b, w, wx, wy);
     }
@@ -420,7 +420,7 @@ static void b1_step_defeat_bounce(SnBossZ1 *b, SnPlayerState *p, SnEntityWorld *
     }
 
     b1_update_body_anim(b);
-    sn_camera_set_boss_view(SN_BV_FOCUS_X, wx, 0);
+    sn_camera_set_boss_view((sn_u8)(SN_BV_FOCUS_X | SN_BV_BIAS_Y_UP), wx, (sn_s16)(B1_TANK_OY - 14));
     b1_draw_tank_body(b, w, wx, wy);
     b1_step_defeat_debris(b, p, w, act);
 }
@@ -532,7 +532,7 @@ static void b1_step_phase2(SnBossZ1 *b, SnPlayerState *p, SnEntityWorld *w, cons
         }
     }
 
-    sn_camera_set_boss_view(SN_BV_FOCUS_X, wx, 0);
+    sn_camera_set_boss_view((sn_u8)(SN_BV_FOCUS_X | SN_BV_BIAS_Y_UP), wx, (sn_s16)(B1_TANK_OY - 14));
     if (vis) {
         b1_draw_tank_body(b, w, wx, wy);
     }
@@ -582,8 +582,8 @@ void sn_boss_z1_step(SnBossZ1 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
         if (!b->tank_done && p->cam.x >= B1_TANK_TRIG_X) {
             /* CreateEntity_EggHammerTank at (10968, 752) */
             b->state = SN_BOSS_WAIT121;
-            b->hp = SN_BOSS_Z1_MAX_HP;
-            b->hits = 0u;
+            b->hits = p->easy_mode ? 2u : 0u;
+            b->hp = (sn_u8)(SN_BOSS_Z1_MAX_HP - b->hits);
             b->invuln = 0u;
             b->x_flip = 0u;
             b->impact_latch = 0u;
@@ -609,7 +609,7 @@ void sn_boss_z1_step(SnBossZ1 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
             /* CreateEntity_EggHammerTank_Intro at (10544, 648) */
             sn_s16 temp_y = (sn_s16)(B1_INTRO_OY + (SN_VIRT_H - 48));
             b->state = SN_BOSS_INTRO_WAIT;
-            b->hp = SN_BOSS_Z1_MAX_HP;
+            b->hp = p->easy_mode ? 6u : SN_BOSS_Z1_MAX_HP;
             b->x_flip = 0u;
             b->timer16 = 0u;
             b->qx = 0L;
@@ -738,7 +738,7 @@ void sn_boss_z1_step(SnBossZ1 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
             sn_sfx_play(SN_SFX_BOSS_EXPLODE);
         }
         b1_update_body_anim(b);
-        sn_camera_set_boss_view(SN_BV_FOCUS_X, wx, 0);
+        sn_camera_set_boss_view((sn_u8)(SN_BV_FOCUS_X | SN_BV_BIAS_Y_UP), wx, (sn_s16)(B1_TANK_OY - 14));
         b1_draw_tank_body(b, w, wx, wy);
         b1_step_defeat_debris(b, p, w, act);
         return;

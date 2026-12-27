@@ -183,8 +183,11 @@ def main() -> int:
     bss_start = linker_syms.get("_Bss_START", DEFAULT_LIMITS["ram_start"])
     bss_end = linker_syms.get("_Bss_END", bss_start)
     bss_size = bss_end - bss_start
+    data_ram_start = linker_syms.get("_DataRAM_START", bss_end)
+    data_size = linker_syms.get("_DataROM_SIZE", 0)
+    ram_end = max(bss_end, data_ram_start + data_size)
     stack_top = linker_syms.get("_StackTop", 0x006000)
-    stack_avail = stack_top - bss_end
+    stack_avail = stack_top - ram_end
 
     # Aggregate placed ROM sections by chip and zone
     zone_chip0: Dict[str, int] = {k: 0 for k in ZONE_KEYS}
@@ -291,7 +294,8 @@ def main() -> int:
                 print(f"  TCG 512KB cap:  {rom_used:9,d} / {DEFAULT_LIMITS['tcg_total_max']:,d} B ({pct:.1f}%)")
 
     print(
-        f"  RAM BSS:        {bss_size:9,d} B (0x{bss_start:04X}..0x{bss_end:04X}, "
+        f"  RAM BSS+DATA:   {ram_end - bss_start:9,d} B (BSS {bss_size:,d} B 0x{bss_start:04X}..0x{bss_end:04X}, "
+        f"DATA {data_size:,d} B at 0x{data_ram_start:04X}, "
         f"stack top 0x{stack_top:04X}, free stack {stack_avail:,d} B)"
     )
 
@@ -303,8 +307,8 @@ def main() -> int:
             tot_z = c0_z + c1_z
             print(f"    {z:<14s}: {tot_z:9,d} B  (Chip 0: {c0_z:9,d} B, Chip 1: {c1_z:9,d} B)")
 
-    if bss_end >= DEFAULT_LIMITS["ram_top"]:
-        failures.append(f"BSS end 0x{bss_end:04X} exceeds NGPC RAM top 0x{DEFAULT_LIMITS['ram_top']:04X}")
+    if ram_end >= DEFAULT_LIMITS["ram_top"]:
+        failures.append(f"RAM end 0x{ram_end:04X} exceeds NGPC RAM top 0x{DEFAULT_LIMITS['ram_top']:04X}")
     if stack_avail < DEFAULT_LIMITS["min_stack"]:
         failures.append(f"Free stack {stack_avail} B is below minimum {DEFAULT_LIMITS['min_stack']} B")
 

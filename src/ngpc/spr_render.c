@@ -55,6 +55,12 @@ extern sn_u8  ngpc_emit_ring_span(sn_u16 idx, const sn_u16 *ring_x, const sn_u16
                                   const sn_u8 *rbits, sn_u16 first, sn_u16 vis_count,
                                   sn_u16 cur_off, sn_s16 cam_x, sn_s16 cam_y, sn_u16 ring_tlo);
 extern sn_u8  ngpc_emit_hud_oam(const sn_u8 *hud_vals);
+extern sn_u8  ngpc_emit_scatter_rings(sn_u16 idx, const SnScatterRing *arr,
+                                      sn_u16 rem_sc, sn_u16 sc_off,
+                                      sn_s16 cam_x, sn_s16 cam_y, sn_u16 ring_tlo);
+extern sn_u8  ngpc_prealloc_vis_list(const SnDrawObj *objs, const sn_u8 *vis, sn_u16 cnt,
+                                     sn_u16 vram_base, sn_u16 vram_cap, sn_u16 spr_cnt_lim);
+extern void   ngpc_commit_pending_obj_tiles(void);
 #else
 static void   ngpc_zero_bytes(void *dst, sn_u16 byte_count);
 static sn_u16 ngpc_bsearch_u16(const sn_u16 *arr, sn_u16 count, sn_s16 key);
@@ -98,18 +104,19 @@ static sn_u8  s_pending_super_pal;
 static sn_u8  s_emerald_pal_loaded;
 static sn_u8  s_pending_emerald_pal;
 static const sn_u16 *s_normal_spr_pals;
-static sn_u16 s_pending_obj_ids[24];
-static sn_u8  s_pending_obj_cnt;
+sn_u16        g_spr_pending_ids[24];
+sn_u8         g_spr_pending_cnt;
 sn_u16        g_spr_obj_vram_base[NGHZ1_OBJ_SPR_COUNT];
 sn_u8         g_spr_crit_bits[(NGHZ1_OBJ_SPR_COUNT + 7u) >> 3];
-static sn_u16 s_cached_obj_ids[64];
-static sn_u8  s_cached_obj_cnt;
+sn_u16        g_spr_cached_ids[64];
+sn_u8         g_spr_cached_cnt;
 sn_u8         g_spr_seen_stamp[NGHZ1_OBJ_SPR_COUNT];
 static sn_u8  s_seen_gen;
-static sn_u8  s_obj_vram_used;
+sn_u8         g_spr_vram_used;
 static sn_u16 s_vram_pool_gen;
 static sn_u8  s_oam_rot;
 static sn_u8  s_prev_spr_count;
+static sn_u8  s_commit_spr_count;
 sn_u8         g_spr_vis_crit[SN_MAX_DRAW_OBJS];
 sn_u8         g_spr_vis_prio[SN_MAX_DRAW_OBJS];
 sn_u8         g_spr_vis_near[SN_MAX_DRAW_OBJS];
@@ -378,18 +385,60 @@ static void upload_all_ring_frames(void) {
 }
 
 static void reset_obj_vram_cache(void) {
-    if (s_cached_obj_cnt > 0u) {
-        ngpc_zero_bytes(g_spr_obj_vram_base, (sn_u16)(NGHZ1_OBJ_SPR_COUNT << 1));
+    sn_u8 i;
+    for (i = 0u; i < g_spr_cached_cnt; ++i) {
+        g_spr_obj_vram_base[g_spr_cached_ids[i]] = 0u;
     }
-    s_cached_obj_cnt = 0u;
-    s_obj_vram_used = 0u;
-    s_pending_obj_cnt = 0u;
+    g_spr_cached_cnt = 0u;
+    g_spr_vram_used = 0u;
+    g_spr_pending_cnt = 0u;
+}
+
+static void trim_unseen_vram_tail(sn_u8 gen) {
+    if (g_spr_pending_cnt != 0u) {
+        return;
+    }
+    while (g_spr_cached_cnt > 0u) {
+        sn_u16 sid = g_spr_cached_ids[g_spr_cached_cnt - 1u];
+        if (g_spr_seen_stamp[sid] == gen) {
+            break;
+        }
+        g_spr_obj_vram_base[sid] = 0u;
+        g_spr_vram_used = (sn_u8)(g_spr_vram_used - g_nghz1_obj_frame_count[sid]);
+        g_spr_cached_cnt--;
+    }
+}
+
+static void evict_unseen_vram_prefix(sn_u8 gen) {
+    sn_u8 keep = 0u;
+    sn_u8 used = 0u;
+    sn_u8 i;
+    if (g_spr_pending_cnt != 0u) {
+        reset_obj_vram_cache();
+        return;
+    }
+    while (keep < g_spr_cached_cnt) {
+        sn_u16 sid = g_spr_cached_ids[keep];
+        if (g_spr_seen_stamp[sid] != gen) {
+            break;
+        }
+        used = (sn_u8)(used + g_nghz1_obj_frame_count[sid]);
+        keep++;
+    }
+    for (i = keep; i < g_spr_cached_cnt; ++i) {
+        g_spr_obj_vram_base[g_spr_cached_ids[i]] = 0u;
+    }
+    g_spr_cached_cnt = keep;
+    g_spr_vram_used = used;
 }
 
 static void commit_pending_obj_tiles(void) {
+#if !defined(__GNUC__) && !defined(_MSC_VER) && !defined(SN_HOST_BUILD) && !defined(SN_HOST_TEST)
+    ngpc_commit_pending_obj_tiles();
+#else
     sn_u8 i;
-    for (i = 0u; i < s_pending_obj_cnt; ++i) {
-        sn_u16 spr_id = s_pending_obj_ids[i];
+    for (i = 0u; i < g_spr_pending_cnt; ++i) {
+        sn_u16 spr_id = g_spr_pending_ids[i];
         sn_u16 base   = g_spr_obj_vram_base[spr_id];
         sn_u16 start  = g_nghz1_obj_frame_start[spr_id];
         sn_u8  count  = g_nghz1_obj_frame_count[spr_id];
@@ -401,7 +450,8 @@ static void commit_pending_obj_tiles(void) {
             );
         }
     }
-    s_pending_obj_cnt = 0u;
+    g_spr_pending_cnt = 0u;
+#endif
 }
 
 static sn_u8 is_critical_hazard_spr(sn_u16 sid);
@@ -419,6 +469,7 @@ void spr_render_init(void) {
         g_shadow_pal[i] = 0u;
     }
     s_prev_spr_count = SPR_MAX;
+    s_commit_spr_count = SPR_MAX;
     s_loaded_sonic_frame = 0xFFu;
     s_pending_sonic_frame = 0u;
     s_active_char = (sn_u8)SN_CHAR_SONIC;
@@ -430,10 +481,10 @@ void spr_render_init(void) {
     s_emerald_pal_loaded = 0xFFu;
     s_pending_emerald_pal = 0xFFu;
     s_normal_spr_pals = g_nghz1_spr_pals;
-    s_pending_obj_cnt = 0u;
+    g_spr_pending_cnt = 0u;
     s_oam_rot = 0u;
     s_seen_gen = 0u;
-    s_cached_obj_cnt = 0u;
+    g_spr_cached_cnt = 0u;
     for (si = 0u; si < (sn_u16)((NGHZ1_OBJ_SPR_COUNT + 7u) >> 3); ++si) {
         g_spr_crit_bits[si] = 0u;
     }
@@ -497,35 +548,48 @@ static sn_u8 is_critical_hazard_spr(sn_u16 sid) {
 static sn_u8 draw_scatter_rings(sn_u8 idx, const SnEntityWorld *world, sn_s16 cam_x, sn_s16 cam_y, sn_u8 ring_tlo) {
     sn_u8 sc_mask;
     sn_u8 sc_off;
-    sn_u8 rem_sc;
-    sn_u8 i;
     if (!world || world->scatter_active == 0u || idx > (SPR_MAX - 4u)) {
         return idx;
     }
     sc_mask = (world->scatter_active <= 8u) ? 7u : 31u;
     sc_off = (sn_u8)(s_oam_rot & sc_mask);
-    rem_sc = world->scatter_active;
-    for (i = 0u; i < SN_MAX_SCATTER_RINGS && rem_sc > 0u && idx <= (SPR_MAX - 4u); ++i) {
-        const SnScatterRing *sr = &world->scatter[(sn_u8)((sc_off + i) & 31u)];
-        if (!sr->active) continue;
-        rem_sc--;
-        if (sr->timer < 60u && (sr->timer & 4u)) continue;
-        /* SA1 scatter ring origin (qx, qy) is bottom-center (SA1_ANIM_RING offsetY=16), matching stage rings. */
-        idx = draw_ring_16x16(
-            idx,
-            (sn_s16)(sr->qx >> 8) - cam_x - 8,
-            (sn_s16)(sr->qy >> 8) - cam_y - 16,
-            ring_tlo
-        );
+#if !defined(__GNUC__) && !defined(_MSC_VER) && !defined(SN_HOST_BUILD) && !defined(SN_HOST_TEST)
+    return ngpc_emit_scatter_rings(
+        (sn_u16)idx, world->scatter, (sn_u16)world->scatter_active, (sn_u16)sc_off,
+        cam_x, cam_y, (sn_u16)ring_tlo
+    );
+#else
+    {
+        sn_u8 rem_sc = world->scatter_active;
+        sn_u8 i;
+        for (i = 0u; i < SN_MAX_SCATTER_RINGS && rem_sc > 0u && idx <= (SPR_MAX - 4u); ++i) {
+            const SnScatterRing *sr = &world->scatter[(sn_u8)((sc_off + i) & 31u)];
+            if (!sr->active) continue;
+            rem_sc--;
+            if (sr->timer < 60u && (sr->timer & 4u)) continue;
+            idx = draw_ring_16x16(
+                idx,
+                (sn_s16)(sr->qx >> 8) - cam_x - 8,
+                (sn_s16)(sr->qy >> 8) - cam_y - 16,
+                ring_tlo
+            );
+        }
+        return idx;
     }
-    return idx;
+#endif
 }
 
 static void prealloc_vis_list(const SnDrawObj *objs, const sn_u8 *vis, sn_u8 cnt) {
+#if !defined(__GNUC__) && !defined(_MSC_VER) && !defined(SN_HOST_BUILD) && !defined(SN_HOST_TEST)
+    if (ngpc_prealloc_vis_list(objs, vis, (sn_u16)cnt,
+                               NGHZ1_OBJ_VRAM_BASE, SN_OBJ_VRAM_POOL_CAP, NGHZ1_OBJ_SPR_COUNT)) {
+        s_vram_pool_gen++;
+    }
+#else
     sn_u8 i;
-    sn_u8 used = s_obj_vram_used;
-    sn_u8 ccnt = s_cached_obj_cnt;
-    sn_u8 pcnt = s_pending_obj_cnt;
+    sn_u8 used = g_spr_vram_used;
+    sn_u8 ccnt = g_spr_cached_cnt;
+    sn_u8 pcnt = g_spr_pending_cnt;
     for (i = 0u; i < cnt; ++i) {
         sn_u16 sid = objs[vis[i]].spr_id;
         if (sid < NGHZ1_OBJ_SPR_COUNT && g_spr_obj_vram_base[sid] == 0u) {
@@ -533,18 +597,19 @@ static void prealloc_vis_list(const SnDrawObj *objs, const sn_u8 *vis, sn_u8 cnt
             if (oc != 0u && pcnt < 24u && ccnt < 64u &&
                 (sn_u16)used + (sn_u16)oc <= SN_OBJ_VRAM_POOL_CAP) {
                 g_spr_obj_vram_base[sid] = (sn_u16)(NGHZ1_OBJ_VRAM_BASE + (sn_u16)used);
-                s_cached_obj_ids[ccnt++] = sid;
+                g_spr_cached_ids[ccnt++] = sid;
                 used = (sn_u8)(used + oc);
-                s_pending_obj_ids[pcnt++] = sid;
+                g_spr_pending_ids[pcnt++] = sid;
             }
         }
     }
-    if (pcnt != s_pending_obj_cnt) {
-        s_obj_vram_used = used;
-        s_cached_obj_cnt = ccnt;
-        s_pending_obj_cnt = pcnt;
+    if (pcnt != g_spr_pending_cnt) {
+        g_spr_vram_used = used;
+        g_spr_cached_cnt = ccnt;
+        g_spr_pending_cnt = pcnt;
         s_vram_pool_gen++;
     }
+#endif
 }
 
 void spr_render_hide_all(void) {
@@ -846,8 +911,8 @@ void spr_render_title_sonic(sn_s16 sx, sn_s16 sy, sn_u8 frame_idx, sn_u8 anim_ti
 void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, const SnActDesc *act, sn_u8 anim_tick) {
     sn_u8  idx = 0u;
     sn_u8  used_cnt;
-    sn_u8 *oam = g_shadow_oam;
-    sn_u8 *pal_p = g_shadow_pal;
+    sn_u8 *oam;
+    sn_u8 *pal_p;
     sn_s16 cam_x;
     sn_s16 cam_y;
     sn_s16 sonic_wx = (sn_s16)(p->qWorldX >> 8);
@@ -855,7 +920,6 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
     sn_u8  sonic_frame = p->anim_frame;
     sn_u16 start;
     sn_u8  count;
-    sn_u8  i;
     sn_s16 sx_base;
     sn_s16 sy_base;
     sn_u8  fl1;
@@ -863,17 +927,12 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
     sn_u8  hud_base = (sn_u8)(NGHZ1_HUD_VRAM_BASE & 0xFFu);
     sn_u8  lives_d;
     sn_u16 lo;
-    sn_u16 hi;
-    sn_u16 mid;
     sn_u8  ring_tlo;
     sn_u16 first;
     sn_u16 vis_count;
     sn_u16 cur_off;
-    sn_u16 step;
     sn_s16 min_rx;
     sn_s16 max_rx;
-    sn_s16 min_ry;
-    sn_s16 max_ry;
 
     sn_camera_get_active_view(&cam_x, &cam_y);
     {
@@ -996,6 +1055,25 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
             cpal = g_nghz1_sonic_cell_pal + start;
         }
 
+#if !defined(__GNUC__) && !defined(_MSC_VER) && !defined(SN_HOST_BUILD) && !defined(SN_HOST_TEST)
+        {
+            sn_u16 cnt_arg = (sn_u16)count;
+            if (!s_pending_super_pal) {
+                if (s_active_char == (sn_u8)SN_CHAR_KNUCKLES) {
+                    cnt_arg = (sn_u16)(cnt_arg | 0x0100u);
+                } else if (s_active_char == (sn_u8)SN_CHAR_TAILS) {
+                    cnt_arg = (sn_u16)(cnt_arg | 0x0200u);
+                } else if (s_active_char == (sn_u8)SN_CHAR_AMY) {
+                    cnt_arg = (sn_u16)(cnt_arg | 0x0300u);
+                }
+            }
+            idx = ngpc_put_metacells(
+                (sn_u16)idx, sx_base, sy_base,
+                cdx, cdy, cpal, cnt_arg,
+                (sn_u16)((NGHZ1_SONIC_VRAM_BASE & 0xFFu) | ((sn_u16)fl1 << 8))
+            );
+        }
+#else
         if (!vf) {
             idx = ngpc_put_metacells(
                 (sn_u16)idx, sx_base, sy_base,
@@ -1003,6 +1081,7 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
                 (sn_u16)((NGHZ1_SONIC_VRAM_BASE & 0xFFu) | ((sn_u16)fl1 << 8))
             );
         } else {
+            sn_u8 i;
             oam = g_shadow_oam + ((u16)idx << 2);
             pal_p = g_shadow_pal + idx;
             for (i = 0u; i < count && idx < SPR_MAX; ++i) {
@@ -1017,6 +1096,7 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
                 vtile++;
             }
         }
+#endif
     }
 
     /* 2b. Underwater 5-4-3-2-1-0 drowning countdown above player's head (SA1 player.c:4361-4379: 2s per digit) */
@@ -1069,7 +1149,9 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
         s_spr_cls.draw_cnt = draw_cnt;
         s_spr_cls.prio_cnt = prio_cnt;
         s_spr_cls.gen = gen;
+#if defined(__GNUC__) || defined(_MSC_VER) || defined(SN_HOST_BUILD) || defined(SN_HOST_TEST)
         ngpc_zero_bytes(&s_spr_cls.vis_crit_cnt, 19u);
+#endif
         s_spr_cls.spr_count_lim = NGHZ1_OBJ_SPR_COUNT;
         ngpc_spr_classify_objs(world->draw_objs, &s_spr_cls);
 
@@ -1081,12 +1163,20 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
         /* Evict stale VRAM entries only when needed; guard against every-frame thrash */
         {
             sn_u8 did_reset = 0u;
-            if (((sn_u16)s_obj_vram_used + s_spr_cls.miss_tiles > SN_OBJ_VRAM_POOL_CAP) ||
-                ((sn_u16)s_cached_obj_cnt + s_spr_cls.miss_cnt > 64u) ||
-                ((sn_u16)s_pending_obj_cnt + s_spr_cls.miss_cnt > 24u)) {
-                if (s_spr_cls.vis_unique_tiles <= SN_OBJ_VRAM_POOL_CAP || s_spr_cls.crit_prio_miss_tiles > 0u) {
-                    reset_obj_vram_cache();
-                    did_reset = 1u;
+            if (((sn_u16)g_spr_vram_used + s_spr_cls.miss_tiles > SN_OBJ_VRAM_POOL_CAP) ||
+                ((sn_u16)g_spr_cached_cnt + s_spr_cls.miss_cnt > 64u) ||
+                ((sn_u16)g_spr_pending_cnt + s_spr_cls.miss_cnt > 24u)) {
+                trim_unseen_vram_tail(gen);
+                if (((sn_u16)g_spr_vram_used + s_spr_cls.miss_tiles > SN_OBJ_VRAM_POOL_CAP) ||
+                    ((sn_u16)g_spr_cached_cnt + s_spr_cls.miss_cnt > 64u) ||
+                    ((sn_u16)g_spr_pending_cnt + s_spr_cls.miss_cnt > 24u)) {
+                    if (s_spr_cls.vis_unique_tiles <= SN_OBJ_VRAM_POOL_CAP) {
+                        evict_unseen_vram_prefix(gen);
+                        did_reset = 1u;
+                    } else if (s_spr_cls.crit_prio_miss_tiles > 0u) {
+                        reset_obj_vram_cache();
+                        did_reset = 1u;
+                    }
                 }
             }
             if (did_reset || s_spr_cls.miss_cnt > 0u) {
@@ -1252,6 +1342,7 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
 
     /* Hide only newly unused shadow OAM slots (delta clear) */
     used_cnt = idx;
+    s_commit_spr_count = (used_cnt >= s_prev_spr_count) ? used_cnt : s_prev_spr_count;
     if (idx < s_prev_spr_count) {
         oam = g_shadow_oam + ((u16)idx << 2);
         while (idx < s_prev_spr_count) {
@@ -1294,11 +1385,13 @@ void spr_render_commit(void) {
         }
     }
     upload_sonic_frame_ex(s_pending_sonic_frame, s_pending_super_pal ? (sn_u8)SN_CHAR_SONIC : s_active_char);
-    if (s_pending_obj_cnt > 0u) {
+    if (g_spr_pending_cnt > 0u) {
         commit_pending_obj_tiles();
     }
-    ngpc_copy_words(HW_SPR_DATA, g_shadow_oam, 128u);
-    ngpc_copy_words(HW_SPR_PAL, g_shadow_pal, 32u);
+    if (s_commit_spr_count > 0u) {
+        ngpc_copy_words(HW_SPR_DATA, g_shadow_oam, (sn_u16)((sn_u16)s_commit_spr_count << 1));
+        ngpc_copy_words(HW_SPR_PAL, g_shadow_pal, (sn_u16)(((sn_u16)s_commit_spr_count + 1u) >> 1));
+    }
 }
 
 void spr_render_frame(const SnPlayerState *p, const SnEntityWorld *world, const SnActDesc *act, sn_u8 anim_tick) {
