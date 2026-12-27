@@ -92,6 +92,7 @@ $CoreSources = @(
     "src/core/sn_boss_z7.c",
     "src/core/sn_boss_xtra.c",
     "src/ngpc/sn_save_v2.c",
+    "src/ngpc/sn_tcg_bridge.c",
     "src/ngpc/sn_menu_flow.c",
     "src/ngpc/sn_scenes.c",
     "build/gen_assets/nghz_act1_coll.c",

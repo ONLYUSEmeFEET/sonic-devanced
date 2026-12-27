@@ -143,6 +143,8 @@ static SnMenuAction step_main(SnMenuFlow *m, sn_u8 pressed, sn_u8 confirm, sn_u8
             m->ta_cursor        = SN_TA_ITEM_COURSE;
         } else if (m->main_cursor == SN_MAIN_ITEM_TCG) {
             m->screen = (sn_u8)SN_MENU_TCG_RESERVED;
+            m->action = (sn_u8)SN_MENU_ACT_ENTER_TCG;
+            return SN_MENU_ACT_ENTER_TCG;
         } else if (m->main_cursor == SN_MAIN_ITEM_OPTION) {
             m->screen     = (sn_u8)SN_MENU_OPTIONS;
             m->opt_cursor = SN_OPT_ITEM_SOUND_TEST;

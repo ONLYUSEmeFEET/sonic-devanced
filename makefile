@@ -3,6 +3,7 @@
 NAME = sonic_devanced
 OUTPUT_DIR = build
 OBJ_DIR = build/obj
+CDEFS = -DTCG_EMBEDDED=1
 
 OBJS = \
     $(OBJ_DIR)/src/main.rel \
@@ -84,6 +85,11 @@ OBJS = \
     $(OBJ_DIR)/build/gen_assets/amy_gfx.rel \
     $(OBJ_DIR)/build/gen_assets/boss_xtra_scr1.rel \
     $(OBJ_DIR)/src/ngpc/sn_save_v2.rel \
+    $(OBJ_DIR)/src/ngpc/sn_tcg_bridge.rel \
+    $(OBJ_DIR)/TCG/src/tcg_core.rel \
+    $(OBJ_DIR)/TCG/src/tcg_render.rel \
+    $(OBJ_DIR)/TCG/src/tcg_audio.rel \
+    $(OBJ_DIR)/TCG/build/gen_assets/tcg_assets.rel \
     $(OBJ_DIR)/src/ngpc/sn_trace_runner.rel \
     $(OBJ_DIR)/src/ngpc/ngpc_fast_asm.rel \
     $(OBJ_DIR)/src/ngpc/ngpc_flash_asm.rel

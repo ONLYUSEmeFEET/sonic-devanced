@@ -28,8 +28,14 @@
 #define SN_SAVE_VERSION_V3   3u
 #define SN_SAVE_TAG          0x4Au
 #define SN_SAVE_COMMIT       0x00u
-#define SN_SAVE_CHAO_BYTES   128u
-#define SN_SAVE_GARDEN_BYTES 87u
+#define SN_SAVE_CHAO_BYTES        128u
+#define SN_SAVE_GARDEN_BYTES      87u
+#define SN_SAVE_RING_BANK_MAX     99999UL
+#define SN_SAVE_FLAG_CHAO_PRESENT 0x01u
+#define SN_SAVE_FLAG_EXPORT_PEND  0x02u
+#define SN_SAVE_FLAG_EGG_PRESENT  0x04u
+#define SN_SAVE_GARDEN_EGG_COLOR  5u
+#define SN_SAVE_GARDEN_EGG_TIMER  6u
 
 /* Dedicated 12-stage Time Attack flash record ("SNTA" v1, co-located in F16_B32/B33 journal) */
 #define SN_TA_STAGE_COUNT    12u  /* Z1A1..Z6A2 */
@@ -77,6 +83,8 @@ sn_u8  sn_save_v2_seq_newer(sn_u32 seq, sn_u32 cur_seq);
 sn_u8  sn_save_v2_validate_record(const sn_u8 *rec);
 void   sn_save_v2_defaults(SnSaveData *out);
 void   sn_save_v2_wipe_progression(SnSaveData *s);
+void   sn_save_v2_deposit_rings(SnSaveData *s, sn_u16 rings);
+sn_u8  sn_save_v2_seed_garden_if_untouched(SnSaveData *s);
 void   sn_save_v2_unpack(const sn_u8 *rec, SnSaveData *out);
 void   sn_save_v2_pack(const SnSaveData *in, sn_u32 seq, sn_u8 *out_rec);
 

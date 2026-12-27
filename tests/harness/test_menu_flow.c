@@ -49,10 +49,11 @@ int main(void) {
     sn_menu_flow_enter_screen(&m, SN_MENU_DEBUG_SELECT);
     check(m.screen == (sn_u8)SN_MENU_MAIN, "Release mode blocks direct entry into DEBUG_SELECT");
 
-    /* 2. TINY CHAO GARDEN reserved screen (DV-004) */
+    /* 2. CHAO GARDEN Main Menu entry (Phase 3.3 live bridge action + fallback screen) */
     sn_menu_flow_step(&m, SN_IN_UP); /* OPTION -> TCG */
-    sn_menu_flow_step(&m, SN_IN_B);
-    check(m.screen == (sn_u8)SN_MENU_TCG_RESERVED, "Main Menu TCG enters SN_MENU_TCG_RESERVED");
+    act = sn_menu_flow_step(&m, SN_IN_B);
+    check(act == SN_MENU_ACT_ENTER_TCG && m.screen == (sn_u8)SN_MENU_TCG_RESERVED,
+          "Main Menu CHAO GARDEN emits SN_MENU_ACT_ENTER_TCG");
     sn_menu_flow_step(&m, SN_IN_A);
     check(m.screen == (sn_u8)SN_MENU_MAIN, "TCG Reserved A returns to Main Menu");
 

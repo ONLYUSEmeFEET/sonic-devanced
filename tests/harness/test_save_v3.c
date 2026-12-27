@@ -141,5 +141,31 @@ int main(void) {
     rec[6] ^= 0x01u;
     check(sn_ta_save_validate_record(rec) == 0u, "SNTA v1 tampered record fails CRC");
 
+    /* 7. Phase 3.1 (TD-18): Starter egg defaults, ring_bank deposit clamp, untouched v3 auto-seed */
+    sn_save_v2_defaults(&s1);
+    check(s1.chao_flags == SN_SAVE_FLAG_EGG_PRESENT &&
+          s1.garden_raw[SN_SAVE_GARDEN_EGG_COLOR] == 0u &&
+          s1.garden_raw[SN_SAVE_GARDEN_EGG_TIMER] == 5u,
+          "sn_save_v2_defaults seeds starter egg (0x04, egg_timer=5)");
+    sn_save_v2_deposit_rings(&s1, 50u);
+    check(s1.ring_bank == 50UL, "deposit_rings adds stage rings to ring_bank");
+    s1.ring_bank = 99980UL;
+    sn_save_v2_deposit_rings(&s1, 100u);
+    check(s1.ring_bank == SN_SAVE_RING_BANK_MAX, "deposit_rings clamps ring_bank at 99999");
+
+    /* Auto-seed untouched v3 save (chao_flags == 0 && all-zero garden_raw) */
+    s1.chao_flags = 0u;
+    memset(s1.garden_raw, 0, SN_SAVE_GARDEN_BYTES);
+    check(sn_save_v2_seed_garden_if_untouched(&s1) == 1u &&
+          s1.chao_flags == SN_SAVE_FLAG_EGG_PRESENT &&
+          s1.garden_raw[SN_SAVE_GARDEN_EGG_TIMER] == 5u,
+          "auto-seeds untouched v3 save on first garden entry");
+    /* Do not re-seed if garden_raw has prior activity (e.g. Chao moved out) */
+    s1.chao_flags = 0u;
+    memset(s1.garden_raw, 0, SN_SAVE_GARDEN_BYTES);
+    s1.garden_raw[15] = 0x5Bu; /* SHOP_INIT_MAGIC */
+    check(sn_save_v2_seed_garden_if_untouched(&s1) == 0u && s1.chao_flags == 0u,
+          "does not auto-seed previously visited empty garden");
+
     return g_fail ? 1 : 0;
 }

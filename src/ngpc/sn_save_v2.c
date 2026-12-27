@@ -86,13 +86,43 @@ void sn_save_v2_defaults(SnSaveData *out) {
     out->best_time_cpz2 = 0xFFFFu;
     out->act_emeralds_mask = 0u;
     out->ring_bank = 0UL;
-    out->chao_flags = 0u;
+    out->chao_flags = SN_SAVE_FLAG_EGG_PRESENT;
     for (i = 0u; i < SN_SAVE_CHAO_BYTES; ++i) {
         out->chao_raw[i] = 0u;
     }
     for (i = 0u; i < SN_SAVE_GARDEN_BYTES; ++i) {
         out->garden_raw[i] = 0u;
     }
+    out->garden_raw[SN_SAVE_GARDEN_EGG_COLOR] = 0u;
+    out->garden_raw[SN_SAVE_GARDEN_EGG_TIMER] = 5u;
+}
+
+void sn_save_v2_deposit_rings(SnSaveData *s, sn_u16 rings) {
+    sn_u32 total;
+    if (!s) {
+        return;
+    }
+    total = s->ring_bank + (sn_u32)rings;
+    if (total > SN_SAVE_RING_BANK_MAX) {
+        total = SN_SAVE_RING_BANK_MAX;
+    }
+    s->ring_bank = total;
+}
+
+sn_u8 sn_save_v2_seed_garden_if_untouched(SnSaveData *s) {
+    sn_u16 i;
+    if (!s || s->chao_flags != 0u) {
+        return 0u;
+    }
+    for (i = 0u; i < SN_SAVE_GARDEN_BYTES; ++i) {
+        if (s->garden_raw[i] != 0u) {
+            return 0u;
+        }
+    }
+    s->chao_flags = SN_SAVE_FLAG_EGG_PRESENT;
+    s->garden_raw[SN_SAVE_GARDEN_EGG_COLOR] = 0u;
+    s->garden_raw[SN_SAVE_GARDEN_EGG_TIMER] = 5u;
+    return 1u;
 }
 
 void sn_save_v2_wipe_progression(SnSaveData *s) {

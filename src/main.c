@@ -31,6 +31,7 @@
 #include "ngpc/sn_menu_flow.h"
 #include "ngpc/sn_scenes.h"
 #include "ngpc/sn_save_v2.h"
+#include "ngpc/sn_tcg_bridge.h"
 #include "ngpc/sn_trace_runner.h"
 #include "../build/gen_assets/zone_parallax_bg.h"
 
@@ -621,6 +622,7 @@ static void start_boss_z7(void)
 static void save_progress_on_clear(void)
 {
     g_save.valid = 1u;
+    sn_save_v2_deposit_rings(&g_save, g_player.ring_count);
     g_save.emeralds_mask = (sn_u8)((g_save.emeralds_mask | g_player.emeralds_mask) & SN_EMERALD_ALL_MASK);
     g_save.act_emeralds_mask = (sn_u16)(g_save.act_emeralds_mask | g_player.act_emeralds_mask);
     g_save.control_swap = g_player.control_swap;
@@ -922,6 +924,10 @@ void main(void)
                 sync_menu_from_save();
                 sn_bgm_set_enabled(1u);
                 g_menu.redraw = 1u;
+            } else if (mact == SN_MENU_ACT_ENTER_TCG) {
+                sn_tcg_bridge_enter(&g_save, wait_vblank);
+                enter_menu(SN_MENU_MAIN);
+                prev_pad = HW_JOYPAD;
             } else if (mact == SN_MENU_ACT_START_GAME) {
                 g_time_attack = 0u;
                 g_keep_carry = 0u;

@@ -54,7 +54,8 @@ typedef enum SnMenuAction {
     SN_MENU_ACT_PLAY_SFX,
     SN_MENU_ACT_DELETE_DATA,
     SN_MENU_ACT_PLAY_NORMAL_END,
-    SN_MENU_ACT_PLAY_TRUE_END
+    SN_MENU_ACT_PLAY_TRUE_END,
+    SN_MENU_ACT_ENTER_TCG
 } SnMenuAction;
 
 typedef enum SnMenuSfx {
