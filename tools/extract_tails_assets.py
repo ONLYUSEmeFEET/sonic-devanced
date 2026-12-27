@@ -148,7 +148,7 @@ def extract_dual_layer_tails_grid(
     pal_b = (0, tails_pal12[4], tails_pal12[11], tails_pal12[6])
 
     layer_a_map = {
-        2: 2, 3: 2, 5: 3, 8: 3, 9: 1, 12: 1, 13: 3,
+        1: 3, 2: 2, 3: 2, 5: 3, 8: 3, 9: 1, 12: 1, 13: 3, 14: 1, 15: 2,
     }
     layer_b_map = {
         4: 1, 6: 3, 7: 3, 10: 2, 11: 2,
@@ -255,7 +255,9 @@ def extract_dual_layer_tails_grid(
         ia = amap[(tx, ty)]
         for k in range(64):
             if ib[k] != 0 and ia[k] == 0:
-                ia[k] = 1
+                # Fold warm orange fur shadow (Layer B idx 1) into orange fur (Layer A idx 2),
+                # never into near-black outline (idx 1), so wide frames keep clean fur contours.
+                ia[k] = 2 if ib[k] == 1 else 1
 
     # Emit in row-major order (Layer A + Layer B interleaved per tile, matching Sonic/Knuckles)
     bmap = {(tx, ty): ib for tx, ty, ib, _, _ in cb}

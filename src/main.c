@@ -438,6 +438,7 @@ static void step_active_boss(void)
 
 static sn_u8 parallax_id_for_act(const SnActDesc *act)
 {
+    if (act->act_index == SN_ACT_SBZ_2) return SN_BG_Z2_SBZ2;
     if (act->act_index == SN_ACT_Z7_1) return SN_BG_Z7_XZONE;
     if (act->act_index == SN_ACT_Z7_2) return SN_BG_Z7_MOON;
     if (act->act_index == SN_ACT_Z6_1) return SN_BG_Z6_ERZ;

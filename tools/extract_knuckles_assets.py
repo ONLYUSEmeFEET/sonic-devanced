@@ -56,7 +56,7 @@ def extract_dual_layer_knux_grid(
       - Layer A (PAL_SPR 0): Dark outline (idx 1), Knuckles Red (idx 2), White gloves/eyes (idx 3)
       - Layer B (PAL_SPR 1): Brown shadow (idx 1), Peach muzzle (idx 2), Bright green shoes (idx 3)
     """
-    pal_a = (0, knux_pal12[4], knux_pal12[3], knux_pal12[13])
+    pal_a = (0, knux_pal12[12], knux_pal12[3], knux_pal12[13])
     pal_b = (0, knux_pal12[8], knux_pal12[9], knux_pal12[11])
 
     layer_a_map = {

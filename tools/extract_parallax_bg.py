@@ -44,14 +44,15 @@ BG_MAP_H = 16      # 256x128 px (covers 160x120 LetterBox cleanly)
 # Zone 7 has two distinct parallax BGs in SA1 Europe: X-Zone (Act 1) and The Moon Zone (Act 2).
 ZONE_ROM_SPECS = [
     ("z1_nghz",  "nghz",  0x634378,  6656, 0x635D78, 32, 32,  0x4AE574,  0, 32, 15000, False,  0, False),
-    ("z2_sbz",   "sbz",   0x636594,  5120, 0x637994, 32, 64,  0x4DD5D4,  0, 32,     0, False,  0, False),
+    ("z2_sbz",   "sbz",   0x636594,  5120, 0x637994, 32, 64,  0x4DD5D4, 42, 32,     0, False,  0, False),
     ("z3_cpz",   "cpz",   0x6389B0,  4608, 0x639BB0, 32, 32,  0x50E08C,  0, 32,  4000, False,  0, False),
     ("z4_imz",   "imz",   0x63A3CC, 16384, 0x63E3CC, 32, 64,  0x544840, 12, 32,     0, False,  0, False),
     ("z5_aiz",   "aiz",   0x63F3E8,  9216, 0x6417E8, 30, 20,  0x57EF0C,  1, 32, 12000, False,  0, True),
     ("z6_erz",   "erz",   0x641CB4, 20480, 0x646CB4, 32, 128, 0x5B8D24,  0, 32,     0, False,  0, True),
-    ("z6_caz",   "caz",   0x648CD0, 10240, 0x64B4D0, 64, 29,  0x5D7114, 12, 32,     0, False,  0, True),
+    ("z6_caz",   "caz",   0x648CD0, 10240, 0x64B4D0, 64, 29,  0x5D7114, 12, 32,     0, False, 16, True),
     ("z7_xzone", "xzone", 0x64C36C, 20480, 0x65136C, 37, 23,  0x5F1574,  0, 32,     0, False,  0, True),
     ("z7_moon",  "moon",  0x651A30,  6656, 0x653430, 32, 20,  0x5F905C,  2, 32,     0, False,  0, True),
+    ("z2_sbz2",  "sbz2",  0x636594,  5120, 0x637994, 32, 64,  0x4DD5D4,  0, 32,     0, False,  0, True),
 ]
 
 # Per-zone column maps and border-continuity-aware L1 pruning rules (all tiles remain strictly
@@ -85,6 +86,9 @@ ZONE_EXTRACTION_TUNING = {
     "z2_sbz": {
         "border_w": 3,
     },
+    "z2_sbz2": {
+        "border_w": 3,
+    },
     "z3_cpz": {
         "border_w": 6,
         "weight_fn": lambda ty, tx: 3.0 if (4 <= ty <= 10 and 3 <= tx <= 9) else (2.0 if 4 <= ty <= 7 else 1.0),
@@ -113,14 +117,8 @@ ZONE_EXTRACTION_TUNING = {
         "col_map_split_row": 8,
         "split_row": 8,
         "region_split": True,
-        "col_map_top": (
-            [(c, 1) for c in range(30, 22, -1)]
-            + list(range(23, 32))
-            + [(c, 1) for c in range(31, 26, -1)]
-            + list(range(27, 32))
-            + list(range(32, 37))
-        ),
-        "col_map_bot": list(range(21, 37)) + [(c, 1) for c in range(36, 20, -1)],
+        "col_map_top": list(range(5, 37)),
+        "col_map_bot": list(range(5, 37)),
         "border_w": 5,
         "weight_fn": lambda ty, tx: 5.0 if (ty < 5 and tx >= 27) else 1.5,
     },
@@ -700,6 +698,7 @@ def main() -> int:
         "#define SN_BG_Z6_CAZ      6u",
         "#define SN_BG_Z7_XZONE    7u",
         "#define SN_BG_Z7_MOON     8u",
+        "#define SN_BG_Z2_SBZ2     9u",
         "",
         "typedef struct SnParallaxBgDesc {",
         "    const sn_u16 *pals;       /* 8 palettes x 4 BGR444 = 32 u16 */",

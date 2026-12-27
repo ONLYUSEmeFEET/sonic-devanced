@@ -794,17 +794,27 @@ def extract_dual_plane_art(
                             else:
                                 bg_hist[sk] = bg_hist.get(sk, 0) + 1
 
-            def finish(hists, n_pals):
+            def finish(hists, n_pals, color_pals):
                 out_p = []
                 for pi in range(n_pals):
                     p4 = [0]
                     for cv in (1, 2, 3):
-                        p4.append(_select_weighted_k2ge_medoid(hists[pi][cv], 0x0579))
+                        orig_c = color_pals[pi][cv]
+                        # ART-06: keep pure/near-white sclera slots matched to warm cream sep_bg
+                        # so dual-plane eye interiors never split into mismatched grey patches.
+                        r4, g4, b4 = kstd.k2ge_channels(orig_c)
+                        if r4 >= 14 and g4 >= 14 and b4 >= 14:
+                            p4.append(0x0DEF)
+                        else:
+                            p4.append(_select_weighted_k2ge_medoid(hists[pi][cv], 0x0579))
                     out_p.append(tuple(p4))
                 return out_p
 
             bg_k = _select_weighted_k2ge_medoid(bg_hist, 0x0579)
-            return finish(hists1, 16), finish(hists2, 12), bg_k
+            br4, bg4, bb4 = kstd.k2ge_channels(backdrop_k)
+            if br4 >= 14 and bg4 >= 14 and bb4 >= 14:
+                bg_k = 0x0DEF
+            return finish(hists1, 16, scr1_pals), finish(hists2, 12, scr2_pals), bg_k
 
         sep_s1, sep_s2, sep_bg = fit_sepia_pals(s1_cmap, s1_uniq, s2_cmap, s2_uniq)
         sepia_out = {

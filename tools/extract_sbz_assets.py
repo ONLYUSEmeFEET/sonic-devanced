@@ -182,22 +182,71 @@ def extract_sbz_act(
             pair_list.append(pair)
         comp_map.append(cid)
 
+    comp_tile_cache: Dict[Tuple[int, int, int, int, int, int, int, int], Tuple[int, int, int, int]] = {}
+
+    def get_raw_cols_flipped(e: int) -> Tuple[int, ...]:
+        tid = e & 0x3FF
+        if tid == 0 or tid >= n_static_tiles:
+            return (-1,) * 64
+        px4 = ex.decode_4bpp_tile(etc, fg_tiles_off + tid * 32)
+        sp = (e >> 12) & 0xF
+        ehf = (e >> 10) & 1
+        evf = (e >> 11) & 1
+        out = [-1] * 64
+        for y in range(8):
+            sy = (7 - y) if evf else y
+            for x in range(8):
+                sx = (7 - x) if ehf else x
+                p = px4[sy * 8 + sx]
+                if p != 0:
+                    out[y * 8 + x] = fg_pal12[sp * 16 + p]
+        return tuple(out)
+
     fg_meta_tid: List[int] = []
     fg_meta_tuples: List[Tuple[int, int, int, int]] = []
     for mb_id, mf_id in pair_list:
         for cell in range(144):
-            chosen = (0, 0, 0, 0)
-            for mid in (mf_id, mb_id):
-                e = meta_u16[mid * 144 + cell]
-                tid = e & 0x3FF
-                sp = (e >> 12) & 0xF
-                if tid != 0 and tid < n_static_tiles:
-                    rtid, pal_i, thf, tvf = get_fg_tile(tid, sp)
-                    if rtid != 0:
-                        ehf = (e >> 10) & 1
-                        evf = (e >> 11) & 1
-                        chosen = (rtid, pal_i, thf ^ ehf, tvf ^ evf)
-                        break
+            ef = meta_u16[mf_id * 144 + cell]
+            eb = meta_u16[mb_id * 144 + cell]
+            tf, spf = ef & 0x3FF, (ef >> 12) & 0xF
+            tb, spb = eb & 0x3FF, (eb >> 12) & 0xF
+            hff, vff = (ef >> 10) & 1, (ef >> 11) & 1
+            hfb, vfb = (eb >> 10) & 1, (eb >> 11) & 1
+            valid_f = tf != 0 and tf < n_static_tiles
+            valid_b = tb != 0 and tb < n_static_tiles
+            if not valid_f and not valid_b:
+                chosen = (0, 0, 0, 0)
+            elif valid_f and not valid_b:
+                rtid, pal_i, thf, tvf = get_fg_tile(tf, spf)
+                chosen = (rtid, pal_i, thf ^ hff, tvf ^ vff) if rtid != 0 else (0, 0, 0, 0)
+            elif valid_b and not valid_f:
+                rtid, pal_i, thf, tvf = get_fg_tile(tb, spb)
+                chosen = (rtid, pal_i, thf ^ hfb, tvf ^ vfb) if rtid != 0 else (0, 0, 0, 0)
+            else:
+                cf = get_raw_cols_flipped(ef)
+                cb = get_raw_cols_flipped(eb)
+                has_f = any(c != -1 for c in cf)
+                has_b = any(c != -1 for c in cb)
+                if not has_f and not has_b:
+                    chosen = (0, 0, 0, 0)
+                elif has_f and not has_b:
+                    rtid, pal_i, thf, tvf = get_fg_tile(tf, spf)
+                    chosen = (rtid, pal_i, thf ^ hff, tvf ^ vff) if rtid != 0 else (0, 0, 0, 0)
+                elif has_b and not has_f:
+                    rtid, pal_i, thf, tvf = get_fg_tile(tb, spb)
+                    chosen = (rtid, pal_i, thf ^ hfb, tvf ^ vfb) if rtid != 0 else (0, 0, 0, 0)
+                elif all(c != -1 for c in cf):
+                    rtid, pal_i, thf, tvf = get_fg_tile(tf, spf)
+                    chosen = (rtid, pal_i, thf ^ hff, tvf ^ vff) if rtid != 0 else (0, 0, 0, 0)
+                else:
+                    ckey = (tf, spf, hff, vff, tb, spb, hfb, vfb)
+                    chosen = comp_tile_cache.get(ckey)
+                    if chosen is None:
+                        cols64 = [cf[k] if cf[k] != -1 else cb[k] for k in range(64)]
+                        pal_i, idx64 = ex.quantize_tile_to_best_pal(cols64, scr1_pals)
+                        rtid, thf, tvf = rom_pool.add_or_find(idx64)
+                        chosen = (rtid, pal_i, thf, tvf) if rtid != 0 else (0, 0, 0, 0)
+                        comp_tile_cache[ckey] = chosen
             rtid, pal_i, hf, vf = chosen
             fg_meta_tuples.append(chosen)
             fg_meta_tid.append(pack_fg_meta_word(rtid, pal_i, hf, vf))

@@ -2474,7 +2474,7 @@ def main() -> int:
                 dr = 0.28 if ("egg" in oname or oname.startswith("boss5_p1_")) else (0.32 if ("drill" in oname or "wheel" in oname) else 0.30)
                 ogrid = downsample_grid_clean(ogrid, opal16, dw, dh, dark_thresh=dt, dark_ratio=dr)
             else:
-                ogrid = downsample_grid_nearest(ogrid, dw, dh)
+                ogrid = kstd.downsample_indexed_grid_outline_preserving(ogrid, opal16, dw, dh)
         decoded_items.append({
             "zone": zone_tag, "name": oname, "pal_slot": pal_slot, "anchor": anchor,
             "kind": "sprite", "grid": ogrid, "pal16": opal16,
@@ -2488,7 +2488,7 @@ def main() -> int:
                 # Z5 reuses Z1 Rhinotank (PAL 15) and post-boss Eggmobile/Capsule (PAL 10)
                 kpal.collect_sprite_color_hist(ogrid, opal16, aiz_hists[pal_slot])
         elif zone_tag == "sbz":
-            if pal_slot != 7:
+            if pal_slot not in SHARED_SLOTS:
                 kpal.collect_sprite_color_hist(ogrid, opal16, sbz_hists[pal_slot])
             if oname == "mag_shield":
                 for hmap in all_zone_hists:
@@ -2498,10 +2498,10 @@ def main() -> int:
                 # Z6 reuses Mole (OBJ_SPR 69/70, PAL 9)
                 kpal.collect_sprite_color_hist(ogrid, opal16, z6_hists[pal_slot])
         elif zone_tag == "cpz":
-            if pal_slot != 7:
+            if pal_slot not in SHARED_SLOTS:
                 kpal.collect_sprite_color_hist(ogrid, opal16, cpz_hists[pal_slot])
         elif zone_tag == "imz":
-            if pal_slot != 7:
+            if pal_slot not in SHARED_SLOTS:
                 kpal.collect_sprite_color_hist(ogrid, opal16, imz_hists[pal_slot])
         elif zone_tag == "aiz":
             # Keep SHARED_SLOTS (especially PAL 7 green shield and PAL 8 explosions) untouched by Z5 histograms
