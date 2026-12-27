@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import io
 import pathlib
+import struct
 import sys
 import zipfile
 from typing import Dict, List, Tuple
@@ -22,14 +23,20 @@ from PIL import Image
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 
+import extract_nghz_assets as ex
 import k2ge_art_standard as kstd
 import k2ge_palette_from_gba as kpal
 import provenance
 
 SA2_ZIP = REPO_ROOT / "reference" / "sonic_advance" / "sa2-main.zip"
+SONICN_DIR = REPO_ROOT / "reference" / "sonicn" / "retail_v1.0.14" / "system" / "apps" / "sonicn"
 GEN_DIR = REPO_ROOT / "build" / "gen_assets"
 PREV_DIR = REPO_ROOT / "build" / "ngpc_preview"
 
+CHAR_W_TILES = 3
+CHAR_H_TILES = 4
+CHAR_W_PX = CHAR_W_TILES * 8  # 24 px
+CHAR_H_PX = CHAR_H_TILES * 8  # 32 px
 BANNER_W_TILES = 18
 BANNER_H_TILES = 2
 
@@ -78,40 +85,46 @@ def load_jasc_pal_k2ge(data: bytes) -> List[int]:
     return []
 
 
-def quantize_icon_to_k2ge(
-    im: Image.Image,
-    pal_k2ge: List[int],
+def quantize_portrait_24x32(
+    grid: List[List[int]],
+    src_pal12: List[int],
     forced_pal4: Tuple[int, int, int, int],
 ) -> Tuple[List[int], List[int]]:
-    """Quantize a 16x16 palette-indexed icon into 4 K2GE 2bpp tiles strictly in 12-bit K2GE space."""
-    p_mode = im.mode == "P"
-    idx_px = im.load()
-    rgba_px = None if p_mode else im.convert("RGBA").load()
+    """Downsample a retail GBA idle sprite grid to 24x32 (3x4 tiles) preserving dark outlines."""
+    h = len(grid)
+    w = len(grid[0]) if h else 0
+    min_x, max_x, min_y, max_y = w, -1, h, -1
+    for y in range(h):
+        for x in range(w):
+            if grid[y][x] != 0:
+                if x < min_x: min_x = x
+                if x > max_x: max_x = x
+                if y < min_y: min_y = y
+                if y > max_y: max_y = y
+    src_w = max(1, max_x - min_x + 1)
+    src_h = max(1, max_y - min_y + 1)
+    # Preserve aspect ratio inside 24x32 (centered horizontally, bottom-aligned)
+    scale = min(CHAR_W_PX / src_w, CHAR_H_PX / src_h)
+    dst_w = max(1, min(CHAR_W_PX, int(round(src_w * scale))))
+    dst_h = max(1, min(CHAR_H_PX, int(round(src_h * scale))))
+    ds = kstd.downsample_indexed_grid_outline_preserving(grid, src_pal12, dst_w, dst_h, crop_tight=True)
+
+    canvas = [[0] * CHAR_W_PX for _ in range(CHAR_H_PX)]
+    ox = (CHAR_W_PX - dst_w) // 2
+    oy = CHAR_H_PX - dst_h
+    for y in range(dst_h):
+        for x in range(dst_w):
+            ci_src = ds[y][x]
+            if ci_src != 0 and ci_src < len(src_pal12):
+                bi, _ = kstd.nearest_k2ge_index(src_pal12[ci_src], forced_pal4)
+                canvas[oy + y][ox + x] = bi
 
     tile_words: List[int] = []
-    out_indices: List[int] = [0] * 256
-    for ty in range(2):
-        for tx in range(2):
-            idx64: List[int] = []
-            for y in range(8):
-                for x in range(8):
-                    gx, gy = tx * 8 + x, ty * 8 + y
-                    if p_mode:
-                        ci_src = idx_px[gx, gy]
-                        if ci_src == 0 or ci_src >= len(pal_k2ge):
-                            bi = 0
-                        else:
-                            bi, _ = kstd.nearest_k2ge_index(pal_k2ge[ci_src], forced_pal4)
-                    else:
-                        r, g, b, a = rgba_px[gx, gy]
-                        if a < 128:
-                            bi = 0
-                        else:
-                            kc = kstd.jasc_rgb8_to_k2ge(r, g, b)
-                            bi, _ = kstd.nearest_k2ge_index(kc, forced_pal4)
-                    idx64.append(bi)
-                    out_indices[gy * 16 + gx] = bi
-            tile_words.extend(encode_k2ge_tile(tuple(idx64)))
+    out_indices: List[int] = [canvas[y][x] for y in range(CHAR_H_PX) for x in range(CHAR_W_PX)]
+    for ty in range(CHAR_H_TILES):
+        for tx in range(CHAR_W_TILES):
+            idx64 = tuple(canvas[ty * 8 + y][tx * 8 + x] for y in range(8) for x in range(8))
+            tile_words.extend(encode_k2ge_tile(idx64))
     return tile_words, out_indices
 
 
@@ -267,11 +280,33 @@ def main() -> int:
     banner_maps: List[List[int]] = []
     banner_previews: List[List[int]] = []
 
+    app = (SONICN_DIR / "sonicn.app").read_bytes()
+    chr4 = (SONICN_DIR / "action_char4.bin").read_bytes()
+    etc = (SONICN_DIR / "etcdata.bin").read_bytes()
+    code_off = struct.unpack_from("<I", app, 25 * 4)[0]
+    sonic_pal12 = [kstd.bgr555_to_k2ge(struct.unpack_from("<H", etc, ex.OFF_SONIC_PAL + c * 2)[0]) for c in range(16)]
+    sources.extend([
+        (SONICN_DIR / "sonicn.app", provenance.sha256_file(SONICN_DIR / "sonicn.app")),
+        (SONICN_DIR / "action_char4.bin", provenance.sha256_file(SONICN_DIR / "action_char4.bin")),
+        (SONICN_DIR / "etcdata.bin", provenance.sha256_file(SONICN_DIR / "etcdata.bin")),
+    ])
+
     with zipfile.ZipFile(SA2_ZIP, "r") as zf:
-        for ci, cname in enumerate(CHAR_NAMES):
-            im = Image.open(io.BytesIO(zf.read(f"sa2-main/graphics/sa1/ui/icon_lives/{cname}.png")))
-            pal_k2ge = load_jasc_pal_k2ge(zf.read(f"sa2-main/graphics/sa1/ui/icon_lives/{cname}.pal"))
-            tw, flat = quantize_icon_to_k2ge(im, pal_k2ge, char_pals[ci])
+        # ART-04: Crisp 24x32 (3x4 tile) character portraits from retail GBA idle sprites
+        portrait_specs = [
+            ("Sonic", None),
+            ("Tails", (99, 0, 0)),
+            ("Knuckles", (199, 0, 0)),
+            ("Amy", (298, 0, 0)),
+        ]
+        for ci, (_cname, oam_spec) in enumerate(portrait_specs):
+            if oam_spec is None:
+                grid = ex.decode_sprite_frame_4bpp(chr4, 0x000000, 32, 40)
+                spal12 = sonic_pal12
+            else:
+                aid, var, fi = oam_spec
+                grid, spal12 = ex.decode_sonicn_oam_sprite(app, code_off, chr4, aid, var, fi)
+            tw, flat = quantize_portrait_24x32(grid, spal12, char_pals[ci])
             char_tile_words.extend(tw)
             char_previews.append(flat)
 
@@ -304,26 +339,26 @@ def main() -> int:
 
     # Render 3x visual verification sheet
     PREV_DIR.mkdir(parents=True, exist_ok=True)
-    pw, ph = 184, 34 + len(ZONE_BANNERS) * 20
+    pw, ph = 216, 50 + len(ZONE_BANNERS) * 20
     prev = Image.new("RGB", (pw, ph), (0, 17, 68))
     ppx = prev.load()
     for ci in range(4):
         prgb = [kstd.k2ge_to_rgb8(c) for c in char_pals[ci]]
-        for y in range(16):
-            for x in range(16):
-                v = char_previews[ci][y * 16 + x]
+        for y in range(CHAR_H_PX):
+            for x in range(CHAR_W_PX):
+                v = char_previews[ci][y * CHAR_W_PX + x]
                 if v != 0:
-                    ppx[8 + ci * 24 + x, 6 + y] = prgb[v]
+                    ppx[8 + ci * 30 + x, 6 + y] = prgb[v]
     for ei, epal in enumerate(emerald_pals):
         ergb = [kstd.k2ge_to_rgb8(c) for c in epal]
-        ex0 = 104 + ei * 9
+        ex0 = 130 + ei * 9
         for y in range(8):
             for x in range(8):
                 v = em_flat[y * 8 + x]
-                ppx[ex0 + x, 10 + y] = ergb[v]
+                ppx[ex0 + x, 16 + y] = ergb[v]
     b_rgb = [kstd.k2ge_to_rgb8(c) for c in banner_pal]
     for bi, bflat in enumerate(banner_previews):
-        by0 = 32 + bi * 20
+        by0 = 46 + bi * 20
         for y in range(16):
             for x in range(BANNER_W_TILES * 8):
                 v = bflat[y * (BANNER_W_TILES * 8) + x]
@@ -341,7 +376,9 @@ def main() -> int:
 #include "../../src/core/sn_types.h"
 
 #define SA1_MENU_CHAR_COUNT      4u
-#define SA1_MENU_CHAR_TILES      16u  /* 4 chars x 4 tiles (16x16 each) */
+#define SA1_MENU_CHAR_W          3u
+#define SA1_MENU_CHAR_H          4u
+#define SA1_MENU_CHAR_TILES      48u  /* 4 chars x 12 tiles (24x32 each) */
 #define SA1_MENU_EMERALD_COUNT   7u   /* 7 authentic SA1 Chaos Emerald colors */
 #define SA1_MENU_BANNER_COUNT    {len(ZONE_BANNERS)}u
 #define SA1_MENU_BANNER_W        {BANNER_W_TILES}u

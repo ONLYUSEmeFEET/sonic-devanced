@@ -441,9 +441,11 @@ void k2ge_stream_load_title_splash(void) {
 }
 
 void k2ge_stream_load_sa1_char_select(sn_u8 char_cursor) {
-    static const sn_u8 k_col_x[4] = { 2u, 7u, 11u, 16u };
+    static const sn_u8 k_col_x[4] = { 1u, 6u, 11u, 16u };
     sn_u16 i;
     sn_u8  c;
+    sn_u8  ty;
+    sn_u8  tx;
 
     (void)char_cursor;
     for (i = 0u; i < 20u; ++i) {
@@ -452,14 +454,16 @@ void k2ge_stream_load_sa1_char_select(sn_u8 char_cursor) {
     ngpc_copy_words(HW_TILE_DATA + 8u, g_sa1_menu_char_tiles, (sn_u16)(SA1_MENU_CHAR_TILES * 8u));
     k2ge_stream_clear_scr1();
     for (c = 0u; c < 4u; ++c) {
-        sn_u16 base_tid = (sn_u16)(1u + ((sn_u16)c << 2));
-        /* All 4 SA1 characters (Sonic, Tails, Knuckles, Amy) are unlocked and use bright portraits */
+        sn_u16 base_tid = (sn_u16)(1u + (sn_u16)c * 12u);
         sn_u8  pal = c;
         sn_u8  cx = k_col_x[c];
-        HW_SCR1_MAP[(5u << 5) | cx]          = SCR_ENTRY(base_tid + 0u, pal, 0u, 0u);
-        HW_SCR1_MAP[(5u << 5) | (cx + 1u)]   = SCR_ENTRY(base_tid + 1u, pal, 0u, 0u);
-        HW_SCR1_MAP[(6u << 5) | cx]          = SCR_ENTRY(base_tid + 2u, pal, 0u, 0u);
-        HW_SCR1_MAP[(6u << 5) | (cx + 1u)]   = SCR_ENTRY(base_tid + 3u, pal, 0u, 0u);
+        sn_u8  k = 0u;
+        for (ty = 0u; ty < 4u; ++ty) {
+            for (tx = 0u; tx < 3u; ++tx) {
+                HW_SCR1_MAP[((4u + ty) << 5) | (cx + tx)] = SCR_ENTRY((sn_u16)(base_tid + k), pal, 0u, 0u);
+                k++;
+            }
+        }
     }
     HW_SCR1_OFS_X = 0u;
     HW_SCR1_OFS_Y = 0u;

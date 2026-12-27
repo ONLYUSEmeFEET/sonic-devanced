@@ -454,6 +454,22 @@ static sn_u8 sync_z4_water_and_cavern(sn_s16 vy)
     sn_u8 want_cav = 0u;
     sn_u8 act_idx;
     sn_s16 wl;
+    act_idx = act->act_index;
+    /* ART-08: Egg Rocket (Z6A1) rocket-altitude sky gradient (sunset launchpad -> dusk -> space) */
+    if (act_idx == SN_ACT_Z6_1) {
+        if (vy >= 5200) {
+            HW_PAL_BG[0] = 0x014Bu; /* warm sunset amber */
+        } else if (vy >= 3600) {
+            HW_PAL_BG[0] = 0x0416u; /* twilight dusk purple */
+        } else if (vy >= 2000) {
+            HW_PAL_BG[0] = 0x0311u; /* upper-atmosphere indigo */
+        } else if (vy >= 800) {
+            HW_PAL_BG[0] = 0x0200u; /* high-orbit dark navy */
+        } else {
+            HW_PAL_BG[0] = act->bg_color; /* deep space */
+        }
+        return 0u;
+    }
     if (act->water_level <= 0) {
         return 0u;
     }
@@ -466,7 +482,6 @@ static sn_u8 sync_z4_water_and_cavern(sn_s16 vy)
         }
     }
     HW_PAL_BG[0] = in_water_bg ? 0x0940u : act->bg_color;
-    act_idx = act->act_index;
     if (act_idx == SN_ACT_IMZ_1 || act_idx == SN_ACT_IMZ_2) {
         want_cav = in_water_bg;
         if (act_idx == SN_ACT_IMZ_2 && g_boss4.state >= 2u) {

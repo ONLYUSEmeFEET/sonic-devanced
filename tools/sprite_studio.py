@@ -2137,22 +2137,22 @@ def cmd_export(only: Optional[str] = None) -> int:
         "tile_sha256": sha256_ints(st["b3_tiles"] + st["b3_h_map"] + st["b3_v_map"]),
     }, b3_im)
 
-    # 5. SA1 Menu portraits (4), mini emerald (1), and zone banners (9)
+    # 5. SA1 Menu portraits (4 x 24x32 = 12 tiles each), mini emerald (1), and zone banners (9)
     for ci, cname in enumerate(CHAR_NAMES):
-        cw = st["menu_char_tiles"][ci * 32 : (ci + 1) * 32]
+        cw = st["menu_char_tiles"][ci * 96 : (ci + 1) * 96]
         cpal = pals["menu_chars"][ci]
-        cim = render_indexed_grid_rgba(cw, 2, 2, cpal)
+        cim = render_indexed_grid_rgba(cw, 3, 4, cpal)
         save_entry({
             "id": f"menus/char_{cname}",
             "group": "menu_char",
             "char_index": ci,
             "rel_path": f"menus/char_{cname}.png",
-            "width": 16,
-            "height": 16,
+            "width": 24,
+            "height": 32,
             "origin_x": 0,
             "origin_y": 0,
-            "cell_count": 4,
-            "max_cells": 4,
+            "cell_count": 12,
+            "max_cells": 12,
             "pal_slots": [ci],
             "pal_rgbs": [[list(k2ge_to_rgb8(c)) for c in cpal[1:]]],
             "source_c": "build/gen_assets/sa1_menu_gfx.c",
@@ -2682,7 +2682,7 @@ def patch_sa1_menu_tables(
     if char_overrides:
         ctiles = parse_c_int_array(menu_c, "g_sa1_menu_char_tiles")
         for ci, cw in char_overrides.items():
-            ctiles[ci * 32 : (ci + 1) * 32] = cw
+            ctiles[ci * 96 : (ci + 1) * 96] = cw
         menu_c = replace_c_array(menu_c, "sn_u16", "g_sa1_menu_char_tiles", ctiles, "hex16", 16)
 
     if emerald_override is not None:
@@ -3174,9 +3174,9 @@ def cmd_check_or_import(
 
             elif grp == "menu_char":
                 ci = int(entry["char_index"])
-                t4 = encode_fixed_grid_rgba(im, 2, 2, pals["menu_chars"][ci], quantize, rel)
-                words = [w for t in t4 for w in encode_tile_words(t)]
-                orig_w = st["menu_char_tiles"][ci * 32 : (ci + 1) * 32]
+                t12 = encode_fixed_grid_rgba(im, 3, 4, pals["menu_chars"][ci], quantize, rel)
+                words = [w for t in t12 for w in encode_tile_words(t)]
+                orig_w = st["menu_char_tiles"][ci * 96 : (ci + 1) * 96]
                 is_diff = words != orig_w
                 if strict_roundtrip and is_diff:
                     errors.append(f"{rel}: round-trip mismatch vs g_sa1_menu_char_tiles")
