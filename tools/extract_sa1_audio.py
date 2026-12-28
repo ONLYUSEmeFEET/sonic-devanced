@@ -605,33 +605,49 @@ def compile_sa1_sfx(m4a: Sa1M4aRom, spec: Dict[str, Any]) -> Tuple[int, bytes]:
     if is_noise:
         ops.extend((ea.OP_SET_PAN, 0))
         if pb_list and notes:
-            ev = notes[0]
-            sf = ea.quantize_to_frames(ev["start_sec"])
-            ch_pbs = [(t, pb) for (t, c, pb) in pb_list if c == ev["ch"]]
-            last_pb_sec = max((t for (t, _pb) in ch_pbs), default=ev["end_sec"])
-            end_sec_eff = max(ev["end_sec"], last_pb_sec)
             # Read GBA CGB noise voice LFSR mode (wav: 0=white 15-bit, 1=metallic 7-bit)
             # and envelope release directly from SA1 Europe ROM voicegroup.
-            noise_wav = 0
-            noise_rel = 2
+            cur_f = 0
             vg_ptr = seq["vg_ptr"]
-            if 0x08000000 <= vg_ptr < 0x08800000:
-                voff = (vg_ptr - 0x08000000) + ev["prog"] * 12
-                if 0 <= voff <= len(m4a.rom) - 12:
-                    noise_wav = struct.unpack_from("<I", m4a.rom, voff + 4)[0]
-                    noise_rel = m4a.rom[voff + 11]
-            max_dur = 24 if noise_rel == 0 else 32
-            dur = max(12, min(max_dur, ea.quantize_to_frames(end_sec_eff) - sf))
-            attn = ea.vol_to_attn(ev["vel"], ev["vol"], boost=2) & 0x0F
-            if noise_wav == 1:
-                # Bit 4 selects T6W28 periodic/metallic noise (0xE3) in OP_NOISE_SLIDE.
-                attn |= 0x10
-            note_pbs = [pb for (t, pb) in ch_pbs if ev["start_sec"] - 0.02 <= t <= end_sec_eff + 0.05]
-            n_start = ea.clamp_midi(ev["note"] + int(round(ev["pb_start"])), 48, 96)
-            n_end = ea.clamp_midi(ev["note"] + int(round(note_pbs[-1] if note_pbs else 0)), 48, 96)
-            if n_end == n_start:
-                n_end = ea.clamp_midi(n_start - 12 if noise_wav == 1 else n_start + 12, 48, 96)
-            ops.extend((ea.OP_NOISE_SLIDE, n_start, n_end, attn, dur))
+            for ni, ev in enumerate(notes):
+                sf = ea.quantize_to_frames(ev["start_sec"])
+                if ni > 0 and sf > cur_f:
+                    ops.extend((ea.OP_REST, min(30, sf - cur_f)))
+                    cur_f = sf
+                elif ni > 0 and sf < cur_f:
+                    sf = cur_f
+                ch_pbs = [(t, pb) for (t, c, pb) in pb_list if c == ev["ch"]]
+                is_last = (ni + 1 == len(notes))
+                if is_last:
+                    last_pb_sec = max((t for (t, _pb) in ch_pbs), default=ev["end_sec"])
+                    end_sec_eff = max(ev["end_sec"], last_pb_sec)
+                else:
+                    nxt_start = notes[ni + 1]["start_sec"]
+                    end_sec_eff = min(ev["end_sec"], nxt_start)
+                noise_wav = 0
+                noise_rel = 2
+                if 0x08000000 <= vg_ptr < 0x08800000:
+                    voff = (vg_ptr - 0x08000000) + ev["prog"] * 12
+                    if 0 <= voff <= len(m4a.rom) - 12:
+                        noise_wav = struct.unpack_from("<I", m4a.rom, voff + 4)[0]
+                        noise_rel = m4a.rom[voff + 11]
+                max_dur = 24 if noise_rel == 0 else 32
+                min_dur = 12 if len(notes) == 1 else 2
+                dur = max(min_dur, min(max_dur, ea.quantize_to_frames(end_sec_eff) - sf))
+                attn = ea.vol_to_attn(ev["vel"], ev["vol"], boost=2) & 0x0F
+                if noise_wav == 1:
+                    # Bit 4 selects T6W28 periodic/metallic noise (0xE3) in OP_NOISE_SLIDE.
+                    attn |= 0x10
+                note_pbs = [
+                    pb for (t, pb) in ch_pbs
+                    if ev["start_sec"] - 0.02 <= t <= end_sec_eff + 0.02
+                ]
+                n_start = ea.clamp_midi(ev["note"] + int(round(ev["pb_start"])), 48, 96)
+                n_end = ea.clamp_midi(ev["note"] + int(round(note_pbs[-1] if note_pbs else ev["pb_start"])), 48, 96)
+                if n_end == n_start:
+                    n_end = ea.clamp_midi(n_start - 12 if noise_wav == 1 else n_start + 12, 48, 96)
+                ops.extend((ea.OP_NOISE_SLIDE, n_start, n_end, attn, dur))
+                cur_f = sf + dur
         else:
             dur_f = max(10, min(32, ea.quantize_to_frames(seq["duration_sec"])))
             attn = ea.vol_to_attn(notes[0]["vel"], notes[0]["vol"], boost=2) if notes else 1
@@ -817,10 +833,14 @@ def main() -> int:
         "",
         '#include "../../src/core/sn_types.h"',
         "",
+        "#ifndef SN_BGM_NONE",
         "#define SN_BGM_NONE       0u",
+        "#endif",
     ]
     for i, tr in enumerate(z1_tracks, start=1):
+        h_lines.append(f"#ifndef {tr['enum']}")
         h_lines.append(f"#define {tr['enum']:18s}{i}u")
+        h_lines.append("#endif")
     h_lines += [
         f"#define SN_BGM_COUNT      {len(z1_tracks)}u",
         f"#define SN_Z80_SFX_LEN    {len(sfx_blob)}u",
@@ -873,8 +893,12 @@ def main() -> int:
 
 #include "zone1_audio_bank.h"
 
+#ifndef SN_BGM_IMZ_1
 #define SN_BGM_IMZ_1        (SN_BGM_COUNT + 1u)
+#endif
+#ifndef SN_BGM_IMZ_2
 #define SN_BGM_IMZ_2        (SN_BGM_COUNT + 2u)
+#endif
 #define SN_IMZ_BGM_COUNT    {len(imz_tracks)}u
 #define SN_IMZ_BGM_BLOB_LEN {len(imz_blob)}u
 
@@ -916,7 +940,9 @@ extern const SnBgmSongDesc g_imz_bgm_songs[SN_IMZ_BGM_COUNT];
         "",
     ]
     for i, tr in enumerate(aiz_tracks, start=1):
+        aiz_h_lines.append(f"#ifndef {tr['enum']}")
         aiz_h_lines.append(f"#define {tr['enum']:19s}(SN_BGM_COUNT + SN_IMZ_BGM_COUNT + {i}u)")
+        aiz_h_lines.append("#endif")
     aiz_h_lines += [
         f"#define SN_AIZ_BGM_COUNT   {len(aiz_tracks)}u",
         f"#define SN_AIZ_BGM_BLOB_LEN {len(aiz_blob)}u",
@@ -969,9 +995,11 @@ extern const SnBgmSongDesc g_imz_bgm_songs[SN_IMZ_BGM_COUNT];
         "",
     ]
     for i, tr in enumerate(z6_tracks, start=1):
+        z6_h_lines.append(f"#ifndef {tr['enum']}")
         z6_h_lines.append(
             f"#define {tr['enum']:19s}(SN_BGM_COUNT + SN_IMZ_BGM_COUNT + SN_AIZ_BGM_COUNT + {i}u)"
         )
+        z6_h_lines.append("#endif")
     z6_h_lines += [
         f"#define SN_Z6_BGM_COUNT    {len(z6_tracks)}u",
         f"#define SN_Z6_BGM_BLOB_LEN {len(z6_blob)}u",
@@ -1024,9 +1052,11 @@ extern const SnBgmSongDesc g_imz_bgm_songs[SN_IMZ_BGM_COUNT];
         "",
     ]
     for i, tr in enumerate(z7_tracks, start=1):
+        z7_h_lines.append(f"#ifndef {tr['enum']}")
         z7_h_lines.append(
             f"#define {tr['enum']:22s}(SN_BGM_COUNT + SN_IMZ_BGM_COUNT + SN_AIZ_BGM_COUNT + SN_Z6_BGM_COUNT + {i}u)"
         )
+        z7_h_lines.append("#endif")
     z7_h_lines += [
         f"#define SN_Z7_BGM_COUNT       {len(z7_tracks)}u",
         f"#define SN_Z7_BGM_BLOB_LEN    {len(z7_blob)}u",

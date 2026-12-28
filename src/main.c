@@ -1388,9 +1388,15 @@ void main(void)
                 sn_u8 resume_bgm = g_cur_act->bgm_id;
                 g_invinc_bgm_active = 0u;
                 if (g_cur_act->has_boss) {
-                    if (g_cur_act->zone_id == SN_ZONE_Z6 && g_boss6.state >= SN_B6_OUTRO) {
+                    if (g_cur_act->act_index == SN_ACT_Z7_1 && g_boss7.active_boss == SN_BZ7_X3 && g_boss7.state < SN_BZ7_DEFEAT) {
+                        resume_bgm = SN_BGM_BOSS_7;
+                    } else if (g_cur_act->act_index == SN_ACT_Z7_1 && g_boss7.active_boss == SN_BZ7_X2 && g_boss7.state < SN_BZ7_DEFEAT) {
+                        resume_bgm = SN_BGM_BOSS_DRILLSTER;
+                    } else if (g_cur_act->act_index == SN_ACT_Z7_1 && g_boss7.active_boss == SN_BZ7_X1 && g_boss7.state < SN_BZ7_DEFEAT) {
+                        resume_bgm = SN_BGM_BOSS_WRECKER;
+                    } else if (g_cur_act->zone_id == SN_ZONE_Z6 && g_boss6.state >= SN_B6_OUTRO) {
                         resume_bgm = SN_BGM_BOSS_CLEAR;
-                    } else if (g_cur_act->zone_id == SN_ZONE_Z6 && g_boss6.state >= SN_B6_INIT) {
+                    } else if (g_cur_act->zone_id == SN_ZONE_Z6 && g_boss6.state >= SN_B6_INIT && g_boss6.state < SN_B6_DEFEAT_FALL) {
                         resume_bgm = SN_BGM_BOSS_6;
                     } else if (g_cur_act->zone_id == SN_ZONE_AIZ && g_boss5.state >= SN_B5_EGGMOBILE_2) {
                         resume_bgm = SN_BGM_BOSS_CLEAR;
@@ -1398,13 +1404,13 @@ void main(void)
                         resume_bgm = SN_BGM_BOSS_5;
                     } else if (g_cur_act->zone_id == SN_ZONE_AIZ && g_boss5.state >= SN_B5_INTRO_REACT) {
                         resume_bgm = SN_BGM_BOSS_INTRO;
-                    } else if (g_cur_act->zone_id == SN_ZONE_IMZ && g_boss4.state >= 2u && g_boss4.state < SN_B4_DONE) {
+                    } else if (g_cur_act->zone_id == SN_ZONE_IMZ && g_boss4.state >= SN_B4_INTRO_WALK && g_boss4.state < SN_B4_DEFEAT_FALL) {
                         resume_bgm = SN_BGM_BOSS_1;
-                    } else if (g_cur_act->zone_id == SN_ZONE_CPZ && g_boss3.state >= SN_B3_INTRO_PIPES && g_boss3.state < SN_B3_DONE) {
+                    } else if (g_cur_act->zone_id == SN_ZONE_CPZ && g_boss3.state >= SN_B3_INTRO_PIPES && g_boss3.state < SN_B3_DEFEAT_BOUNCE) {
                         resume_bgm = SN_BGM_BOSS_1;
-                    } else if (g_cur_act->zone_id == SN_ZONE_SBZ && g_boss2.state >= 1u && g_boss2.state < SN_B2_DONE) {
+                    } else if (g_cur_act->zone_id == SN_ZONE_SBZ && g_boss2.state >= SN_B2_WAIT121 && g_boss2.state < SN_B2_DEFEAT_BOUNCE) {
                         resume_bgm = SN_BGM_BOSS_1;
-                    } else if (g_cur_act->zone_id == SN_ZONE_NGHZ && g_boss1.state >= SN_BOSS_INTRO && g_boss1.state < SN_BOSS_DONE) {
+                    } else if (g_cur_act->zone_id == SN_ZONE_NGHZ && g_boss1.state >= SN_BOSS_INTRO && g_boss1.state < SN_BOSS_DEFEAT_BOUNCE) {
                         resume_bgm = SN_BGM_BOSS_1;
                     } else if (g_cur_act->zone_id == SN_ZONE_NGHZ && g_boss1.state >= SN_BOSS_CHASE_SHOCK && g_boss1.state <= SN_BOSS_CHASE_FLEE) {
                         resume_bgm = SN_BGM_BOSS_INTRO;

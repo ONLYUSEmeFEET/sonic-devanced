@@ -329,6 +329,7 @@ void sn_entities_on_respawn(SnEntityWorld *w) {
     w->erz_state = 0u;
     w->erz_timer = 0u;
     w->prev_pos_valid = 0u;
+    w->goal_spin_timer = 0u;
     w->pb_egg_state = 0u;
     w->pb_egg_timer = 0u;
     w->pb_cap_state = 0u;
@@ -3209,6 +3210,7 @@ static sn_u8 step_imz_interactable(SnEntityWorld *w, SnPlayerState *p, SnTerrain
     sn_s16 max_x = (sn_s16)(p->cam_x + SN_VIRT_W + 32);
     sn_s16 min_y = (sn_s16)(p->cam_y - 32);
     sn_s16 max_y = (sn_s16)(p->cam_y + SN_VIRT_H + 32);
+    (void)anim_tick;
 
     switch (itype) {
         case SN_IA_MOVING_SPRING: {

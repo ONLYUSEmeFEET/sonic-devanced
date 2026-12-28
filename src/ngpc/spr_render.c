@@ -1507,12 +1507,12 @@ static sn_u8 ngpc_emit_hud_oam(const sn_u8 *hv) {
     PUT_SPR_HI(oam, pal, idx, 130u, 4u, (sn_u8)(hb + 10u), 3u, fl);
     PUT_SPR_HI(oam, pal, idx, 138u, 4u, (sn_u8)(hb + hv[5]), 3u, fl);
     PUT_SPR_HI(oam, pal, idx, 146u, 4u, (sn_u8)(hb + hv[6]), 3u, fl);
-    PUT_SPR_HI(oam, pal, idx, 6u,  98u, (sn_u8)(SN_LIFE_VRAM_BASE & 0xFFu), 0u, fl);
-    PUT_SPR_HI(oam, pal, idx, 14u, 98u, (sn_u8)((SN_LIFE_VRAM_BASE + 1u) & 0xFFu), 0u, fl);
-    PUT_SPR_HI(oam, pal, idx, 6u, 106u, (sn_u8)((SN_LIFE_VRAM_BASE + 2u) & 0xFFu), 0u, fl);
-    PUT_SPR_HI(oam, pal, idx, 14u, 106u, (sn_u8)((SN_LIFE_VRAM_BASE + 3u) & 0xFFu), 0u, fl);
-    PUT_SPR_HI(oam, pal, idx, 12u, 106u, (sn_u8)((SN_LIFE_VRAM_BASE + 4u) & 0xFFu), 1u, fl);
-    PUT_SPR_HI(oam, pal, idx, 24u, 106u, (sn_u8)(hb + hv[7]), 3u, fl);
+    PUT_SPR_HI(oam, pal, idx, 4u,  100u, (sn_u8)(SN_LIFE_VRAM_BASE & 0xFFu), 0u, fl);
+    PUT_SPR_HI(oam, pal, idx, 12u, 100u, (sn_u8)((SN_LIFE_VRAM_BASE + 1u) & 0xFFu), 0u, fl);
+    PUT_SPR_HI(oam, pal, idx, 4u,  108u, (sn_u8)((SN_LIFE_VRAM_BASE + 2u) & 0xFFu), 0u, fl);
+    PUT_SPR_HI(oam, pal, idx, 12u, 108u, (sn_u8)((SN_LIFE_VRAM_BASE + 3u) & 0xFFu), 0u, fl);
+    PUT_SPR_HI(oam, pal, idx, 10u, 108u, (sn_u8)((SN_LIFE_VRAM_BASE + 4u) & 0xFFu), 1u, fl);
+    PUT_SPR_HI(oam, pal, idx, 22u, 106u, (sn_u8)(hb + hv[7]), 3u, fl);
     return idx;
 }
 

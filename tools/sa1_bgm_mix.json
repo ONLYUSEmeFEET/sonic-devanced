@@ -537,8 +537,8 @@
     { "id": 11, "enum": "SN_SFX_GOAL_CLEAR",   "song_id": 135, "sa1_name": "SE_GOAL",               "channel": 0, "method": "m4a_pcm_to_psg", "authored": false, "slices": 4, "frame_len": 20, "env": "sfx_decay" },
     { "id": 12, "enum": "SN_SFX_EMERALD",      "song_id": 45,  "sa1_name": "MUS_CHAOS_EMERALD",     "channel": 0, "method": "m4a_seq",        "authored": false, "track": 0, "max_notes": 6 },
     { "id": 13, "enum": "SN_SFX_1UP",          "song_id": 307, "sa1_name": "MUS_1_UP",              "channel": 0, "method": "m4a_seq",        "authored": false, "track": 1, "max_notes": 8 },
-    { "id": 14, "enum": "SN_SFX_BOSS_HIT",     "song_id": 143, "sa1_name": "SE_BOSS_HIT",           "channel": 3, "method": "m4a_seq",        "authored": false, "max_notes": 2 },
-    { "id": 15, "enum": "SN_SFX_BOSS_SLAM",    "song_id": 145, "sa1_name": "SE_IMPACT",             "channel": 3, "method": "m4a_seq",        "authored": false, "max_notes": 2 },
+    { "id": 14, "enum": "SN_SFX_BOSS_HIT",     "song_id": 143, "sa1_name": "SE_BOSS_HIT",           "channel": 3, "method": "m4a_seq",        "authored": false, "max_notes": 3 },
+    { "id": 15, "enum": "SN_SFX_BOSS_SLAM",    "song_id": 145, "sa1_name": "SE_IMPACT",             "channel": 3, "method": "m4a_seq",        "authored": false, "max_notes": 3 },
     { "id": 16, "enum": "SN_SFX_BOSS_EXPLODE", "song_id": 146, "sa1_name": "SE_146",                "channel": 3, "method": "m4a_seq",        "authored": false, "max_notes": 2 },
     { "id": 17, "enum": "SN_SFX_MENU_MOVE",    "song_id": 108, "sa1_name": "SE_MENU_CURSOR_MOVE",   "channel": 0, "method": "m4a_seq",        "authored": false, "max_notes": 4 },
     { "id": 18, "enum": "SN_SFX_MENU_SELECT",  "song_id": 106, "sa1_name": "SE_SELECT",             "channel": 0, "method": "m4a_seq",        "authored": false, "max_notes": 4 }

@@ -2654,7 +2654,50 @@ def main() -> int:
             ofr = extract_single_layer_obj_frame(
                 item["grid"], item["pal16"], zpals[pal_slot], pal_slot, item["anchor"]
             )
-            if item["name"] == "bossx2_body":
+            if item["name"] in ("imz_yukimaru_0", "imz_yukimaru_1", "imz_yukimaru_w"):
+                # ART-18: Overlay Yukimaru's glowing yellow eyes (retail 0x00EF) on resident PAL 2
+                # (Ring Gold 0x00CF) ahead of PAL 6 body cells (K2GE draws lower OAM indices in front).
+                yg = item["grid"]
+                ypal = item["pal16"]
+                yh, yw = len(yg), len(yg[0])
+                y_xs = [x for y in range(yh) for x in range(yw) if yg[y][x] != 0]
+                y_ys = [y for y in range(yh) for x in range(yw) if yg[y][x] != 0]
+                if y_xs and y_ys:
+                    y_ax = (min(y_xs) + max(y_xs) + 1) // 2
+                    y_ay = (max(y_ys) + 1) if item["anchor"] == "bottom" else (min(y_ys) + max(y_ys) + 1) // 2
+                    eye_pts = []
+                    for yy in range(yh):
+                        for xx in range(yw):
+                            ci = yg[yy][xx]
+                            if ci != 0:
+                                kc = ypal[ci]
+                                if (kc & 0xF) >= 13 and ((kc >> 4) & 0xF) >= 12 and ((kc >> 8) & 0xF) <= 3:
+                                    eye_pts.append((xx, yy))
+                    if eye_pts:
+                        ex0 = min(x for x, _ in eye_pts)
+                        ex1 = max(x for x, _ in eye_pts) + 1
+                        ey0 = min(y for _, y in eye_pts)
+                        ey1 = max(y for _, y in eye_pts) + 1
+                        eye_set = set(eye_pts)
+                        eye_cells = []
+                        for ty in range(ey0, ey1, 8):
+                            for tx in range(ex0, ex1, 8):
+                                idx64 = [0] * 64
+                                any_px = False
+                                for r in range(8):
+                                    for c in range(8):
+                                        if (tx + c, ty + r) in eye_set:
+                                            idx64[r * 8 + c] = 2  # PAL 2 index 2 = 0x00CF bright yellow
+                                            any_px = True
+                                if any_px:
+                                    eye_cells.append({
+                                        "dx": tx - y_ax,
+                                        "dy": ty - y_ay,
+                                        "pal": 2,
+                                        "words": encode_k2ge_tile(idx64),
+                                    })
+                        ofr["cells"] = eye_cells + ofr["cells"]
+            elif item["name"] == "bossx2_body":
                 # Place cells occluded by Eggman/wheels/drill last so tight OAM frames keep 100% of visible chassis
                 occluded = {(-4, -24), (-20, -8), (-12, -8), (12, -8)}
                 ofr["cells"].sort(

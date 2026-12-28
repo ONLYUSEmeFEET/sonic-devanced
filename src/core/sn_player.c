@@ -941,10 +941,14 @@ static void collect_rings(SnPlayerState *p, const sn_u16 *ring_x, const sn_u16 *
     sn_s16 px = (sn_s16)(p->qWorldX >> 8);
     sn_s16 ox = (sn_s16)(p->off_x ? p->off_x : 6);
     sn_u8  mag = (sn_u8)(p->shield == SN_SHIELD_MAGNETIC);
-    sn_s16 rad_x = mag ? 44 : (sn_s16)(ox + 8);
+    sn_s16 rad_x = mag ? 64 : (sn_s16)(ox + 8);
     sn_s16 min_x = (sn_s16)(px - rad_x);
     sn_s16 max_x = (sn_s16)(px + rad_x);
     sn_u16 lo;
+#if defined(__GNUC__) || defined(_MSC_VER) || defined(SN_HOST_BUILD) || defined(SN_HOST_TEST)
+    sn_u16 hi;
+    sn_u16 mid;
+#endif
     sn_s16 py;
     sn_s16 oy;
     if (max_x < (sn_s16)ring_x[0] || min_x > (sn_s16)ring_x[ring_total - 1u]) {
@@ -953,8 +957,7 @@ static void collect_rings(SnPlayerState *p, const sn_u16 *ring_x, const sn_u16 *
 #if !defined(__GNUC__) && !defined(_MSC_VER) && !defined(SN_HOST_BUILD) && !defined(SN_HOST_TEST)
     lo = ngpc_bsearch_u16(ring_x, ring_total, min_x);
 #else
-    sn_u16 hi = ring_total;
-    sn_u16 mid;
+    hi = ring_total;
     lo = 0u;
     while (lo < hi) {
         mid = (sn_u16)((lo + hi) >> 1);
@@ -980,7 +983,7 @@ static void collect_rings(SnPlayerState *p, const sn_u16 *ring_x, const sn_u16 *
             /* ref: sa2-main rings_manager.h RECT_TOUCHING_RING (ring box [rx-8..rx+8, ry-16..ry]) */
             if (mag) {
                 sn_s16 dy = (sn_s16)(py - ry);
-                if (dy >= -44 && dy <= 44) {
+                if (dy >= -64 && dy <= 64) {
                     p->ring_bits[lo >> 3] |= mask;
                     sn_player_add_rings(p, 1u);
                 }
@@ -2872,10 +2875,6 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
         sn_u8 was_uw = p->underwater;
         sn_u8 now_uw = (sn_u8)(p->water_level > 0 && ((sn_s16)(p->qWorldY >> 8) - 4) >= p->water_level);
         sn_u8 just_entered_water = 0u;
-        /* Do not falsely enter water when curling on a near-surface dry jump shifts qWorldY down by 5 px */
-        if (!was_uw && now_uw && p->in_air && p->qSpeedAirY < 0) {
-            now_uw = 0u;
-        }
         p->underwater = now_uw;
         if (!was_uw && now_uw) {
             just_entered_water = 1u;
@@ -2920,7 +2919,7 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
             p->hidden = 0u;
             p->dead_timer = 90u;
             p->qSpeedAirX = 0;
-            p->qSpeedAirY = -0x0280;
+            p->qSpeedAirY = 0;
             p->qSpeedGround = 0;
             p->anim_frame = SN_FRAME_DEATH;
             sn_sfx_play(SN_SFX_HURT_SCATTER);
@@ -3253,25 +3252,32 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
                         /* SA1 applies slope gravity BEFORE ground acceleration/input */
                         apply_slope_gravity(p, pad_held);
                         if (p->rolling) {
-                        if (p->qSpeedGround > 0) {
-                            if (pad_held & SN_IN_LEFT) p->qSpeedGround -= 0x0018;
-                            p->qSpeedGround -= roll_fric;
-                            if (p->qSpeedGround <= 0x0040) {
-                                p->qSpeedGround = 0;
-                                p->rolling = 0u;
-                                change_shift_offsets(p, PHYS_OFF_X, PHYS_OFF_Y);
+                        /* SA1 Player_8043DDC (player.c:3294-3364): control_lock gates roll braking, uncurl at == 0 */
+                        if (p->control_lock == 0u) {
+                            if (pad_held & SN_IN_RIGHT) {
+                                if (p->qSpeedGround >= 0) {
+                                    p->facing_left = 0u;
+                                } else {
+                                    p->qSpeedGround = (sn_s16)(p->qSpeedGround + 0x0018);
+                                    if (p->qSpeedGround > 0) p->qSpeedGround = 0x0060;
+                                }
+                            } else if (pad_held & SN_IN_LEFT) {
+                                if (p->qSpeedGround <= 0) {
+                                    p->facing_left = 1u;
+                                } else {
+                                    p->qSpeedGround = (sn_s16)(p->qSpeedGround - 0x0018);
+                                    if (p->qSpeedGround < 0) p->qSpeedGround = -0x0060;
+                                }
                             }
-                        } else if (p->qSpeedGround < 0) {
-                            if (pad_held & SN_IN_RIGHT) p->qSpeedGround += 0x0018;
-                            p->qSpeedGround += roll_fric;
-                            if (p->qSpeedGround >= -0x0040) {
-                                p->qSpeedGround = 0;
-                                p->rolling = 0u;
-                                change_shift_offsets(p, PHYS_OFF_X, PHYS_OFF_Y);
-                            }
-                        } else {
-                            if (pad_held & SN_IN_RIGHT) p->facing_left = 0u;
-                            else if (pad_held & SN_IN_LEFT) p->facing_left = 1u;
+                        }
+                        if (p->qSpeedGround < 0) {
+                            p->qSpeedGround = (sn_s16)(p->qSpeedGround + roll_fric);
+                            if (p->qSpeedGround > 0) p->qSpeedGround = 0;
+                        } else if (p->qSpeedGround > 0) {
+                            p->qSpeedGround = (sn_s16)(p->qSpeedGround - roll_fric);
+                            if (p->qSpeedGround < 0) p->qSpeedGround = 0;
+                        }
+                        if (p->qSpeedGround == 0) {
                             p->rolling = 0u;
                             change_shift_offsets(p, PHYS_OFF_X, PHYS_OFF_Y);
                         }
@@ -3841,13 +3847,15 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
         (p->rotation <= 0x08u || p->rotation >= 0xF8u)) {
         sn_s16 epx = (sn_s16)(p->qWorldX >> 8);
         sn_s16 epy = (sn_s16)(p->qWorldY >> 8);
+        sn_s16 ey4  = grav_inv ? (sn_s16)(epy - PHYS_OFF_Y - 4)  : (sn_s16)(epy + PHYS_OFF_Y + 4);
+        sn_s16 ey12 = grav_inv ? (sn_s16)(epy - PHYS_OFF_Y - 12) : (sn_s16)(epy + PHYS_OFF_Y + 12);
         sn_u8  l_sol = (sn_u8)(
-            sn_coll_height_y(tctx, epy + PHYS_OFF_Y + 4, epx - 6, (sn_u32)p->layer) != 0 ||
-            sn_coll_height_y(tctx, epy + PHYS_OFF_Y + 12, epx - 6, (sn_u32)p->layer) != 0
+            sn_coll_height_y(tctx, ey4,  epx - 6, (sn_u32)p->layer) != 0 ||
+            sn_coll_height_y(tctx, ey12, epx - 6, (sn_u32)p->layer) != 0
         );
         sn_u8  r_sol = (sn_u8)(
-            sn_coll_height_y(tctx, epy + PHYS_OFF_Y + 4, epx + 6, (sn_u32)p->layer) != 0 ||
-            sn_coll_height_y(tctx, epy + PHYS_OFF_Y + 12, epx + 6, (sn_u32)p->layer) != 0
+            sn_coll_height_y(tctx, ey4,  epx + 6, (sn_u32)p->layer) != 0 ||
+            sn_coll_height_y(tctx, ey12, epx + 6, (sn_u32)p->layer) != 0
         );
         /* Never balance when standing beside a solid vertical cliff wall at chest height */
         if (l_sol != r_sol &&

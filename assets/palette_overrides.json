@@ -25,6 +25,13 @@
       "reason": "GBA CPZ palette[0] (0x0873 slate) is hidden behind GBA's full-screen night BG3; deep midnight-indigo matches the night sky behind neon casino sprites."
     },
     {
+      "zone": "nghz",
+      "layer": "scr1",
+      "slot": 14,
+      "colors": ["0x0000", "0x051C", "0x086F", "0x0ACF"],
+      "reason": "Z1 Neo Green Hill pink beach parasol accent ramp (exact GBA etcdata.bin indices 55/53/51) preventing parasols from collapsing into warm brown/orange ramps."
+    },
+    {
       "zone": "imz",
       "layer": "scr1",
       "slot": 13,

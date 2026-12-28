@@ -1,6 +1,6 @@
 /* === PROVENANCE_BEGIN ===
  * generator: tools/extract_sine_table.py
- * source: tools/extract_sine_table.py sha256=d1f044684aa2beb020532887262390d07f8b7fbd99a9c5a7d2210e9ff374b0ed
+ * source: tools/extract_sine_table.py sha256=89f9e9c4c6b74e1d6ccac68eb47ad7ee29013396ae2fdbd10ec988d8503a6394
  * source: reference/sonicn/retail_v1.0.14/system/apps/sonicn/sonicn.app sha256=cd39a26ef1d077f2f9b76ca6e62c633b5310781d01f7a50fc72514d5f7a42a35
  * === PROVENANCE_END === */
 #include "sn_math.h"

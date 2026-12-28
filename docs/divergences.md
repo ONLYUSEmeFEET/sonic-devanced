@@ -36,12 +36,15 @@ Simulation stays tied to the GBA SA1 oracle. Presentation may be lightened to fi
   2. `bass_kick_thump_injection`: inserts a 2-frame low square thump (MIDI 46 to 43) on Tone 2 during ROM kick hits when the bass line is resting.
 - **SFX conversions (18/18 from SA1 Europe ROM, 0 hand-authored):**
   - 14 direct m4a sequence extractions (`m4a_seq`): Jump (116), Attack/Insta-Shield (113), Spindash Release (110), Spring (170), Booster (172), Pop/Explosion (144), Checkpoint (169), Emerald (45), 1-UP (307), Boss Hit (143), Boss Slam (145), Boss Explode (146), Menu Move (108), Menu Select (106).
-  - 4 DirectSound PCM-to-PSG conversions (`m4a_pcm_to_psg`): Ring (102), Spindash Rev (109), Hurt/Rings Lost (118), Goal Clear (135). Dominant pitch segments are derived algorithmically from the ROM WaveData PCM samples to fit NGPC's 512 B resident Z80 SFX bank (332/512 B used).
+  - 4 DirectSound PCM-to-PSG conversions (`m4a_pcm_to_psg`): Ring (102), Spindash Rev (109), Hurt/Rings Lost (118), Goal Clear (135). Dominant pitch segments are derived algorithmically from the ROM WaveData PCM samples to fit NGPC's 512 B resident Z80 SFX bank (375/512 B used, including full 3-pulse metallic `SE_BOSS_HIT` and white-noise `SE_IMPACT` extraction).
+- **Audio clock rate (`TD-33`):** NGPC Timer 3 clocks the Z80 sound driver at `60.0000 Hz` (`6,144,000 / (2048 * 25 * 2)`) versus K2GE VBlank `59.9502 Hz` (`~3.0 s/hr` drift) and GBA `59.7275 Hz` (`+0.46%` tempo speedup, `~16.4 s/hr`), accepted as an NGPC hardware timer quantization reduction.
+- **Magnetic Shield attraction (`TD-34`):** Uses SA1's `+-64 px` magnetic detection window (`collect_rings()` in `src/core/sn_player.c`) with direct collection instead of spawning per-ring `MagneticRing` homing tasks (`0.25 px/f^2`) to stay within NGPC's 64-OAM sprite and 6 KB RAM budgets.
 
 ### DV-007 Palette Overrides (`assets/palette_overrides.json`)
 - `shared` SPR slot 3: NGPC-native HUD digits, icons, and pause overlay text (not a GBA OAM sprite).
 - `sbz` backdrop slot 0 (`0x0221`): GBA SBZ `palette[0]` is hidden behind GBA BG3; dark charcoal-teal matches the industrial interior cavity.
 - `cpz` backdrop slot 0 (`0x0302`): GBA CPZ `palette[0]` is hidden behind GBA BG3; deep midnight-indigo matches the casino night sky.
+- `nghz` SCR1 slot 14 (`0x0000, 0x051C, 0x086F, 0x0ACF`): Z1 Neo Green Hill pink beach parasol accent ramp (exact GBA `etcdata.bin` indices 55/53/51) preventing parasols from collapsing into warm brown/orange ramps (`ART-18`).
 - `imz` SCR1 slot 13 (`0x0000, 0x0271, 0x0E96, 0x0FFF`): mixed pine-needle plus snow 8x8 cells require both dark evergreen and white in one K2GE slot.
 - `shared` SPR slot 11 (`0x0000, 0x0112, 0x012D, 0x08CF`): Boss 1-4 Eggman cockpit sprites preserve crimson coat and peach skin across all four zones.
 - `title` backdrop slot 0 (`0x0400`): deep royal blue fill matching the outer title sky border.

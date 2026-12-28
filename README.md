@@ -1,6 +1,6 @@
 # Sonic Devanced
 
-Sonic Devanced is a Neo Geo Pocket Color (NGPC) backport of Sonic Advance presented in SonicN's LetterBox framing. The project is in an active re-baseline phase preparing Zones 1 through 4 for oracle-backed verification before Zone 5 work begins.
+Sonic Devanced is a Neo Geo Pocket Color (NGPC) backport of Sonic Advance presented in SonicN's 160x120 LetterBox framing. All 7 zones (Zones 1 through 7 plus The Moon Zone), all 4 playable characters (Sonic, Tails, Knuckles, and Amy), Time Attack, Normal and True Endings, and T6W28 PSG audio are implemented and verified against the GBA Sonic Advance oracle at 60 fps.
 
 *AI Disclosure: Developed with AI assistance from Gemini 4 (Gemini 4 Neon) in Google Antigravity.*
 

@@ -1014,10 +1014,10 @@ static sn_u8 b5_check_collision(SnBossZ5 *b, SnPlayerState *p, SnEntityWorld *w,
             }
             b->invuln = 32u;
             sn_entities_spawn_particle(w, mk_x, mk_y, OBJ_SPR_EXPLOSION, 16u);
+            sn_sfx_play(SN_SFX_BOSS_HIT);
             if (b->hp == 0u) {
                 *out_next = SN_B5_DEFEATED;
             } else {
-                sn_sfx_play(SN_SFX_BOSS_HIT);
                 *out_next = SN_B5_HIT;
             }
             return 1u;
