@@ -8,6 +8,7 @@
 #include "../../build/gen_assets/sa1_menu_gfx.h"
 #include "../../build/gen_assets/sa1_ending_gfx.h"
 #include "../../build/gen_assets/boss_xtra_scr1.h"
+#include "../../build/gen_assets/boss_x3_scr1.h"
 #include "../../build/gen_assets/cpz_act2_gfx.h"
 #include "spr_render.h"
 
@@ -153,6 +154,63 @@ void k2ge_stream_update_moon_boss(sn_s16 boss_scr_x, sn_s16 boss_scr_y,
             HW_PAL_SCR1,
             hurt_flash ? g_boss_xtra_scr1_pals_flash : g_boss_xtra_scr1_pals,
             BOSS_XTRA_SCR1_PAL_WORDS
+        );
+    }
+}
+
+static sn_u8 s_x3_boss_flash_cur;
+
+void k2ge_stream_init_boss_x3(void) {
+    sn_u16 ty;
+    sn_u16 tx;
+
+    HW_SCR_PRIO = 0x00u; /* SCR1 Egg X chassis in front of SCR2 Z7 X-Zone sky/clouds */
+    ngpc_copy_words(HW_PAL_SCR1, g_boss_x3_scr1_pals, BOSS_X3_SCR1_PAL_WORDS);
+    ngpc_copy_words(HW_TILE_DATA + 8u, g_boss_x3_scr1_tiles,
+                    (sn_u16)(BOSS_X3_SCR1_TILE_COUNT << 3));
+
+    k2ge_stream_clear_scr1();
+    for (ty = 0u; ty < BOSS_X3_SCR1_MAP_H; ++ty) {
+        sn_u16 dst_row = (sn_u16)(ty << 5);
+        sn_u16 src_row = (sn_u16)(ty * BOSS_X3_SCR1_MAP_W);
+        for (tx = 0u; tx < BOSS_X3_SCR1_MAP_W; ++tx) {
+            HW_SCR1_MAP[dst_row + tx] = g_boss_x3_scr1_map[src_row + tx];
+        }
+    }
+
+    HW_SCR1_OFS_X = 96u;
+    HW_SCR1_OFS_Y = 0u;
+    s_x3_boss_flash_cur = 0u;
+}
+
+void k2ge_stream_update_boss_x3(sn_s16 boss_scr_x, sn_s16 boss_scr_y,
+                                sn_s16 view_x, sn_s16 view_y,
+                                sn_u8 hurt_flash, sn_u8 boss_visible) {
+    sn_s16 bx_left;
+    sn_s16 by_top;
+    (void)view_y;
+
+    HW_SCR2_OFS_X = (u8)((sn_u16)(view_x >> 2) & 0xFFu);
+    HW_SCR2_OFS_Y = (u8)((sn_u16)(0 - (sn_s16)VIEW_WIN_Y) & 0xFFu);
+
+    bx_left = (sn_s16)(boss_scr_x - BOSS_X3_SCR1_OX);
+    by_top  = (sn_s16)(boss_scr_y - BOSS_X3_SCR1_OY);
+    if (boss_visible != 0u &&
+        bx_left > (0 - BOSS_X3_SCR1_PX_W) && bx_left < 160 &&
+        by_top  > (0 - BOSS_X3_SCR1_PX_H) && by_top  < 120) {
+        HW_SCR1_OFS_X = (u8)((sn_u16)(0 - bx_left) & 0xFFu);
+        HW_SCR1_OFS_Y = (u8)((sn_u16)(0 - ((sn_s16)VIEW_WIN_Y + by_top)) & 0xFFu);
+    } else {
+        HW_SCR1_OFS_X = 96u;
+        HW_SCR1_OFS_Y = 0u;
+    }
+
+    if (hurt_flash != s_x3_boss_flash_cur) {
+        s_x3_boss_flash_cur = hurt_flash;
+        ngpc_copy_words(
+            HW_PAL_SCR1,
+            hurt_flash ? g_boss_x3_scr1_pals_flash : g_boss_x3_scr1_pals,
+            BOSS_X3_SCR1_PAL_WORDS
         );
     }
 }

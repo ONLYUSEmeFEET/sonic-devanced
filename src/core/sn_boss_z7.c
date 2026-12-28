@@ -1307,12 +1307,10 @@ static sn_u8 b7_x3_pick_attack(SnPlayerState *p, sn_s16 wx) {
 }
 
 static void b7_x3_draw_body(const SnBossZ7 *b, SnEntityWorld *w, sn_s16 wx, sn_s16 wy) {
-    sn_u8 flash = (sn_u8)(b->invuln > 16u && (b->invuln & 2u) == 0u);
-    sn_u16 bspr = (b->anim_tick & 8u) ? OBJ_SPR_BOSSX3_BODY_1 : OBJ_SPR_BOSSX3_BODY_0;
     sn_u16 espr = OBJ_SPR_BOSSX3_EGGMAN;
     sn_s16 draw_y = wy;
     if (b->state == SN_BZ7_DEFEAT && wy > 390) {
-        /* Smoothly seat 32px body (op_maxy=+15) flush on floor (y=426) when wy lands at 406 */
+        /* Smoothly seat body flush on floor (y=426) when wy lands at 406 */
         sn_s16 d = (sn_s16)((wy - 390) >> 2);
         if (d > 4) {
             d = 4;
@@ -1326,9 +1324,8 @@ static void b7_x3_draw_body(const SnBossZ7 *b, SnEntityWorld *w, sn_s16 wx, sn_s
     } else if (b->egg_var == 3u) {
         espr = OBJ_SPR_BOSSX3_EGG_LAUGH;
     }
-    if (!flash) {
-        sn_entities_add_draw(w, wx, draw_y, bspr, b->hflip);
-    }
+    /* Body hull is rendered on dedicated SCR1 plane (Super Egg Robo model, 0 OAM sprites);
+       keep dynamic Eggman pilot, rotary drums, claws, and bombs in OAM. */
     sn_entities_add_draw(w, wx, (sn_s16)(draw_y - 12), espr, b->hflip);
 }
 

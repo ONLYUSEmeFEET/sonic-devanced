@@ -29,6 +29,7 @@ void k2ge_stream_clear_scr1(void);
 void k2ge_stream_reset_view(sn_s16 cam_x, sn_s16 cam_y);
 void k2ge_stream_reset_moon(sn_s16 view_x, sn_s16 scroll_x, sn_s16 view_y);
 void k2ge_stream_init_moon_boss(void);
+void k2ge_stream_init_boss_x3(void);
 sn_u8 k2ge_stream_needs_reset(sn_s16 cam_x, sn_s16 cam_y);
 void k2ge_stream_update(sn_s16 cam_x, sn_s16 cam_y);
 void k2ge_stream_sync_z7_fall_blocks(sn_s16 cam_x, sn_s16 cam_y,
@@ -38,5 +39,8 @@ void k2ge_stream_update_moon(sn_s16 view_x, sn_s16 scroll_x, sn_s16 view_y);
 void k2ge_stream_update_moon_boss(sn_s16 boss_scr_x, sn_s16 boss_scr_y,
                                   sn_s16 scroll_x, sn_s16 view_y,
                                   sn_u8 hurt_flash, sn_u8 boss_visible);
+void k2ge_stream_update_boss_x3(sn_s16 boss_scr_x, sn_s16 boss_scr_y,
+                                sn_s16 view_x, sn_s16 view_y,
+                                sn_u8 hurt_flash, sn_u8 boss_visible);
 
 #endif /* SN_K2GE_STREAM_H */

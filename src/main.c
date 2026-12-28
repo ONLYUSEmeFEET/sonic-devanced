@@ -93,6 +93,7 @@ static SnSaveData      g_save;
 static SnTimeAttackSave g_ta_save;
 static SnMenuFlow      g_menu;
 static SnEndingState   g_ending;
+static sn_u8           g_x3_scr1_active;
 static const SnActDesc *g_cur_act;
 static sn_u8           g_state;
 static sn_u8           g_act_idx;
@@ -517,6 +518,7 @@ static void start_act_at(sn_u8 act_index, sn_s16 spawn_x, sn_s16 spawn_y, sn_u16
     g_perf_peak_vb = 1u;
 #endif
     g_vblank_ticks = 0u;
+    g_x3_scr1_active = 0u;
 
     g_terrain.map = g_cur_act->coll_map;
     sn_div12_caches_clear(&g_terrain);
@@ -749,6 +751,7 @@ void main(void)
     HW_USR_ANSWER = (u8)(HW_USR_ANSWER & 0x80u);
     g_vblank_flag = 0u;
     g_vblank_ticks = 0u;
+    g_x3_scr1_active = 0u;
     g_vblank_ras = (u8)(VIEW_WIN_Y + VIEW_WIN_H);
     g_power_off_req = 0u;
 #if SN_DEBUG_BUILD
@@ -1168,6 +1171,7 @@ void main(void)
                 HW_WIN_Y = VIEW_WIN_Y;
                 HW_SPR_OFS_Y = VIEW_WIN_Y;
                 g_vblank_ticks = 0u;
+    g_x3_scr1_active = 0u;
                 ui_overlay_clear();
                 sn_camera_get_active_view(&rvx, &rvy);
                 if (g_cur_act->act_index == SN_ACT_Z7_2) {
@@ -1179,6 +1183,18 @@ void main(void)
                         rvy,
                         sn_boss_xtra_is_hurt_flash(&g_boss_xtra),
                         sn_boss_xtra_is_visible(&g_boss_xtra)
+                    );
+                } else if (g_cur_act->act_index == SN_ACT_Z7_1 && g_boss7.active_boss == SN_BZ7_X3) {
+                    k2ge_stream_load_parallax(parallax_id_for_act(g_cur_act));
+                    k2ge_stream_init_boss_x3();
+                    g_x3_scr1_active = 1u;
+                    k2ge_stream_update_boss_x3(
+                        (sn_s16)(g_boss7.cur_x - rvx),
+                        (sn_s16)(g_boss7.cur_y - rvy),
+                        rvx,
+                        rvy,
+                        (sn_u8)(g_boss7.invuln > 16u && (g_boss7.invuln & 2u) == 0u),
+                        1u
                     );
                 } else {
                     k2ge_stream_load_parallax(parallax_id_for_act(g_cur_act));
@@ -1192,6 +1208,7 @@ void main(void)
                 HW_WIN_W = SCREEN_W;
                 HW_WIN_H = VIEW_WIN_H;
                 g_vblank_ticks = 0u;
+    g_x3_scr1_active = 0u;
             } else if (resumed == 0u) {
                 wait_vblank();
                 if (redraw) {
@@ -1457,6 +1474,7 @@ void main(void)
                 /* Commit shadow OAM (LDIRW), tilemap scroll, water backdrop tint, and Z80 audio writes strictly in VBlank */
                 wait_vblank();
                 g_vblank_ticks = 0u;
+    g_x3_scr1_active = 0u;
                 {
                     sn_s16 vx = g_view_cam.vx;
                     sn_s16 vy = g_view_cam.vy;
@@ -1486,6 +1504,22 @@ void main(void)
                                 sn_boss_xtra_is_hurt_flash(&g_boss_xtra),
                                 sn_boss_xtra_is_visible(&g_boss_xtra)
                             );
+                        } else if (g_cur_act->act_index == SN_ACT_Z7_1 && g_boss7.active_boss == SN_BZ7_X3) {
+                            if (!g_x3_scr1_active) {
+                                HW_WIN_W = 0u;
+                                HW_WIN_H = 0u;
+                                blank_reset = 1u;
+                                k2ge_stream_init_boss_x3();
+                                g_x3_scr1_active = 1u;
+                            }
+                            k2ge_stream_update_boss_x3(
+                                (sn_s16)(g_boss7.cur_x - vx),
+                                (sn_s16)(g_boss7.cur_y - vy),
+                                vx,
+                                vy,
+                                (sn_u8)(g_boss7.invuln > 16u && (g_boss7.invuln & 2u) == 0u),
+                                1u
+                            );
                         } else {
                             k2ge_stream_update(vx, vy);
                             if (g_cur_act->act_index == SN_ACT_Z7_1) {
@@ -1512,6 +1546,22 @@ void main(void)
                                 vy,
                                 sn_boss_xtra_is_hurt_flash(&g_boss_xtra),
                                 sn_boss_xtra_is_visible(&g_boss_xtra)
+                            );
+                        } else if (g_cur_act->act_index == SN_ACT_Z7_1 && g_boss7.active_boss == SN_BZ7_X3) {
+                            if (!g_x3_scr1_active) {
+                                HW_WIN_W = 0u;
+                                HW_WIN_H = 0u;
+                                blank_reset = 1u;
+                                k2ge_stream_init_boss_x3();
+                                g_x3_scr1_active = 1u;
+                            }
+                            k2ge_stream_update_boss_x3(
+                                (sn_s16)(g_boss7.cur_x - vx),
+                                (sn_s16)(g_boss7.cur_y - vy),
+                                vx,
+                                vy,
+                                (sn_u8)(g_boss7.invuln > 16u && (g_boss7.invuln & 2u) == 0u),
+                                1u
                             );
                         } else {
                             k2ge_stream_update(vx, vy);
@@ -1554,6 +1604,7 @@ void main(void)
                         HW_WIN_W = SCREEN_W;
                         HW_WIN_H = VIEW_WIN_H;
                         g_vblank_ticks = 0u;
+    g_x3_scr1_active = 0u;
                     }
                 }
             }
