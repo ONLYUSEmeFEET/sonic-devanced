@@ -6819,11 +6819,12 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
             }
 
             case SN_IA_SPIKES_LEFT: {
-                /* SA1 spikes.c:255,291-295: index 3 sets X_FLIP (spikes face RIGHT) and hurts on 0x20000 (right face) */
-                if (on_screen) sn_entities_add_draw(w, (sn_s16)(ix + 11), (sn_s16)(iy - 15), OBJ_SPR_SPIKES_LEFT, 1u);
+                /* SA1 spikes.c:255,291-295: index 3 (IA__SPIKES__NORMAL_LEFT) faces LEFT
+                 * (OBJ_SPR_SPIKES_LEFT is pre-mirrored left -> flip=0) and hurts on 0x20000 (4u, left face). */
+                if (on_screen) sn_entities_add_draw(w, (sn_s16)(ix - 11), (sn_s16)(iy - 15), OBJ_SPR_SPIKES_LEFT, 0u);
                 if (!p->ia_override) {
-                    sn_u8 sp_res = coll_player_platform(p, ix, iy, -3, -15, 21, 14);
-                    if (sp_res & 8u) {
+                    sn_u8 sp_res = coll_player_platform(p, ix, iy, -21, -15, 3, 14);
+                    if (sp_res & 4u) {
                         sn_entities_hurt_player(w, p, ix);
                     } else if (sp_res & 1u) {
                         stood_on_any = 1u;
@@ -6833,11 +6834,12 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
             }
 
             case SN_IA_SPIKES_RIGHT: {
-                /* SA1 spikes.c:255,302-306: index 4 has no X_FLIP (spikes face LEFT) and hurts on 0x40000 (left face) */
-                if (on_screen) sn_entities_add_draw(w, (sn_s16)(ix - 11), (sn_s16)(iy - 15), OBJ_SPR_SPIKES_LEFT, 0u);
+                /* SA1 spikes.c:255,302-306: index 4 (IA__SPIKES__NORMAL_RIGHT) faces RIGHT
+                 * (flip=1 mirrors OBJ_SPR_SPIKES_LEFT to face right) and hurts on 0x40000 (8u, right face). */
+                if (on_screen) sn_entities_add_draw(w, (sn_s16)(ix + 11), (sn_s16)(iy - 15), OBJ_SPR_SPIKES_LEFT, 1u);
                 if (!p->ia_override) {
-                    sn_u8 sp_res = coll_player_platform(p, ix, iy, -21, -15, 3, 14);
-                    if (sp_res & 4u) {
+                    sn_u8 sp_res = coll_player_platform(p, ix, iy, -3, -15, 21, 14);
+                    if (sp_res & 8u) {
                         sn_entities_hurt_player(w, p, ix);
                     } else if (sp_res & 1u) {
                         stood_on_any = 1u;

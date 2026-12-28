@@ -16,7 +16,7 @@
  *   13..28: A B C D E G J L M N O P R S T U
  *   29    : '>'
  *   30    : '-'
- *   31    : solid panel background fill
+ *   31    : unused (zeroed; transparent UI overlays use outlined glyphs with no boxes)
  *
  * Temporary UI-only digits and extended alphabet loaded into 442..463
  * (inside object VRAM pool 416..463 while gameplay sprites are hidden):
@@ -26,10 +26,9 @@
 
 extern void ngpc_copy_words(volatile void *dst, const void *src, sn_u16 word_count);
 
-#define UI_TILE_FILL         (NGHZ1_HUD_VRAM_BASE + 31u)
 #define UI_EMERALD_TILE      441u /* 1 tile: SA1 8x8 mini Chaos Emerald reused across 7 SCR2 palettes */
-#define UI_DIG_FONT_BASE     442u /* 12 tiles: '0'..'9', ':', '/' with solid navy bg */
-#define UI_EXT_FONT_BASE     454u /* 10 tiles: F H I K Q V W X Y Z with solid navy bg */
+#define UI_DIG_FONT_BASE     442u /* 12 tiles: '0'..'9', ':', '/' (outlined, transparent bg) */
+#define UI_EXT_FONT_BASE     454u /* 10 tiles: F H I K Q V W X Y Z (outlined, transparent bg) */
 #define UI_PAL_EMERALD_EMPTY 3u   /* HW_PAL_SCR2[12..15]: dim uncollected emerald socket */
 #define UI_PAL_EMERALD_BASE  4u   /* HW_PAL_SCR2[16..43]: 7 SA1 emerald colors (bits 0..6) */
 
@@ -43,31 +42,31 @@ static const sn_u16 s_zero_row[32] = {
 };
 
 static const sn_u8 s_dig_glyphs[12][8] = {
-    { 0x3C, 0x66, 0x6E, 0x76, 0x66, 0x66, 0x3C, 0x00 }, /* 0 */
-    { 0x18, 0x38, 0x18, 0x18, 0x18, 0x18, 0x7E, 0x00 }, /* 1 */
-    { 0x3C, 0x66, 0x06, 0x1C, 0x30, 0x60, 0x7E, 0x00 }, /* 2 */
-    { 0x3C, 0x66, 0x06, 0x1C, 0x06, 0x66, 0x3C, 0x00 }, /* 3 */
-    { 0x0C, 0x1C, 0x3C, 0x6C, 0x7E, 0x0C, 0x0C, 0x00 }, /* 4 */
-    { 0x7E, 0x60, 0x7C, 0x06, 0x06, 0x66, 0x3C, 0x00 }, /* 5 */
-    { 0x3C, 0x60, 0x7C, 0x66, 0x66, 0x66, 0x3C, 0x00 }, /* 6 */
-    { 0x7E, 0x06, 0x0C, 0x18, 0x30, 0x30, 0x30, 0x00 }, /* 7 */
-    { 0x3C, 0x66, 0x66, 0x3C, 0x66, 0x66, 0x3C, 0x00 }, /* 8 */
-    { 0x3C, 0x66, 0x66, 0x3E, 0x06, 0x0C, 0x38, 0x00 }, /* 9 */
-    { 0x00, 0x18, 0x18, 0x00, 0x18, 0x18, 0x00, 0x00 }, /* : */
-    { 0x06, 0x06, 0x0C, 0x18, 0x30, 0x60, 0x60, 0x00 }  /* / */
+    { 0x00, 0x3C, 0x66, 0x6E, 0x76, 0x66, 0x3C, 0x00 }, /* 0 */
+    { 0x00, 0x18, 0x38, 0x18, 0x18, 0x18, 0x7E, 0x00 }, /* 1 */
+    { 0x00, 0x3C, 0x66, 0x0C, 0x18, 0x30, 0x7E, 0x00 }, /* 2 */
+    { 0x00, 0x3C, 0x66, 0x1C, 0x06, 0x66, 0x3C, 0x00 }, /* 3 */
+    { 0x00, 0x0C, 0x1C, 0x3C, 0x6C, 0x7E, 0x0C, 0x00 }, /* 4 */
+    { 0x00, 0x7E, 0x60, 0x7C, 0x06, 0x66, 0x3C, 0x00 }, /* 5 */
+    { 0x00, 0x3C, 0x60, 0x7C, 0x66, 0x66, 0x3C, 0x00 }, /* 6 */
+    { 0x00, 0x7E, 0x06, 0x0C, 0x18, 0x30, 0x30, 0x00 }, /* 7 */
+    { 0x00, 0x3C, 0x66, 0x3C, 0x66, 0x66, 0x3C, 0x00 }, /* 8 */
+    { 0x00, 0x3C, 0x66, 0x3E, 0x06, 0x0C, 0x38, 0x00 }, /* 9 */
+    { 0x00, 0x00, 0x18, 0x18, 0x00, 0x18, 0x18, 0x00 }, /* : */
+    { 0x00, 0x06, 0x0C, 0x18, 0x30, 0x60, 0x60, 0x00 }  /* / */
 };
 
 static const sn_u8 s_ext_glyphs[10][8] = {
-    { 0x7E, 0x60, 0x60, 0x7C, 0x60, 0x60, 0x60, 0x00 }, /* 0: F */
-    { 0x66, 0x66, 0x66, 0x7E, 0x66, 0x66, 0x66, 0x00 }, /* 1: H */
-    { 0x3C, 0x18, 0x18, 0x18, 0x18, 0x18, 0x3C, 0x00 }, /* 2: I */
-    { 0x66, 0x6C, 0x78, 0x70, 0x78, 0x6C, 0x66, 0x00 }, /* 3: K */
-    { 0x3C, 0x66, 0x66, 0x66, 0x6A, 0x6C, 0x36, 0x00 }, /* 4: Q */
-    { 0x66, 0x66, 0x66, 0x66, 0x3C, 0x18, 0x18, 0x00 }, /* 5: V */
-    { 0x42, 0x42, 0x42, 0x5A, 0x7E, 0x66, 0x42, 0x00 }, /* 6: W */
-    { 0x66, 0x66, 0x3C, 0x18, 0x3C, 0x66, 0x66, 0x00 }, /* 7: X */
-    { 0x66, 0x66, 0x66, 0x3C, 0x18, 0x18, 0x18, 0x00 }, /* 8: Y */
-    { 0x7E, 0x06, 0x0C, 0x18, 0x30, 0x60, 0x7E, 0x00 }  /* 9: Z */
+    { 0x00, 0x7E, 0x60, 0x7C, 0x60, 0x60, 0x60, 0x00 }, /* 0: F */
+    { 0x00, 0x66, 0x66, 0x7E, 0x66, 0x66, 0x66, 0x00 }, /* 1: H */
+    { 0x00, 0x3C, 0x18, 0x18, 0x18, 0x18, 0x3C, 0x00 }, /* 2: I */
+    { 0x00, 0x66, 0x6C, 0x78, 0x6C, 0x66, 0x66, 0x00 }, /* 3: K */
+    { 0x00, 0x3C, 0x66, 0x66, 0x6A, 0x6C, 0x36, 0x00 }, /* 4: Q */
+    { 0x00, 0x66, 0x66, 0x66, 0x66, 0x3C, 0x18, 0x00 }, /* 5: V */
+    { 0x00, 0x42, 0x42, 0x5A, 0x7E, 0x66, 0x42, 0x00 }, /* 6: W */
+    { 0x00, 0x66, 0x3C, 0x18, 0x3C, 0x66, 0x66, 0x00 }, /* 7: X */
+    { 0x00, 0x66, 0x66, 0x3C, 0x18, 0x18, 0x18, 0x00 }, /* 8: Y */
+    { 0x00, 0x7E, 0x06, 0x0C, 0x18, 0x30, 0x7E, 0x00 }  /* 9: Z */
 };
 
 static void upload_outlined_glyphs(sn_u16 vram_base, const sn_u8 glyphs[][8], sn_u8 count) {
@@ -82,7 +81,8 @@ static void upload_outlined_glyphs(sn_u16 vram_base, const sn_u8 glyphs[][8], sn
             sn_u8 bits = glyphs[g][r];
             sn_u8 prev_r = (r > 0u) ? glyphs[g][r - 1u] : 0u;
             sn_u8 next_r = (r < 7u) ? glyphs[g][r + 1u] : 0u;
-            sn_u8 out_bits = (sn_u8)(prev_r | next_r | (sn_u8)(bits << 1) | (sn_u8)(bits >> 1) | (sn_u8)(prev_r >> 1));
+            sn_u8 band = (sn_u8)(prev_r | bits | next_r);
+            sn_u8 out_bits = (sn_u8)(band | (sn_u8)(band << 1) | (sn_u8)(band >> 1));
             sn_u16 word = 0u;
             for (c = 0u; c < 8u; ++c) {
                 sn_u16 ci = 0u;
@@ -173,27 +173,11 @@ static void clear_box(sn_u8 x0, sn_u8 y0, sn_u8 w, sn_u8 h) {
     }
 }
 
-static void draw_box(sn_u8 x0, sn_u8 y0, sn_u8 w, sn_u8 h, sn_u8 pal) {
-    sn_u16 entry = SCR_ENTRY(UI_TILE_FILL, pal, 0u, 0u);
-    sn_u8 y;
-    sn_u8 y_end = (sn_u8)(y0 + h);
-    for (y = y0; y < y_end; ++y) {
-        volatile u16 *dst = HW_SCR2_MAP + (((sn_u16)y << 5) | (sn_u16)x0);
-        sn_u8 cnt = w;
-        while (cnt > 0u) {
-            *dst++ = entry;
-            cnt--;
-        }
-    }
-}
-
 static void draw_text_pal(sn_u8 x, sn_u8 y, const char *s, sn_u8 pal) {
     volatile u16 *dst = HW_SCR2_MAP + (((sn_u16)y << 5) | (sn_u16)x);
     while (*s && x < 20u) {
         if (*s == ' ') {
-            if ((*dst & 0x1FFu) != UI_TILE_FILL) {
-                *dst = SCR_ENTRY(0u, pal, 0u, 0u);
-            }
+            *dst = SCR_ENTRY(0u, pal, 0u, 0u);
         } else {
             sn_u16 tid = char_to_tile(*s);
             *dst = SCR_ENTRY(tid, pal, 0u, 0u);
@@ -667,7 +651,6 @@ void ui_overlay_draw_stage_intro(sn_u8 act_index, sn_u8 time_attack_mode) {
     /* SCR1 (zone banner) in front of SCR2 (act plate) */
     HW_SCR_PRIO = 0x00u;
 
-    draw_box(1u, 9u, 18u, 4u, 0u);
     if (act_index == SN_ACT_Z7_1) {
         draw_text_pal(4u, 10u, "FINAL ZONE", 1u);
     } else if (act_index == SN_ACT_Z7_2) {
@@ -684,9 +667,9 @@ void ui_overlay_draw_stage_intro(sn_u8 act_index, sn_u8 time_attack_mode) {
     }
 }
 
-void ui_overlay_draw_pause(sn_u8 cursor, sn_u8 control_swap, sn_u8 bgm_enabled,
-                           sn_u8 perf_hud, sn_u8 act_index, sn_u32 score,
-                           sn_u8 emeralds_mask, sn_u8 time_attack_mode) {
+void ui_overlay_draw_pause(sn_u8 cursor, sn_u8 perf_hud, sn_u8 act_index,
+                           sn_u32 score, sn_u8 emeralds_mask,
+                           sn_u8 time_attack_mode) {
     load_ext_font();
     if (s_drawn_menu_key != 0xFDu) {
         clear_scr2_keep_font();
@@ -697,41 +680,29 @@ void ui_overlay_draw_pause(sn_u8 cursor, sn_u8 control_swap, sn_u8 bgm_enabled,
     }
     HW_SCR_PRIO = 0x80u;
 #if SN_DEBUG_BUILD
-    draw_box(1u, 3u, 18u, 13u, 0u);
+    clear_box(1u, 3u, 18u, 13u);
     draw_text_pal(3u, 4u, time_attack_mode ? "TA" : "PAUSE", 1u);
     draw_text_pal(9u, 4u, act_short_label(act_index), 1u);
     draw_text_pal(3u, 5u, "SCORE:", 2u);
     draw_u32(10u, 5u, score, 2u);
     draw_emerald_slots(3u, 6u, emeralds_mask);
     draw_text(4u, 8u,  (cursor == 0u) ? "> RESUME" : "  RESUME");
-    draw_text(4u, 9u,  (cursor == 1u) ? "> RESTART ACT" : "  RESTART ACT");
-    draw_text(4u, 10u, control_swap
-              ? ((cursor == 2u) ? "> CTRL A-JMP" : "  CTRL A-JMP")
-              : ((cursor == 2u) ? "> CTRL B-JMP" : "  CTRL B-JMP"));
-    draw_text(4u, 11u, bgm_enabled
-              ? ((cursor == 3u) ? "> BGM ON" : "  BGM ON")
-              : ((cursor == 3u) ? "> BGM OFF" : "  BGM OFF"));
+    draw_text(4u, 10u, (cursor == 1u) ? "> RESTART ACT" : "  RESTART ACT");
     draw_text(4u, 12u, perf_hud
-              ? ((cursor == 4u) ? "> PERF ON" : "  PERF ON")
-              : ((cursor == 4u) ? "> PERF OFF" : "  PERF OFF"));
-    draw_text(4u, 14u, (cursor == 5u) ? "> EXIT MENU" : "  EXIT MENU");
+              ? ((cursor == 2u) ? "> PERF ON" : "  PERF ON")
+              : ((cursor == 2u) ? "> PERF OFF" : "  PERF OFF"));
+    draw_text(4u, 14u, (cursor == 3u) ? "> EXIT MENU" : "  EXIT MENU");
 #else
     (void)perf_hud;
-    draw_box(1u, 2u, 18u, 14u, 0u);
+    clear_box(1u, 2u, 18u, 14u);
     draw_text_pal(3u, 3u, time_attack_mode ? "TA" : "PAUSE", 1u);
     draw_text_pal(9u, 3u, act_short_label(act_index), 1u);
     draw_text_pal(3u, 4u, "SCORE:", 2u);
     draw_u32(10u, 4u, score, 2u);
     draw_emerald_slots(3u, 5u, emeralds_mask);
-    draw_text(4u, 7u,  (cursor == 0u) ? "> RESUME" : "  RESUME");
-    draw_text(4u, 9u,  (cursor == 1u) ? "> RESTART ACT" : "  RESTART ACT");
-    draw_text(4u, 11u, control_swap
-              ? ((cursor == 2u) ? "> CTRL A-JMP" : "  CTRL A-JMP")
-              : ((cursor == 2u) ? "> CTRL B-JMP" : "  CTRL B-JMP"));
-    draw_text(4u, 13u, bgm_enabled
-              ? ((cursor == 3u) ? "> BGM ON" : "  BGM ON")
-              : ((cursor == 3u) ? "> BGM OFF" : "  BGM OFF"));
-    draw_text(4u, 14u, (cursor == 4u) ? "> EXIT MENU" : "  EXIT MENU");
+    draw_text(4u, 8u,  (cursor == 0u) ? "> RESUME" : "  RESUME");
+    draw_text(4u, 10u, (cursor == 1u) ? "> RESTART ACT" : "  RESTART ACT");
+    draw_text(4u, 12u, (cursor == 2u) ? "> EXIT MENU" : "  EXIT MENU");
 #endif
 }
 
@@ -750,7 +721,6 @@ void ui_overlay_draw_act_clear(sn_u8 act_index, sn_u8 active_char, sn_u16 ring_c
     s_drawn_menu_key = 0xFCu;
     HW_SCR_PRIO = 0x80u;
 
-    draw_box(1u, 2u, 18u, 15u, 0u);
     if (time_attack_mode) {
         draw_text_pal(3u, 3u, "TIME ATTACK", 1u);
         draw_text_pal(4u, 5u, act_short_label(act_index), 2u);
@@ -819,7 +789,6 @@ void ui_overlay_draw_game_over(sn_u8 is_time_over, sn_u32 score) {
     s_drawn_menu_key = 0xFBu;
     HW_SCR_PRIO = 0x80u;
 
-    draw_box(2u, 4u, 16u, 11u, 0u);
     if (is_time_over) {
         draw_text_pal(5u, 6u, "TIME OVER", 1u);
     } else {
@@ -858,7 +827,7 @@ void ui_overlay_draw_ending_emeralds(sn_u8 active_char, sn_u8 emeralds_mask, sn_
     cnt_str[3] = '\0';
 
     /* Drawn inside 160x120 LetterBox rows 1..13 (20x15 visible rows) */
-    draw_box(1u, 1u, 18u, 13u, 0u);
+    clear_box(1u, 1u, 18u, 13u);
     draw_text_pal(2u, 2u, "CONGRATULATIONS", 1u);
     if (active_char == (sn_u8)SN_CHAR_TAILS) {
         draw_text_pal(4u, 4u, "TAILS CLEAR", 0u);
@@ -879,7 +848,6 @@ void ui_overlay_draw_ending_emeralds(sn_u8 active_char, sn_u8 emeralds_mask, sn_
     draw_emerald_slots(2u, 9u, emeralds_mask);
     draw_text_pal(15u, 9u, cnt_str, 1u);
 
-    draw_box(2u, 12u, 16u, 1u, 0u);
     if (blink_on) {
         draw_text_pal(4u, 12u, "PRESS OPTION", 1u);
     }
@@ -894,7 +862,7 @@ void ui_overlay_draw_true_ending_finale(sn_u8 active_char, sn_u8 blink_on) {
     HW_SCR2_OFS_X = 0u;
     HW_SCR2_OFS_Y = (u8)((sn_u16)(0 - (sn_s16)VIEW_WIN_Y) & 0xFFu);
 
-    draw_box(0u, 12u, 20u, 3u, 0u);
+    clear_box(0u, 12u, 20u, 3u);
     draw_text_pal(2u, 12u, "CONGRATULATIONS", 1u);
     draw_text_pal(6u, 13u, "THE END", 0u);
     if (blink_on) {

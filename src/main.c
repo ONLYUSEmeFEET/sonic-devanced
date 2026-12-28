@@ -1140,9 +1140,9 @@ void main(void)
             u8 redraw = 0u;
             u8 resumed = 0u;
 #if SN_DEBUG_BUILD
-#define PAUSE_MENU_MAX 5u
+#define PAUSE_MENU_MAX 3u
 #else
-#define PAUSE_MENU_MAX 4u
+#define PAUSE_MENU_MAX 2u
 #endif
             if (pressed & PAD_UP) {
                 pause_cursor = (pause_cursor == 0u) ? PAUSE_MENU_MAX : (u8)(pause_cursor - 1u);
@@ -1163,25 +1163,8 @@ void main(void)
                 } else if (pause_cursor == 1u) {
                     start_act(g_act_idx);
                     resumed = 2u;
-                } else if (pause_cursor == 2u) {
-                    g_player.control_swap = (u8)!g_player.control_swap;
-                    g_menu.control_swap = g_player.control_swap;
-                    g_save.control_swap = g_player.control_swap;
-                    g_save.valid = 1u;
-                    sn_save_v2_write(&g_save);
-                    redraw = 1u;
-                } else if (pause_cursor == 3u) {
-                    g_menu.bgm_enabled = (u8)!g_menu.bgm_enabled;
-                    g_save.bgm_off = (u8)!g_menu.bgm_enabled;
-                    g_save.valid = 1u;
-                    sn_save_v2_write(&g_save);
-                    sn_bgm_set_enabled(g_menu.bgm_enabled);
-                    if (g_menu.bgm_enabled) {
-                        sn_bgm_pause(1u);
-                    }
-                    redraw = 1u;
 #if SN_DEBUG_BUILD
-                } else if (pause_cursor == 4u) {
+                } else if (pause_cursor == 2u) {
                     g_perf_hud = (u8)!g_perf_hud;
                     spr_render_set_perf(g_perf_hud, g_perf_peak_ras, g_perf_peak_vb);
                     redraw = 1u;
@@ -1239,11 +1222,11 @@ void main(void)
                 wait_vblank();
                 if (redraw) {
 #if SN_DEBUG_BUILD
-                    ui_overlay_draw_pause(pause_cursor, g_player.control_swap, g_menu.bgm_enabled,
-                                          g_perf_hud, g_act_idx, g_player.score, g_player.emeralds_mask, g_time_attack);
+                    ui_overlay_draw_pause(pause_cursor, g_perf_hud, g_act_idx,
+                                          g_player.score, g_player.emeralds_mask, g_time_attack);
 #else
-                    ui_overlay_draw_pause(pause_cursor, g_player.control_swap, g_menu.bgm_enabled,
-                                          0u, g_act_idx, g_player.score, g_player.emeralds_mask, g_time_attack);
+                    ui_overlay_draw_pause(pause_cursor, 0u, g_act_idx,
+                                          g_player.score, g_player.emeralds_mask, g_time_attack);
 #endif
                 }
                 sn_sfx_update();
@@ -1261,11 +1244,11 @@ void main(void)
             HW_SPR_OFS_Y = VIEW_WIN_Y;
             spr_render_hide_all();
 #if SN_DEBUG_BUILD
-            ui_overlay_draw_pause(pause_cursor, g_player.control_swap, g_menu.bgm_enabled,
-                                  g_perf_hud, g_act_idx, g_player.score, g_player.emeralds_mask, g_time_attack);
+            ui_overlay_draw_pause(pause_cursor, g_perf_hud, g_act_idx,
+                                  g_player.score, g_player.emeralds_mask, g_time_attack);
 #else
-            ui_overlay_draw_pause(pause_cursor, g_player.control_swap, g_menu.bgm_enabled,
-                                  0u, g_act_idx, g_player.score, g_player.emeralds_mask, g_time_attack);
+            ui_overlay_draw_pause(pause_cursor, 0u, g_act_idx,
+                                  g_player.score, g_player.emeralds_mask, g_time_attack);
 #endif
             sn_sfx_update();
         } else {

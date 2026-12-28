@@ -103,57 +103,57 @@
       "zone": "sa1_menu",
       "layer": "emerald_ui",
       "slot": 0,
-      "colors": ["0x0000", "0x0410", "0x0632", "0x0754"],
-      "reason": "SA1 Menu SCR2 Chaos Emerald UI socket: empty uncollected slot on opaque 0x0410 navy panel."
+      "colors": ["0x0000", "0x0000", "0x0632", "0x0754"],
+      "reason": "SA1 Menu SCR2 Chaos Emerald UI socket: empty uncollected slot on transparent bg with black outline."
     },
     {
       "zone": "sa1_menu",
       "layer": "emerald_ui",
       "slot": 1,
-      "colors": ["0x0000", "0x0410", "0x002F", "0x09AF"],
-      "reason": "SA1 Menu SCR2 Chaos Emerald UI badge bit 0 (Z1A1 Red) on opaque 0x0410 navy panel."
+      "colors": ["0x0000", "0x0000", "0x002F", "0x09AF"],
+      "reason": "SA1 Menu SCR2 Chaos Emerald UI badge bit 0 (Z1A1 Red) on transparent bg with black outline."
     },
     {
       "zone": "sa1_menu",
       "layer": "emerald_ui",
       "slot": 2,
-      "colors": ["0x0000", "0x0410", "0x0F51", "0x0FD9"],
-      "reason": "SA1 Menu SCR2 Chaos Emerald UI badge bit 1 (Z2A2 Blue) on opaque 0x0410 navy panel."
+      "colors": ["0x0000", "0x0000", "0x0F51", "0x0FD9"],
+      "reason": "SA1 Menu SCR2 Chaos Emerald UI badge bit 1 (Z2A2 Blue) on transparent bg with black outline."
     },
     {
       "zone": "sa1_menu",
       "layer": "emerald_ui",
       "slot": 3,
-      "colors": ["0x0000", "0x0410", "0x00DF", "0x0BFF"],
-      "reason": "SA1 Menu SCR2 Chaos Emerald UI badge bit 2 (Z3A1 Yellow) on opaque 0x0410 navy panel."
+      "colors": ["0x0000", "0x0000", "0x00DF", "0x0BFF"],
+      "reason": "SA1 Menu SCR2 Chaos Emerald UI badge bit 2 (Z3A1 Yellow) on transparent bg with black outline."
     },
     {
       "zone": "sa1_menu",
       "layer": "emerald_ui",
       "slot": 4,
-      "colors": ["0x0000", "0x0410", "0x02E2", "0x0BFB"],
-      "reason": "SA1 Menu SCR2 Chaos Emerald UI badge bit 3 (Z4A1 Green) on opaque 0x0410 navy panel."
+      "colors": ["0x0000", "0x0000", "0x02E2", "0x0BFB"],
+      "reason": "SA1 Menu SCR2 Chaos Emerald UI badge bit 3 (Z4A1 Green) on transparent bg with black outline."
     },
     {
       "zone": "sa1_menu",
       "layer": "emerald_ui",
       "slot": 5,
-      "colors": ["0x0000", "0x0410", "0x0FE2", "0x0FFB"],
-      "reason": "SA1 Menu SCR2 Chaos Emerald UI badge bit 4 (Z4A2 Cyan) on opaque 0x0410 navy panel."
+      "colors": ["0x0000", "0x0000", "0x0FE2", "0x0FFB"],
+      "reason": "SA1 Menu SCR2 Chaos Emerald UI badge bit 4 (Z4A2 Cyan) on transparent bg with black outline."
     },
     {
       "zone": "sa1_menu",
       "layer": "emerald_ui",
       "slot": 6,
-      "colors": ["0x0000", "0x0410", "0x0E3A", "0x0FBF"],
-      "reason": "SA1 Menu SCR2 Chaos Emerald UI badge bit 5 (Z5A2 Purple) on opaque 0x0410 navy panel."
+      "colors": ["0x0000", "0x0000", "0x0E3A", "0x0FBF"],
+      "reason": "SA1 Menu SCR2 Chaos Emerald UI badge bit 5 (Z5A2 Purple) on transparent bg with black outline."
     },
     {
       "zone": "sa1_menu",
       "layer": "emerald_ui",
       "slot": 7,
-      "colors": ["0x0000", "0x0410", "0x0CCB", "0x0FFF"],
-      "reason": "SA1 Menu SCR2 Chaos Emerald UI badge bit 6 (Z6A2 White) on opaque 0x0410 navy panel."
+      "colors": ["0x0000", "0x0000", "0x0CCB", "0x0FFF"],
+      "reason": "SA1 Menu SCR2 Chaos Emerald UI badge bit 6 (Z6A2 White) on transparent bg with black outline."
     },
     {
       "zone": "sa1_menu",

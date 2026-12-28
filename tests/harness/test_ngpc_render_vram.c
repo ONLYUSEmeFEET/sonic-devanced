@@ -175,7 +175,8 @@ static sn_u16 encode_ui_row(const sn_u8 glyph[8], sn_u8 r) {
     sn_u8 bits = glyph[r];
     sn_u8 prev_r = (r > 0u) ? glyph[r - 1u] : 0u;
     sn_u8 next_r = (r < 7u) ? glyph[r + 1u] : 0u;
-    sn_u8 out_bits = (sn_u8)(prev_r | next_r | (sn_u8)(bits << 1) | (sn_u8)(bits >> 1) | (sn_u8)(prev_r >> 1));
+    sn_u8 band = (sn_u8)(prev_r | bits | next_r);
+    sn_u8 out_bits = (sn_u8)(band | (sn_u8)(band << 1) | (sn_u8)(band >> 1));
     sn_u16 word = 0u;
     sn_u8 c;
     for (c = 0u; c < 8u; ++c) {
@@ -254,7 +255,7 @@ static void test_bug1_boot_menu_vram_font_integrity(void) {
           "Bug 1: gameplay start restores Sonic life icon into VRAM 459..463");
 
     /* 4. Pausing gameplay restores clean UI font tiles 442..463 */
-    ui_overlay_draw_pause(0u, 0u, 1u, 0u, SN_ACT_AIZ_1, 12340UL, 0x55u, 0u);
+    ui_overlay_draw_pause(0u, 0u, SN_ACT_AIZ_1, 12340UL, 0x55u, 0u);
     CHECK(verify_ui_font_tiles_intact(),
           "Bug 1: Pause overlay reloads clean UI font tiles 442..463");
 
@@ -354,7 +355,7 @@ static int verify_scr2_text_at(sn_u8 x, sn_u8 y, const char *s, sn_u8 pal) {
     while (*s && col < 20u) {
         sn_u16 got = g_mock_scr2_map[((sn_u16)y << 5) | (sn_u16)col];
         if (*s == ' ') {
-            if ((got & 0x1FFu) != 0u && (got & 0x1FFu) != UI_TILE_FILL) return 0;
+            if ((got & 0x1FFu) != 0u) return 0;
         } else {
             sn_u16 exp = SCR_ENTRY(char_to_tile(*s), pal, 0u, 0u);
             if (got != exp) return 0;
@@ -937,6 +938,85 @@ static void test_knuckles_render_palettes_and_life_icon(void) {
           "Sonic restore: spr_render_set_char(SONIC) restores Sonic 5-tile life icon");
 }
 
+static int scr2_has_any_box_fill(void) {
+    sn_u16 i;
+    for (i = 0u; i < 32u * 20u; ++i) {
+        if ((g_mock_scr2_map[i] & 0x1FFu) == (NGHZ1_HUD_VRAM_BASE + 31u)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void test_no_ui_boxes_anywhere(void) {
+    SnMenuFlow menu;
+    sn_u8 scr;
+    sn_u16 r;
+    int tile511_zero = 1;
+
+    memset((void *)g_mock_tile_data, 0, sizeof(g_mock_tile_data));
+    memset((void *)g_mock_scr2_map, 0, sizeof(g_mock_scr2_map));
+    spr_render_init();
+    ui_overlay_init();
+
+    for (r = 0u; r < 8u; ++r) {
+        if (g_mock_tile_data[((u32)(NGHZ1_HUD_VRAM_BASE + 31u) << 3) + r] != 0u) {
+            tile511_zero = 0;
+        }
+    }
+    CHECK(tile511_zero, "No-boxes: VRAM tile 511 (former UI_TILE_FILL) is zeroed");
+
+    /* Mini Chaos Emerald tile corners (top-left, top-right, bottom-left, bottom-right) are transparent (0) */
+    CHECK((g_sa1_menu_emerald_tile[0] & 0xC003u) == 0u && (g_sa1_menu_emerald_tile[7] & 0xF00Fu) == 0u,
+          "No-boxes: g_sa1_menu_emerald_tile has transparent corners (no solid background box)");
+
+    /* All menu screens */
+    sn_menu_flow_init(&menu, 0u, 1u);
+    for (scr = 0u; scr <= (sn_u8)SN_MENU_DEBUG_SELECT; ++scr) {
+        menu.screen = scr;
+        ui_overlay_draw_menu(&menu, 0x55u, 0x0001u, (const SnTimeAttackSave *)0, 1u);
+        CHECK(!scr2_has_any_box_fill(), "No-boxes: menu screen has zero solid box fill tiles");
+    }
+
+    /* Stage intro, Pause, Act Clear, Game Over, Normal Ending Emeralds, True Ending Finale */
+    ui_overlay_draw_stage_intro(SN_ACT_NGHZ_1, 0u);
+    CHECK(!scr2_has_any_box_fill(), "No-boxes: Stage Intro has zero solid box fill tiles");
+
+    ui_overlay_draw_pause(0u, 0u, SN_ACT_NGHZ_1, 1000u, 0x15u, 0u);
+    CHECK(!scr2_has_any_box_fill(), "No-boxes: Pause menu has zero solid box fill tiles");
+    CHECK(verify_scr2_text_at(4u, 8u, "> RESUME", 0u) &&
+          verify_scr2_text_at(4u, 10u, "  RESTART ACT", 0u),
+          "Pause menu: displays RESUME and RESTART ACT without CTRL/BGM");
+
+    /* Verify every A-Z and 0-9 glyph has complete top (row 0) and bottom (row 7) black outline */
+    {
+        const char *alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+        int outline_ok = 1;
+        while (*alpha) {
+            sn_u16 tid = char_to_tile(*alpha++);
+            const sn_u16 *td = &g_mock_tile_data[(u32)tid << 3];
+            sn_u16 row0 = td[0];
+            sn_u16 row7 = td[7];
+            /* Must have at least one black outline pixel (01) in row 0 and row 7, and no white (11) in row 0/7 */
+            if (row0 == 0u || row7 == 0u) outline_ok = 0;
+            if (((row0 & 0xAAAAu) != 0u) || ((row7 & 0xAAAAu) != 0u)) outline_ok = 0;
+        }
+        CHECK(outline_ok, "Font outline: all A-Z and 0-9 glyphs have solid black outline on top (row 0) and bottom (row 7)");
+    }
+
+    ui_overlay_draw_act_clear(SN_ACT_NGHZ_1, (sn_u8)SN_CHAR_SONIC, 50u, 45u, 0u, 1u, 0u, 12340u, 0x01u, 0u, 0u, 0xFFFFu, 0u);
+    CHECK(!scr2_has_any_box_fill(), "No-boxes: Act Clear has zero solid box fill tiles");
+
+    ui_overlay_draw_game_over(0u, 5000u);
+    CHECK(!scr2_has_any_box_fill(), "No-boxes: Game Over has zero solid box fill tiles");
+
+    ui_overlay_draw_ending_emeralds((sn_u8)SN_CHAR_SONIC, 0x7Fu, 1u);
+    CHECK(!scr2_has_any_box_fill(), "No-boxes: Normal Ending Emeralds has zero solid box fill tiles");
+
+    ui_overlay_draw_true_ending_finale((sn_u8)SN_CHAR_SONIC, 1u);
+    CHECK(!scr2_has_any_box_fill(), "No-boxes: True Ending Finale has zero solid box fill tiles");
+}
+
 int main(void) {
     test_bug1_boot_menu_vram_font_integrity();
     test_bug2_ring_collection_disappearance();
@@ -946,6 +1026,7 @@ int main(void) {
     test_7color_chaos_emeralds_menus_and_stage();
     test_ending_vram_oam_and_finale_hygiene();
     test_knuckles_render_palettes_and_life_icon();
+    test_no_ui_boxes_anywhere();
     if (g_fail > 0) {
         fprintf(stderr, "test_ngpc_render_vram: %d failure(s)\n", g_fail);
         return 1;

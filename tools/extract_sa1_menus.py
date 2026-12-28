@@ -200,8 +200,9 @@ def extract_mini_emerald(zf: zipfile.ZipFile) -> Tuple[List[int], List[int]]:
     """Extract an 8x8 Chaos Emerald mini badge from sa1/ui/special_stage/ChaosEmerald.png.
 
     Operates strictly in 12-bit K2GE space (zero BILINEAR/RGB8 round-trips).
-    Index mapping for opaque SCR2 UI boxes (no SCR1 gameplay bleed-through):
-      1 = solid UI panel background (0x0410 navy)
+    Index mapping for transparent SCR2 UI overlays (no solid box background):
+      0 = transparent
+      1 = 1px black outline around the emerald facets
       2 = vivid emerald body facet (per-emerald SA1 color)
       3 = bright specular facet highlight
     """
@@ -242,7 +243,13 @@ def extract_mini_emerald(zf: zipfile.ZipFile) -> Tuple[List[int], List[int]]:
         for x in range(8):
             c = ds_k2ge[y][x]
             if c < 0:
-                idx64.append(1)  # solid navy UI box background
+                has_nbr = False
+                for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                    nx, ny = x + dx, y + dy
+                    if 0 <= nx < 8 and 0 <= ny < 8 and ds_k2ge[ny][nx] >= 0:
+                        has_nbr = True
+                        break
+                idx64.append(1 if has_nbr else 0)  # 1px black outline, transparent corners
             else:
                 # Perceptual luminance in 0..135; top bright facets map to specular index 3
                 if y <= 2 and kstd.k2ge_perceptual_luma(c) >= 85:
