@@ -1171,7 +1171,6 @@ void main(void)
                 HW_WIN_Y = VIEW_WIN_Y;
                 HW_SPR_OFS_Y = VIEW_WIN_Y;
                 g_vblank_ticks = 0u;
-    g_x3_scr1_active = 0u;
                 ui_overlay_clear();
                 sn_camera_get_active_view(&rvx, &rvy);
                 if (g_cur_act->act_index == SN_ACT_Z7_2) {
@@ -1208,7 +1207,6 @@ void main(void)
                 HW_WIN_W = SCREEN_W;
                 HW_WIN_H = VIEW_WIN_H;
                 g_vblank_ticks = 0u;
-    g_x3_scr1_active = 0u;
             } else if (resumed == 0u) {
                 wait_vblank();
                 if (redraw) {
@@ -1474,7 +1472,6 @@ void main(void)
                 /* Commit shadow OAM (LDIRW), tilemap scroll, water backdrop tint, and Z80 audio writes strictly in VBlank */
                 wait_vblank();
                 g_vblank_ticks = 0u;
-    g_x3_scr1_active = 0u;
                 {
                     sn_s16 vx = g_view_cam.vx;
                     sn_s16 vy = g_view_cam.vy;
@@ -1604,7 +1601,6 @@ void main(void)
                         HW_WIN_W = SCREEN_W;
                         HW_WIN_H = VIEW_WIN_H;
                         g_vblank_ticks = 0u;
-    g_x3_scr1_active = 0u;
                     }
                 }
             }
