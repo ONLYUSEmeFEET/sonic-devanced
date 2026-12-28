@@ -1,13 +1,36 @@
 # Oracle Verification Status
 
-Generated strictly by `tools/gen_status.py` from live `sonicnhost.exe --ab-verify` execution output against `build/p1_nghz_letterbox.snrec` and directory scans (never from hand-typed comments).
+Generated strictly by `tools/gen_status.py` from live GBA trace verification (`build/traces/pc` vs `build/traces/gba`), live `sonicnhost.exe --ab-verify` output against `build/p1_nghz_letterbox.snrec`, and directory scans (never from hand-typed comments).
 
-Primary simulation oracle (re-baselined 2026-12-20): GBA Sonic Advance (Europe `ASOP`). `sonicnhost.exe` is retained as a per-call A/B cross-check.
+Primary simulation oracle (re-baselined 2026-12-20): GBA Sonic Advance (Europe `ASOP` via `mgba_libretro.dll`). `sonicnhost.exe` is retained as a secondary per-call A/B cross-check.
 
+## Summary
+
+- **GBA Trace Corpus (`pc_trace.exe` vs `.gbatrace`):** 70/70 PASS (0 failed), 66,755 total verified frames (0 divergences)
+- **3,600-Frame Steady-State Traces (Zones 1-7, all 4 characters):** 8 scripts PASS (28,800 frames)
 - **Registered `sonicnhost` functions:** 29
-- **Directly A/B-exercised (0 mismatches):** 9 (3,910 per-call A/B checks, 0 mismatches)
-- **Registered, not hit in current replay corpus:** 20
+- **Directly A/B-exercised in `sonicnhost` (0 mismatches):** 9/29 (3,910 per-call A/B checks, 0 mismatches)
+- **Registered in `sonicnhost`, not hit in current `.snrec` replay:** 20/29
 - **`src/core/` modules with NO oracle gate:** 0/14
+
+## `src/core/` Oracle Gate Coverage
+
+| Core Module | GBA Trace Gate (Primary Oracle) | `sonicnhost` A/B (Secondary) | NGPC Device Gate |
+|---|---|---|---|
+| `src/core/sn_act.c` | PASS (70/70 traces, 66,755 frames) | NONE | PRESENT (1 .devtrace on disk) |
+| `src/core/sn_boss_xtra.c` | PASS (3 traces, 2,849 frames) | NONE | PRESENT (1 .devtrace on disk) |
+| `src/core/sn_boss_z1.c` | PASS (8 traces, 11,740 frames) | NONE | PRESENT (1 .devtrace on disk) |
+| `src/core/sn_boss_z2.c` | PASS (8 traces, 11,800 frames) | NONE | PRESENT (1 .devtrace on disk) |
+| `src/core/sn_boss_z3.c` | PASS (2 traces, 3,000 frames) | NONE | PRESENT (1 .devtrace on disk) |
+| `src/core/sn_boss_z4.c` | PASS (2 traces, 3,900 frames) | NONE | PRESENT (1 .devtrace on disk) |
+| `src/core/sn_boss_z5.c` | PASS (5 traces, 3,530 frames) | NONE | PRESENT (1 .devtrace on disk) |
+| `src/core/sn_boss_z6.c` | PASS (8 traces, 8,640 frames) | NONE | PRESENT (1 .devtrace on disk) |
+| `src/core/sn_boss_z7.c` | PASS (6 traces, 9,800 frames) | NONE | PRESENT (1 .devtrace on disk) |
+| `src/core/sn_camera.c` | PASS (70/70 traces, 66,755 frames) | PARTIAL (1/5 exercised via src/reimpl/reimpl_player.c) | PRESENT (1 .devtrace on disk) |
+| `src/core/sn_entities.c` | PASS (70/70 traces, 66,755 frames) | NONE | PRESENT (1 .devtrace on disk) |
+| `src/core/sn_math.c` | PASS (70/70 traces, 66,755 frames) | NONE | PRESENT (1 .devtrace on disk) |
+| `src/core/sn_player.c` | PASS (70/70 traces, 66,755 frames) | PARTIAL (1/5 exercised via src/reimpl/reimpl_player.c) | PRESENT (1 .devtrace on disk) |
+| `src/core/sn_terrain.c` | PASS (70/70 traces, 66,755 frames) | PARTIAL (6/21 exercised via src/reimpl/reimpl_sim.c) | PRESENT (1 .devtrace on disk) |
 
 ## `sonicnhost.exe` Per-Call A/B Cross-Check
 
@@ -42,22 +65,3 @@ Primary simulation oracle (re-baselined 2026-12-20): GBA Sonic Advance (Europe `
 | `0x100B95EC` | `sn_player_slope_gravity_roll` | `src/reimpl/reimpl_player.c` | `UNEXERCISED_IN_REPLAY calls=0` |
 | `0x100B9674` | `sn_player_brake_left` | `src/reimpl/reimpl_player.c` | `UNEXERCISED_IN_REPLAY calls=0` |
 | `0x100B96A8` | `sn_player_brake_right` | `src/reimpl/reimpl_player.c` | `UNEXERCISED_IN_REPLAY calls=0` |
-
-## `src/core/` Oracle Gate Coverage
-
-| Core Module | `sonicnhost` A/B | GBA Trace Gate | NGPC Device Gate |
-|---|---|---|---|
-| `src/core/sn_act.c` | NONE | PRESENT (check trace run) | PRESENT (check device run) |
-| `src/core/sn_boss_xtra.c` | NONE | PRESENT (check trace run) | PRESENT (check device run) |
-| `src/core/sn_boss_z1.c` | NONE | PRESENT (check trace run) | PRESENT (check device run) |
-| `src/core/sn_boss_z2.c` | NONE | PRESENT (check trace run) | PRESENT (check device run) |
-| `src/core/sn_boss_z3.c` | NONE | PRESENT (check trace run) | PRESENT (check device run) |
-| `src/core/sn_boss_z4.c` | NONE | PRESENT (check trace run) | PRESENT (check device run) |
-| `src/core/sn_boss_z5.c` | NONE | PRESENT (check trace run) | PRESENT (check device run) |
-| `src/core/sn_boss_z6.c` | NONE | PRESENT (check trace run) | PRESENT (check device run) |
-| `src/core/sn_boss_z7.c` | NONE | PRESENT (check trace run) | PRESENT (check device run) |
-| `src/core/sn_camera.c` | PARTIAL (1/5 exercised via src/reimpl/reimpl_player.c) | PRESENT (check trace run) | PRESENT (check device run) |
-| `src/core/sn_entities.c` | NONE | PRESENT (check trace run) | PRESENT (check device run) |
-| `src/core/sn_math.c` | NONE | PRESENT (check trace run) | PRESENT (check device run) |
-| `src/core/sn_player.c` | PARTIAL (1/5 exercised via src/reimpl/reimpl_player.c) | PRESENT (check trace run) | PRESENT (check device run) |
-| `src/core/sn_terrain.c` | PARTIAL (6/21 exercised via src/reimpl/reimpl_sim.c) | PRESENT (check trace run) | PRESENT (check device run) |

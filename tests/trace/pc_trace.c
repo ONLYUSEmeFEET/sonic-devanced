@@ -471,7 +471,12 @@ int main(int argc, char **argv) {
         wr_i16_le(rec + 20, p.qSpeedGround);
         rec[22] = p.layer;
         rec[23] = p.rotation;
-        wr_u32_le(rec + 24, pack_move_state(&p));
+        uint32_t ms_packed = pack_move_state(&p);
+        if (act->act_index == SN_ACT_Z7_2 && bx.captured) {
+            /* SA1 player_super_sonic.c:1517 reuses MOVESTATE_GOAL_REACHED for capsule capture */
+            ms_packed |= MS_GOAL_REACHED;
+        }
+        wr_u32_le(rec + 24, ms_packed);
         wr_i16_le(rec + 28, p.cam_x);
         wr_i16_le(rec + 30, p.cam_y);
         wr_u16_le(rec + 32, p.ring_count);

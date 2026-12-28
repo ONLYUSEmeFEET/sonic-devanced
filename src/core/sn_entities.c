@@ -401,17 +401,22 @@ void sn_entities_on_respawn(SnEntityWorld *w) {
 
 void sn_entities_spawn_scatter(SnEntityWorld *w, sn_s16 wx, sn_s16 wy, sn_u8 count) {
     sn_u8 i;
+    sn_u8 ip = 0u;
     sn_u8 total = 0u;
     if (count > SN_MAX_SCATTER_RINGS) {
         count = SN_MAX_SCATTER_RINGS;
     }
-    for (i = 0u; i < count; ++i) {
-        w->scatter[i].active = 1u;
-        w->scatter[i].timer = (sn_u16)SN_SCATTER_LIFETIME_SA1;
-        w->scatter[i].qx = SN_Q(wx);
-        w->scatter[i].qy = SN_Q(wy);
-        w->scatter[i].vx = k_sn_scatter_vx[i];
-        w->scatter[i].vy = k_sn_scatter_vy[i];
+    /* SA1 rings_scatter.c:171-251: allocate into free slots (unkC == 0), preserving active rings */
+    for (i = 0u; i < SN_MAX_SCATTER_RINGS && ip < count; ++i) {
+        if (!w->scatter[i].active) {
+            w->scatter[i].active = 1u;
+            w->scatter[i].timer = (sn_u16)SN_SCATTER_LIFETIME_SA1;
+            w->scatter[i].qx = SN_Q(wx);
+            w->scatter[i].qy = SN_Q(wy);
+            w->scatter[i].vx = k_sn_scatter_vx[ip];
+            w->scatter[i].vy = k_sn_scatter_vy[ip];
+            ip++;
+        }
     }
     for (i = 0u; i < SN_MAX_SCATTER_RINGS; ++i) {
         if (w->scatter[i].active) {
@@ -1621,26 +1626,49 @@ static sn_u8 coll_amy_hammer_rect(const SnPlayerState *p, sn_s16 sx, sn_s16 sy,
                    (sn_s16)(py + p1_t) <= (sn_s16)(sy + b));
 }
 
+/* 10-bit integer atan2 (0..1023, matching GBA ArcTan2(dx, dy) >> 6) using g_sn_sine_table.
+ * Zero float, zero extra tables; used on bumper impact frames only. */
+static sn_u16 sn_atan2_10bit(sn_s16 dy, sn_s16 dx) {
+    sn_s32 adx = (dx < 0) ? (sn_s32)(-dx) : (sn_s32)dx;
+    sn_s32 ady = (dy < 0) ? (sn_s32)(-dy) : (sn_s32)dy;
+    sn_u16 lo = 0u;
+    sn_u16 hi = 256u;
+    sn_u16 ang;
+    if (adx == 0L && ady == 0L) {
+        return 0u;
+    }
+    while (lo < hi) {
+        sn_u16 mid = (sn_u16)((lo + hi + 1u) >> 1);
+        /* Compare tan(mid) = SIN(mid)/COS(mid) <= ady/adx  <=>  SIN(mid)*adx <= COS(mid)*ady */
+        if ((sn_s32)SN_SIN(mid) * adx <= (sn_s32)SN_COS(mid) * ady) {
+            lo = mid;
+        } else {
+            hi = (sn_u16)(mid - 1u);
+        }
+    }
+    ang = lo;
+    if (dx < 0) {
+        ang = (sn_u16)(512u - ang);
+    }
+    if (dy < 0) {
+        ang = (sn_u16)((1024u - ang) & 0x3FFu);
+    }
+    return ang;
+}
+
 static void apply_bumper_bounce(SnEntityWorld *w, SnPlayerState *p,
                                 sn_s16 bx, sn_s16 by, sn_s16 px, sn_s16 py, sn_s16 spd) {
-    sn_s16 dx = (sn_s16)(px - bx);
-    sn_s16 dy = (sn_s16)(py - by);
-    sn_s16 adx = (dx < 0) ? (sn_s16)(-dx) : dx;
-    sn_s16 ady = (dy < 0) ? (sn_s16)(-dy) : dy;
-    sn_s16 vx = 0;
-    sn_s16 vy = 0;
-    if (adx == 0 && ady == 0) {
-        vy = (sn_s16)(-spd);
-    } else if (adx >= (sn_s16)(ady << 1)) {
-        vx = (dx >= 0) ? spd : (sn_s16)(-spd);
-        vy = -0x0180;
-    } else if (ady >= (sn_s16)(adx << 1)) {
-        vx = (dx >= 0) ? 0x0140 : -0x0140;
-        vy = (dy >= 0) ? spd : (sn_s16)(-spd);
-    } else {
-        sn_s16 diag = (sn_s16)((spd * 3) >> 2);
-        vx = (dx >= 0) ? diag : (sn_s16)(-diag);
-        vy = (dy >= 0) ? diag : (sn_s16)(-diag);
+    sn_s16 vx;
+    sn_s16 vy;
+    (void)spd;
+    /* SA1 bumpers.c:450-460: rot = atan2(py - by, px - bx); vx = COS(rot)/15; vy = SIN(rot)/15 */
+    {
+        sn_u16 rot = sn_atan2_10bit((sn_s16)(py - by), (sn_s16)(px - bx));
+        vx = (sn_s16)(SN_COS(rot) / 15);
+        vy = (sn_s16)(SN_SIN(rot) / 15);
+        if (vx == 0) {
+            vx = 8;
+        }
     }
     p->qSpeedAirX = vx;
     p->qSpeedAirY = vy;
@@ -2136,7 +2164,9 @@ static sn_u8 step_cpz_interactable(SnEntityWorld *w, SnPlayerState *p, sn_u16 id
             if (w->anim_ia_timer == 0u || w->anim_ia_idx != idx) {
                 sn_s16 bdx = (sn_s16)(px - cur_x);
                 sn_s16 bdy = (sn_s16)(py - cur_y);
-                if (bdx >= -16 && bdx <= 16 && bdy >= -16 && bdy <= 16) {
+                sn_s16 rx_lim = (sn_s16)(12 + (p->off_x ? p->off_x : 6));
+                sn_s16 ry_lim = (sn_s16)(12 + (p->off_y ? p->off_y : 14));
+                if (bdx >= (sn_s16)(-rx_lim) && bdx <= rx_lim && bdy >= (sn_s16)(-ry_lim) && bdy <= ry_lim) {
                     w->anim_ia_idx = idx;
                     w->anim_ia_timer = 8u;
                     apply_bumper_bounce(w, p, cur_x, cur_y, px, py, 0x0580);
@@ -2181,7 +2211,9 @@ static sn_u8 step_cpz_interactable(SnEntityWorld *w, SnPlayerState *p, sn_u16 id
             if (w->anim_ia_timer == 0u || w->anim_ia_idx != idx) {
                 sn_s16 bdx = (sn_s16)(px - cur_x);
                 sn_s16 bdy = (sn_s16)(py - cur_y);
-                if (bdx >= -16 && bdx <= 16 && bdy >= -16 && bdy <= 16) {
+                sn_s16 rx_lim = (sn_s16)(12 + (p->off_x ? p->off_x : 6));
+                sn_s16 ry_lim = (sn_s16)(12 + (p->off_y ? p->off_y : 14));
+                if (bdx >= (sn_s16)(-rx_lim) && bdx <= rx_lim && bdy >= (sn_s16)(-ry_lim) && bdy <= ry_lim) {
                     w->anim_ia_idx = idx;
                     w->anim_ia_timer = 8u;
                     apply_bumper_bounce(w, p, cur_x, cur_y, px, py, 0x0580);
@@ -5562,7 +5594,7 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                             sn_u8  jump_fall_hit = (sn_u8)(air_spin && p->qSpeedAirY > 0 &&
                                 px + pox + 5 >= (sn_s16)(ix - 16) && px - pox - 5 <= (sn_s16)(ix + 16) &&
                                 py + poy + 1 >= (sn_s16)(iy - 28) && py - poy - 1 <= (sn_s16)(iy - 2));
-                            sn_u8  gnd_spin_hit = (sn_u8)(!air_spin && sn_player_hb1_active(p) &&
+                            sn_u8  gnd_spin_hit = (sn_u8)(!p->in_air && !p->rolling && sn_player_hb1_active(p) &&
                                 (sn_s16)(px + sn_player_hb1_r(p)) >= (sn_s16)(ix - 16) &&
                                 (sn_s16)(px + sn_player_hb1_l(p)) <= (sn_s16)(ix + 16) &&
                                 (sn_s16)(py + sn_player_hb1_b(p)) >= (sn_s16)(iy - 28) &&
@@ -6508,10 +6540,11 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                     if (act->zone_id == SN_ZONE_Z6) {
                         if (itype == SN_IA_PLATFORM_CRUMBLING) {
                             spr = OBJ_SPR_Z6_CRUMBLE_A2;
+                            draw_y = (sn_s16)(cur_y + 6);
                         } else {
                             spr = (act->act_index == SN_ACT_Z6_1) ? OBJ_SPR_Z6_PLAT_H_A1 : OBJ_SPR_Z6_PLAT_H_A2;
+                            draw_y = cur_y;
                         }
-                        draw_y = (sn_s16)(cur_y + 6);
                     } else if (act->zone_id == SN_ZONE_AIZ) {
                         spr = OBJ_SPR_AIZ_PLAT_HORZ;
                         draw_y = (sn_s16)(cur_y + 7);
@@ -6533,21 +6566,32 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
                 {
                     sn_u8  grav_inv = (sn_u8)((p->stage_flags & SN_STG_GRAVITY_INV) ? 1u : 0u);
                     sn_s16 hw = (act->zone_id == SN_ZONE_NGHZ) ? 20
-                        : ((itype == SN_IA_PLATFORM_CRUMBLING) ? 30 : 24);
+                        : ((itype == SN_IA_PLATFORM_CRUMBLING) ? 30
+                           : ((act->zone_id == SN_ZONE_Z6) ? (sn_s16)(24 + (p->off_x ? p->off_x : 6)) : 24));
+                    sn_s16 poy_p = (sn_s16)(p->off_y ? p->off_y : 14);
+                    sn_s16 top_d = (act->zone_id == SN_ZONE_NGHZ || (act->zone_id == SN_ZONE_Z6 && itype == SN_IA_PLATFORM_FALLING)) ? 8 : 2;
                     sn_s16 snap_y = grav_inv
-                        ? ((act->zone_id == SN_ZONE_NGHZ) ? (sn_s16)(cur_y + 22) : (sn_s16)(cur_y + 16))
-                        : ((act->zone_id == SN_ZONE_NGHZ) ? (sn_s16)(cur_y - 22) : (sn_s16)(cur_y - 16));
+                        ? (sn_s16)(cur_y + top_d + poy_p)
+                        : (sn_s16)(cur_y - top_d - poy_p);
                     sn_s16 prev_py = grav_inv
                         ? (sn_s16)(py + (p->in_air ? (p->qSpeedAirY >> 8) : 0))
                         : (sn_s16)(py - (p->in_air ? (p->qSpeedAirY >> 8) : 0));
+                    sn_s16 min_pdy = (sn_s16)(-(top_d + poy_p));
                     sn_u8  in_band = grav_inv
-                        ? (sn_u8)((pdy >= -4 && pdy <= 28) ||
-                                  (p->in_air && prev_py >= (sn_s16)(cur_y + 10) && py <= (sn_s16)(cur_y + 24)))
-                        : (sn_u8)((pdy >= -28 && pdy <= 4) ||
-                                  (p->in_air && prev_py <= (sn_s16)(cur_y - 10) && py >= (sn_s16)(cur_y - 24)));
+                        ? (sn_u8)((pdy >= -4 && pdy <= (sn_s16)(-min_pdy)) ||
+                                  (p->in_air && prev_py >= (sn_s16)(cur_y + 10) && py <= (sn_s16)(cur_y + top_d + poy_p + 2)))
+                        : (sn_u8)((pdy >= min_pdy && pdy <= 4) ||
+                                  (p->in_air && prev_py <= (sn_s16)(cur_y - 10) && py >= (sn_s16)(cur_y - top_d - poy_p - 2)));
                     if (solid && !p->ia_override && (!p->in_air || p->qSpeedAirY >= 0) &&
-                        dx >= -hw && dx <= hw && in_band) {
-                        p->qWorldY = SN_Q(snap_y);
+                        ((act->zone_id == SN_ZONE_Z6 && itype == SN_IA_PLATFORM_FALLING)
+                             ? (dx > (sn_s16)(-hw) && dx < hw)
+                             : (dx >= (sn_s16)(-hw) && dx <= hw)) &&
+                        in_band) {
+                        if (act->zone_id == SN_ZONE_Z6 && itype == SN_IA_PLATFORM_FALLING) {
+                            p->qWorldY = (p->qWorldY & 0xFFL) + SN_Q(snap_y);
+                        } else {
+                            p->qWorldY = SN_Q(snap_y);
+                        }
                         if (p->in_air) {
                             p->qSpeedGround = p->qSpeedAirX;
                             p->qSpeedAirY = 0;
@@ -6773,10 +6817,11 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
             }
 
             case SN_IA_SPIKES_LEFT: {
-                if (on_screen) sn_entities_add_draw(w, (sn_s16)(ix - 11), (sn_s16)(iy - 15), OBJ_SPR_SPIKES_LEFT, 0u);
+                /* SA1 spikes.c:255,291-295: index 3 sets X_FLIP (spikes face RIGHT) and hurts on 0x20000 (right face) */
+                if (on_screen) sn_entities_add_draw(w, (sn_s16)(ix + 11), (sn_s16)(iy - 15), OBJ_SPR_SPIKES_LEFT, 1u);
                 if (!p->ia_override) {
-                    sn_u8 sp_res = coll_player_platform(p, ix, iy, -21, -15, 3, 15);
-                    if (sp_res & 4u) {
+                    sn_u8 sp_res = coll_player_platform(p, ix, iy, -3, -15, 21, 14);
+                    if (sp_res & 8u) {
                         sn_entities_hurt_player(w, p, ix);
                     } else if (sp_res & 1u) {
                         stood_on_any = 1u;
@@ -6786,10 +6831,11 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
             }
 
             case SN_IA_SPIKES_RIGHT: {
-                if (on_screen) sn_entities_add_draw(w, (sn_s16)(ix + 11), (sn_s16)(iy - 15), OBJ_SPR_SPIKES_LEFT, 1u);
+                /* SA1 spikes.c:255,302-306: index 4 has no X_FLIP (spikes face LEFT) and hurts on 0x40000 (left face) */
+                if (on_screen) sn_entities_add_draw(w, (sn_s16)(ix - 11), (sn_s16)(iy - 15), OBJ_SPR_SPIKES_LEFT, 0u);
                 if (!p->ia_override) {
-                    sn_u8 sp_res = coll_player_platform(p, ix, iy, -3, -15, 21, 15);
-                    if (sp_res & 8u) {
+                    sn_u8 sp_res = coll_player_platform(p, ix, iy, -21, -15, 3, 14);
+                    if (sp_res & 4u) {
                         sn_entities_hurt_player(w, p, ix);
                     } else if (sp_res & 1u) {
                         stood_on_any = 1u;
@@ -8656,7 +8702,7 @@ static void step_scatter_rings(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
     c_min_x = (sn_s16)(px - ox - 8);
     c_max_x = (sn_s16)(px + ox + 8);
     c_min_y = (sn_s16)(py - (p->rolling ? oy : (sn_s16)(oy - 1)));
-    c_max_y = (sn_s16)(py + oy + 16);
+    c_max_y = (sn_s16)(py + (p->rolling ? oy : (sn_s16)(oy + ((p->active_char == SN_CHAR_ID_SONIC) ? 2 : 1))) + 16);
     layer = (sn_u32)p->layer;
     can_collect = (sn_u8)(!p->hurt_air);
     remaining = w->scatter_active;
