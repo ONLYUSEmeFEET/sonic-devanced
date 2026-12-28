@@ -869,8 +869,6 @@ void spr_render_title_char(sn_s16 sx, sn_s16 sy, sn_u8 char_id, sn_u8 frame_idx,
     const sn_s8  *cdx;
     const sn_s8  *cdy;
     const sn_u8  *cpal;
-    const sn_u16 *pal_a;
-    const sn_u16 *pal_b;
 
     if (char_id == (sn_u8)SN_CHAR_TAILS) {
         use_char = (sn_u8)SN_CHAR_TAILS;
@@ -880,8 +878,6 @@ void spr_render_title_char(sn_s16 sx, sn_s16 sy, sn_u8 char_id, sn_u8 frame_idx,
         cdx = g_tails_cell_dx;
         cdy = g_tails_cell_dy;
         cpal = g_tails_cell_pal;
-        pal_a = g_tails_pal_a;
-        pal_b = g_tails_pal_b;
     } else if (char_id == (sn_u8)SN_CHAR_KNUCKLES) {
         use_char = (sn_u8)SN_CHAR_KNUCKLES;
         if (frame_idx >= KNUX_FRAME_COUNT) frame_idx = 0u;
@@ -890,8 +886,6 @@ void spr_render_title_char(sn_s16 sx, sn_s16 sy, sn_u8 char_id, sn_u8 frame_idx,
         cdx = g_knux_cell_dx;
         cdy = g_knux_cell_dy;
         cpal = g_knux_cell_pal;
-        pal_a = g_knux_pal_a;
-        pal_b = g_knux_pal_b;
     } else if (char_id == (sn_u8)SN_CHAR_AMY) {
         use_char = (sn_u8)SN_CHAR_AMY;
         if (frame_idx >= AMY_FRAME_COUNT) frame_idx = 0u;
@@ -900,8 +894,6 @@ void spr_render_title_char(sn_s16 sx, sn_s16 sy, sn_u8 char_id, sn_u8 frame_idx,
         cdx = g_amy_cell_dx;
         cdy = g_amy_cell_dy;
         cpal = g_amy_cell_pal;
-        pal_a = g_amy_pal_a;
-        pal_b = g_amy_pal_b;
     } else {
         if (frame_idx >= NGHZ1_SONIC_FRAME_COUNT) frame_idx = 0u;
         fstart = g_nghz1_sonic_frame_start;
@@ -909,13 +901,22 @@ void spr_render_title_char(sn_s16 sx, sn_s16 sy, sn_u8 char_id, sn_u8 frame_idx,
         cdx = g_nghz1_sonic_cell_dx;
         cdy = g_nghz1_sonic_cell_dy;
         cpal = g_nghz1_sonic_cell_pal;
-        pal_a = g_nghz1_spr_pals;
-        pal_b = g_nghz1_spr_pals + 4u;
     }
 
+    /* Call ngpc_copy_words directly per branch (avoid NgpCraft 0.1.0-alpha dropping local pal_a pointer) */
     if (s_char_pal_loaded != use_char) {
-        ngpc_copy_words(HW_PAL_SPR, pal_a, 4u);
-        ngpc_copy_words(HW_PAL_SPR + 4u, pal_b, 4u);
+        if (use_char == (sn_u8)SN_CHAR_TAILS) {
+            ngpc_copy_words(HW_PAL_SPR, g_tails_pal_a, 4u);
+            ngpc_copy_words(HW_PAL_SPR + 4u, g_tails_pal_b, 4u);
+        } else if (use_char == (sn_u8)SN_CHAR_KNUCKLES) {
+            ngpc_copy_words(HW_PAL_SPR, g_knux_pal_a, 4u);
+            ngpc_copy_words(HW_PAL_SPR + 4u, g_knux_pal_b, 4u);
+        } else if (use_char == (sn_u8)SN_CHAR_AMY) {
+            ngpc_copy_words(HW_PAL_SPR, g_amy_pal_a, 4u);
+            ngpc_copy_words(HW_PAL_SPR + 4u, g_amy_pal_b, 4u);
+        } else {
+            ngpc_copy_words(HW_PAL_SPR, g_nghz1_spr_pals, 8u);
+        }
         s_char_pal_loaded = use_char;
     }
     upload_sonic_frame_ex(frame_idx, use_char);
@@ -931,8 +932,8 @@ void spr_render_title_char(sn_s16 sx, sn_s16 sy, sn_u8 char_id, sn_u8 frame_idx,
     }
 
     ring_tlo = (sn_u8)((NGHZ1_RING_VRAM_BASE & 0xFFu) + (((anim_tick >> 3) & 3u) << 2));
-    idx = draw_ring_16x16(idx, sx - 38, sy - 6, ring_tlo);
-    idx = draw_ring_16x16(idx, sx + 22, sy - 6, ring_tlo);
+    idx = draw_ring_16x16(idx, sx - 44, sy - 6, ring_tlo);
+    idx = draw_ring_16x16(idx, sx + 28, sy - 6, ring_tlo);
 
     oam = g_shadow_oam + ((u16)idx << 2);
     for (i = idx; i < SPR_MAX; ++i) {

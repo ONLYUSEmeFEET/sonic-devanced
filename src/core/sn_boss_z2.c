@@ -498,13 +498,10 @@ void sn_boss_z2_step(SnBossZ2 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
     }
 
     if (act->coll_map) {
-        sn_s16 by = (sn_s16)(b->qy >> 8);
-        sn_s16 py = (sn_s16)(p->qWorldY >> 8);
-        sn_s16 fy = (sn_s16)((by + py) >> 1);
         sn_camera_set_boss_view(
             (sn_u8)(SN_BV_FOCUS_X | SN_BV_FOCUS_Y | SN_BV_CLAMP_MAX_X),
             (sn_s16)(b->qx >> 8),
-            fy
+            (sn_s16)((b->qy >> 8) + 28)
         );
     }
 

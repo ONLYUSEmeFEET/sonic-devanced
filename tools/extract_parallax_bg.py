@@ -123,7 +123,7 @@ ZONE_EXTRACTION_TUNING = {
         "split_row": 8,
         "region_split": True,
         "col_map_top": list(range(5, 37)),
-        "col_map_bot": [(c, 0) for c in range(21, 37)] + [(c, 1) for c in range(36, 20, -1)],
+        "col_map_bot": list(range(5, 37)),
         "border_w": 5,
         "weight_fn": lambda ty, tx: 5.0 if (ty < 5 and tx >= 27) else 1.5,
     },

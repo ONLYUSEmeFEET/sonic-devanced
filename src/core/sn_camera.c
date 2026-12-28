@@ -357,17 +357,12 @@ void sn_view_cam_update(
         if (lo_y < cam->min_y) lo_y = cam->min_y;
         if (hi_y < lo_y) hi_y = lo_y;
 
-        ty = (sn_s16)(py - 60);
+        ty = (sn_s16)(py - 68);
         if (ty < lo_y) ty = lo_y;
         else if (ty > hi_y) ty = hi_y;
         dy = (sn_s16)(ty - vc->vy);
-        if (in_air) {
-            dead_y = (dy > 0) ? 2 : 8;
-            step_y = 12;
-        } else {
-            dead_y = 4;
-            step_y = 6;
-        }
+        dead_y = in_air ? 14 : 4;
+        step_y = in_air ? 4 : 6;
         if (dy > dead_y) {
             sn_s16 want = (sn_s16)(dy - dead_y);
             if (want > 12) want = 12;
@@ -392,7 +387,7 @@ void sn_view_cam_update(
     } else if (s_grav_inv != 0u) {
         y_anchor = 40;
     } else {
-        y_anchor = 60;
+        y_anchor = 68;
     }
 
     /* SA1-style hold Up/Down vertical look pan (presentation only, never touches SnCamera) */
@@ -580,8 +575,8 @@ void sn_view_cam_update(
         dead_y = 2;
         step_y = 6;
     } else if (in_air) {
-        dead_y = (dy > 0) ? 2 : 8;
-        step_y = 12;
+        dead_y = 14;
+        step_y = 4;
     } else {
         dead_y = 4;
         step_y = 6;
