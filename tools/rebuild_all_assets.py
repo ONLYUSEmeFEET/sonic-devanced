@@ -105,8 +105,15 @@ def main() -> int:
     if rc != 0:
         return rc
 
-    return run_step(
+    rc = run_step(
         [sys.executable, "tools/sprite_studio.py", "--apply-overrides"],
+        dry_run=args.dry_run,
+    )
+    if rc != 0:
+        return rc
+
+    return run_step(
+        [sys.executable, "tools/audit_art_pipeline.py", "--metrics-only"],
         dry_run=args.dry_run,
     )
 
