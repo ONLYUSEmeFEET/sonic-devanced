@@ -249,6 +249,9 @@ static void refresh_menu_visuals(sn_u8 blink_on)
     sn_u8 want_scr1 = 0u;
     if (g_menu.screen == (sn_u8)SN_MENU_TITLE) {
         want_scr1 = 1u;
+    } else if (g_menu.screen == (sn_u8)SN_MENU_CHAR_SELECT) {
+        /* Bright sky-blue backdrop behind open sprite strip so black noses/eyes/outlines pop */
+        bg_col = 0x0FA6u;
     }
 #if SN_DEBUG_BUILD
     if (g_menu.screen == (sn_u8)SN_MENU_DEBUG_SELECT) {
