@@ -248,27 +248,27 @@ CHAR_GFX_REGISTRY: Dict[str, Dict[str, Any]] = {
 
 # Allowed palette slots for each END_SPR_* sprite (matches tools/extract_sa1_endings.py)
 END_SPR_ALLOWED_PALS: Dict[str, Tuple[int, ...]] = {
-    "TORNADO_0": (0, 1, 10),
-    "TORNADO_1": (0, 1, 10),
-    "PILOT_SONIC": (2, 3),
-    "PILOT_TAILS": (4,),
-    "SPARKLE_0": (7,),
-    "SPARKLE_1": (7,),
-    "SPARKLE_2": (7,),
-    "SPARKLE_3": (7,),
-    "CLOUD_XS": (8,),
-    "SONIC_FALL0": (2, 3),
-    "SONIC_FALL1": (2, 3),
-    "SONIC_WING": (2, 3),
-    "TAILS_FALL0": (4,),
-    "TAILS_FALL1": (4,),
-    "TAILS_WING": (4,),
-    "KNUX_FALL0": (5,),
-    "KNUX_FALL1": (5,),
-    "KNUX_WING": (5,),
-    "AMY_FALL0": (6,),
-    "AMY_FALL1": (6,),
-    "AMY_WING": (6,),
+    "TORNADO_0": (0, 1, 2),
+    "TORNADO_1": (0, 1, 2),
+    "PILOT_SONIC": (3, 4),
+    "PILOT_TAILS": (5, 6),
+    "SPARKLE_0": (11,),
+    "SPARKLE_1": (11,),
+    "SPARKLE_2": (11,),
+    "SPARKLE_3": (11,),
+    "CLOUD_XS": (12,),
+    "SONIC_FALL0": (3, 4),
+    "SONIC_FALL1": (3, 4),
+    "SONIC_WING": (3, 4),
+    "TAILS_FALL0": (5, 6),
+    "TAILS_FALL1": (5, 6),
+    "TAILS_WING": (5, 6),
+    "KNUX_FALL0": (7, 8),
+    "KNUX_FALL1": (7, 8),
+    "KNUX_WING": (7, 8),
+    "AMY_FALL0": (9, 10),
+    "AMY_FALL1": (9, 10),
+    "AMY_WING": (9, 10),
 }
 
 # 5-tile compact canonical SA1 Sonic life icon in src/ngpc/spr_render.c:
@@ -2877,11 +2877,18 @@ def patch_sa1_ending_gfx(
                 new_pal.append(c["pal"])
                 new_tiles.extend(c["words"])
 
-        if len(new_dx) > END_SPR_MAX_TOTAL_TILES:
-            raise ValueError(
-                f"endings/spr_*: total ending OAM tiles ({len(new_dx)}) exceeds K2GE VRAM budget "
-                f"({END_SPR_MAX_TOTAL_TILES}, VRAM 256..438)"
+        for ci in range(4):
+            pilot_i = 3 if ci == 0 else 2
+            cbase = 9 + ci * 3
+            res_tiles = (
+                new_count[0] + new_count[1] + new_count[8] + new_count[pilot_i]
+                + new_count[cbase] + new_count[cbase + 1] + new_count[cbase + 2]
             )
+            if res_tiles > END_SPR_MAX_TOTAL_TILES:
+                raise ValueError(
+                    f"endings/spr_*: char {ci} resident ending OAM tiles ({res_tiles}) exceeds K2GE VRAM budget "
+                    f"({END_SPR_MAX_TOTAL_TILES}, VRAM 256..438)"
+                )
 
         ec = replace_c_array(ec, "sn_u16", "g_end_spr_tiles", new_tiles, "hex16", 16)
         ec = replace_c_array(ec, "sn_u16", "g_end_spr_frame_start", new_start, "u16", 16)

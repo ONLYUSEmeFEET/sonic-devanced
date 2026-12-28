@@ -5,6 +5,7 @@
 #include "../core/sn_player.h"
 #include "../../build/gen_assets/nghz_act1_gfx.h"
 #include "../../build/gen_assets/sa1_menu_gfx.h"
+#include "../../build/gen_assets/title_screen_gfx.h"
 
 /*
  * Resident 32-tile HUD + UI font at NGHZ1_HUD_VRAM_BASE (480..511):
@@ -63,18 +64,43 @@ static const sn_u8 s_ext_glyphs[10][8] = {
     { 0x66, 0x6C, 0x78, 0x70, 0x78, 0x6C, 0x66, 0x00 }, /* 3: K */
     { 0x3C, 0x66, 0x66, 0x66, 0x6A, 0x6C, 0x36, 0x00 }, /* 4: Q */
     { 0x66, 0x66, 0x66, 0x66, 0x3C, 0x18, 0x18, 0x00 }, /* 5: V */
-    { 0x63, 0x63, 0x63, 0x6B, 0x7F, 0x77, 0x63, 0x00 }, /* 6: W */
+    { 0x42, 0x42, 0x42, 0x5A, 0x7E, 0x66, 0x42, 0x00 }, /* 6: W */
     { 0x66, 0x66, 0x3C, 0x18, 0x3C, 0x66, 0x66, 0x00 }, /* 7: X */
     { 0x66, 0x66, 0x66, 0x3C, 0x18, 0x18, 0x18, 0x00 }, /* 8: Y */
     { 0x7E, 0x06, 0x0C, 0x18, 0x30, 0x60, 0x7E, 0x00 }  /* 9: Z */
 };
 
-static void load_ext_font_tiles_only(void) {
+static void upload_outlined_glyphs(sn_u16 vram_base, const sn_u8 glyphs[][8], sn_u8 count) {
     sn_u8 g;
     sn_u8 r;
     sn_u8 c;
     volatile u16 *dst;
 
+    for (g = 0u; g < count; ++g) {
+        dst = HW_TILE_DATA + (((u32)vram_base + (u32)g) << 3);
+        for (r = 0u; r < 8u; ++r) {
+            sn_u8 bits = glyphs[g][r];
+            sn_u8 prev_r = (r > 0u) ? glyphs[g][r - 1u] : 0u;
+            sn_u8 next_r = (r < 7u) ? glyphs[g][r + 1u] : 0u;
+            sn_u8 out_bits = (sn_u8)(prev_r | next_r | (sn_u8)(bits << 1) | (sn_u8)(bits >> 1) | (sn_u8)(prev_r >> 1));
+            sn_u16 word = 0u;
+            for (c = 0u; c < 8u; ++c) {
+                sn_u16 ci = 0u;
+                if (bits & 0x80u) {
+                    ci = 3u;
+                } else if (out_bits & 0x80u) {
+                    ci = 1u;
+                }
+                word = (sn_u16)((word << 2) | ci);
+                bits = (sn_u8)(bits << 1);
+                out_bits = (sn_u8)(out_bits << 1);
+            }
+            dst[r] = word;
+        }
+    }
+}
+
+static void load_ext_font_tiles_only(void) {
     if (s_ext_font_loaded && s_ext_font_gen == spr_render_vram_gen()) {
         return;
     }
@@ -83,32 +109,9 @@ static void load_ext_font_tiles_only(void) {
 
     /* Load single 8x8 mini Chaos Emerald badge into temp overlay slot 441 (0 permanent VRAM) */
     ngpc_copy_words(HW_TILE_DATA + ((u32)UI_EMERALD_TILE << 3), g_sa1_menu_emerald_tile, 8u);
+    upload_outlined_glyphs(UI_DIG_FONT_BASE, s_dig_glyphs, 12u);
+    upload_outlined_glyphs(UI_EXT_FONT_BASE, s_ext_glyphs, 10u);
 
-    for (g = 0u; g < 12u; ++g) {
-        dst = HW_TILE_DATA + (((u32)UI_DIG_FONT_BASE + (u32)g) << 3);
-        for (r = 0u; r < 8u; ++r) {
-            sn_u8 bits = s_dig_glyphs[g][r];
-            sn_u16 word = 0u;
-            for (c = 0u; c < 8u; ++c) {
-                sn_u16 ci = (bits & (sn_u8)(0x80u >> c)) ? 3u : 1u;
-                word |= (sn_u16)(ci << (14u - (sn_u16)c * 2u));
-            }
-            dst[r] = word;
-        }
-    }
-
-    for (g = 0u; g < 10u; ++g) {
-        dst = HW_TILE_DATA + (((u32)UI_EXT_FONT_BASE + (u32)g) << 3);
-        for (r = 0u; r < 8u; ++r) {
-            sn_u8 bits = s_ext_glyphs[g][r];
-            sn_u16 word = 0u;
-            for (c = 0u; c < 8u; ++c) {
-                sn_u16 ci = (bits & (sn_u8)(0x80u >> c)) ? 3u : 1u;
-                word |= (sn_u16)(ci << (14u - (sn_u16)c * 2u));
-            }
-            dst[r] = word;
-        }
-    }
     s_ext_font_gen = spr_render_vram_gen();
     s_ext_font_loaded = 1u;
 }
@@ -153,7 +156,20 @@ static sn_u16 char_to_tile(char c) {
         case 'Z': return (sn_u16)(UI_EXT_FONT_BASE + 9u);
         case '>': return (sn_u16)(NGHZ1_HUD_VRAM_BASE + 29u);
         case '-': return (sn_u16)(NGHZ1_HUD_VRAM_BASE + 30u);
-        default:  return UI_TILE_FILL;
+        default:  return 0u;
+    }
+}
+
+static void clear_box(sn_u8 x0, sn_u8 y0, sn_u8 w, sn_u8 h) {
+    sn_u8 y;
+    sn_u8 y_end = (sn_u8)(y0 + h);
+    for (y = y0; y < y_end; ++y) {
+        volatile u16 *dst = HW_SCR2_MAP + (((sn_u16)y << 5) | (sn_u16)x0);
+        sn_u8 cnt = w;
+        while (cnt > 0u) {
+            *dst++ = 0u;
+            cnt--;
+        }
     }
 }
 
@@ -174,8 +190,15 @@ static void draw_box(sn_u8 x0, sn_u8 y0, sn_u8 w, sn_u8 h, sn_u8 pal) {
 static void draw_text_pal(sn_u8 x, sn_u8 y, const char *s, sn_u8 pal) {
     volatile u16 *dst = HW_SCR2_MAP + (((sn_u16)y << 5) | (sn_u16)x);
     while (*s && x < 20u) {
-        sn_u16 tid = char_to_tile(*s);
-        *dst++ = SCR_ENTRY(tid, pal, 0u, 0u);
+        if (*s == ' ') {
+            if ((*dst & 0x1FFu) != UI_TILE_FILL) {
+                *dst = SCR_ENTRY(0u, pal, 0u, 0u);
+            }
+        } else {
+            sn_u16 tid = char_to_tile(*s);
+            *dst = SCR_ENTRY(tid, pal, 0u, 0u);
+        }
+        dst++;
         x++;
         s++;
     }
@@ -316,10 +339,10 @@ static void clear_scr2_keep_font(void) {
 
 static void draw_menu_main(const SnMenuFlow *menu, sn_u8 emeralds_mask, sn_u8 full_redraw) {
     if (full_redraw) {
-        draw_box(1u, 1u, 18u, 3u, 1u);
-        draw_text_pal(3u, 2u, "SONIC ADVANCE", 1u);
+        clear_box(1u, 1u, 18u, 3u);
+        draw_text_pal(3u, 2u, "SONIC DEVANCED", 1u);
     }
-    draw_box(1u, 9u, 18u, 9u, 0u);
+    clear_box(1u, 9u, 18u, 9u);
     draw_text_pal(2u, 10u, (menu->main_cursor == SN_MAIN_ITEM_GAME_START) ? "> GAME START" : "  GAME START",
                   (menu->main_cursor == SN_MAIN_ITEM_GAME_START) ? 1u : 0u);
     draw_text_pal(2u, 11u, (menu->main_cursor == SN_MAIN_ITEM_TIME_ATTACK) ? "> TIME ATTACK" : "  TIME ATTACK",
@@ -342,7 +365,7 @@ static void draw_menu_course(const SnMenuFlow *menu, sn_u8 emeralds_mask,
     sn_u8 row;
 
     if (full_redraw) {
-        draw_box(1u, 1u, 18u, 3u, 1u);
+        clear_box(1u, 1u, 18u, 3u);
         if (menu->time_attack_mode) {
             draw_text_pal(3u, 2u, "TIME ATTACK", 1u);
         } else {
@@ -350,7 +373,7 @@ static void draw_menu_course(const SnMenuFlow *menu, sn_u8 emeralds_mask,
         }
     }
 
-    draw_box(1u, 5u, 18u, 13u, 0u);
+    clear_box(1u, 5u, 18u, 13u);
     start_a = (menu->course_cursor >= 2u) ? (sn_u8)(menu->course_cursor - 2u) : 0u;
     if (max_a >= 4u && start_a > (sn_u8)(max_a - 4u)) {
         start_a = (sn_u8)(max_a - 4u);
@@ -388,10 +411,10 @@ static void draw_menu_ta_records(const SnMenuFlow *menu, const SnTimeAttackSave 
     sn_u8 row;
 
     if (full_redraw) {
-        draw_box(1u, 1u, 18u, 3u, 1u);
+        clear_box(1u, 1u, 18u, 3u);
         draw_text_pal(4u, 2u, "TA RECORDS", 1u);
     }
-    draw_box(1u, 5u, 18u, 13u, 0u);
+    clear_box(1u, 5u, 18u, 13u);
     start_a = (menu->ta_rec_cursor >= 2u) ? (sn_u8)(menu->ta_rec_cursor - 2u) : 0u;
     if (start_a > 7u) {
         start_a = 7u;
@@ -410,10 +433,10 @@ static void draw_menu_ta_records(const SnMenuFlow *menu, const SnTimeAttackSave 
 
 static void draw_menu_options(const SnMenuFlow *menu, sn_u8 full_redraw) {
     if (full_redraw) {
-        draw_box(1u, 1u, 18u, 3u, 1u);
+        clear_box(1u, 1u, 18u, 3u);
         draw_text_pal(6u, 2u, "OPTION", 1u);
     }
-    draw_box(1u, 5u, 18u, 13u, 0u);
+    clear_box(1u, 5u, 18u, 13u);
     draw_text_pal(2u, 6u,  (menu->opt_cursor == SN_OPT_ITEM_SOUND_TEST) ? "> SOUND TEST" : "  SOUND TEST",
                   (menu->opt_cursor == SN_OPT_ITEM_SOUND_TEST) ? 1u : 0u);
     if (menu->difficulty_easy) {
@@ -452,10 +475,10 @@ static void draw_menu_options(const SnMenuFlow *menu, sn_u8 full_redraw) {
 
 static void draw_menu_sound_test(const SnMenuFlow *menu, sn_u8 full_redraw) {
     if (full_redraw) {
-        draw_box(1u, 1u, 18u, 3u, 1u);
+        clear_box(1u, 1u, 18u, 3u);
         draw_text_pal(4u, 2u, "SOUND TEST", 1u);
     }
-    draw_box(1u, 7u, 18u, 10u, 0u);
+    clear_box(1u, 7u, 18u, 10u);
     draw_text_pal(2u, 9u, (menu->st_cursor == SN_ST_ITEM_BGM) ? "> BGM:" : "  BGM:",
                   (menu->st_cursor == SN_ST_ITEM_BGM) ? 1u : 0u);
     draw_u8_2d(10u, 9u, menu->st_bgm_id, 2u);
@@ -475,10 +498,10 @@ static void draw_menu_sound_test(const SnMenuFlow *menu, sn_u8 full_redraw) {
 static void draw_menu_debug(const SnMenuFlow *menu, sn_u8 full_redraw) {
     sn_u8 zone_id = menu->debug_zone;
     if (full_redraw) {
-        draw_box(1u, 1u, 18u, 4u, 1u);
+        clear_box(1u, 1u, 18u, 4u);
         draw_text_pal(3u, 2u, "DEBUG SELECT", 1u);
     } else {
-        draw_box(1u, 3u, 18u, 1u, 1u);
+        clear_box(1u, 3u, 18u, 1u);
     }
     if (zone_id == 0u)      draw_text_pal(3u, 3u, "Z1 GREEN HILL", 0u);
     else if (zone_id == 1u) draw_text_pal(3u, 3u, "Z2 SECRET BASE", 0u);
@@ -488,7 +511,7 @@ static void draw_menu_debug(const SnMenuFlow *menu, sn_u8 full_redraw) {
     else if (zone_id == 5u) draw_text_pal(3u, 3u, "Z6 EGG ROCKET", 0u);
     else                    draw_text_pal(2u, 3u, "Z7 X-ZONE MOON", 0u);
 
-    draw_box(1u, 8u, 18u, 10u, 0u);
+    clear_box(1u, 8u, 18u, 10u);
     if (zone_id == 0u)      draw_text_pal(2u, 9u, (menu->debug_cursor == SN_DBG_ITEM_ZONE) ? "> ZONE: Z1 NGHZ" : "  ZONE: Z1 NGHZ", 2u);
     else if (zone_id == 1u) draw_text_pal(2u, 9u, (menu->debug_cursor == SN_DBG_ITEM_ZONE) ? "> ZONE: Z2 SBZ" : "  ZONE: Z2 SBZ", 2u);
     else if (zone_id == 2u) draw_text_pal(2u, 9u, (menu->debug_cursor == SN_DBG_ITEM_ZONE) ? "> ZONE: Z3 CPZ" : "  ZONE: Z3 CPZ", 2u);
@@ -534,6 +557,34 @@ void ui_overlay_draw_menu(const SnMenuFlow *menu, sn_u8 emeralds_mask,
     sn_u8 menu_key = (sn_u8)((menu->screen << 1) | (menu->time_attack_mode ? 1u : 0u));
     sn_u8 full_redraw = (sn_u8)(s_drawn_menu_key != menu_key);
 
+    if (menu->screen == (sn_u8)SN_MENU_TITLE) {
+        /* Preserve HW_PAL_SCR2[16..63] for dual-plane title screen artwork */
+        load_ext_font_tiles_only();
+        if (full_redraw) {
+            sn_u8 y;
+            for (y = 0u; y < 19u; ++y) {
+                ngpc_copy_words(HW_SCR2_MAP + ((sn_u16)y << 5),
+                                g_title_gfx_s2_map + ((sn_u16)y * 20u), 20u);
+            }
+            ngpc_copy_words(HW_SCR2_MAP + (19u << 5), s_zero_row, 20u);
+        }
+        HW_SCR2_OFS_X = 0u;
+        HW_SCR2_OFS_Y = 0u;
+        HW_SCR_PRIO = 0x80u;
+        {
+            sn_u8 y;
+            for (y = 15u; y < 18u; ++y) {
+                ngpc_copy_words(HW_SCR2_MAP + (((sn_u16)y << 5) | 3u),
+                                g_title_gfx_s2_map + ((sn_u16)y * 20u + 3u), 14u);
+            }
+            if (blink_on) {
+                draw_text_pal(4u, 16u, "PRESS START", 1u);
+            }
+        }
+        s_drawn_menu_key = menu_key;
+        return;
+    }
+
     load_ext_font();
     if (full_redraw) {
         clear_scr2_keep_font();
@@ -543,23 +594,14 @@ void ui_overlay_draw_menu(const SnMenuFlow *menu, sn_u8 emeralds_mask,
     }
     HW_SCR_PRIO = 0x80u;
 
-    if (menu->screen == (sn_u8)SN_MENU_TITLE) {
-        sn_u8 y;
-        for (y = 15u; y < 18u; ++y) {
-            ngpc_copy_words(HW_SCR2_MAP + (((sn_u16)y << 5) | 3u), s_zero_row, 14u);
-        }
-        if (blink_on) {
-            draw_box(3u, 15u, 14u, 3u, 0u);
-            draw_text_pal(4u, 16u, "PRESS START", 1u);
-        }
-    } else if (menu->screen == (sn_u8)SN_MENU_MAIN) {
+    if (menu->screen == (sn_u8)SN_MENU_MAIN) {
         draw_menu_main(menu, emeralds_mask, full_redraw);
     } else if (menu->screen == (sn_u8)SN_MENU_CHAR_SELECT) {
         if (full_redraw) {
-            draw_box(1u, 1u, 18u, 3u, 1u);
+            clear_box(1u, 1u, 18u, 3u);
             draw_text_pal(2u, 2u, "PLAYER SELECT", 1u);
         }
-        draw_box(1u, 9u, 18u, 9u, 0u);
+        clear_box(1u, 9u, 18u, 9u);
         draw_text_pal(2u, 10u, (menu->char_cursor == (sn_u8)SN_CHAR_SONIC) ? "> SONIC" : "  SONIC", 1u);
         draw_text_pal(2u, 11u, (menu->char_cursor == (sn_u8)SN_CHAR_TAILS) ? "> TAILS" : "  TAILS", 1u);
         draw_text_pal(2u, 12u, (menu->char_cursor == (sn_u8)SN_CHAR_KNUCKLES) ? "> KNUCKLES" : "  KNUCKLES", 1u);
@@ -573,10 +615,10 @@ void ui_overlay_draw_menu(const SnMenuFlow *menu, sn_u8 emeralds_mask,
         draw_menu_course(menu, emeralds_mask, act_emeralds_mask, ta, full_redraw);
     } else if (menu->screen == (sn_u8)SN_MENU_TA_LOBBY) {
         if (full_redraw) {
-            draw_box(1u, 1u, 18u, 3u, 1u);
+            clear_box(1u, 1u, 18u, 3u);
             draw_text_pal(4u, 2u, "TIME ATTACK", 1u);
         }
-        draw_box(1u, 10u, 18u, 7u, 0u);
+        clear_box(1u, 10u, 18u, 7u);
         draw_text_pal(3u, 11u, (menu->ta_cursor == SN_TA_ITEM_COURSE) ? "> COURSE" : "  COURSE",
                       (menu->ta_cursor == SN_TA_ITEM_COURSE) ? 1u : 0u);
         draw_text_pal(3u, 13u, (menu->ta_cursor == SN_TA_ITEM_RECORDS) ? "> RECORDS" : "  RECORDS",
@@ -587,10 +629,10 @@ void ui_overlay_draw_menu(const SnMenuFlow *menu, sn_u8 emeralds_mask,
         draw_menu_ta_records(menu, ta, full_redraw);
     } else if (menu->screen == (sn_u8)SN_MENU_TCG_RESERVED) {
         if (full_redraw) {
-            draw_box(1u, 1u, 18u, 3u, 1u);
+            clear_box(1u, 1u, 18u, 3u);
             draw_text_pal(2u, 2u, "TINY CHAO GRDN", 1u);
         }
-        draw_box(1u, 7u, 18u, 9u, 0u);
+        clear_box(1u, 7u, 18u, 9u);
         draw_text_pal(5u, 9u,  "RESERVED", 1u);
         draw_text_pal(4u, 11u, "COMING SOON", 2u);
         draw_text_pal(3u, 14u, "A OR B: BACK", 0u);
@@ -600,10 +642,10 @@ void ui_overlay_draw_menu(const SnMenuFlow *menu, sn_u8 emeralds_mask,
         draw_menu_sound_test(menu, full_redraw);
     } else if (menu->screen == (sn_u8)SN_MENU_DELETE_CONFIRM) {
         if (full_redraw) {
-            draw_box(1u, 1u, 18u, 3u, 1u);
+            clear_box(1u, 1u, 18u, 3u);
             draw_text_pal(4u, 2u, "DELETE DATA", 1u);
         }
-        draw_box(1u, 7u, 18u, 10u, 0u);
+        clear_box(1u, 7u, 18u, 10u);
         draw_text_pal(2u, 9u,  "ERASE PROGRESS", 2u);
         draw_text_pal(2u, 10u, "CHAO DATA KEPT", 0u);
         draw_text_pal(4u, 12u, (menu->del_cursor == 0u) ? "> NO  CANCEL" : "  NO  CANCEL",

@@ -183,7 +183,7 @@ static const sn_u8 s_hud_glyphs[31][8] = {
     { 0x3C, 0x66, 0x60, 0x6E, 0x66, 0x66, 0x3E, 0x00 }, /* 18: G */
     { 0x1E, 0x0C, 0x0C, 0x0C, 0x6C, 0x6C, 0x38, 0x00 }, /* 19: J */
     { 0x60, 0x60, 0x60, 0x60, 0x60, 0x60, 0x7E, 0x00 }, /* 20: L */
-    { 0x63, 0x77, 0x7F, 0x6B, 0x63, 0x63, 0x63, 0x00 }, /* 21: M */
+    { 0x42, 0x66, 0x7E, 0x5A, 0x42, 0x42, 0x42, 0x00 }, /* 21: M */
     { 0x66, 0x76, 0x7E, 0x7E, 0x6E, 0x66, 0x66, 0x00 }, /* 22: N */
     { 0x3C, 0x66, 0x66, 0x66, 0x66, 0x66, 0x3C, 0x00 }, /* 23: O */
     { 0x7C, 0x66, 0x66, 0x7C, 0x60, 0x60, 0x60, 0x00 }, /* 24: P */
@@ -246,18 +246,21 @@ static void upload_hud_font(void) {
 
     for (g = 0u; g < 31u; ++g) {
         sn_u8 fg_idx = (g == 11u || g == 12u || g == 29u) ? 2u : 3u;
-        sn_u8 bg_idx = (g >= 13u) ? 1u : 0u;
         dst = HW_TILE_DATA + (((u32)NGHZ1_HUD_VRAM_BASE + (u32)g) << 3);
         for (r = 0u; r < 8u; ++r) {
             sn_u8 bits = s_hud_glyphs[g][r];
-            sn_u8 drop = (g < 13u && r > 0u) ? (sn_u8)(s_hud_glyphs[g][r - 1u] >> 1) : 0u;
+            sn_u8 prev_r = (r > 0u) ? s_hud_glyphs[g][r - 1u] : 0u;
+            sn_u8 next_r = (r < 7u) ? s_hud_glyphs[g][r + 1u] : 0u;
+            sn_u8 out_bits = (g < 13u)
+                ? (sn_u8)(prev_r >> 1)
+                : (sn_u8)(prev_r | next_r | (sn_u8)(bits << 1) | (sn_u8)(bits >> 1) | (sn_u8)(prev_r >> 1));
             sn_u16 word = 0u;
             for (c = 0u; c < 8u; ++c) {
                 sn_u8 mask = (sn_u8)(0x80u >> c);
-                sn_u16 ci = bg_idx;
+                sn_u16 ci = 0u;
                 if (bits & mask) {
                     ci = fg_idx;
-                } else if (drop & mask) {
+                } else if (out_bits & mask) {
                     ci = 1u;
                 }
                 word |= (sn_u16)(ci << (14u - (sn_u16)c * 2u));
@@ -683,7 +686,27 @@ void spr_render_restore_gameplay_vram(void) {
  */
 #define END_SPACE_SPARKLE_VRAM_BASE 360u
 
-static sn_u8 emit_ending_spr(sn_u8 idx, sn_u8 spr_id, sn_s16 ox, sn_s16 oy, sn_u16 vram_base) {
+static sn_u16 s_end_vram_base[END_SPR_COUNT];
+
+static sn_u16 upload_ending_spr(sn_u8 spr_id, sn_u16 cur_vram) {
+    sn_u16 start;
+    sn_u8  count;
+
+    if (spr_id >= END_SPR_COUNT) {
+        return cur_vram;
+    }
+    start = g_end_spr_frame_start[spr_id];
+    count = g_end_spr_frame_count[spr_id];
+    s_end_vram_base[spr_id] = cur_vram;
+    ngpc_copy_words(
+        HW_TILE_DATA + ((u32)cur_vram << 3),
+        g_end_spr_tiles + ((u32)start << 3),
+        (sn_u16)((sn_u16)count << 3)
+    );
+    return (sn_u16)(cur_vram + (sn_u16)count);
+}
+
+static sn_u8 emit_ending_spr(sn_u8 idx, sn_u8 spr_id, sn_s16 ox, sn_s16 oy, sn_u16 vram_tile) {
     sn_u16 start;
     sn_u8  count;
     sn_u8  i;
@@ -697,7 +720,7 @@ static sn_u8 emit_ending_spr(sn_u8 idx, sn_u8 spr_id, sn_s16 ox, sn_s16 oy, sn_u
     }
     start = g_end_spr_frame_start[spr_id];
     count = g_end_spr_frame_count[spr_id];
-    vtile = (sn_u8)((vram_base + start) & 0xFFu);
+    vtile = (sn_u8)(vram_tile & 0xFFu);
     oam = g_shadow_oam + ((u16)idx << 2);
     pal_p = g_shadow_pal + idx;
     for (i = 0u; i < count && idx < SPR_MAX; ++i) {
@@ -711,14 +734,21 @@ static sn_u8 emit_ending_spr(sn_u8 idx, sn_u8 spr_id, sn_s16 ox, sn_s16 oy, sn_u
     return idx;
 }
 
-void spr_render_ending_load_sky(void) {
+void spr_render_ending_load_sky(sn_u8 active_char, sn_u8 pilot_char) {
+    sn_u16 cur_vram = 256u;
+    sn_u8  cbase = sn_ending_char_spr_base(active_char);
+    sn_u8  pspr = (pilot_char == (sn_u8)SN_CHAR_TAILS) ? END_SPR_PILOT_TAILS : END_SPR_PILOT_SONIC;
+
     spr_render_hide_all();
     ngpc_copy_words(HW_PAL_SPR, g_end_spr_pals, END_SPR_PAL_WORDS);
-    ngpc_copy_words(
-        HW_TILE_DATA + (256UL << 3),
-        g_end_spr_tiles,
-        (sn_u16)(END_SPR_TOTAL_TILES << 3)
-    );
+    cur_vram = upload_ending_spr(END_SPR_TORNADO_0, cur_vram);
+    cur_vram = upload_ending_spr(END_SPR_TORNADO_1, cur_vram);
+    cur_vram = upload_ending_spr(END_SPR_CLOUD_XS, cur_vram);
+    cur_vram = upload_ending_spr(pspr, cur_vram);
+    cur_vram = upload_ending_spr((sn_u8)(cbase + 0u), cur_vram);
+    cur_vram = upload_ending_spr((sn_u8)(cbase + 1u), cur_vram);
+    cur_vram = upload_ending_spr((sn_u8)(cbase + 2u), cur_vram);
+    (void)cur_vram;
     s_loaded_sonic_frame = 0xFFu;
     s_super_pal_loaded = 0xFFu;
     s_emerald_pal_loaded = 0xFFu;
@@ -732,10 +762,11 @@ void spr_render_ending_load_space(void) {
     sn_u16 sp_tiles = (sn_u16)(sp_end - sp_start);
 
     spr_render_hide_all();
-    /* PAL 0 = Super Sonic gold, PAL 1 = Sonic peach/red shoes, PAL 7 = cyan-white Sparkle B */
+    /* PAL 0 = Super Sonic gold, PAL 1 = Sonic peach/red shoes, PAL END_SPR_PAL_SPARKLE = cyan-white Sparkle B */
     ngpc_copy_words(HW_PAL_SPR, g_supersonic_pal_a, 4u);
     ngpc_copy_words(HW_PAL_SPR + 4u, g_nghz1_spr_pals + 4u, 4u);
-    ngpc_copy_words(HW_PAL_SPR + 28u, g_end_spr_pals + 28u, 4u);
+    ngpc_copy_words(HW_PAL_SPR + ((sn_u16)END_SPR_PAL_SPARKLE << 2),
+                    g_end_spr_pals + ((sn_u16)END_SPR_PAL_SPARKLE << 2), 4u);
     ngpc_copy_words(
         HW_TILE_DATA + ((u32)END_SPACE_SPARKLE_VRAM_BASE << 3),
         g_end_spr_tiles + ((u32)sp_start << 3),
@@ -762,8 +793,9 @@ void spr_render_ending_frame(const SnEndingState *st) {
         if (st->sparkle_vis) {
             sn_u8  sf = (sn_u8)(st->sparkle_frame & 3u);
             sn_u8  sid = (sn_u8)(END_SPR_SPARKLE_0 + sf);
-            sn_u16 base_off = (sn_u16)(END_SPACE_SPARKLE_VRAM_BASE - g_end_spr_frame_start[END_SPR_SPARKLE_0]);
-            idx = emit_ending_spr(idx, sid, st->sparkle_x, st->sparkle_y, base_off);
+            sn_u16 vtile = (sn_u16)(END_SPACE_SPARKLE_VRAM_BASE +
+                                    (g_end_spr_frame_start[sid] - g_end_spr_frame_start[END_SPR_SPARKLE_0]));
+            idx = emit_ending_spr(idx, sid, st->sparkle_x, st->sparkle_y, vtile);
         }
         /* 2. Shimmering Super Sonic hover above Earth */
         if (st->char_vis && st->char_pose == SN_END_POSE_SUPER_HOVER) {
@@ -795,17 +827,19 @@ void spr_render_ending_frame(const SnEndingState *st) {
     } else {
         /* Sky/Tornado scenes: draw foreground cloud -> character -> pilot -> Tornado */
         if (st->fg_cloud_vis) {
-            idx = emit_ending_spr(idx, END_SPR_CLOUD_XS, st->fg_cloud_x, st->fg_cloud_y, 256u);
+            idx = emit_ending_spr(idx, END_SPR_CLOUD_XS, st->fg_cloud_x, st->fg_cloud_y,
+                                  s_end_vram_base[END_SPR_CLOUD_XS]);
         }
         if (st->char_vis && st->char_pose <= SN_END_POSE_WING) {
-            sn_u8 cbase = sn_ending_char_spr_base(st->active_char);
-            idx = emit_ending_spr(idx, (sn_u8)(cbase + st->char_pose), st->char_x, st->char_y, 256u);
+            sn_u8 cspr = (sn_u8)(sn_ending_char_spr_base(st->active_char) + st->char_pose);
+            idx = emit_ending_spr(idx, cspr, st->char_x, st->char_y, s_end_vram_base[cspr]);
         }
         if (st->tornado_vis) {
             sn_u8 pspr = (st->pilot_char == (sn_u8)SN_CHAR_TAILS) ? END_SPR_PILOT_TAILS : END_SPR_PILOT_SONIC;
             sn_u8 tspr = (sn_u8)(END_SPR_TORNADO_0 + (st->tornado_frame & 1u));
-            idx = emit_ending_spr(idx, pspr, (sn_s16)(st->tornado_x + 6), (sn_s16)(st->tornado_y - 10), 256u);
-            idx = emit_ending_spr(idx, tspr, st->tornado_x, st->tornado_y, 256u);
+            idx = emit_ending_spr(idx, pspr, (sn_s16)(st->tornado_x + 2), (sn_s16)(st->tornado_y - 12),
+                                  s_end_vram_base[pspr]);
+            idx = emit_ending_spr(idx, tspr, st->tornado_x, st->tornado_y, s_end_vram_base[tspr]);
         }
     }
 

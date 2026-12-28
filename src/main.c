@@ -347,7 +347,7 @@ static void apply_ending_phase_visuals(void)
         if (phase == (sn_u8)SN_NEND_FALLING) {
             ui_overlay_clear();
             k2ge_stream_load_ending_sky();
-            spr_render_ending_load_sky();
+            spr_render_ending_load_sky(g_ending.active_char, g_ending.pilot_char);
             spr_render_ending_frame(&g_ending);
         } else {
             spr_render_hide_all();
@@ -389,7 +389,7 @@ static void apply_ending_phase_visuals(void)
     } else if (phase == (sn_u8)SN_TEND_TORNADO_FLYBY) {
         ui_overlay_clear();
         k2ge_stream_load_ending_sky();
-        spr_render_ending_load_sky();
+        spr_render_ending_load_sky(g_ending.active_char, g_ending.pilot_char);
         spr_render_ending_frame(&g_ending);
     } else if (phase == (sn_u8)SN_TEND_ART_A0) {
         spr_render_hide_all();

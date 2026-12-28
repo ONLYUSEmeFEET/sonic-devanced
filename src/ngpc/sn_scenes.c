@@ -187,8 +187,8 @@ static void ending_enter_phase(SnEndingState *st, sn_u8 next_phase) {
             st->tornado_y      = 72;
             st->char_vis       = 1u;
             st->char_pose      = SN_END_POSE_WING;
-            st->char_x         = 76;
-            st->char_y         = 51;
+            st->char_x         = 70;
+            st->char_y         = 60;
             st->fg_cloud_vis   = 1u;
             st->fg_cloud_x     = 176;
             st->fg_cloud_y     = 20;
@@ -338,8 +338,8 @@ static void step_normal_swoop_catch(SnEndingState *st, sn_u8 pressed) {
         st->char_y    = (sn_s16)(50 + (k_bob_wave[(t >> 3) & 15u] >> 1));
     } else {
         st->char_pose = SN_END_POSE_WING;
-        st->char_x    = (sn_s16)(tx - 8);
-        st->char_y    = (sn_s16)(ty - 21);
+        st->char_x    = (sn_s16)(tx - 14);
+        st->char_y    = (sn_s16)(ty - 12);
     }
 
     st->fg_cloud_vis = 1u;
@@ -380,8 +380,8 @@ static void step_normal_flyby(SnEndingState *st, sn_u8 pressed) {
     st->tornado_y = ty;
     st->char_vis  = 1u;
     st->char_pose = SN_END_POSE_WING;
-    st->char_x    = (sn_s16)(tx - 8);
-    st->char_y    = (sn_s16)(ty - 21);
+    st->char_x    = (sn_s16)(tx - 14);
+    st->char_y    = (sn_s16)(ty - 12);
 
     st->fg_cloud_vis = 1u;
     st->fg_cloud_x   = (sn_s16)(st->fg_cloud_x + 4);

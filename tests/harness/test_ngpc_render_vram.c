@@ -158,6 +158,7 @@ sn_u8 ngpc_put_ring16(sn_u16 idx, sn_s16 rsx, sn_s16 rsy, sn_u16 ring_tlo) {
 }
 
 /* Include unmodified production NGPC renderers directly */
+#include "title_screen_gfx.c"
 #include "spr_render.c"
 #include "ui_overlay.c"
 
@@ -170,12 +171,20 @@ static int g_fail = 0;
     } \
 } while (0)
 
-static sn_u16 encode_ui_row(sn_u8 bits) {
+static sn_u16 encode_ui_row(const sn_u8 glyph[8], sn_u8 r) {
+    sn_u8 bits = glyph[r];
+    sn_u8 prev_r = (r > 0u) ? glyph[r - 1u] : 0u;
+    sn_u8 next_r = (r < 7u) ? glyph[r + 1u] : 0u;
+    sn_u8 out_bits = (sn_u8)(prev_r | next_r | (sn_u8)(bits << 1) | (sn_u8)(bits >> 1) | (sn_u8)(prev_r >> 1));
     sn_u16 word = 0u;
     sn_u8 c;
     for (c = 0u; c < 8u; ++c) {
-        sn_u16 ci = (bits & (sn_u8)(0x80u >> c)) ? 3u : 1u;
-        word |= (sn_u16)(ci << (14u - (sn_u16)c * 2u));
+        sn_u16 ci = 0u;
+        if (bits & 0x80u) ci = 3u;
+        else if (out_bits & 0x80u) ci = 1u;
+        word = (sn_u16)((word << 2) | ci);
+        bits = (sn_u8)(bits << 1);
+        out_bits = (sn_u8)(out_bits << 1);
     }
     return word;
 }
@@ -185,14 +194,14 @@ static int verify_ui_font_tiles_intact(void) {
     for (g = 0u; g < 12u; ++g) {
         for (r = 0u; r < 8u; ++r) {
             sn_u16 got = g_mock_tile_data[(((u32)UI_DIG_FONT_BASE + (u32)g) << 3) + r];
-            sn_u16 exp = encode_ui_row(s_dig_glyphs[g][r]);
+            sn_u16 exp = encode_ui_row(s_dig_glyphs[g], r);
             if (got != exp) return 0;
         }
     }
     for (g = 0u; g < 10u; ++g) {
         for (r = 0u; r < 8u; ++r) {
             sn_u16 got = g_mock_tile_data[(((u32)UI_EXT_FONT_BASE + (u32)g) << 3) + r];
-            sn_u16 exp = encode_ui_row(s_ext_glyphs[g][r]);
+            sn_u16 exp = encode_ui_row(s_ext_glyphs[g], r);
             if (got != exp) return 0;
         }
     }
@@ -343,9 +352,13 @@ static void test_bug2_ring_collection_disappearance(void) {
 static int verify_scr2_text_at(sn_u8 x, sn_u8 y, const char *s, sn_u8 pal) {
     sn_u8 col = x;
     while (*s && col < 20u) {
-        sn_u16 exp = SCR_ENTRY(char_to_tile(*s), pal, 0u, 0u);
         sn_u16 got = g_mock_scr2_map[((sn_u16)y << 5) | (sn_u16)col];
-        if (got != exp) return 0;
+        if (*s == ' ') {
+            if ((got & 0x1FFu) != 0u && (got & 0x1FFu) != UI_TILE_FILL) return 0;
+        } else {
+            sn_u16 exp = SCR_ENTRY(char_to_tile(*s), pal, 0u, 0u);
+            if (got != exp) return 0;
+        }
         col++;
         s++;
     }
@@ -391,8 +404,8 @@ static void test_bug3_menu_banner_no_flicker(void) {
                 CHECK(verify_scr2_text_at(4u, 16u, "PRESS START", 1u),
                       "Menu banner: PRESS START visible on blink_on=1");
             } else {
-                CHECK(g_mock_scr2_map[(16u << 5) | 4u] == 0u,
-                      "Menu banner: PRESS START erased transparently on blink_on=0");
+                CHECK(g_mock_scr2_map[(16u << 5) | 4u] == g_title_gfx_s2_map[16u * 20u + 4u],
+                      "Menu banner: PRESS START restores dual-plane title art on blink_on=0");
             }
         }
         spr_render_title_sonic(80, 50, frame, (sn_u8)tick);
@@ -409,7 +422,7 @@ static void test_bug3_menu_banner_no_flicker(void) {
     ui_overlay_draw_menu(&menu, 0x05u, 0u, (const SnTimeAttackSave *)0, 1u);
     CHECK(g_scr2_copy_calls == 20,
           "Menu banner: Title -> Main Menu transition runs full SCR2 clear");
-    CHECK(verify_scr2_text_at(3u, 2u, "SONIC ADVANCE", 1u),
+    CHECK(verify_scr2_text_at(3u, 2u, "SONIC DEVANCED", 1u),
           "Menu banner: SA1 Main Menu header drawn after transition");
 
     /* Snapshot rows 1..3 and verify cursor movement on Main Menu never clears SCR2 or rewrites header */
@@ -805,7 +818,7 @@ static void test_ending_vram_oam_and_finale_hygiene(void) {
     gen_before = spr_render_vram_gen();
 
     /* 1. Sky ending load bumps vram_gen and emits unified shadow-OAM sprites cleanly */
-    spr_render_ending_load_sky();
+    spr_render_ending_load_sky((sn_u8)SN_CHAR_SONIC, (sn_u8)SN_CHAR_TAILS);
     gen_after_sky = spr_render_vram_gen();
     CHECK(gen_after_sky != gen_before,
           "Ending VRAM: spr_render_ending_load_sky bumps vram_pool_gen");

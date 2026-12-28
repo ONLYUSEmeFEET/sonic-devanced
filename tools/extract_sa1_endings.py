@@ -577,6 +577,7 @@ def extract_dual_plane_art(
     max_scr1_tiles: int,
     max_scr2_tiles: int,
     sepia_k2ge: List[List[int]] | None = None,
+    color_to_sepia_map: Dict[int, int] | None = None,
 ) -> Dict[str, object]:
     """
     Convert a 128x96 SA1 ending illustration to full-screen 160x120 (20x15) K2GE
@@ -763,7 +764,32 @@ def extract_dual_plane_art(
 
     # Optional sepia palette re-mapping for ART_B v0 -> v1 instant zero-tile reveal
     sepia_out = None
-    if sepia_k2ge is not None:
+    if color_to_sepia_map is not None:
+        map_keys = list(color_to_sepia_map.keys())
+
+        def map_k2ge_to_sepia(ck: int) -> int:
+            if ck in color_to_sepia_map:
+                return color_to_sepia_map[ck]
+            best_k = min(map_keys, key=lambda mk: kstd.k2ge_dist2(ck, mk))
+            return color_to_sepia_map[best_k]
+
+        sep_s1 = [
+            (0, map_k2ge_to_sepia(p[1]), map_k2ge_to_sepia(p[2]), map_k2ge_to_sepia(p[3]))
+            for p in scr1_pals
+        ]
+        sep_s2 = [
+            (0, map_k2ge_to_sepia(p[1]), map_k2ge_to_sepia(p[2]), map_k2ge_to_sepia(p[3]))
+            for p in scr2_pals
+        ]
+        sep_bg = map_k2ge_to_sepia(backdrop_k)
+        sepia_out = {
+            "bg": sep_bg,
+            "s1_pals": [c for p in sep_s1 for c in p],
+            "s2_pals": [c for p in sep_s2 for c in p],
+            "s1_prgb": [[kstd.k2ge_to_rgb8(c) for c in p] for p in sep_s1],
+            "s2_prgb": [[kstd.k2ge_to_rgb8(c) for c in p] for p in sep_s2],
+        }
+    elif sepia_k2ge is not None:
         sep_opaque = [[(0x0000 if c < 0 else c) for c in row] for row in sepia_k2ge]
         s_scaled = kstd.downsample_k2ge_grid_outline_preserving(
             sep_opaque, 160, 120, transparent_val=-1, dark_luma_thresh=24, dark_ratio=0.45
@@ -888,30 +914,61 @@ def quantize_metacells(
     allowed_pals: Sequence[int],
     ox: int,
     oy: int,
+    *,
+    phase_opt: bool = False,
 ) -> Tuple[List[List[int]], List[int], List[int], List[int], Image.Image]:
     """Slice a 12-bit K2GE sprite grid into non-empty 8x8 K2GE metasprite cells."""
     h = len(grid_k2)
     w = len(grid_k2[0]) if h else 0
-    tw = (w + 7) // 8
-    th = (h + 7) // 8
     pal_rgbs = [[kstd.k2ge_to_rgb8(c) for c in p] for p in pals]
+
+    best_ox = 0
+    best_oy = 0
+    if phase_opt and h > 0 and w > 0:
+        best_cnt = 1 << 30
+        for poy in range(8):
+            for pox in range(8):
+                cnt = 0
+                for ty in range(-poy, h, 8):
+                    for tx in range(-pox, w, 8):
+                        any_op = False
+                        for y in range(8):
+                            gy = ty + y
+                            if 0 <= gy < h:
+                                row = grid_k2[gy]
+                                for x in range(8):
+                                    gx = tx + x
+                                    if 0 <= gx < w and row[gx] >= 0:
+                                        any_op = True
+                                        break
+                            if any_op:
+                                break
+                        if any_op:
+                            cnt += 1
+                if cnt < best_cnt:
+                    best_cnt = cnt
+                    best_ox = pox
+                    best_oy = poy
 
     tiles: List[List[int]] = []
     cdx: List[int] = []
     cdy: List[int] = []
     cpal: List[int] = []
-    prev = Image.new("RGBA", (tw * 8, th * 8), (0, 0, 0, 0))
+
+    pw = max(8, w)
+    ph = max(8, h)
+    prev = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
     ppx = prev.load()
 
-    for ty in range(th):
-        for tx in range(tw):
+    for ty in range(-best_oy, h, 8):
+        for tx in range(-best_ox, w, 8):
             cell_k2: List[int] = []
             any_op = False
             for y in range(8):
-                gy = ty * 8 + y
+                gy = ty + y
                 for x in range(8):
-                    gx = tx * 8 + x
-                    if gx < w and gy < h:
+                    gx = tx + x
+                    if 0 <= gx < w and 0 <= gy < h:
                         ck = grid_k2[gy][gx]
                         if ck >= 0:
                             cell_k2.append(ck)
@@ -940,60 +997,221 @@ def quantize_metacells(
                     best_idxs = idxs
 
             tiles.append(encode_k2ge_tile(best_idxs))
-            cdx.append(tx * 8 - ox)
-            cdy.append(ty * 8 - oy)
+            cdx.append(tx - ox)
+            cdy.append(ty - oy)
             cpal.append(best_pi)
             prgb = pal_rgbs[best_pi]
             for y in range(8):
+                gy = ty + y
+                if not (0 <= gy < ph):
+                    continue
                 for x in range(8):
+                    gx = tx + x
+                    if not (0 <= gx < pw):
+                        continue
                     ci = best_idxs[y * 8 + x]
                     if ci != 0:
                         r, g, b = prgb[ci]
-                        ppx[tx * 8 + x, ty * 8 + y] = (r, g, b, 255)
+                        ppx[gx, gy] = (r, g, b, 255)
 
     return tiles, cdx, cdy, cpal, prev
+
+
+def quantize_dual_layer_char(
+    grid: List[List[int]],
+    layer_a_map: Dict[int, int],
+    layer_b_map: Dict[int, int],
+    pal_a_slot: int,
+    pal_b_slot: int,
+    pals: List[Tuple[int, int, int, int]],
+    ox: int,
+    oy: int,
+) -> Tuple[List[List[int]], List[int], List[int], List[int], Image.Image]:
+    """
+    Split a 4bpp indexed character grid into K2GE Dual-Layer 6-Color OAM cells
+    (matching gameplay Sonic/Tails/Knuckles/Amy PAL A + PAL B layering) with
+    8x8 tile-phase optimization to minimize total OAM cells.
+    """
+    h = len(grid)
+    w = len(grid[0]) if h else 0
+    best_ox = 0
+    best_oy = 0
+    best_cnt = 1 << 30
+    for poy in range(8):
+        for pox in range(8):
+            cnt = 0
+            for ty in range(-poy, h, 8):
+                for tx in range(-pox, w, 8):
+                    ha = False
+                    hb = False
+                    for y in range(8):
+                        gy = ty + y
+                        if 0 <= gy < h:
+                            row = grid[gy]
+                            for x in range(8):
+                                gx = tx + x
+                                if 0 <= gx < w:
+                                    p = row[gx]
+                                    if p in layer_a_map:
+                                        ha = True
+                                    elif p in layer_b_map:
+                                        hb = True
+                    if ha:
+                        cnt += 1
+                    if hb:
+                        cnt += 1
+            if cnt < best_cnt:
+                best_cnt = cnt
+                best_ox = pox
+                best_oy = poy
+
+    tiles: List[List[int]] = []
+    cdx: List[int] = []
+    cdy: List[int] = []
+    cpal: List[int] = []
+    prgb_a = [kstd.k2ge_to_rgb8(c) for c in pals[pal_a_slot]]
+    prgb_b = [kstd.k2ge_to_rgb8(c) for c in pals[pal_b_slot]]
+    prev = Image.new("RGBA", (max(8, w), max(8, h)), (0, 0, 0, 0))
+    ppx = prev.load()
+
+    cells_a: List[Tuple[List[int], int, int]] = []
+    cells_b: List[Tuple[List[int], int, int]] = []
+    for ty in range(-best_oy, h, 8):
+        for tx in range(-best_ox, w, 8):
+            idx_a = [0] * 64
+            idx_b = [0] * 64
+            has_a = False
+            has_b = False
+            for y in range(8):
+                gy = ty + y
+                if not (0 <= gy < h):
+                    continue
+                row = grid[gy]
+                for x in range(8):
+                    gx = tx + x
+                    if not (0 <= gx < w):
+                        continue
+                    p = row[gx]
+                    if p in layer_a_map:
+                        ci = layer_a_map[p]
+                        idx_a[y * 8 + x] = ci
+                        has_a = True
+                        r, g, b = prgb_a[ci]
+                        ppx[gx, gy] = (r, g, b, 255)
+                    elif p in layer_b_map:
+                        ci = layer_b_map[p]
+                        idx_b[y * 8 + x] = ci
+                        has_b = True
+                        r, g, b = prgb_b[ci]
+                        ppx[gx, gy] = (r, g, b, 255)
+            if has_a:
+                cells_a.append((idx_a, tx - ox, ty - oy))
+            if has_b:
+                cells_b.append((idx_b, tx - ox, ty - oy))
+
+    # Emit Layer A first, then Layer B (disjoint pixels, matches gameplay order)
+    for idx_a, dx, dy in cells_a:
+        tiles.append(encode_k2ge_tile(idx_a))
+        cdx.append(dx)
+        cdy.append(dy)
+        cpal.append(pal_a_slot)
+    for idx_b, dx, dy in cells_b:
+        tiles.append(encode_k2ge_tile(idx_b))
+        cdx.append(dx)
+        cdy.append(dy)
+        cpal.append(pal_b_slot)
+
+    return tiles, cdx, cdy, cpal, prev
+
+
+# Canonical gameplay 16-color -> Dual-Layer 6-Color pixel maps (matches extract_*_assets.py)
+_CHAR_DUAL_MAPS = {
+    "sonic": (
+        {1: 3, 2: 1, 3: 2, 4: 1, 5: 2, 12: 1, 13: 3, 14: 1, 15: 2},
+        {6: 2, 7: 2, 8: 1, 9: 2, 10: 3, 11: 3},
+        3,
+        4,
+    ),
+    "tails": (
+        {1: 3, 2: 2, 3: 2, 5: 3, 8: 3, 9: 1, 12: 1, 13: 3, 14: 1, 15: 2},
+        {4: 1, 6: 3, 7: 3, 10: 2, 11: 2},
+        5,
+        6,
+    ),
+    "knux": (
+        {1: 3, 2: 2, 3: 2, 4: 1, 5: 1, 12: 1, 13: 3, 14: 1, 15: 2},
+        {6: 2, 7: 2, 8: 1, 9: 2, 10: 3, 11: 3},
+        7,
+        8,
+    ),
+    "amy": (
+        {1: 3, 2: 2, 3: 2, 4: 1, 5: 1, 6: 1, 7: 3, 12: 1, 13: 3},
+        {8: 1, 9: 1, 10: 2, 11: 2, 14: 1, 15: 3},
+        9,
+        10,
+    ),
+}
 
 
 def extract_ending_sprites(
     app: bytes, code_off: int, chr4: bytes, xs_cloud_k2ge: List[List[int]]
 ) -> Dict[str, object]:
-    """Extract all ending OAM sprites with centralized K2GE sprite palettes (slots 0..10)."""
-    spr_pals = kpal.get_required_palettes("sa1_ending", "spr", 11)
+    """Extract all ending OAM sprites with centralized 13-slot dual-palette K2GE palettes."""
+    spr_pals = kpal.get_required_palettes("sa1_ending", "spr", 13)
 
-    def dec_scaled(aid: int, var: int, fi: int, tw: int, th: int) -> List[List[int]]:
+    def dec_scaled_k2ge(aid: int, var: int, fi: int, tw: int, th: int) -> List[List[int]]:
         g, pal16 = ex.decode_sonicn_oam_sprite(app, code_off, chr4, aid, var, fi)
         ds = kstd.downsample_indexed_grid_outline_preserving(
             g, pal16, tw, th, crop_tight=True, dark_luma_thresh=24, dark_ratio=0.45, op_thresh=0.40
         )
         return grid_to_k2ge(ds, pal16)
 
+    def dec_scaled_char(aid: int, var: int, fi: int, scale: float) -> Tuple[List[List[int]], int, int]:
+        g, pal16 = ex.decode_sonicn_oam_sprite(app, code_off, chr4, aid, var, fi)
+        h = len(g)
+        w = len(g[0]) if h else 0
+        xs = [x for y in range(h) for x in range(w) if g[y][x] != 0]
+        ys = [y for y in range(h) for x in range(w) if g[y][x] != 0]
+        tw = max(12, int(round((max(xs) - min(xs) + 1) * scale)))
+        th = max(12, int(round((max(ys) - min(ys) + 1) * scale)))
+        ds = kstd.downsample_indexed_grid_outline_preserving(
+            g, pal16, tw, th, crop_tight=True, dark_luma_thresh=24, dark_ratio=0.45, op_thresh=0.40
+        )
+        return ds, tw, th
+
     def dec_native(aid: int, var: int, fi: int) -> List[List[int]]:
         g, pal16 = ex.decode_sonicn_oam_sprite(app, code_off, chr4, aid, var, fi)
         return grid_to_k2ge(g, pal16)
 
+    xs_cloud_small = kstd.downsample_k2ge_grid_outline_preserving(
+        xs_cloud_k2ge, 16, 12, transparent_val=-1, dark_luma_thresh=-1, op_thresh=0.40
+    )
+
     # Ordered sprite IDs matching defines in sa1_ending_gfx.h
+    # Mode "k2ge": (name, "k2ge", grid_k2, allowed_pals, ox, oy, phase_opt)
+    # Mode "dual": (name, "dual", aid, var, fi, char_key, scale, anchor_mode)
     specs = [
-        ("END_SPR_TORNADO_0",   dec_scaled(736, 0, 0, 64, 32), (0, 1, 10), 32, 16),
-        ("END_SPR_TORNADO_1",   dec_scaled(736, 0, 1, 64, 32), (0, 1, 10), 32, 16),
-        ("END_SPR_PILOT_SONIC", dec_scaled(805, 0, 0, 16, 16), (2, 3),  8,  8),
-        ("END_SPR_PILOT_TAILS", dec_scaled(805, 1, 0, 16, 16), (4,),    8,  8),
-        ("END_SPR_SPARKLE_0",   dec_native(732, 0, 0),         (7,),   16, 16),
-        ("END_SPR_SPARKLE_1",   dec_native(732, 0, 1),         (7,),   16, 16),
-        ("END_SPR_SPARKLE_2",   dec_native(732, 0, 2),         (7,),   16, 16),
-        ("END_SPR_SPARKLE_3",   dec_native(732, 0, 3),         (7,),   16, 16),
-        ("END_SPR_CLOUD_XS",    xs_cloud_k2ge,                 (8,),   16,  8),
-        ("END_SPR_SONIC_FALL0", dec_scaled(85,  0, 0, 16, 24), (2, 3),  8, 12),
-        ("END_SPR_SONIC_FALL1", dec_scaled(85,  0, 1, 16, 24), (2, 3),  8, 12),
-        ("END_SPR_SONIC_WING",  dec_scaled(88,  0, 0, 16, 24), (2, 3),  8, 12),
-        ("END_SPR_TAILS_FALL0", dec_scaled(184, 0, 0, 16, 24), (4,),    8, 12),
-        ("END_SPR_TAILS_FALL1", dec_scaled(184, 0, 1, 16, 24), (4,),    8, 12),
-        ("END_SPR_TAILS_WING",  dec_scaled(187, 0, 0, 16, 24), (4,),    8, 12),
-        ("END_SPR_KNUX_FALL0",  dec_scaled(284, 0, 0, 16, 24), (5,),    8, 12),
-        ("END_SPR_KNUX_FALL1",  dec_scaled(284, 0, 1, 16, 24), (5,),    8, 12),
-        ("END_SPR_KNUX_WING",   dec_scaled(287, 0, 0, 16, 24), (5,),    8, 12),
-        ("END_SPR_AMY_FALL0",   dec_scaled(383, 0, 0, 16, 24), (6,),    8, 12),
-        ("END_SPR_AMY_FALL1",   dec_scaled(383, 0, 1, 16, 24), (6,),    8, 12),
-        ("END_SPR_AMY_WING",    dec_scaled(386, 0, 0, 16, 24), (6,),    8, 12),
+        ("END_SPR_TORNADO_0",   "k2ge", dec_scaled_k2ge(736, 0, 0, 76, 40), (0, 1, 2), 38, 20, True),
+        ("END_SPR_TORNADO_1",   "k2ge", dec_scaled_k2ge(736, 0, 1, 76, 40), (0, 1, 2), 38, 20, True),
+        ("END_SPR_PILOT_SONIC", "dual", 805, 0, 0, "sonic", 0.78, "center"),
+        ("END_SPR_PILOT_TAILS", "dual", 805, 1, 0, "tails", 0.78, "center"),
+        ("END_SPR_SPARKLE_0",   "k2ge", dec_native(732, 0, 0),              (11,),     16, 16, False),
+        ("END_SPR_SPARKLE_1",   "k2ge", dec_native(732, 0, 1),              (11,),     16, 16, False),
+        ("END_SPR_SPARKLE_2",   "k2ge", dec_native(732, 0, 2),              (11,),     16, 16, False),
+        ("END_SPR_SPARKLE_3",   "k2ge", dec_native(732, 0, 3),              (11,),     16, 16, False),
+        ("END_SPR_CLOUD_XS",    "k2ge", xs_cloud_small,                     (12,),      8,  6, True),
+        ("END_SPR_SONIC_FALL0", "dual",  85, 0, 0, "sonic", 0.78, "center"),
+        ("END_SPR_SONIC_FALL1", "dual",  85, 0, 1, "sonic", 0.78, "center"),
+        ("END_SPR_SONIC_WING",  "dual",  88, 0, 0, "sonic", 0.78, "bottom"),
+        ("END_SPR_TAILS_FALL0", "dual", 184, 0, 0, "tails", 0.74, "center"),
+        ("END_SPR_TAILS_FALL1", "dual", 184, 0, 1, "tails", 0.74, "center"),
+        ("END_SPR_TAILS_WING",  "dual", 187, 0, 0, "tails", 0.78, "bottom"),
+        ("END_SPR_KNUX_FALL0",  "dual", 284, 0, 0, "knux",  0.78, "center"),
+        ("END_SPR_KNUX_FALL1",  "dual", 284, 0, 1, "knux",  0.78, "center"),
+        ("END_SPR_KNUX_WING",   "dual", 287, 0, 0, "knux",  0.78, "bottom"),
+        ("END_SPR_AMY_FALL0",   "dual", 383, 0, 0, "amy",   0.78, "center"),
+        ("END_SPR_AMY_FALL1",   "dual", 383, 0, 1, "amy",   0.78, "center"),
+        ("END_SPR_AMY_WING",    "dual", 386, 0, 0, "amy",   0.78, "bottom"),
     ]
 
     all_tile_words: List[int] = []
@@ -1004,12 +1222,24 @@ def extract_ending_sprites(
     cell_pal: List[int] = []
     previews: List[Tuple[str, Image.Image]] = []
 
-    for name, gk2, apals, ox, oy in specs:
-        tiles, dx, dy, cp, pim = quantize_metacells(gk2, spr_pals, apals, ox, oy)
+    for spec in specs:
+        name, mode = spec[0], spec[1]
+        if mode == "k2ge":
+            _, _, gk2, apals, ox, oy, popt = spec
+            tiles, dx, dy, cp, pim = quantize_metacells(gk2, spr_pals, apals, ox, oy, phase_opt=popt)
+        else:
+            _, _, aid, var, fi, ch_key, sc, amode = spec
+            ds, tw, th = dec_scaled_char(aid, var, fi, sc)
+            la, lb, pa_slot, pb_slot = _CHAR_DUAL_MAPS[ch_key]
+            ox = tw // 2
+            oy = th if amode == "bottom" else (th // 2)
+            tiles, dx, dy, cp, pim = quantize_dual_layer_char(
+                ds, la, lb, pa_slot, pb_slot, spr_pals, ox, oy
+            )
         frame_start.append(len(cell_dx))
         frame_count.append(len(tiles))
-        for tw in tiles:
-            all_tile_words.extend(tw)
+        for tw_words in tiles:
+            all_tile_words.extend(tw_words)
         cell_dx.extend(dx)
         cell_dy.extend(dy)
         cell_pal.extend(cp)
@@ -1079,12 +1309,14 @@ def main() -> int:
 
     art_a0 = extract_dual_plane_art("art_a0", grid_to_k2ge(g_a0, p_a0), 260, 150)
     art_a1 = extract_dual_plane_art("art_a1", grid_to_k2ge(g_a1, p_a1), 280, 155)
+    art_b_sepia_map = {p_b1[i]: p_b0[i] for i in range(1, 16)}
     art_b = extract_dual_plane_art(
         "art_b",
         grid_to_k2ge(g_b1, p_b1),
         270,
         160,
         sepia_k2ge=grid_to_k2ge(g_b0, p_b0),
+        color_to_sepia_map=art_b_sepia_map,
     )
 
     # Save visual 3x inspection sheets to build/ngpc_preview/ (gitignored)
@@ -1098,21 +1330,35 @@ def main() -> int:
     art_sheet.resize((336 * 2, 256 * 2), Image.NEAREST).save(PREV_DIR / "sa1_endings_art_2x.png")
 
     # 2. Sky + Clouds + Sprites + "A few days later" sheet
-    sc_sheet = Image.new("RGB", (440, 264), (20, 44, 96))
+    sc_sheet = Image.new("RGB", (460, 300), (20, 44, 96))
     sc_sheet.paste(sky["preview"], (4, 4))
     sc_sheet.paste(clouds["preview"], (172, 4))
     sc_sheet.paste(few_days["preview"], (172, 140))
-    sx, sy, rh = 172, 164, 0
+    sx, sy, rh = 172, 162, 0
     for _sn, pim in sprs["previews"]:
         w, h = pim.size
-        if sx + w + 4 > 436:
+        if sx + w + 4 > 456:
             sx = 172
             sy += rh + 4
             rh = 0
         sc_sheet.paste(pim, (sx, sy), pim)
         sx += w + 4
         rh = max(rh, h)
-    sc_sheet.resize((440 * 2, 264 * 2), Image.NEAREST).save(PREV_DIR / "sa1_endings_sprites_2x.png")
+    sc_sheet.resize((460 * 2, 300 * 2), Image.NEAREST).save(PREV_DIR / "sa1_endings_sprites_2x.png")
+
+    # 3. Dedicated 3x zoomed dual-palette ending sprites contact sheet for crisp inspection
+    spr_only = Image.new("RGB", (320, 160), (24, 96, 208))
+    sx, sy, rh = 6, 6, 0
+    for _sn, pim in sprs["previews"]:
+        w, h = pim.size
+        if sx + w + 6 > 316:
+            sx = 6
+            sy += rh + 6
+            rh = 0
+        spr_only.paste(pim, (sx, sy), pim)
+        sx += w + 6
+        rh = max(rh, h)
+    spr_only.resize((320 * 3, 160 * 3), Image.NEAREST).save(PREV_DIR / "sa1_endings_sprites_3x.png")
 
     GEN_DIR.mkdir(parents=True, exist_ok=True)
     h_path = GEN_DIR / "sa1_ending_gfx.h"
@@ -1142,11 +1388,12 @@ def main() -> int:
 /* Retail "A few days later" title card (SCR1, 14x2 tiles, palette 0, VRAM 1..28) */
 #define END_FEW_DAYS_TILE_COUNT {few_days['tile_count']}u
 
-/* Ending OAM sprites (loaded dynamically into VRAM 256..438 during endings) */
+/* Ending OAM sprites (per-character active set loaded into VRAM 256..438 during endings) */
 {spr_defs}
 #define END_SPR_COUNT           {len(sprs['names'])}u
 #define END_SPR_TOTAL_TILES     {sprs['tile_count']}u
 #define END_SPR_PAL_WORDS       {len(sprs['pals'])}u
+#define END_SPR_PAL_SPARKLE     11u
 
 /* Full-screen 160x120 dual-plane SCR1+SCR2 SA1 ending illustrations (VRAM 1..438) */
 #define END_ART_MAP_LEN         300u

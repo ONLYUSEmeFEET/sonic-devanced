@@ -26,7 +26,7 @@ void spr_render_set_super(sn_u8 is_super);
 sn_u16 spr_render_vram_gen(void);
 void spr_render_bump_vram_gen(void);
 void spr_render_restore_gameplay_vram(void);
-void spr_render_ending_load_sky(void);
+void spr_render_ending_load_sky(sn_u8 active_char, sn_u8 pilot_char);
 void spr_render_ending_load_space(void);
 void spr_render_ending_frame(const SnEndingState *st);
 void spr_render_title_sonic(sn_s16 sx, sn_s16 sy, sn_u8 frame_idx, sn_u8 anim_tick);

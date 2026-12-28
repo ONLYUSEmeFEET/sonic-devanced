@@ -218,84 +218,99 @@
       "zone": "sa1_ending",
       "layer": "spr",
       "slot": 0,
-      "colors": ["0x0000", "0x0112", "0x002F", "0x00CF"],
+      "colors": ["0x0000", "0x0112", "0x002F", "0x0FFF"],
+      "outline_required": true,
+      "reason": "SA1 Ending Tornado red fuselage + crisp white wing/tail lettering sprite palette."
+    },
+    {
+      "zone": "sa1_ending",
+      "layer": "spr",
+      "slot": 1,
+      "colors": ["0x0000", "0x0112", "0x002F", "0x01BF"],
       "outline_required": true,
       "reason": "SA1 Ending Tornado red fuselage + gold wing stripe sprite palette."
     },
     {
       "zone": "sa1_ending",
       "layer": "spr",
-      "slot": 1,
-      "colors": ["0x0000", "0x0333", "0x0EBB", "0x0FFF"],
-      "reason": "SA1 Ending Tornado metallic engine + cyan thrust + white tail sprite palette."
-    },
-    {
-      "zone": "sa1_ending",
-      "layer": "spr",
       "slot": 2,
-      "colors": ["0x0000", "0x0112", "0x0F40", "0x0FFF"],
+      "colors": ["0x0000", "0x0112", "0x0777", "0x0FFF"],
       "outline_required": true,
-      "reason": "SA1 Ending Sonic blue + white sprite palette."
+      "reason": "SA1 Ending Tornado metallic engine, propeller, and landing gear sprite palette."
     },
     {
       "zone": "sa1_ending",
       "layer": "spr",
       "slot": 3,
-      "colors": ["0x0000", "0x0112", "0x002E", "0x08BF"],
+      "colors": ["0x0000", "0x0600", "0x0E40", "0x0FFF"],
       "outline_required": true,
-      "reason": "SA1 Ending Sonic red shoes + peach skin sprite palette."
+      "reason": "SA1 Ending Sonic dual-layer PAL A (dark blue outline, Sonic blue fur, white gloves/eyes)."
     },
     {
       "zone": "sa1_ending",
       "layer": "spr",
       "slot": 4,
-      "colors": ["0x0000", "0x0136", "0x009F", "0x0FFF"],
-      "reason": "SA1 Ending Tails golden orange + white sprite palette."
+      "colors": ["0x0000", "0x0159", "0x05AF", "0x022F"],
+      "reason": "SA1 Ending Sonic dual-layer PAL B (dark peach shade, peach skin, bright red shoes)."
     },
     {
       "zone": "sa1_ending",
       "layer": "spr",
       "slot": 5,
-      "colors": ["0x0000", "0x0114", "0x012E", "0x08BF"],
+      "colors": ["0x0000", "0x0000", "0x02BF", "0x0FFF"],
       "outline_required": true,
-      "reason": "SA1 Ending Knuckles red + peach sprite palette."
+      "reason": "SA1 Ending Tails dual-layer PAL A (black outline, golden-orange fur, white muzzle/tails)."
     },
     {
       "zone": "sa1_ending",
       "layer": "spr",
       "slot": 6,
-      "colors": ["0x0000", "0x0214", "0x0A5F", "0x0FFF"],
-      "outline_required": true,
-      "reason": "SA1 Ending Amy pink + white sprite palette."
+      "colors": ["0x0000", "0x015B", "0x022F", "0x0F90"],
+      "reason": "SA1 Ending Tails dual-layer PAL B (deep orange shade, red shoes, blue eyes)."
     },
     {
       "zone": "sa1_ending",
       "layer": "spr",
       "slot": 7,
+      "colors": ["0x0000", "0x0222", "0x002F", "0x0FFF"],
+      "outline_required": true,
+      "reason": "SA1 Ending Knuckles dual-layer PAL A (dark outline, bright red fur, white gloves/crescent)."
+    },
+    {
+      "zone": "sa1_ending",
+      "layer": "spr",
+      "slot": 8,
+      "colors": ["0x0000", "0x0059", "0x05AF", "0x00F7"],
+      "reason": "SA1 Ending Knuckles dual-layer PAL B (dark peach shade, peach muzzle, green shoe cuffs)."
+    },
+    {
+      "zone": "sa1_ending",
+      "layer": "spr",
+      "slot": 9,
+      "colors": ["0x0000", "0x0000", "0x0B9F", "0x0FFF"],
+      "outline_required": true,
+      "reason": "SA1 Ending Amy dual-layer PAL A (black outline, bright pink fur, white gloves/eyes)."
+    },
+    {
+      "zone": "sa1_ending",
+      "layer": "spr",
+      "slot": 10,
+      "colors": ["0x0000", "0x05AF", "0x000F", "0x00FF"],
+      "reason": "SA1 Ending Amy dual-layer PAL B (peach muzzle/arms, red dress/boots, yellow accents)."
+    },
+    {
+      "zone": "sa1_ending",
+      "layer": "spr",
+      "slot": 11,
       "colors": ["0x0000", "0x0D82", "0x0FEA", "0x0FFF"],
       "reason": "SA1 Ending space sparkle cyan-white glow palette."
     },
     {
       "zone": "sa1_ending",
       "layer": "spr",
-      "slot": 8,
+      "slot": 12,
       "colors": ["0x0000", "0x0FA6", "0x0FDA", "0x0FFF"],
       "reason": "SA1 Ending foreground XS cloud sprite palette."
-    },
-    {
-      "zone": "sa1_ending",
-      "layer": "spr",
-      "slot": 9,
-      "colors": ["0x0000", "0x0057", "0x00FF", "0x0FFF"],
-      "reason": "SA1 Ending Super Sonic golden glow sprite palette."
-    },
-    {
-      "zone": "sa1_ending",
-      "layer": "spr",
-      "slot": 10,
-      "colors": ["0x0000", "0x0112", "0x002F", "0x0FFF"],
-      "outline_required": true,
-      "reason": "SA1 Ending Tornado red + crisp white SONIC tail stripe sprite palette."
     },
     {
       "zone": "z6",

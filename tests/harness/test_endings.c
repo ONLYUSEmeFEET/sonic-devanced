@@ -39,10 +39,32 @@ int main(void) {
 
     printf("=== SA1 Normal Ending & True Ending State Machine Tests ===\n");
 
-    /* 1. Asset VRAM budget sanity */
+    /* 1. Asset VRAM & OAM budget sanity (per-character resident set in VRAM 256..438, <= 64 OAM) */
     check(END_SKY_TILE_COUNT <= 64u, "Ending sky BG fits within 64 SCR2 tiles");
     check(END_CLOUDS_TILE_COUNT <= 96u, "Ending clouds SCR1 fits within 96 tiles");
-    check(END_SPR_TOTAL_TILES <= 183u, "All 21 ending sprites fit simultaneously in VRAM 256..438");
+    for (c = 0u; c < (sn_u8)SN_CHAR_COUNT; ++c) {
+        sn_u8 base = sn_ending_char_spr_base(c);
+        sn_u8 pspr = (sn_ending_pilot_for_char(c) == (sn_u8)SN_CHAR_TAILS)
+                         ? END_SPR_PILOT_TAILS
+                         : END_SPR_PILOT_SONIC;
+        sn_u16 res_vram = (sn_u16)g_end_spr_frame_count[END_SPR_TORNADO_0] +
+                          (sn_u16)g_end_spr_frame_count[END_SPR_TORNADO_1] +
+                          (sn_u16)g_end_spr_frame_count[END_SPR_CLOUD_XS] +
+                          (sn_u16)g_end_spr_frame_count[pspr] +
+                          (sn_u16)g_end_spr_frame_count[base + 0u] +
+                          (sn_u16)g_end_spr_frame_count[base + 1u] +
+                          (sn_u16)g_end_spr_frame_count[base + 2u];
+        sn_u16 tmax = (g_end_spr_frame_count[END_SPR_TORNADO_0] > g_end_spr_frame_count[END_SPR_TORNADO_1])
+                          ? (sn_u16)g_end_spr_frame_count[END_SPR_TORNADO_0]
+                          : (sn_u16)g_end_spr_frame_count[END_SPR_TORNADO_1];
+        sn_u16 cmax = (sn_u16)g_end_spr_frame_count[base + 0u];
+        if ((sn_u16)g_end_spr_frame_count[base + 1u] > cmax) cmax = (sn_u16)g_end_spr_frame_count[base + 1u];
+        if ((sn_u16)g_end_spr_frame_count[base + 2u] > cmax) cmax = (sn_u16)g_end_spr_frame_count[base + 2u];
+        sn_u16 peak_oam = (sn_u16)(tmax + (sn_u16)g_end_spr_frame_count[pspr] +
+                                   (sn_u16)g_end_spr_frame_count[END_SPR_CLOUD_XS] + cmax);
+        check(res_vram <= 183u && peak_oam <= 64u,
+              "Character resident ending sprites fit in VRAM 256..438 and 64-sprite OAM cap");
+    }
     check(END_ART_A0_TILES <= 438u && END_ART_A1_TILES <= 438u && END_ART_B_TILES <= 438u,
           "Dual-plane SCR1+SCR2 SA1 ending illustrations fit within VRAM 1..438 (UI font 441..511 safe)");
 

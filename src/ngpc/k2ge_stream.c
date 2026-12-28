@@ -360,20 +360,21 @@ void k2ge_stream_init(void) {
         HW_PAL_SPR[i] = g_nghz1_spr_pals[i];
     }
 
+    /* UI overlay SCR2 palettes 0..2: crisp white text + pure black outline/panel */
     HW_PAL_SCR2[0] = 0x0000u;
-    HW_PAL_SCR2[1] = 0x0410u;
+    HW_PAL_SCR2[1] = 0x0000u;
     HW_PAL_SCR2[2] = 0x00DFu;
     HW_PAL_SCR2[3] = 0x0FFFu;
 
     HW_PAL_SCR2[4] = 0x0000u;
-    HW_PAL_SCR2[5] = 0x0410u;
-    HW_PAL_SCR2[6] = 0x0F51u;
-    HW_PAL_SCR2[7] = 0x00DFu;
+    HW_PAL_SCR2[5] = 0x0000u;
+    HW_PAL_SCR2[6] = 0x00DFu;
+    HW_PAL_SCR2[7] = 0x0FFFu;
 
     HW_PAL_SCR2[8]  = 0x0000u;
-    HW_PAL_SCR2[9]  = 0x0410u;
+    HW_PAL_SCR2[9]  = 0x0000u;
     HW_PAL_SCR2[10] = 0x0FFFu;
-    HW_PAL_SCR2[11] = 0x02F4u;
+    HW_PAL_SCR2[11] = 0x0FFFu;
 
     for (i = 0u; i < 256u; ++i) {
         g_k2ge_slot_rom[i] = 0xFFFFu;
@@ -587,25 +588,23 @@ void k2ge_stream_load_parallax(sn_u8 zone_id) {
 }
 
 void k2ge_stream_load_title_splash(void) {
-    sn_u16 i;
     sn_u16 ty;
-    sn_u16 tx;
     sn_u16 total_words;
 
     HW_PAL_BG[0] = TITLE_GFX_BACKDROP_COLOR;
-    for (i = 0u; i < 64u; ++i) {
-        HW_PAL_SCR1[i] = g_title_gfx_pals[i];
-    }
+    ngpc_copy_words(HW_PAL_SCR1, g_title_gfx_pals, 64u);
+    ngpc_copy_words(HW_PAL_SCR2 + 16u, g_title_gfx_s2_pals, 48u);
     total_words = (sn_u16)(TITLE_GFX_TILE_COUNT * 8u);
     ngpc_copy_words(HW_TILE_DATA + 8u, g_title_gfx_tiles, total_words);
     k2ge_stream_clear_scr1();
     for (ty = 0u; ty < 19u; ++ty) {
-        for (tx = 0u; tx < 20u; ++tx) {
-            HW_SCR1_MAP[(ty << 5) | tx] = g_title_gfx_map[ty * 20u + tx];
-        }
+        ngpc_copy_words(HW_SCR1_MAP + (ty << 5), g_title_gfx_map + (ty * 20u), 20u);
+        ngpc_copy_words(HW_SCR2_MAP + (ty << 5), g_title_gfx_s2_map + (ty * 20u), 20u);
     }
     HW_SCR1_OFS_X = 0u;
     HW_SCR1_OFS_Y = 0u;
+    HW_SCR2_OFS_X = 0u;
+    HW_SCR2_OFS_Y = 0u;
 }
 
 void k2ge_stream_load_sa1_char_select(sn_u8 char_cursor) {
