@@ -1,6 +1,7 @@
 #include "k2ge_stream.h"
 #include "../hw/ngpc_regs.h"
 #include "../core/sn_terrain.h"
+#include "../core/sn_math.h"
 #include "../../build/gen_assets/nghz_act1_gfx.h"
 #include "../../build/gen_assets/nghz_act1_entities.h"
 #include "../../build/gen_assets/zone_parallax_bg.h"
@@ -8,7 +9,6 @@
 #include "../../build/gen_assets/sa1_menu_gfx.h"
 #include "../../build/gen_assets/sa1_ending_gfx.h"
 #include "../../build/gen_assets/boss_xtra_scr1.h"
-#include "../../build/gen_assets/boss_x3_scr1.h"
 #include "../../build/gen_assets/cpz_act2_gfx.h"
 #include "spr_render.h"
 
@@ -73,6 +73,16 @@ static sn_s16 s_b3_prev_tx;
 static sn_s16 s_b3_prev_ty;
 static sn_u16 s_z7_prev_omit_lo;
 static sn_u16 s_z7_prev_omit_hi;
+static sn_u8  s_bg_mode;
+static sn_u8  s_bg_base_x;
+static sn_u8  s_bg_span_x;
+static sn_u8  s_bg_base_y;
+static sn_u8  s_bg_span_y;
+static sn_u8  s_bg_sh_x;
+static sn_u8  s_bg_sh_y;
+static sn_s16 s_bg_mult_x;
+static sn_s16 s_bg_mult_y;
+static sn_s16 s_bg_min_y;
 
 void k2ge_stream_init_moon_boss(void) {
     sn_u16 i;
@@ -109,7 +119,7 @@ void k2ge_stream_init_moon_boss(void) {
     /* Park SCR1 over transparent empty columns (96..255) until first live boss update */
     HW_SCR1_OFS_X = 96u;
     HW_SCR1_OFS_Y = 0u;
-    HW_SCR2_OFS_X = 0u;
+    HW_SCR2_OFS_X = 48u;
     HW_SCR2_OFS_Y = (u8)((sn_u16)(0 - (sn_s16)VIEW_WIN_Y) & 0xFFu);
     s_moon_boss_flash_cur = 0u;
 }
@@ -120,18 +130,17 @@ void k2ge_stream_update_moon_boss(sn_s16 boss_scr_x, sn_s16 boss_scr_y,
     sn_s16 sy2;
     sn_s16 bx_left;
     sn_s16 by_top;
+    (void)scroll_x;
 
-    /* SCR2: smooth Earth + lunar floor scroll (zero HBlank interrupts).
-     * Keep lunar horizon slightly behind the boss's knees (~y=88) so both Super Sonic
-     * and the Giant Super Egg Robo stand solidly on the cratered lunar plain with Earth
-     * framed cleanly in space above them. */
+    /* SCR2: Earth centered and static in space (matching GBA StageBgUpdate_Zone7Act2)
+     * with smooth vertical lunar-horizon tracking behind Super Sonic and Super Egg Robo. */
     sy2 = (sn_s16)(view_y - 150);
     if (sy2 < -32) {
         sy2 = -32;
     } else if (sy2 > 32) {
         sy2 = 32;
     }
-    HW_SCR2_OFS_X = (u8)((sn_u16)(scroll_x >> 2) & 0xFFu);
+    HW_SCR2_OFS_X = 48u;
     HW_SCR2_OFS_Y = (u8)((sn_u16)(sy2 - (sn_s16)VIEW_WIN_Y) & 0xFFu);
 
     /* SCR1: hardware-scrolled Giant Super Egg Robo (0 OAM sprites, zero wrap artifacts) */
@@ -154,63 +163,6 @@ void k2ge_stream_update_moon_boss(sn_s16 boss_scr_x, sn_s16 boss_scr_y,
             HW_PAL_SCR1,
             hurt_flash ? g_boss_xtra_scr1_pals_flash : g_boss_xtra_scr1_pals,
             BOSS_XTRA_SCR1_PAL_WORDS
-        );
-    }
-}
-
-static sn_u8 s_x3_boss_flash_cur;
-
-void k2ge_stream_init_boss_x3(void) {
-    sn_u16 ty;
-    sn_u16 tx;
-
-    HW_SCR_PRIO = 0x00u; /* SCR1 Egg X chassis in front of SCR2 Z7 X-Zone sky/clouds */
-    ngpc_copy_words(HW_PAL_SCR1, g_boss_x3_scr1_pals, BOSS_X3_SCR1_PAL_WORDS);
-    ngpc_copy_words(HW_TILE_DATA + 8u, g_boss_x3_scr1_tiles,
-                    (sn_u16)(BOSS_X3_SCR1_TILE_COUNT << 3));
-
-    k2ge_stream_clear_scr1();
-    for (ty = 0u; ty < BOSS_X3_SCR1_MAP_H; ++ty) {
-        sn_u16 dst_row = (sn_u16)(ty << 5);
-        sn_u16 src_row = (sn_u16)(ty * BOSS_X3_SCR1_MAP_W);
-        for (tx = 0u; tx < BOSS_X3_SCR1_MAP_W; ++tx) {
-            HW_SCR1_MAP[dst_row + tx] = g_boss_x3_scr1_map[src_row + tx];
-        }
-    }
-
-    HW_SCR1_OFS_X = 96u;
-    HW_SCR1_OFS_Y = 0u;
-    s_x3_boss_flash_cur = 0u;
-}
-
-void k2ge_stream_update_boss_x3(sn_s16 boss_scr_x, sn_s16 boss_scr_y,
-                                sn_s16 view_x, sn_s16 view_y,
-                                sn_u8 hurt_flash, sn_u8 boss_visible) {
-    sn_s16 bx_left;
-    sn_s16 by_top;
-    (void)view_y;
-
-    HW_SCR2_OFS_X = (u8)((sn_u16)(view_x >> 2) & 0xFFu);
-    HW_SCR2_OFS_Y = (u8)((sn_u16)(0 - (sn_s16)VIEW_WIN_Y) & 0xFFu);
-
-    bx_left = (sn_s16)(boss_scr_x - BOSS_X3_SCR1_OX);
-    by_top  = (sn_s16)(boss_scr_y - BOSS_X3_SCR1_OY);
-    if (boss_visible != 0u &&
-        bx_left > (0 - BOSS_X3_SCR1_PX_W) && bx_left < 160 &&
-        by_top  > (0 - BOSS_X3_SCR1_PX_H) && by_top  < 120) {
-        HW_SCR1_OFS_X = (u8)((sn_u16)(0 - bx_left) & 0xFFu);
-        HW_SCR1_OFS_Y = (u8)((sn_u16)(0 - ((sn_s16)VIEW_WIN_Y + by_top)) & 0xFFu);
-    } else {
-        HW_SCR1_OFS_X = 96u;
-        HW_SCR1_OFS_Y = 0u;
-    }
-
-    if (hurt_flash != s_x3_boss_flash_cur) {
-        s_x3_boss_flash_cur = hurt_flash;
-        ngpc_copy_words(
-            HW_PAL_SCR1,
-            hurt_flash ? g_boss_x3_scr1_pals_flash : g_boss_x3_scr1_pals,
-            BOSS_X3_SCR1_PAL_WORDS
         );
     }
 }
@@ -446,10 +398,76 @@ void k2ge_stream_set_act(const SnActDesc *act) {
     }
 }
 
+static sn_u8 calc_prop_shift(sn_u16 range) {
+    sn_u8 sh = 0u;
+    while (range > 255u && sh < 7u) {
+        range = (sn_u16)(range >> 1);
+        sh++;
+    }
+    return sh;
+}
+
+/* Pure 16-bit shift-subtract division ((span << 8) + r/2) / r run once at BG load (0 C9H_divlu) */
+static sn_s16 calc_prop_mult(sn_u8 span, sn_u16 range, sn_u8 sh) {
+    sn_u16 r = (sn_u16)(range >> sh);
+    sn_u16 rem = 0u;
+    sn_u16 num;
+    sn_u16 q = 0u;
+    sn_u8  b;
+    if (span == 0u || r == 0u) {
+        return 0;
+    }
+    num = (sn_u16)(((sn_u16)span << 8) + (r >> 1));
+    for (b = 0u; b < 16u; ++b) {
+        rem = (sn_u16)((rem << 1) | ((num >> 15) & 1u));
+        num = (sn_u16)(num << 1);
+        q = (sn_u16)(q << 1);
+        if (rem >= r) {
+            rem = (sn_u16)(rem - r);
+            q = (sn_u16)(q | 1u);
+        }
+    }
+    return (sn_s16)q;
+}
+
+void k2ge_stream_sync_parallax_ofs(sn_s16 cam_x, sn_s16 cam_y) {
+    sn_s16 ox;
+    sn_s16 oy;
+    if (s_bg_mode == SN_BG_MODE_REPEAT) {
+        ox = (sn_s16)(cam_x >> 2);
+        oy = (sn_s16)(cam_y >> 2);
+    } else {
+        sn_s16 cx = (cam_x > 0) ? cam_x : 0;
+        sn_s16 cy = (sn_s16)(cam_y - s_bg_min_y);
+        sn_s16 dx = 0;
+        sn_s16 dy = 0;
+        if (cy < 0) {
+            cy = 0;
+        }
+        if (s_bg_span_x > 0u) {
+            dx = SN_MUL_S16_SHR8((sn_s16)(cx >> s_bg_sh_x), s_bg_mult_x);
+            if (dx < 0) dx = 0;
+            else if (dx > (sn_s16)s_bg_span_x) dx = (sn_s16)s_bg_span_x;
+        }
+        if (s_bg_span_y > 0u) {
+            dy = SN_MUL_S16_SHR8((sn_s16)(cy >> s_bg_sh_y), s_bg_mult_y);
+            if (dy < 0) dy = 0;
+            else if (dy > (sn_s16)s_bg_span_y) dy = (sn_s16)s_bg_span_y;
+        }
+        ox = (sn_s16)((sn_s16)s_bg_base_x + dx);
+        oy = (sn_s16)((sn_s16)s_bg_base_y + dy);
+    }
+    HW_SCR2_OFS_X = (u8)((sn_u16)ox & 0xFFu);
+    HW_SCR2_OFS_Y = (u8)((sn_u16)(oy - (sn_s16)VIEW_WIN_Y) & 0xFFu);
+}
+
 void k2ge_stream_load_parallax(sn_u8 zone_id) {
     const SnParallaxBgDesc *bg;
     sn_u16 i;
-    sn_u16 row;
+    sn_u16 px_w;
+    sn_u16 px_h;
+    sn_u16 range_x;
+    sn_u16 range_y;
     if (zone_id >= SN_BG_ZONE_COUNT) {
         zone_id = 0u;
     }
@@ -466,14 +484,43 @@ void k2ge_stream_load_parallax(sn_u8 zone_id) {
         );
     }
     ngpc_copy_words(HW_SCR2_MAP, bg->map, (sn_u16)(SN_BG_MAP_W * SN_BG_MAP_H));
-    /* Repeat bottom parallax row into rows 16..31 so vertical wrap never shows gaps */
-    for (row = SN_BG_MAP_H; row < SCR_MAP_H; ++row) {
-        ngpc_copy_words(
-            HW_SCR2_MAP + (sn_u16)(row << 5),
-            bg->map + (sn_u16)((SN_BG_MAP_H - 1u) << 5),
-            SN_BG_MAP_W
-        );
+
+    s_bg_mode   = g_sn_bg_mode[zone_id];
+    s_bg_base_x = g_sn_bg_base_x[zone_id];
+    s_bg_span_x = g_sn_bg_span_x[zone_id];
+    s_bg_base_y = g_sn_bg_base_y[zone_id];
+    s_bg_span_y = g_sn_bg_span_y[zone_id];
+    s_bg_min_y  = 0;
+
+    px_w = s_act ? (sn_u16)((s_act->map_w_meta << 6) + (s_act->map_w_meta << 5)) : 1600u;
+    px_h = s_act ? (sn_u16)((s_act->map_h_meta << 6) + (s_act->map_h_meta << 5)) : 1200u;
+    range_x = (px_w > 160u) ? (sn_u16)(px_w - 160u) : 1u;
+    range_y = (px_h > 120u) ? (sn_u16)(px_h - 120u) : 1u;
+
+    if (zone_id == SN_ZONE_SBZ) {
+        /* Retail StageBgUpdate_Zone2Act1 exterior city spans cam_x 0..1488 */
+        range_x = 1488u;
+    } else if (zone_id == SN_ZONE_IMZ && s_act && s_act->water_level > 120) {
+        range_y = (sn_u16)(s_act->water_level - 120);
+    } else if (zone_id == SN_BG_Z4_IMZ_CAVERN && s_act && s_act->water_level > 60) {
+        s_bg_min_y = (sn_s16)(s_act->water_level - 60);
+        range_y = (px_h > (sn_u16)(s_bg_min_y + 120))
+                    ? (sn_u16)(px_h - (sn_u16)s_bg_min_y - 120u)
+                    : 1u;
+    } else if (zone_id == SN_BG_Z6_ERZ) {
+        /* Egg Rocket launchpad sits at vy ~ 6900 (rows below 7020 are pit); clamp max sunset at launchpad */
+        range_y = 6850u;
+    } else if (zone_id == SN_BG_Z7_XZONE) {
+        /* X-Zone gauntlet spans vx 0..2500 and vy 300 (Boss X3 high deck) .. 664 (Boss X1/X2 low deck) */
+        range_x = 2500u;
+        s_bg_min_y = 300;
+        range_y = 364u;
     }
+
+    s_bg_sh_x   = calc_prop_shift(range_x);
+    s_bg_mult_x = calc_prop_mult(s_bg_span_x, range_x, s_bg_sh_x);
+    s_bg_sh_y   = calc_prop_shift(range_y);
+    s_bg_mult_y = calc_prop_mult(s_bg_span_y, range_y, s_bg_sh_y);
 }
 
 void k2ge_stream_load_title_splash(void) {
@@ -614,8 +661,8 @@ void k2ge_stream_load_ending_space(void) {
     sn_u16 i;
 
     k2ge_stream_load_parallax(SN_BG_Z7_MOON);
-    /* Clear lunar floor rows 16..31 so Earth floats cleanly in pure space */
-    for (row = 16u; row < SCR_MAP_H; ++row) {
+    /* Clear lunar floor rows 9..31 so Earth floats centered in pure space */
+    for (row = 9u; row < SCR_MAP_H; ++row) {
         sn_u16 base = (sn_u16)(row << 5);
         for (i = 0u; i < SCR_MAP_W; ++i) {
             HW_SCR2_MAP[base + i] = 0u;
@@ -624,7 +671,7 @@ void k2ge_stream_load_ending_space(void) {
     k2ge_stream_clear_scr1();
     HW_PAL_BG[0]  = 0x0000u;
     HW_SCR_PRIO   = 0x00u;
-    HW_SCR2_OFS_X = 0u;
+    HW_SCR2_OFS_X = 48u;
     HW_SCR2_OFS_Y = (u8)((sn_u16)(0 - (sn_s16)VIEW_WIN_Y) & 0xFFu);
 }
 
@@ -811,8 +858,7 @@ void k2ge_stream_reset_view(sn_s16 cam_x, sn_s16 cam_y) {
 
     HW_SCR1_OFS_X = (u8)((sn_u16)cam_x & 0xFFu);
     HW_SCR1_OFS_Y = (u8)((sn_u16)(cam_y - (sn_s16)VIEW_WIN_Y) & 0xFFu);
-    HW_SCR2_OFS_X = (u8)((sn_u16)(cam_x >> 2) & 0xFFu);
-    HW_SCR2_OFS_Y = (u8)((sn_u16)(0 - (sn_s16)VIEW_WIN_Y) & 0xFFu);
+    k2ge_stream_sync_parallax_ofs(cam_x, cam_y);
 }
 
 #define K2GE_RESET_TILE_THRESH 6
@@ -872,8 +918,7 @@ void k2ge_stream_update(sn_s16 cam_x, sn_s16 cam_y) {
 
     HW_SCR1_OFS_X = (u8)((sn_u16)cam_x & 0xFFu);
     HW_SCR1_OFS_Y = (u8)((sn_u16)(cam_y - (sn_s16)VIEW_WIN_Y) & 0xFFu);
-    HW_SCR2_OFS_X = (u8)((sn_u16)(cam_x >> 2) & 0xFFu);
-    HW_SCR2_OFS_Y = (u8)((sn_u16)(0 - (sn_s16)VIEW_WIN_Y) & 0xFFu);
+    k2ge_stream_sync_parallax_ofs(cam_x, cam_y);
 }
 
 void k2ge_stream_sync_z7_fall_blocks(sn_s16 cam_x, sn_s16 cam_y,

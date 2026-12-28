@@ -308,6 +308,14 @@
     {
       "zone": "z7",
       "layer": "spr",
+      "slot": 4,
+      "colors": ["0x0000", "0x0112", "0x004F", "0x0DDD"],
+      "outline_required": true,
+      "reason": "Boss 7-X3 Egg X rotary shield drum (plus Z7 springs/checkpoint) needs dark outline 0x0112 instead of mid-grey 0x0444 so orange-red drum plates do not collapse to grey."
+    },
+    {
+      "zone": "z7",
+      "layer": "spr",
       "slot": 9,
       "colors": ["0x0000", "0x0112", "0x00BF", "0x0BC9"],
       "outline_required": true,

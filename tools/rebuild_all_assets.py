@@ -45,7 +45,6 @@ ASSET_GENERATORS: Tuple[str, ...] = (
     "tools/extract_amy_assets.py",
     "tools/extract_parallax_bg.py",
     "tools/extract_boss_xtra_bg.py",
-    "tools/extract_boss_x3_bg.py",
     "tools/extract_title_screen.py",
     "tools/extract_sa1_menus.py",
     "tools/extract_sa1_endings.py",

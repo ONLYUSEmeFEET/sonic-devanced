@@ -1308,9 +1308,11 @@ static sn_u8 b7_x3_pick_attack(SnPlayerState *p, sn_s16 wx) {
 
 static void b7_x3_draw_body(const SnBossZ7 *b, SnEntityWorld *w, sn_s16 wx, sn_s16 wy) {
     sn_u16 espr = OBJ_SPR_BOSSX3_EGGMAN;
+    sn_u16 bspr = ((b->anim_tick & 4u) != 0u) ? OBJ_SPR_BOSSX3_BODY_1 : OBJ_SPR_BOSSX3_BODY_0;
+    sn_u8  flash = (sn_u8)(b->hits < 8u && b->invuln > 16u && (b->invuln & 2u) == 0u);
     sn_s16 draw_y = wy;
     if (b->state == SN_BZ7_DEFEAT && wy > 390) {
-        /* Smoothly seat body flush on floor (y=426) when wy lands at 406 */
+        /* Smoothly seat 24x32 body flush on floor (y=424) when wy lands at 404..406 */
         sn_s16 d = (sn_s16)((wy - 390) >> 2);
         if (d > 4) {
             d = 4;
@@ -1324,9 +1326,13 @@ static void b7_x3_draw_body(const SnBossZ7 *b, SnEntityWorld *w, sn_s16 wx, sn_s
     } else if (b->egg_var == 3u) {
         espr = OBJ_SPR_BOSSX3_EGG_LAUGH;
     }
-    /* Body hull is rendered on dedicated SCR1 plane (Super Egg Robo model, 0 OAM sprites);
-       keep dynamic Eggman pilot, rotary drums, claws, and bombs in OAM. */
-    sn_entities_add_draw(w, wx, (sn_s16)(draw_y - 12), espr, b->hflip);
+    /* K2GE draws lower OAM indices in front. Emit Rotary (in b7_x3_step_rotary) BEFORE
+       Eggman BEFORE Body so the opaque 32x14 closed shield hides Eggman and upper hinges,
+       and Eggman pops cleanly out of the glass dome when the shield slides down. */
+    sn_entities_add_draw(w, wx, (sn_s16)(draw_y - 6), espr, b->hflip);
+    if (!flash) {
+        sn_entities_add_draw(w, wx, draw_y, bspr, b->hflip);
+    }
 }
 
 static void b7_x3_spawn_rotary(SnBossZ7 *b) {
@@ -1524,8 +1530,8 @@ static void b7_x3_step_rotary(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w) {
 
     b7_x3_tick_rot_anim(b);
 
-    /* Draw rotary ring (2x 16x16 halves = 8 cells) */
-    flash = (sn_u8)(b->invuln > 16u && (b->invuln & 2u) == 0u);
+    /* Draw unified 32x14 rotary shield (8 cells, lowest OAM = in front of Eggman & Body) */
+    flash = (sn_u8)(b->hits < 8u && b->invuln > 16u && (b->invuln & 2u) == 0u);
     if (!flash) {
         rvar = b->bslot[X3_B_ROT_VAR];
         if (rvar == 2u) {
@@ -1534,20 +1540,24 @@ static void b7_x3_step_rotary(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w) {
             rspr = OBJ_SPR_BOSSX3_ROT_SPIKE;
         } else if (rvar == 6u) {
             rspr = OBJ_SPR_BOSSX3_ROT_ORB;
-        } else {
+        } else if (rvar == 8u || rvar == 14u) {
             rspr = OBJ_SPR_BOSSX3_ROT_IDLE;
+        } else {
+            rspr = OBJ_SPR_BOSSX3_ROT_PORT;
         }
         {
-            sn_s16 rdy = rwy;
+            sn_s16 rot_px = (sn_s16)(rqy >> 8);
+            sn_s16 neg_px = (rot_px < 0) ? (sn_s16)(0 - rot_px) : 0;
+            sn_s16 scaled_rot = (sn_s16)(0 - (sn_s16)(((sn_u16)neg_px * 37u) >> 6));
+            sn_s16 rdy = (sn_s16)(b->cur_y + scaled_rot);
             if (b->state == SN_BZ7_DEFEAT && b->cur_y > 390) {
                 sn_s16 d = (sn_s16)((b->cur_y - 390) >> 2);
                 if (d > 4) {
                     d = 4;
                 }
-                rdy = (sn_s16)(rwy + d);
+                rdy = (sn_s16)(rdy + d);
             }
-            sn_entities_add_draw(w, (sn_s16)(rwx - 8), rdy, rspr, b->hflip);
-            sn_entities_add_draw(w, (sn_s16)(rwx + 8), rdy, OBJ_SPR_BOSSX3_ROT_IDLE, (sn_u8)(b->hflip ^ 1u));
+            sn_entities_add_draw(w, rwx, rdy, rspr, b->hflip);
         }
     }
 }
@@ -2009,7 +2019,6 @@ static void b7_x3_step_defeat_body(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld 
             b7_spawn_defeat_fx(p, w, wx, wy, 32);
         }
         b7_tick_egg_anim(b, 1u);
-        b7_x3_draw_body(b, w, wx, wy);
     }
 
     if (b->sub == 0u) {
@@ -2098,7 +2107,6 @@ static void b7_x3_step(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w, SnTerrai
         b->cur_y = wy;
 
         b7_tick_egg_anim(b, 1u);
-        b7_x3_draw_body(b, w, wx, wy);
 
         if (b->sub == 0u) {
             if (b->qy <= SN_Q(110)) {
@@ -2139,6 +2147,7 @@ static void b7_x3_step(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w, SnTerrai
             }
         }
         b7_x3_step_rotary(b, p, w);
+        b7_x3_draw_body(b, w, wx, wy);
         return;
     } else if (cur_state == SN_BZ7_COMBAT) {
         sn_s32 qvx = b->qvx + b->qslot[X3_Q_AX];
@@ -2205,6 +2214,9 @@ static void b7_x3_step(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w, SnTerrai
             b->state = SN_BZ7_DEFEAT;
             b7_x3_step_defeat_body(b, p, w, tctx);
             b7_x3_step_rotary(b, p, w);
+            if (b->sub <= 1u) {
+                b7_x3_draw_body(b, w, b->cur_x, b->cur_y);
+            }
             b7_x3_step_bombs(b, p, w, tctx);
             b7_x3_step_claw(b, p, w, tctx);
             return;
@@ -2217,7 +2229,6 @@ static void b7_x3_step(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w, SnTerrai
         if (b->invuln != 0u) {
             b->invuln--;
         }
-        b7_x3_draw_body(b, w, wx, wy);
 
         /* Task_803775C AI state machine (WITH all 4 laser NONMATCH .inc fixes) */
         if (b->sub == 0x00u || b->sub == 0x01u) {
@@ -2448,12 +2459,17 @@ static void b7_x3_step(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w, SnTerrai
         }
 
         b7_x3_step_rotary(b, p, w);
+        b7_x3_draw_body(b, w, wx, wy);
         b7_x3_step_bombs(b, p, w, tctx);
         b7_x3_step_claw(b, p, w, tctx);
         return;
     } else if (cur_state == SN_BZ7_DEFEAT) {
+        sn_u8 draw_defeat = (sn_u8)(b->sub <= 1u);
         b7_x3_step_defeat_body(b, p, w, tctx);
         b7_x3_step_rotary(b, p, w);
+        if (draw_defeat != 0u) {
+            b7_x3_draw_body(b, w, b->cur_x, b->cur_y);
+        }
         b7_x3_step_bombs(b, p, w, tctx);
         b7_x3_step_claw(b, p, w, tctx);
         return;

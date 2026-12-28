@@ -2,7 +2,8 @@
 """
 extract_parallax_bg.py - Extract GBA Sonic Advance (Europe ASOP) Zone 1-7 BG layers
 directly from the hash-verified ROM into K2GE 2bpp VRAM tiles (slots 256..319, max 64
-tiles/zone) and 32x16 scrolling SCR2 tilemaps using SCR2 palettes 4..11.
+tiles/zone) and full 32x32 hardware SCR2 tilemaps using SCR2 palettes 4..11, paired with
+retail GBA scroll modes (stage-proportional non-wrapping vistas vs 2D repeating interior walls).
 
 All procedural programmer art has been removed; all zones extract GBA SA1 BG layers.
 Zone 5 (Angel Island Zone), Zone 6 (Egg Rocket / Cosmic Angel), and Zone 7 (X-Zone /
@@ -33,105 +34,109 @@ VRAM_BG_BASE = 256
 VRAM_BG_MAX_TILES = 64
 SCR2_PAL_BASE = 4  # Palettes 4..11 (8 palettes); 0..2 reserved for ui_overlay
 BG_MAP_W = 32
-BG_MAP_H = 16      # 256x128 px (covers 160x120 LetterBox cleanly)
+BG_MAP_H = 32      # Full 256x256 px hardware SCR2 tilemap
+
+BG_MODE_PROP = 0   # Retail GBA proportional non-wrapping stage vista
+BG_MODE_REPEAT = 1 # Retail GBA 2D repeating interior wall ((cam >> 2) & 0xFF)
 
 # Verified SA1 Europe (ASOP) ROM offsets for Zone 1-7 BG layers:
 # (name, zone_key, tiles_off, tiles_bytes, tm_off, tm_w, tm_h, pal_off, row_start,
-#  tile_period_cols, sky_key_dist2, mirror_half, col_start, chip1)
-# sky_key_dist2 keys near-backdrop GBA sky-gradient shades cleanly to transparent SCR2 backdrop
-# so clouds and mountains do not fragment into mismatched 8x8 sky-band boxes under 64-tile pruning.
-# Zone 6 has two distinct parallax BGs in SA1 Europe: Egg Rocket (Act 1) and Cosmic Angel (Act 2).
-# Zone 7 has two distinct parallax BGs in SA1 Europe: X-Zone (Act 1) and The Moon Zone (Act 2).
+#  tile_period_cols, sky_key_dist2, mirror_half, col_start, chip1,
+#  scroll_mode, base_x, span_x, base_y, span_y)
 ZONE_ROM_SPECS = [
-    ("z1_nghz",  "nghz",  0x634378,  6656, 0x635D78, 32, 32,  0x4AE574,  0, 32, 15000, False,  0, False),
-    ("z2_sbz",   "sbz",   0x636594,  5120, 0x637994, 32, 64,  0x4DD5D4, 42, 32,     0, False,  0, False),
-    ("z3_cpz",   "cpz",   0x6389B0,  4608, 0x639BB0, 32, 32,  0x50E08C,  0, 32,  4000, False,  0, False),
-    ("z4_imz",   "imz",   0x63A3CC, 16384, 0x63E3CC, 32, 64,  0x544840, 12, 32,     0, False,  0, False),
-    ("z5_aiz",   "aiz",   0x63F3E8,  9216, 0x6417E8, 30, 20,  0x57EF0C,  1, 32, 12000, False,  0, True),
-    ("z6_erz",   "erz",   0x641CB4, 20480, 0x646CB4, 32, 128, 0x5B8D24,  0, 32,     0, False,  0, True),
-    ("z6_caz",   "caz",   0x648CD0, 10240, 0x64B4D0, 64, 29,  0x5D7114, 12, 32,     0, False, 16, True),
-    ("z7_xzone", "xzone", 0x64C36C, 20480, 0x65136C, 37, 23,  0x5F1574,  0, 32,     0, False,  0, True),
-    ("z7_moon",  "moon",  0x651A30,  6656, 0x653430, 32, 20,  0x5F905C,  2, 32,     0, False,  0, True),
-    ("z2_sbz2",  "sbz2",  0x636594,  5120, 0x637994, 32, 64,  0x4DD5D4,  0, 32,     0, False,  0, True),
-    ("z4_imz_cavern", "imz_cavern", 0x63A3CC, 16384, 0x63E3CC, 32, 64, 0x544840, 32, 32, 0, False, 0, True),
+    ("z1_nghz",  "nghz",  0x634378,  6656, 0x635D78, 32, 32,  0x4AE574,  0, 32, 15000, False,  0, False, BG_MODE_PROP,    0, 96,  0,  32),
+    ("z2_sbz",   "sbz",   0x636594,  5120, 0x637994, 32, 64,  0x4DD5D4, 40, 32,     0, False,  0, False, BG_MODE_PROP,    0, 96, 32,  16),
+    ("z3_cpz",   "cpz",   0x6389B0,  4608, 0x639BB0, 32, 32,  0x50E08C,  0, 32,  4000, False,  0, False, BG_MODE_PROP,    0, 96,  0, 136),
+    ("z4_imz",   "imz",   0x63A3CC, 16384, 0x63E3CC, 32, 64,  0x544840,  2, 32,     0, False,  0, False, BG_MODE_PROP,    0, 96,  0, 120),
+    ("z5_aiz",   "aiz",   0x63F3E8,  9216, 0x6417E8, 30, 20,  0x57EF0C,  0, 32, 12000, False,  0, True,  BG_MODE_PROP,    0, 80,  0,  40),
+    ("z6_erz",   "erz",   0x641CB4, 20480, 0x646CB4, 32, 128, 0x5B8D24,  0, 32,     0, False,  0, True,  BG_MODE_PROP,    0, 96,  0, 136),
+    ("z6_caz",   "caz",   0x648CD0, 10240, 0x64B4D0, 64, 29,  0x5D7114,  0, 32,     0, False, 16, True,  BG_MODE_PROP,    0, 96,  0, 112),
+    ("z7_xzone", "xzone", 0x64C36C, 20480, 0x65136C, 37, 23,  0x5F1574,  0, 32,     0, False,  5, True,  BG_MODE_PROP,    0, 96,  0,  56),
+    ("z7_moon",  "moon",  0x651A30,  6656, 0x653430, 32, 20,  0x5F905C,  2, 32,     0, False,  0, True,  BG_MODE_PROP,   48,  0,  0,   0),
+    ("z2_sbz2",  "sbz2",  0x636594,  5120, 0x637994, 32, 64,  0x4DD5D4,  0, 32,     0, False,  0, True,  BG_MODE_REPEAT,  0,  0,  0,   0),
+    ("z4_imz_cavern", "imz_cavern", 0x63A3CC, 16384, 0x63E3CC, 32, 64, 0x544840, 32, 32, 0, False, 0, True, BG_MODE_PROP, 0, 96,  0, 120),
 ]
 
-# Per-zone column maps and border-continuity-aware L1 pruning rules (all tiles remain strictly
-# extracted from the retail SA1 Europe ROM):
-# - z1_nghz: native 32-col wrap (0..31) across all rows 0..15 with sky_key_dist2=15000 scoped to
-#   rows 0..10 (keys all 5 GBA sky-gradient shades <= 10404 while preserving cloud shadow blue
-#   0xFD8 at 38148 and all island/water colors, preventing horizontal sky-band seams and boxes);
-#   3 retail H-flipped edge cells at col 31 rows 5..7 close the retail GBA wrap step seamlessly.
-# - z3_cpz: border-weighted L1 pruning preserves dithered sky continuity around stars and castle.
-# - z4_imz: full 32-col unmirrored retail mountain range with same-palette remapping and split_row=12
-#   (mountains/pines vs lower snow bank) to prevent cross-palette square patches on slopes.
-# - z5_aiz: GBA BG3 is 30 cols wide; repeat calm filler cols (13, 14) for a clean 32-col wrap and
-#   boost temple/river cell weights so the stepped pyramid and river remain sharp.
-# - z7_xzone: GBA BG3 is 37 cols wide (non-wrapping boss arena); rows 0..7 pair smooth dark-sky and
-#   purple-nebula transitions with the single unmirrored retail Moon (32..36), while cloud-deck rows
-#   8..15 pair cols 21..36 with H-flipped 36..21 for zero vertical cliff seams and extra VRAM headroom.
-# - z7_moon: split Earth (rows 0..7) and Lunar Surface (rows 8..15) during pruning/remapping.
+# Per-zone layout and border-continuity-aware L1 pruning rules matching retail GBA scroll laws:
 ZONE_EXTRACTION_TUNING = {
     "z1_nghz": {
         "sky_key_max_row": 11,
         "split_row": 11,
         "region_split": True,
         "border_w": 3,
-        "cell_overrides": {
-            (5, 31): (5, 30, 1),
-            (6, 31): (6, 30, 1),
-            (7, 31): (7, 0, 1),
-        },
-        "weight_fn": lambda ty, tx: 2.0 if (5 <= ty <= 10) else 1.0,
+        "weight_fn": lambda ty, tx: 2.5 if (5 <= ty <= 10) else 1.0,
     },
     "z2_sbz": {
+        "row_map": list(range(40, 60)) + [59] * 12,
         "border_w": 3,
+        "weight_fn": lambda ty, tx: 3.0 if (10 <= ty <= 17) else 1.0,
     },
     "z2_sbz2": {
-        "border_w": 3,
+        # Retail StageBgUpdate_Zone2_Interior repeats rows 0..7 (64 px) vertically across BG3
+        "row_map": list(range(0, 8)) * 4,
+        "border_w": 4,
     },
     "z3_cpz": {
+        "sky_key_max_row": 12,
+        "split_row": 16,
+        "region_split": True,
         "border_w": 6,
-        "weight_fn": lambda ty, tx: 3.0 if (4 <= ty <= 10 and 3 <= tx <= 9) else (2.0 if 4 <= ty <= 7 else 1.0),
+        "weight_fn": lambda ty, tx: 3.5 if (4 <= ty <= 11 and 3 <= tx <= 9) else (2.0 if (4 <= ty <= 7 or ty >= 24) else 1.0),
     },
     "z4_imz": {
-        "split_row": 12,
+        "row_map": list(range(2, 32)) + [31, 31],
+        "split_row": 16,
         "region_split": True,
         "same_pal_remap": True,
         "border_w": 4,
-        "weight_fn": lambda ty, tx: 0.4 if ty < 3 else (2.5 if 3 <= ty <= 11 else 1.5),
+        "weight_fn": lambda ty, tx: 0.4 if ty < 5 else (2.5 if 12 <= ty <= 24 else 1.5),
     },
     "z5_aiz": {
-        "col_map_split_row": 16,
-        "col_map_top": list(range(0, 15)) + [13, 14] + list(range(15, 30)),
+        # Native unpadded 30x20 (240x160) GBA vista; off-range cols 30..31 & rows 20..31 left empty
+        "col_map": list(range(0, 30)) + [-1, -1],
+        "row_map": list(range(0, 20)) + [-1] * 12,
+        "sky_key_max_row": 10,
         "same_pal_remap": True,
         "border_w": 3,
-        "weight_fn": lambda ty, tx: 4.0 if (ty >= 10 and tx >= 25) else (2.5 if (ty >= 10 and tx <= 14) else 1.0),
+        "weight_fn": lambda ty, tx: 4.0 if (ty >= 10 and tx >= 23) else (2.5 if (ty >= 10 and tx <= 14) else 1.0),
     },
     "z6_erz": {
+        # Vertical rocket climb composite: 15 rows deep space stars (full 120px screen at space top)
+        # -> 3 rows cloud deck -> 3 rows golden dusk -> 9 rows sunset + Egg Rocket tower -> 2 rows base
+        "row_map": list(range(10, 25)) + list(range(34, 37)) + list(range(66, 69)) + list(range(98, 107)) + [107, 107],
+        "split_row": 15,
+        "region_split": True,
         "border_w": 3,
+        "weight_fn": lambda ty, tx: 4.0 if (21 <= ty <= 29 and (16 <= tx <= 24 or 2 <= tx <= 7)) else 1.2,
     },
     "z6_caz": {
+        # Centered 32x29 Cosmic Angel dome + reactor belts (cols 16..47, rows 0..28)
+        "row_map": list(range(0, 29)) + [-1, -1, -1],
+        "split_row": 12,
+        "region_split": True,
         "border_w": 3,
+        "weight_fn": lambda ty, tx: 2.0 if ty < 12 else 1.0,
     },
     "z4_imz_cavern": {
+        "split_row": 17,
+        "region_split": True,
         "same_pal_remap": True,
         "border_w": 4,
     },
     "z7_xzone": {
-        "col_map_split_row": 8,
+        # Unmirrored retail cols 5..36, rows 0..22: single Full Moon (tx=27..30, ty=1..3) + orbital continent coastline (ty=14..22)
+        "row_map": list(range(0, 23)) + [-1] * 9,
         "split_row": 8,
         "region_split": True,
-        "col_map_top": [(c, 0) for c in range(16, 32)] + [(c, 1) for c in range(31, 15, -1)],
-        "col_map_bot": [(c, 0) for c in range(21, 37)] + [(c, 1) for c in range(36, 20, -1)],
-        "border_w": 5,
-        "weight_fn": lambda ty, tx: 5.0 if (ty < 5 and tx >= 27) else 1.5,
+        "border_w": 4,
+        "weight_fn": lambda ty, tx: 6.0 if (ty < 5 and tx >= 26) else (2.0 if ty >= 14 else 1.5),
     },
     "z7_moon": {
-        "split_row": 8,
+        "row_map": list(range(2, 20)) + [19] * 6 + [-1] * 8,
+        "split_row": 9,
         "region_split": True,
         "border_w": 3,
-        "weight_fn": lambda ty, tx: 1.0,
+        "weight_fn": lambda ty, tx: 2.5 if (ty < 9 and 11 <= tx <= 20) else 1.0,
     },
 }
 
@@ -296,8 +301,13 @@ def extract_zone_bg_from_rom(
     mirror_half: bool = False,
     col_start: int = 0,
     chip1: bool = False,
-) -> Tuple[str, int, List[int], List[int], List[int], int, bool]:
-    """Extract a 32x16 SCR2 parallax slice directly from the SA1 Europe GBA ROM."""
+    scroll_mode: int = BG_MODE_PROP,
+    base_x: int = 0,
+    span_x: int = 96,
+    base_y: int = 0,
+    span_y: int = 0,
+) -> Tuple[str, int, List[int], List[int], List[int], int, bool, int, int, int, int, int]:
+    """Extract a 32x32 SCR2 parallax tilemap directly from the SA1 Europe GBA ROM."""
     pal256_raw = struct.unpack_from("<256H", rom, pal_off)
     pal256_k2ge = [kpal.bgr555_to_k2ge(c) for c in pal256_raw]
     pal256_rgb = [kpal.k2ge_to_rgb8(k) for k in pal256_k2ge]
@@ -306,10 +316,11 @@ def extract_zone_bg_from_rom(
     n_src_tiles = tiles_bytes // 32
     tm = struct.unpack_from(f"<{tm_w * tm_h}H", rom, tm_off)
 
-    # For fully opaque GBA BG layers without an explicit DV-007 backdrop override (e.g., Cosmic Angel,
-    # X-Zone, The Moon Zone), pal256[0] is completely hidden behind GBA BG3; derive the hardware backdrop
-    # algorithmically from the modal opaque K2GE color of the BG so space/cavity pixels key cleanly.
-    if zone_key in ("caz", "xzone", "moon") and not kpal.get_override_map(zone_key, "backdrop"):
+    # For opaque GBA BG layers (or Z2 exterior night city where pal256[0] is interior black 0x000
+    # while exterior sky is 0x0211), derive the backdrop color accurately for clean transparency.
+    if name == "z2_sbz":
+        bd_k = 0x0211
+    elif zone_key in ("caz", "xzone", "moon") and not kpal.get_override_map(zone_key, "backdrop"):
         opaque_counts: Dict[int, int] = {}
         has_trans = False
         tmp_cache: Dict[int, List[int]] = {}
@@ -339,6 +350,8 @@ def extract_zone_bg_from_rom(
     split_row = int(tuning.get("split_row", BG_MAP_H))
     col_map_split_row = int(tuning.get("col_map_split_row", split_row))
     region_split = bool(tuning.get("region_split", False))
+    col_map = tuning.get("col_map")
+    row_map = tuning.get("row_map")
     col_map_top = tuning.get("col_map_top")
     col_map_bot = tuning.get("col_map_bot")
     cell_overrides = tuning.get("cell_overrides", {})
@@ -351,17 +364,22 @@ def extract_zone_bg_from_rom(
         for x in range(8)
     ]
 
-    # Decode 32x16 cell grid into RGB lists from native GBA 4bpp tiles
+    # Decode 32x32 cell grid into RGB lists from native GBA 4bpp tiles
     cell_rgbs: List[List[Tuple[int, int, int]]] = []
     cell_k2ges: List[List[int]] = []
     tile_cache: Dict[int, List[int]] = {}
     for ty in range(BG_MAP_H):
         row_sky_d2 = sky_key_dist2 if ty < sky_key_max_row else 0
+        mapped_row = row_map[ty] if row_map is not None else (row_start + ty)
         for tx in range(BG_MAP_W):
             mir = 0
-            src_ty = ty
+            abs_row = mapped_row
             if (ty, tx) in cell_overrides:
-                src_ty, src_tx, mir = cell_overrides[(ty, tx)]
+                ov_ty, src_tx, mir = cell_overrides[(ty, tx)]
+                abs_row = row_start + ov_ty
+            elif col_map is not None:
+                col_entry = col_map[tx]
+                src_tx, mir = col_entry if isinstance(col_entry, tuple) else (col_entry, 0)
             elif col_map_top is not None and ty < col_map_split_row:
                 col_entry = col_map_top[tx]
                 src_tx, mir = col_entry if isinstance(col_entry, tuple) else (col_entry, 0)
@@ -373,8 +391,12 @@ def extract_zone_bg_from_rom(
                 mir = 1
             else:
                 src_tx = col_start + (tx % tile_period_cols)
+            if abs_row < 0 or abs_row >= tm_h or src_tx < 0:
+                cell_rgbs.append([backdrop_rgb] * 64)
+                cell_k2ges.append([-1] * 64)
+                continue
             src_tx %= tm_w
-            e = tm[(row_start + src_ty) * tm_w + src_tx]
+            e = tm[abs_row * tm_w + src_tx]
             tid = e & 0x3FF
             hf = ((e >> 10) & 1) ^ mir
             vf = (e >> 11) & 1
@@ -656,10 +678,16 @@ def extract_zone_bg_from_rom(
 
     print(
         f"[parallax] {name}: {len(uniq_tiles)}/{VRAM_BG_MAX_TILES} VRAM tiles "
-        f"(pruned from {pre_prune_count}), {len(tile_words)*2} B tiles, {len(scr2_words)*2} B map"
+        f"(pruned from {pre_prune_count}), {len(tile_words)*2} B tiles, {len(scr2_words)*2} B map "
+        f"[mode={'REPEAT' if scroll_mode == BG_MODE_REPEAT else 'PROP'} x={base_x}+{span_x} y={base_y}+{span_y}]"
         + (" [chip1:f_const2]" if chip1 else "")
     )
-    return name, len(uniq_tiles), flat_pals, tile_words, scr2_words, pre_prune_count, chip1
+    return name, len(uniq_tiles), flat_pals, tile_words, scr2_words, pre_prune_count, chip1, scroll_mode, base_x, span_x, base_y, span_y
+
+
+def fmt_u8(name: str, arr: List[int]) -> str:
+    body = ", ".join(f"{v}u" for v in arr)
+    return f"const sn_u8 {name}[{len(arr)}] = {{ {body} }};"
 
 
 def fmt_u16(name: str, arr: List[int], per_line: int = 16) -> str:
@@ -680,8 +708,8 @@ def main() -> int:
     results = []
     prune_notes: List[str] = []
     for spec in ZONE_ROM_SPECS:
-        name, ntiles, pals, tiles, smap, pre_cnt, chip1 = extract_zone_bg_from_rom(rom, *spec)
-        results.append((name, ntiles, pals, tiles, smap, chip1))
+        name, ntiles, pals, tiles, smap, pre_cnt, chip1, smode, bx, sx, by, sy = extract_zone_bg_from_rom(rom, *spec)
+        results.append((name, ntiles, pals, tiles, smap, chip1, smode, bx, sx, by, sy))
         prune_notes.append(f"{name}: {pre_cnt} -> {ntiles} tiles (max {VRAM_BG_MAX_TILES})")
 
     GEN_DIR.mkdir(parents=True, exist_ok=True)
@@ -706,14 +734,22 @@ def main() -> int:
         "#define SN_BG_Z2_SBZ2     9u",
         "#define SN_BG_Z4_IMZ_CAVERN 10u",
         "",
+        "#define SN_BG_MODE_PROP   0u",
+        "#define SN_BG_MODE_REPEAT 1u",
+        "",
         "typedef struct SnParallaxBgDesc {",
         "    const sn_u16 *pals;       /* 8 palettes x 4 BGR444 = 32 u16 */",
         "    const sn_u16 *tiles;      /* tile_count x 8 u16 */",
         "    sn_u16        tile_count;",
-        "    const sn_u16 *map;        /* 32x16 ready-to-write SCR2 entries */",
+        "    const sn_u16 *map;        /* 32x32 ready-to-write SCR2 entries */",
         "} SnParallaxBgDesc;",
         "",
         f"extern const SnParallaxBgDesc g_sn_parallax_bgs[{len(results)}];",
+        f"extern const sn_u8 g_sn_bg_mode[{len(results)}];",
+        f"extern const sn_u8 g_sn_bg_base_x[{len(results)}];",
+        f"extern const sn_u8 g_sn_bg_span_x[{len(results)}];",
+        f"extern const sn_u8 g_sn_bg_base_y[{len(results)}];",
+        f"extern const sn_u8 g_sn_bg_span_y[{len(results)}];",
         "",
         "#endif /* ZONE_PARALLAX_BG_H */",
         "",
@@ -724,7 +760,7 @@ def main() -> int:
     c_parts = [
         '#include "zone_parallax_bg.h"',
     ]
-    for name, ntiles, pals, tiles, smap, chip1 in results:
+    for name, ntiles, pals, tiles, smap, chip1, _sm, _bx, _sx, _by, _sy in results:
         if chip1:
             c_parts.append(CHIP1_PRAGMA_BEGIN)
         c_parts.append(fmt_u16(f"s_bg_{name}_pals", pals, 4))
@@ -734,10 +770,15 @@ def main() -> int:
             c_parts.append(CHIP1_PRAGMA_END)
 
     desc_lines = [f"const SnParallaxBgDesc g_sn_parallax_bgs[{len(results)}] = {{"]
-    for name, ntiles, _p, _t, _m, _c1 in results:
+    for name, ntiles, _p, _t, _m, _c1, _sm, _bx, _sx, _by, _sy in results:
         desc_lines.append(f"    {{ s_bg_{name}_pals, s_bg_{name}_tiles, {ntiles}u, s_bg_{name}_map }},")
     desc_lines.append("};")
     c_parts.append("\n".join(desc_lines))
+    c_parts.append(fmt_u8("g_sn_bg_mode", [r[6] for r in results]))
+    c_parts.append(fmt_u8("g_sn_bg_base_x", [r[7] for r in results]))
+    c_parts.append(fmt_u8("g_sn_bg_span_x", [r[8] for r in results]))
+    c_parts.append(fmt_u8("g_sn_bg_base_y", [r[9] for r in results]))
+    c_parts.append(fmt_u8("g_sn_bg_span_y", [r[10] for r in results]))
     c_path.write_text("\n\n".join(c_parts) + "\n", encoding="utf-8", newline="\n")
     provenance.stamp(c_path, sources, generator="tools/extract_parallax_bg.py", notes=prune_notes)
     return 0

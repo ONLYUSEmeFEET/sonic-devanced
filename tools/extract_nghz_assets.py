@@ -536,6 +536,7 @@ def decode_sonicn_oam_sprite(
     variant: int = 0,
     frame_idx: int = 0,
     return_origin: bool = False,
+    apply_frame_flip: bool = False,
 ):
     """
     Assemble a retail SonicN GBA OAM sprite frame directly from canonical sonicn.app
@@ -607,6 +608,13 @@ def decode_sonicn_oam_sprite(
                             if 0 <= gx < w and 0 <= gy < h:
                                 grid[gy][gx] = ci
 
+    if apply_frame_flip:
+        frame_flip = oam_idx_f & 0xFF
+        if frame_flip & 1:
+            grid = [row[::-1] for row in grid]
+        if frame_flip & 2:
+            grid = grid[::-1]
+
     pal_raw = rd_va(VA_SPR_PALS + p_id * 32, "<16H")
     pal16_k2ge = [bgr555_to_k2ge(c) for c in pal_raw]
     if return_origin:
@@ -622,6 +630,7 @@ def decode_sonicn_oam_sprite_8bpp(
     aid: int,
     variant: int = 0,
     frame_idx: int = 0,
+    apply_frame_flip: bool = False,
 ) -> Tuple[List[List[int]], List[int]]:
     """
     Assemble a retail SonicN 8bpp GBA OAM/BG sprite frame (e.g. aid 666 Super Egg Robo torso)
@@ -689,6 +698,13 @@ def decode_sonicn_oam_sprite_8bpp(
                             gx, gy = ox + lx, oy + ly
                             if 0 <= gx < w and 0 <= gy < h:
                                 grid[gy][gx] = ci & 0xF
+
+    if apply_frame_flip:
+        frame_flip = oam_idx_f & 0xFF
+        if frame_flip & 1:
+            grid = [row[::-1] for row in grid]
+        if frame_flip & 2:
+            grid = grid[::-1]
 
     pal_raw = rd_va(VA_SPR_PALS + p_id * 32, "<16H")
     pal16_k2ge = [bgr555_to_k2ge(c) for c in pal_raw]
@@ -2292,18 +2308,18 @@ def main() -> int:
         ("bossx2_drill_1",     679, 0, 1, 12, "center", 16, 16, False),  # 272: SA1_ANIM_BOSS_X2_DRILL f1 (4 cells)
         ("bossx2_wheel_0",     681, 0, 0, 12, "center", 16, 16, False),  # 273: SA1_ANIM_BOSS_X2_WHEEL f0 (4 cells)
         ("bossx2_wheel_1",     681, 0, 1, 12, "center", 16, 16, False),  # 274: SA1_ANIM_BOSS_X2_WHEEL f1 (4 cells)
-        # Boss X3: Egg X (peak: body 12 + eggman 4 + 2*rotary 8 + hand 6 + 4*ring/orb 4 = 34/36 cells)
+        # Boss X3: Egg X (peak: body 12 + eggman 4 + unified rotary 8 + hand 6 + 4*ring/orb 4 = 34/36 cells)
         ("bossx3_body_0",      687, 0, 0,  9, "center", 24, 32, False),  # 275: SA1_ANIM_EGGX_BODY f0 (12 cells)
         ("bossx3_body_1",      687, 0, 1,  9, "center", 24, 32, False),  # 276: SA1_ANIM_EGGX_BODY f1 (12 cells)
         ("bossx3_eggman",      691, 0, 0, 11, "bottom", 16, 14, False),  # 277: SA1_ANIM_EGGX_EGGMAN v0 normal (4 cells)
         ("bossx3_egg_grin",    691, 1, 0, 11, "bottom", 16, 14, False),  # 278: SA1_ANIM_EGGX_EGGMAN v1 grin (4 cells)
         ("bossx3_egg_hurt",    691, 2, 0, 11, "bottom", 16, 14, False),  # 279: SA1_ANIM_EGGX_EGGMAN v2 hurt (4 cells)
         ("bossx3_egg_laugh",   691, 3, 0, 11, "bottom", 16, 14, False),  # 280: SA1_ANIM_EGGX_EGGMAN v3 laugh (4 cells)
-        ("bossx3_rot_idle",    688, 8, 0,  4, "center", 16, 16, False),  # 281: SA1_ANIM_EGGX_ROTARY v8 idle drum (H-flip for right)
-        ("bossx3_rot_laser",   688, 2, 0,  4, "center", 16, 16, False),  # 282: SA1_ANIM_EGGX_ROTARY v2 laser port
-        ("bossx3_rot_port",    688, 3, 0,  4, "center", 16, 16, False),  # 283: SA1_ANIM_EGGX_ROTARY v3 cannon port
-        ("bossx3_rot_spike",   688, 4, 0,  4, "center", 16, 16, False),  # 284: SA1_ANIM_EGGX_ROTARY v4 claw/spike port
-        ("bossx3_rot_orb",     688, 6, 0,  4, "center", 16, 16, False),  # 285: SA1_ANIM_EGGX_ROTARY v6 orb port
+        ("bossx3_rot_idle",    688, 8, 0,  4, "center", 32, 14, ("pair_h", 11)), # 281: SA1_ANIM_EGGX_ROTARY v8+v11 unified idle drum (8 cells)
+        ("bossx3_rot_laser",   688, 2, 0,  4, "center", 32, 14, ("pair_h", 3)),  # 282: SA1_ANIM_EGGX_ROTARY v2+v3 unified laser+exhaust (8 cells)
+        ("bossx3_rot_port",    688, 9, 0,  4, "center", 32, 14, ("pair_h", 12)), # 283: SA1_ANIM_EGGX_ROTARY v9+v12 unified spin drum (8 cells)
+        ("bossx3_rot_spike",   688, 4, 0,  4, "center", 32, 14, ("pair_h", 5)),  # 284: SA1_ANIM_EGGX_ROTARY v4+v5 unified spike+vent (8 cells)
+        ("bossx3_rot_orb",     688, 6, 0,  4, "center", 32, 14, ("pair_h", 7)),  # 285: SA1_ANIM_EGGX_ROTARY v6+v7 unified orb+turbine (8 cells)
         ("bossx3_hand_0",      689, 0, 0, 12, "center", 24, 16, False),  # 286: SA1_ANIM_EGGX_HAND v0 open claw (6 cells)
         ("bossx3_hand_1",      689, 1, 0, 12, "center", 24, 16, False),  # 287: SA1_ANIM_EGGX_HAND v1 closed claw (6 cells)
         ("bossx3_ring",        690, 0, 0, 12, "center",  8,  8, False),  # 288: SA1_ANIM_EGGX_BALL v0 arm link/ring (1 cell)
@@ -2454,6 +2470,16 @@ def main() -> int:
 
         if do_mirror == "8bpp":
             ogrid, opal16 = decode_sonicn_oam_sprite_8bpp(app, app_code_off, chr8, aid, var, fi)
+        elif isinstance(do_mirror, tuple) and do_mirror[0] == "pair_h":
+            ogrid, opal16 = decode_sonicn_oam_sprite(app, app_code_off, chr4, aid, var, fi, apply_frame_flip=True)
+            rgrid, _ = decode_sonicn_oam_sprite(app, app_code_off, chr4, aid, int(do_mirror[1]), fi, apply_frame_flip=True)
+            ph = max(len(ogrid), len(rgrid))
+            lw = len(ogrid[0]) if ogrid else 0
+            rw = len(rgrid[0]) if rgrid else 0
+            ogrid = [
+                (ogrid[y] if y < len(ogrid) else [0] * lw) + (rgrid[y] if y < len(rgrid) else [0] * rw)
+                for y in range(ph)
+            ]
         else:
             ogrid, opal16 = decode_sonicn_oam_sprite(app, app_code_off, chr4, aid, var, fi)
         if oname == "bossx2_body":
@@ -2466,7 +2492,7 @@ def main() -> int:
             ogrid = key_out_gba_alpha_fill(ogrid)
         if do_mirror == "v":
             ogrid = mirror_half_grid_v(ogrid)
-        elif do_mirror and do_mirror != "8bpp":
+        elif do_mirror is True or do_mirror == "h":
             ogrid = mirror_half_grid_h(ogrid)
         if dw > 0 and dh > 0:
             if oname in CLEAN_DOWNSAMPLE_NAMES or oname.startswith("boss5_p1_"):
@@ -3074,7 +3100,7 @@ def main() -> int:
     bossx3_cells = (
         max(len(obj_frames[275]["cells"]), len(obj_frames[276]["cells"]))
         + max(len(obj_frames[i]["cells"]) for i in range(277, 281))
-        + 2 * max(len(obj_frames[i]["cells"]) for i in range(281, 286))
+        + max(len(obj_frames[i]["cells"]) for i in range(281, 286))
         + max(len(obj_frames[286]["cells"]), len(obj_frames[287]["cells"]))
         + 4 * max(len(obj_frames[288]["cells"]), len(obj_frames[289]["cells"]))
     )

@@ -235,15 +235,16 @@ def check_ui_font_charset() -> List[str]:
 def _render_parallax_strip(
     pals32: Sequence[int],
     tiles: Sequence[int],
-    map512: Sequence[int],
+    map_words: Sequence[int],
 ) -> Image.Image:
-    """Render one 256x128 (32x16 tiles) SCR2 parallax BG strip using slot 0 backdrop."""
+    """Render one 256x256 (32x32 tiles) SCR2 parallax BG map using slot 0 backdrop."""
     bg_col = k2ge_rgb(pals32[0]) if pals32 else (0, 0, 0)
-    img = Image.new("RGB", (256, 128), bg_col)
+    map_h = 32 if len(map_words) >= 1024 else 16
+    img = Image.new("RGB", (256, map_h * 8), bg_col)
     px = img.load()
-    for ty in range(16):
+    for ty in range(map_h):
         for tx in range(32):
-            entry = map512[ty * 32 + tx]
+            entry = map_words[ty * 32 + tx]
             # NGPC SCR2 map word: bits 0..8 tile idx (relative to SN_BG_VRAM_BASE=256),
             # bits 9..12 palette (relative to SN_BG_PAL_BASE=4), bit 15 hflip, bit 14 vflip
             tid = (entry & 0x01FF) - 256
@@ -313,24 +314,29 @@ def parse_parallax_descs(bg_arrays: Dict[str, List[int]]) -> List[Tuple[str, Lis
 
 def check_parallax_bgs(
     descs: Sequence[Tuple[str, List[int], List[int], List[int]]],
-) -> Tuple[List[str], List[str], List[Tuple[str, Image.Image, float, float]]]:
+    bg_modes: Sequence[int] = (),
+) -> Tuple[List[str], List[str], List[Tuple[str, Image.Image, float, float, int]]]:
     fails: List[str] = []
     warns: List[str] = []
-    rendered: List[Tuple[str, Image.Image, float, float]] = []
-    for label, pals, tiles, mp in descs:
-        if len(pals) < 32 or len(mp) < 512 or not tiles:
+    rendered: List[Tuple[str, Image.Image, float, float, int]] = []
+    for idx, (label, pals, tiles, mp) in enumerate(descs):
+        if len(pals) < 32 or len(mp) < 1024 or not tiles:
             fails.append(f"Parallax {label}: incomplete data (pals={len(pals)}, tiles={len(tiles)//8}, map={len(mp)})")
             continue
+        mode = bg_modes[idx] if idx < len(bg_modes) else 0
         img = _render_parallax_strip(pals, tiles, mp)
-        interior = [_col_diff(img, x, x + 1) for x in range(img.width - 1)]
+        interior = sorted(_col_diff(img, x, x + 1) for x in range(img.width - 1))
         med = statistics.median(interior) if interior else 0.0
+        p95 = interior[int(len(interior) * 0.95)] if interior else 0.0
         seam = _col_diff(img, img.width - 1, 0)
-        ratio = (seam / med) if med >= 0.5 else (seam if seam > 1.0 else 1.0)
+        ref_edge = max(med, p95) if mode == 1 else med
+        ratio = (seam / ref_edge) if ref_edge >= 0.5 else (seam if seam > 1.0 else 1.0)
         sym = _h_mirror_match_ratio(img)
-        rendered.append((label, img, ratio, sym))
-        if ratio > WRAP_SEAM_FAIL_RATIO and seam > 4.0:
-            warns.append(f"Parallax {label}: wrap seam ratio {ratio:.2f}x (seam={seam:.1f}, med={med:.1f})")
-        if sym >= MIRROR_WARN_MATCH_RATIO and label not in ("5: Z6 ERZ", "6: Z6 CAZ", "8: Z7 MOON"):
+        rendered.append((label, img, ratio, sym, mode))
+        # Enforce wrap-seam continuity strictly on repeating walls (SN_BG_MODE_REPEAT = 1)
+        if mode == 1 and ratio > WRAP_SEAM_FAIL_RATIO and seam > 4.0:
+            fails.append(f"Parallax {label} (REPEAT): wrap seam ratio {ratio:.2f}x (seam={seam:.1f}, p95={p95:.1f})")
+        if sym >= MIRROR_WARN_MATCH_RATIO and label not in ("5: Z6 ERZ", "6: Z6 CAZ", "8: Z7 MOON", "9: Z2 SBZ2"):
             warns.append(f"Parallax {label}: high H-mirror symmetry ({sym * 100:.1f}%)")
     return fails, warns, rendered
 
@@ -434,24 +440,26 @@ def render_characters_sheet(
 
 
 def render_parallax_sheet(
-    rendered: Sequence[Tuple[str, Image.Image, float, float]],
+    rendered: Sequence[Tuple[str, Image.Image, float, float, int]],
     out_path: pathlib.Path,
 ) -> None:
     if not rendered:
         return
-    tile_w, tile_h = 512, 128
+    tile_w, tile_h = 512, 256
     row_h = tile_h + 24
     img = Image.new("RGB", (tile_w + 20, 32 + len(rendered) * row_h), (18, 20, 26))
     draw = ImageDraw.Draw(img)
-    draw.text((10, 8), "Live Parallax BGs - 2x Horizontal Wrap (red dashed line = wrap seam col 31->0)", fill=(240, 240, 245))
-    for i, (label, strip, ratio, sym) in enumerate(rendered):
+    draw.text((10, 8), "Live 32x32 Parallax BGs - Left: Native 256x256 Map | Right: 2x Wrap Check (REPEAT) or Viewport Span (PROP)", fill=(240, 240, 245))
+    for i, (label, strip, ratio, sym, mode) in enumerate(rendered):
         y0 = 28 + i * row_h
-        col = (255, 110, 110) if ratio > WRAP_SEAM_FAIL_RATIO else (140, 230, 150)
-        draw.text((10, y0), f"{label}  |  seam ratio: {ratio:.2f}x  |  H-mirror: {sym * 100:.1f}%", fill=col)
+        mode_tag = "REPEAT 2D" if mode == 1 else "PROP NON-WRAP"
+        col = (255, 110, 110) if (mode == 1 and ratio > WRAP_SEAM_FAIL_RATIO) else (140, 230, 150)
+        draw.text((10, y0), f"{label} [{mode_tag}]  |  seam ratio: {ratio:.2f}x  |  H-mirror: {sym * 100:.1f}%", fill=col)
         img.paste(strip, (10, y0 + 16))
         img.paste(strip, (10 + 256, y0 + 16))
-        for y in range(y0 + 16, y0 + 16 + 128, 6):
-            draw.line([(10 + 256, y), (10 + 256, min(y + 2, y0 + 143))], fill=(255, 70, 70))
+        if mode == 1:
+            for y in range(y0 + 16, y0 + 16 + strip.height, 6):
+                draw.line([(10 + 256, y), (10 + 256, min(y + 2, y0 + 15 + strip.height))], fill=(255, 70, 70))
     img.save(out_path)
 
 
@@ -546,15 +554,16 @@ def main() -> int:
     hard_fails.extend(check_ui_font_charset())
 
     bg_descs = parse_parallax_descs(bg_arrays) if bg_arrays else []
-    bg_fails, bg_warns, bg_rendered = check_parallax_bgs(bg_descs)
+    bg_modes = bg_arrays.get("g_sn_bg_mode", []) if bg_arrays else []
+    bg_fails, bg_warns, bg_rendered = check_parallax_bgs(bg_descs, bg_modes)
     hard_fails.extend(bg_fails)
     warnings.extend(bg_warns)
 
     rethink_items = [
         ("TITLE_SCREEN", "PLACEHOLDER_MOCKUP", "Pending custom user mock-up (assets/title_mockup.png drop-in path)"),
-        ("BOSS_7_X3_EGG_X", "SCR1_CANDIDATE", "Optional follow-up: move flat bottom steel deck off SCR1 to give Egg X full dedicated SCR1 body (Super Egg Robo model)"),
+        ("BOSS_7_X3_EGG_X", "UNIFIED_OAM_DONE", "Unified 32x14 composited rotary shield + 24x32 body + strict Rotary->Eggman->Body OAM priority (34/36 cells, X-Zone SCR1 floor preserved)"),
         ("BOSS_6_EGG_SNAKE", "DONE_WITH_LIMIT", "Kept 2 playable catwalks on SCR1; upsized boss6_body to 24x24 and locked z6 PAL 10 dark outline 0x0112 inside 36/36 OAM budget"),
-        ("BOSS_FRAMING_160x120", "TUNED", "Boss 2 Egg Press and Boss 7-X1 Egg Wrecker switched to SN_BV_FOCUS_Y; re-verify in live captures"),
+        ("PARALLAX_32X32_SCROLL", "REIMPLEMENTED", "Upgraded SCR2 parallax BGs to full 32x32 maps with retail GBA proportional non-wrapping vistas and 2D repeating SBZ interior wall"),
     ]
 
     if not args.metrics_only:

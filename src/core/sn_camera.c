@@ -351,10 +351,15 @@ void sn_view_cam_update(
 
         /* Decouple normal traversal vy clamp from cam->y's +/-5px offset_y_cur wobble on jump/land
            while keeping SnCamera untouched for GBA parity and clamping strictly to map bounds. */
-        map_max_vy = (sn_s16)(cam->max_y - SN_VIEW_H);
-        if (map_max_vy < cam->min_y) map_max_vy = cam->min_y;
-        lo_y = cam->min_y;
-        hi_y = map_max_vy;
+        if (cam->max_y > cam->min_y) {
+            map_max_vy = (sn_s16)(cam->max_y - SN_VIEW_H);
+            if (map_max_vy < cam->min_y) map_max_vy = cam->min_y;
+            lo_y = cam->min_y;
+            hi_y = map_max_vy;
+        } else {
+            lo_y = cam->y;
+            hi_y = (sn_s16)(cam->y + (SN_VIRT_H - SN_VIEW_H));
+        }
 
         ty = (sn_s16)(py - 68);
         if (ty < lo_y) ty = lo_y;
@@ -445,37 +450,39 @@ void sn_view_cam_update(
         if (cap_hi < hi_x) hi_x = cap_hi;
     }
 
-    map_max_vy = (sn_s16)(cam->max_y - SN_VIEW_H);
-    if (map_max_vy < cam->min_y) {
-        map_max_vy = cam->min_y;
-    }
     lo_y = cam->y;
     hi_y = (sn_s16)(cam->y + (SN_VIRT_H - SN_VIEW_H));
-    if ((bv_mode & SN_BV_ARENA_Y) != 0u) {
-        if (cam->min_y < lo_y) {
-            lo_y = cam->min_y;
+    if (cam->max_y > cam->min_y) {
+        map_max_vy = (sn_s16)(cam->max_y - SN_VIEW_H);
+        if (map_max_vy < cam->min_y) {
+            map_max_vy = cam->min_y;
         }
-        if (map_max_vy > hi_y) {
+        if ((bv_mode & SN_BV_ARENA_Y) != 0u) {
+            if (cam->min_y < lo_y) {
+                lo_y = cam->min_y;
+            }
+            if (map_max_vy > hi_y) {
+                hi_y = map_max_vy;
+            }
+        }
+        if (vc->look_y < 0) {
+            sn_s16 pan_lo = (sn_s16)(cam->y + vc->look_y);
+            if (pan_lo < cam->min_y) pan_lo = cam->min_y;
+            if (pan_lo < lo_y) lo_y = pan_lo;
+        } else if (vc->look_y > 0) {
+            sn_s16 pan_hi = (sn_s16)(hi_y + vc->look_y);
+            if (pan_hi > map_max_vy) pan_hi = map_max_vy;
+            if (pan_hi > hi_y) hi_y = pan_hi;
+        }
+        if (hi_y > map_max_vy) {
             hi_y = map_max_vy;
         }
-    }
-    if (vc->look_y < 0) {
-        sn_s16 pan_lo = (sn_s16)(cam->y + vc->look_y);
-        if (pan_lo < cam->min_y) pan_lo = cam->min_y;
-        if (pan_lo < lo_y) lo_y = pan_lo;
-    } else if (vc->look_y > 0) {
-        sn_s16 pan_hi = (sn_s16)(hi_y + vc->look_y);
-        if (pan_hi > map_max_vy) pan_hi = map_max_vy;
-        if (pan_hi > hi_y) hi_y = pan_hi;
-    }
-    if (hi_y > map_max_vy) {
-        hi_y = map_max_vy;
-    }
-    if (lo_y < cam->min_y) {
-        lo_y = cam->min_y;
-    }
-    if (hi_y < lo_y) {
-        hi_y = lo_y;
+        if (lo_y < cam->min_y) {
+            lo_y = cam->min_y;
+        }
+        if (hi_y < lo_y) {
+            hi_y = lo_y;
+        }
     }
 
     if (!vc->initialized) {

@@ -84,7 +84,6 @@ OBJS = \
     $(OBJ_DIR)/build/gen_assets/tails_gfx.rel \
     $(OBJ_DIR)/build/gen_assets/amy_gfx.rel \
     $(OBJ_DIR)/build/gen_assets/boss_xtra_scr1.rel \
-    $(OBJ_DIR)/build/gen_assets/boss_x3_scr1.rel \
     $(OBJ_DIR)/src/ngpc/sn_save_v2.rel \
     $(OBJ_DIR)/src/ngpc/sn_tcg_bridge.rel \
     $(OBJ_DIR)/external/tcg_ngpc/src/tcg_core.rel \
