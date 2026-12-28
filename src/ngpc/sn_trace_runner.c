@@ -76,13 +76,93 @@ static sn_u8 soak_sntr_to_in(sn_u16 m) {
     return p;
 }
 
-static sn_u8 soak_parallax_id(const SnActDesc *act) {
+static sn_u8 soak_erz_bg_id(sn_u8 phase) {
+    if (phase == 1u) return SN_BG_Z6_ERZ_SUNSET;
+    if (phase == 2u) return SN_BG_Z6_ERZ_CLOUDS;
+    if (phase >= 3u) return SN_BG_Z6_ERZ_SPACE;
+    return SN_BG_Z6_ERZ_LAUNCH;
+}
+
+static sn_u8 soak_erz_phase(sn_u8 boss_idx, sn_u8 erz_state) {
+    if (boss_idx == 0u) return 0u;
+    if (boss_idx == 1u) return (erz_state == 1u) ? 0u : 1u;
+    if (boss_idx == 2u) return (erz_state == 0u) ? 2u : 1u;
+    return (erz_state == 0u) ? 3u : 2u;
+}
+
+static sn_u8 soak_parallax_id(const SnActDesc *act, sn_u8 cav_loaded) {
+    if (act->act_index == SN_ACT_SBZ_1) {
+        return cav_loaded ? SN_BG_Z2_SBZ2 : SN_ZONE_SBZ;
+    }
     if (act->act_index == SN_ACT_SBZ_2) return SN_BG_Z2_SBZ2;
+    if (act->act_index == SN_ACT_IMZ_1 || act->act_index == SN_ACT_IMZ_2) {
+        return cav_loaded ? SN_BG_Z4_IMZ_CAVERN : SN_ZONE_IMZ;
+    }
     if (act->act_index == SN_ACT_Z7_1) return SN_BG_Z7_XZONE;
     if (act->act_index == SN_ACT_Z7_2) return SN_BG_Z7_MOON;
-    if (act->act_index == SN_ACT_Z6_1) return SN_BG_Z6_ERZ;
+    if (act->act_index == SN_ACT_Z6_1) return soak_erz_bg_id(cav_loaded);
     if (act->act_index == SN_ACT_Z6_2) return SN_BG_Z6_CAZ;
     return act->zone_id;
+}
+
+static sn_u8 soak_sync_bg_and_water(const SnActDesc *act, const SnPlayerState *p,
+                                    const SnEntityWorld *w, const SnBossZ4 *b4,
+                                    sn_s16 vx, sn_s16 vy, sn_u8 *cav_loaded) {
+    sn_u8 act_idx = act->act_index;
+    sn_u8 in_water_bg = 0u;
+    sn_u8 want_cav = 0u;
+    sn_s16 wl;
+    if (act_idx == SN_ACT_SBZ_1) {
+        sn_u8 want_int = (vx >= 1488) ? 1u : 0u;
+        if (want_int != *cav_loaded) {
+            HW_WIN_W = 0u;
+            HW_WIN_H = 0u;
+            *cav_loaded = want_int;
+            k2ge_stream_load_parallax(want_int ? SN_BG_Z2_SBZ2 : SN_ZONE_SBZ);
+            return 1u;
+        }
+        return 0u;
+    }
+    if (act_idx == SN_ACT_Z6_1) {
+        sn_u8 want_phase = soak_erz_phase(p->boss_index, w->erz_state);
+        if (want_phase != *cav_loaded) {
+            HW_WIN_W = 0u;
+            HW_WIN_H = 0u;
+            *cav_loaded = want_phase;
+            k2ge_stream_load_parallax(soak_erz_bg_id(want_phase));
+            return 1u;
+        }
+        k2ge_stream_tick_parallax(w->stage_time);
+        return 0u;
+    }
+    if (act->water_level <= 0) {
+        return 0u;
+    }
+    if (act_idx == SN_ACT_IMZ_2 && *cav_loaded != 0u && b4->state >= 2u) {
+        return 0u;
+    }
+    wl = p->water_level;
+    if (wl > 0) {
+        if (p->underwater != 0u || (sn_s16)(vy + 60) > wl) {
+            in_water_bg = 1u;
+        }
+    }
+    if (act_idx == SN_ACT_IMZ_1 || act_idx == SN_ACT_IMZ_2) {
+        want_cav = in_water_bg;
+        if (act_idx == SN_ACT_IMZ_2 && b4->state >= 2u) {
+            want_cav = 1u;
+        }
+        if (want_cav != *cav_loaded) {
+            HW_WIN_W = 0u;
+            HW_WIN_H = 0u;
+            k2ge_stream_load_parallax(want_cav ? SN_BG_Z4_IMZ_CAVERN : act->zone_id);
+            *cav_loaded = want_cav;
+            return 1u;
+        }
+    } else {
+        HW_PAL_BG[0] = in_water_bg ? 0x0940u : act->bg_color;
+    }
+    return 0u;
 }
 
 static void soak_wait_vblank(volatile sn_u8 *vblank_flag) {
@@ -191,6 +271,7 @@ sn_u8 sn_fps_soak_run_all(
         sn_u8  pkf_spr = 0u;
         sn_u16 k;
         u32 sample_flash_off;
+        sn_u8 cav_loaded = 0u;
 
         if (sc->act_id >= SN_ACT_COUNT) return 0u;
         act = sn_act_get(sc->act_id);
@@ -253,9 +334,18 @@ sn_u8 sn_fps_soak_run_all(
                 sn_entities_begin_frame(w);
                 sn_player_update_camera(p, tctx->map);
                 sn_player_collect_rings(p, act->ring_x, act->ring_y, act->ring_count);
-                soak_step_boss(act, tctx, p, w, b1, b2, b3, b4, b5, b6, b7);
-                sn_entities_mark_prio_end(w);
                 sn_entities_step(w, p, tctx, anim_tick);
+                {
+                    sn_u8 pre_boss = w->draw_count;
+                    soak_step_boss(act, tctx, p, w, b1, b2, b3, b4, b5, b6, b7);
+                    if (w->draw_count > pre_boss) {
+                        if (pre_boss == w->prio_draw_count) {
+                            w->prio_draw_count = w->draw_count;
+                        } else {
+                            sn_entities_promote_draws(w, pre_boss);
+                        }
+                    }
+                }
                 sn_player_step_after_cam(p, tctx, pad_h, pad_p, (const sn_u16 *)0, (const sn_u16 *)0, 0u);
                 sn_entities_step_post_player(w, p);
             }
@@ -290,7 +380,12 @@ sn_u8 sn_fps_soak_run_all(
                 sn_boss_xtra_is_visible(bx)
             );
         } else {
-            k2ge_stream_load_parallax(soak_parallax_id(act));
+            if (act->act_index == SN_ACT_SBZ_1) {
+                cav_loaded = (vc->vx >= 1488) ? 1u : 0u;
+            } else if (act->act_index == SN_ACT_Z6_1) {
+                cav_loaded = soak_erz_phase(p->boss_index, w->erz_state);
+            }
+            k2ge_stream_load_parallax(soak_parallax_id(act, cav_loaded));
             k2ge_stream_reset_view(vc->vx, vc->vy);
             if (act->act_index == SN_ACT_Z7_1) {
                 k2ge_stream_sync_z7_fall_blocks(
@@ -324,32 +419,43 @@ sn_u8 sn_fps_soak_run_all(
 
             /* VBlank commit phase (mirrors main.c right after wait_vblank) */
             t0 = soak_ras_now(vblank_ticks, vblank_ras);
-            if (act->water_level > 0) {
-                HW_PAL_BG[0] = (p->water_level > 0 && (p->underwater || (vc->vy + 60 > p->water_level)))
-                    ? 0x0940u : act->bg_color;
-            }
-            spr_render_commit();
-            if (act->act_index == SN_ACT_Z7_2) {
-                k2ge_stream_update_moon_boss(
-                    (sn_s16)(sn_boss_xtra_torso_x(bx) - vc->vx),
-                    (sn_s16)(sn_boss_xtra_torso_y(bx) - vc->vy),
-                    sn_boss_xtra_scroll_x(bx),
-                    vc->vy,
-                    sn_boss_xtra_is_hurt_flash(bx),
-                    sn_boss_xtra_is_visible(bx)
-                );
-            } else {
-                k2ge_stream_update(vc->vx, vc->vy);
-                if (act->act_index == SN_ACT_Z7_1) {
-                    k2ge_stream_sync_z7_fall_blocks(
-                        vc->vx, vc->vy,
-                        w->z7_fall_omitted_lo, w->z7_fall_omitted_hi
+            {
+                sn_u8 blank_reset = 0u;
+                if (act->water_level > 0 || act->act_index == SN_ACT_SBZ_1 || act->act_index == SN_ACT_Z6_1) {
+                    blank_reset = soak_sync_bg_and_water(act, p, w, b4, vc->vx, vc->vy, &cav_loaded);
+                }
+                spr_render_commit();
+                if (act->act_index == SN_ACT_Z7_2) {
+                    k2ge_stream_update_moon_boss(
+                        (sn_s16)(sn_boss_xtra_torso_x(bx) - vc->vx),
+                        (sn_s16)(sn_boss_xtra_torso_y(bx) - vc->vy),
+                        sn_boss_xtra_scroll_x(bx),
+                        vc->vy,
+                        sn_boss_xtra_is_hurt_flash(bx),
+                        sn_boss_xtra_is_visible(bx)
                     );
-                } else if (act->act_index == SN_ACT_CPZ_2) {
-                    k2ge_stream_sync_boss3_pipes(vc->vx, vc->vy, b3->pipe_ext);
+                } else {
+                    if (k2ge_stream_update(vc->vx, vc->vy)) {
+                        blank_reset = 1u;
+                    }
+                    if (act->act_index == SN_ACT_Z7_1) {
+                        k2ge_stream_sync_z7_fall_blocks(
+                            vc->vx, vc->vy,
+                            w->z7_fall_omitted_lo, w->z7_fall_omitted_hi
+                        );
+                    } else if (act->act_index == SN_ACT_CPZ_2) {
+                        k2ge_stream_sync_boss3_pipes(vc->vx, vc->vy, b3->pipe_ext);
+                    }
+                }
+                sn_sfx_update();
+                if (blank_reset) {
+                    soak_wait_vblank(vblank_flag);
+                    HW_WIN_W = SCREEN_W;
+                    HW_WIN_H = VIEW_WIN_H;
+                    *vblank_ticks = 0u;
+                    t0 = soak_ras_now(vblank_ticks, vblank_ras);
                 }
             }
-            sn_sfx_update();
             t1 = soak_ras_now(vblank_ticks, vblank_ras);
 
             /* Active gameplay step */
@@ -366,18 +472,27 @@ sn_u8 sn_fps_soak_run_all(
                 sn_player_update_camera(p, tctx->map);
                 sn_player_collect_rings(p, act->ring_x, act->ring_y, act->ring_count);
                 t2 = soak_ras_now(vblank_ticks, vblank_ras);
-                soak_step_boss(act, tctx, p, w, b1, b2, b3, b4, b5, b6, b7);
-                sn_entities_mark_prio_end(w);
-                t3 = soak_ras_now(vblank_ticks, vblank_ras);
                 sn_entities_step(w, p, tctx, anim_tick);
+                t3 = soak_ras_now(vblank_ticks, vblank_ras);
+                {
+                    sn_u8 pre_boss = w->draw_count;
+                    soak_step_boss(act, tctx, p, w, b1, b2, b3, b4, b5, b6, b7);
+                    if (w->draw_count > pre_boss) {
+                        if (pre_boss == w->prio_draw_count) {
+                            w->prio_draw_count = w->draw_count;
+                        } else {
+                            sn_entities_promote_draws(w, pre_boss);
+                        }
+                    }
+                }
                 t4 = soak_ras_now(vblank_ticks, vblank_ras);
                 sn_player_step_after_cam(p, tctx, pad_h, pad_p, (const sn_u16 *)0, (const sn_u16 *)0, 0u);
                 t5 = soak_ras_now(vblank_ticks, vblank_ras);
                 sn_entities_step_post_player(w, p);
                 t6 = soak_ras_now(vblank_ticks, vblank_ras);
                 d_pr = (sn_u16)(soak_delta(t1, t2) + soak_delta(t4, t5));
-                d_boss = soak_delta(t2, t3);
-                d_ent = (sn_u16)(soak_delta(t3, t4) + soak_delta(t5, t6));
+                d_ent = (sn_u16)(soak_delta(t2, t3) + soak_delta(t5, t6));
+                d_boss = soak_delta(t3, t4);
                 t5 = t6;
             }
 

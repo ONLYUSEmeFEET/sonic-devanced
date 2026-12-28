@@ -46,9 +46,10 @@ static void ngpc_copy_words_rev_xor(volatile void *dst, const void *src_first, s
  *   - Inline LDIRW tile upload on miss inside TLCS-900/H ASM (zero C calls).
  */
 #define SN_FG_SLOT_END (NGHZ1_FG_CACHE_BASE + NGHZ1_FG_CACHE_SIZE)
-/* X-Zone uses only FG VRAM slots 1..100, leaving slots 250..255 free for
- * zero-OAM intact IA 104 SmallFallBlock rendering on SCR1 (PAL 7 matches SPR PAL 13). */
-#define SN_Z7_FALL_VRAM_BASE 250u
+/* X-Zone uses only FG VRAM slots 1..100, leaving slots 101..106 for
+ * zero-OAM intact IA 104 SmallFallBlock rendering on SCR1 (PAL 7 matches SPR PAL 13)
+ * and slots 107..319 (213 tiles) free for z7_xzone SCR2 parallax. */
+#define SN_Z7_FALL_VRAM_BASE 101u
 #define SN_Z7_FALL_SCR1_PAL  7u
 
 extern void ngpc_k2ge_clear_col(sn_u16 map_x, sn_u16 map_y, sn_u16 rows);
@@ -73,6 +74,7 @@ static sn_s16 s_b3_prev_tx;
 static sn_s16 s_b3_prev_ty;
 static sn_u16 s_z7_prev_omit_lo;
 static sn_u16 s_z7_prev_omit_hi;
+static sn_u8  s_bg_zone;
 static sn_u8  s_bg_mode;
 static sn_u8  s_bg_base_x;
 static sn_u8  s_bg_span_x;
@@ -83,6 +85,10 @@ static sn_u8  s_bg_sh_y;
 static sn_s16 s_bg_mult_x;
 static sn_s16 s_bg_mult_y;
 static sn_s16 s_bg_min_y;
+static sn_s16 s_bg_prev_cx;
+static sn_s16 s_bg_prev_cy;
+static sn_s16 s_bg_prev_sx;
+static sn_s16 s_bg_prev_sy;
 
 void k2ge_stream_init_moon_boss(void) {
     sn_u16 i;
@@ -431,34 +437,76 @@ static sn_s16 calc_prop_mult(sn_u8 span, sn_u16 range, sn_u8 sh) {
 }
 
 void k2ge_stream_sync_parallax_ofs(sn_s16 cam_x, sn_s16 cam_y) {
-    sn_s16 ox;
-    sn_s16 oy;
-    if (s_bg_mode == SN_BG_MODE_REPEAT) {
-        ox = (sn_s16)(cam_x >> 2);
-        oy = (sn_s16)(cam_y >> 2);
-    } else {
-        sn_s16 cx = (cam_x > 0) ? cam_x : 0;
-        sn_s16 cy = (sn_s16)(cam_y - s_bg_min_y);
-        sn_s16 dx = 0;
-        sn_s16 dy = 0;
-        if (cy < 0) {
-            cy = 0;
-        }
-        if (s_bg_span_x > 0u) {
-            dx = SN_MUL_S16_SHR8((sn_s16)(cx >> s_bg_sh_x), s_bg_mult_x);
-            if (dx < 0) dx = 0;
-            else if (dx > (sn_s16)s_bg_span_x) dx = (sn_s16)s_bg_span_x;
-        }
-        if (s_bg_span_y > 0u) {
-            dy = SN_MUL_S16_SHR8((sn_s16)(cy >> s_bg_sh_y), s_bg_mult_y);
-            if (dy < 0) dy = 0;
-            else if (dy > (sn_s16)s_bg_span_y) dy = (sn_s16)s_bg_span_y;
-        }
-        ox = (sn_s16)((sn_s16)s_bg_base_x + dx);
-        oy = (sn_s16)((sn_s16)s_bg_base_y + dy);
+    if (s_bg_mode == SN_BG_MODE_VERT_LOOP) {
+        return;
     }
-    HW_SCR2_OFS_X = (u8)((sn_u16)ox & 0xFFu);
-    HW_SCR2_OFS_Y = (u8)((sn_u16)(oy - (sn_s16)VIEW_WIN_Y) & 0xFFu);
+    if (cam_x == s_bg_prev_cx && cam_y == s_bg_prev_cy) {
+        return;
+    }
+    if (s_bg_mode == SN_BG_MODE_REPEAT) {
+        if (cam_x != s_bg_prev_cx) {
+            s_bg_prev_cx = cam_x;
+            HW_SCR2_OFS_X = (u8)((sn_u16)(cam_x >> 2) & 0xFFu);
+        }
+        if (cam_y != s_bg_prev_cy) {
+            s_bg_prev_cy = cam_y;
+            HW_SCR2_OFS_Y = (u8)((sn_u16)((sn_s16)(cam_y >> 2) - (sn_s16)VIEW_WIN_Y) & 0xFFu);
+        }
+        return;
+    }
+    if (cam_x != s_bg_prev_cx) {
+        s_bg_prev_cx = cam_x;
+        if (s_bg_span_x == 0u) {
+            if (s_bg_prev_sx == -32768) {
+                s_bg_prev_sx = 0;
+                HW_SCR2_OFS_X = s_bg_base_x;
+            }
+        } else {
+            sn_s16 cx = (cam_x > 0) ? cam_x : 0;
+            sn_s16 sx = (sn_s16)(cx >> s_bg_sh_x);
+            if (sx != s_bg_prev_sx) {
+                sn_s16 dx = SN_MUL_S16_SHR8(sx, s_bg_mult_x);
+                s_bg_prev_sx = sx;
+                if (dx < 0) dx = 0;
+                else if (dx > (sn_s16)s_bg_span_x) dx = (sn_s16)s_bg_span_x;
+                HW_SCR2_OFS_X = (u8)((sn_u16)((sn_s16)s_bg_base_x + dx) & 0xFFu);
+            }
+        }
+    }
+    if (cam_y != s_bg_prev_cy) {
+        s_bg_prev_cy = cam_y;
+        if (s_bg_span_y == 0u) {
+            if (s_bg_prev_sy == -32768) {
+                s_bg_prev_sy = 0;
+                HW_SCR2_OFS_Y = (u8)((sn_u16)((sn_s16)s_bg_base_y - (sn_s16)VIEW_WIN_Y) & 0xFFu);
+            }
+        } else {
+            sn_s16 cy = (sn_s16)(cam_y - s_bg_min_y);
+            sn_s16 sy;
+            if (cy < 0) cy = 0;
+            sy = (sn_s16)(cy >> s_bg_sh_y);
+            if (sy != s_bg_prev_sy) {
+                sn_s16 dy = SN_MUL_S16_SHR8(sy, s_bg_mult_y);
+                s_bg_prev_sy = sy;
+                if (dy < 0) dy = 0;
+                else if (dy > (sn_s16)s_bg_span_y) dy = (sn_s16)s_bg_span_y;
+                HW_SCR2_OFS_Y = (u8)((sn_u16)((sn_s16)((sn_s16)s_bg_base_y + dy) - (sn_s16)VIEW_WIN_Y) & 0xFFu);
+            }
+        }
+    }
+}
+
+void k2ge_stream_tick_parallax(sn_u16 stage_tick) {
+    if (s_bg_mode == SN_BG_MODE_VERT_LOOP) {
+        sn_u8 y_ofs;
+        if (s_bg_zone == SN_BG_Z6_ERZ_SPACE) {
+            y_ofs = (sn_u8)((0u - (stage_tick >> 1)) & 0xFFu);
+        } else {
+            y_ofs = (sn_u8)((0u - (stage_tick << 1)) & 0xFFu);
+        }
+        HW_SCR2_OFS_X = 0u;
+        HW_SCR2_OFS_Y = (u8)((sn_u16)((sn_s16)y_ofs - (sn_s16)VIEW_WIN_Y) & 0xFFu);
+    }
 }
 
 void k2ge_stream_load_parallax(sn_u8 zone_id) {
@@ -472,19 +520,21 @@ void k2ge_stream_load_parallax(sn_u8 zone_id) {
         zone_id = 0u;
     }
     bg = &g_sn_parallax_bgs[zone_id];
+    HW_PAL_BG[0] = g_sn_bg_backdrop[zone_id];
     HW_SCR_PRIO = 0x00u; /* SCR1 foreground in front of SCR2 parallax */
     for (i = 0u; i < 32u; ++i) {
         HW_PAL_SCR2[16u + i] = bg->pals[i];
     }
     if (bg->tile_count > 0u) {
         ngpc_copy_words(
-            HW_TILE_DATA + ((u32)SN_BG_VRAM_BASE << 3),
+            HW_TILE_DATA + ((u32)g_sn_bg_vram_base[zone_id] << 3),
             bg->tiles,
             (sn_u16)(bg->tile_count << 3)
         );
     }
     ngpc_copy_words(HW_SCR2_MAP, bg->map, (sn_u16)(SN_BG_MAP_W * SN_BG_MAP_H));
 
+    s_bg_zone   = zone_id;
     s_bg_mode   = g_sn_bg_mode[zone_id];
     s_bg_base_x = g_sn_bg_base_x[zone_id];
     s_bg_span_x = g_sn_bg_span_x[zone_id];
@@ -507,9 +557,14 @@ void k2ge_stream_load_parallax(sn_u8 zone_id) {
         range_y = (px_h > (sn_u16)(s_bg_min_y + 120))
                     ? (sn_u16)(px_h - (sn_u16)s_bg_min_y - 120u)
                     : 1u;
-    } else if (zone_id == SN_BG_Z6_ERZ) {
-        /* Egg Rocket launchpad sits at vy ~ 6900 (rows below 7020 are pit); clamp max sunset at launchpad */
-        range_y = 6850u;
+    } else if (zone_id == SN_BG_Z6_ERZ_LAUNCH) {
+        /* Phase 0: launchpad area around vy 6600..6920 */
+        s_bg_min_y = 6600;
+        range_y = 320u;
+    } else if (zone_id == SN_BG_Z6_ERZ_CLOUDS) {
+        /* Phase 2: Stage 2 stratosphere climb from vy 5568 up to 3264 */
+        s_bg_min_y = 3264;
+        range_y = 2304u;
     } else if (zone_id == SN_BG_Z7_XZONE) {
         /* X-Zone gauntlet spans vx 0..2500 and vy 300 (Boss X3 high deck) .. 664 (Boss X1/X2 low deck) */
         range_x = 2500u;
@@ -521,6 +576,14 @@ void k2ge_stream_load_parallax(sn_u8 zone_id) {
     s_bg_mult_x = calc_prop_mult(s_bg_span_x, range_x, s_bg_sh_x);
     s_bg_sh_y   = calc_prop_shift(range_y);
     s_bg_mult_y = calc_prop_mult(s_bg_span_y, range_y, s_bg_sh_y);
+    s_bg_prev_cx = -32768;
+    s_bg_prev_cy = -32768;
+    s_bg_prev_sx = -32768;
+    s_bg_prev_sy = -32768;
+    if (s_bg_mode == SN_BG_MODE_VERT_LOOP) {
+        HW_SCR2_OFS_X = 0u;
+        HW_SCR2_OFS_Y = (u8)((sn_u16)(0 - (sn_s16)VIEW_WIN_Y) & 0xFFu);
+    }
 }
 
 void k2ge_stream_load_title_splash(void) {
@@ -807,6 +870,10 @@ void k2ge_stream_clear_scr1(void) {
     }
     s_prev_tx = -1000;
     s_prev_ty = -1000;
+    s_bg_prev_cx = -32768;
+    s_bg_prev_cy = -32768;
+    s_bg_prev_sx = -32768;
+    s_bg_prev_sy = -32768;
     s_moon_prev_sx = 0;
     s_moon_wrap_acc = 0u;
     HW_SCR1_OFS_X = 0u;
@@ -858,7 +925,9 @@ void k2ge_stream_reset_view(sn_s16 cam_x, sn_s16 cam_y) {
 
     HW_SCR1_OFS_X = (u8)((sn_u16)cam_x & 0xFFu);
     HW_SCR1_OFS_Y = (u8)((sn_u16)(cam_y - (sn_s16)VIEW_WIN_Y) & 0xFFu);
-    k2ge_stream_sync_parallax_ofs(cam_x, cam_y);
+    if (cam_x != s_bg_prev_cx || cam_y != s_bg_prev_cy) {
+        k2ge_stream_sync_parallax_ofs(cam_x, cam_y);
+    }
 }
 
 #define K2GE_RESET_TILE_THRESH 6
@@ -880,7 +949,7 @@ sn_u8 k2ge_stream_needs_reset(sn_s16 cam_x, sn_s16 cam_y) {
     return 0u;
 }
 
-void k2ge_stream_update(sn_s16 cam_x, sn_s16 cam_y) {
+sn_u8 k2ge_stream_update(sn_s16 cam_x, sn_s16 cam_y) {
     sn_s16 tx0 = cam_x >> 3;
     sn_s16 ty0 = cam_y >> 3;
     sn_s16 dx = tx0 - s_prev_tx;
@@ -888,13 +957,15 @@ void k2ge_stream_update(sn_s16 cam_x, sn_s16 cam_y) {
     sn_s16 rows = 16;
 
     if (!s_act) {
-        return;
+        return 0u;
     }
 
     if (dx < -K2GE_RESET_TILE_THRESH || dx > K2GE_RESET_TILE_THRESH ||
         dy < -K2GE_RESET_TILE_THRESH || dy > K2GE_RESET_TILE_THRESH) {
+        HW_WIN_W = 0u;
+        HW_WIN_H = 0u;
         k2ge_stream_reset_view(cam_x, cam_y);
-        return;
+        return 1u;
     }
 
     /* Zero release passes needed: offline coloring guarantees no visible slot conflicts! */
@@ -918,7 +989,10 @@ void k2ge_stream_update(sn_s16 cam_x, sn_s16 cam_y) {
 
     HW_SCR1_OFS_X = (u8)((sn_u16)cam_x & 0xFFu);
     HW_SCR1_OFS_Y = (u8)((sn_u16)(cam_y - (sn_s16)VIEW_WIN_Y) & 0xFFu);
-    k2ge_stream_sync_parallax_ofs(cam_x, cam_y);
+    if (cam_x != s_bg_prev_cx || cam_y != s_bg_prev_cy) {
+        k2ge_stream_sync_parallax_ofs(cam_x, cam_y);
+    }
+    return 0u;
 }
 
 void k2ge_stream_sync_z7_fall_blocks(sn_s16 cam_x, sn_s16 cam_y,

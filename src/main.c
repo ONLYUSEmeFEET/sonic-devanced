@@ -439,6 +439,22 @@ static void step_active_boss(void)
     }
 }
 
+static sn_u8 erz_bg_id_for_phase(sn_u8 phase)
+{
+    if (phase == 1u) return SN_BG_Z6_ERZ_SUNSET;
+    if (phase == 2u) return SN_BG_Z6_ERZ_CLOUDS;
+    if (phase >= 3u) return SN_BG_Z6_ERZ_SPACE;
+    return SN_BG_Z6_ERZ_LAUNCH;
+}
+
+static sn_u8 erz_phase_from_state(sn_u8 boss_idx, sn_u8 erz_state)
+{
+    if (boss_idx == 0u) return 0u;
+    if (boss_idx == 1u) return (erz_state == 1u) ? 0u : 1u;
+    if (boss_idx == 2u) return (erz_state == 0u) ? 2u : 1u;
+    return (erz_state == 0u) ? 3u : 2u;
+}
+
 static sn_u8 parallax_id_for_act(const SnActDesc *act)
 {
     if (act->act_index == SN_ACT_SBZ_1) {
@@ -450,7 +466,7 @@ static sn_u8 parallax_id_for_act(const SnActDesc *act)
     }
     if (act->act_index == SN_ACT_Z7_1) return SN_BG_Z7_XZONE;
     if (act->act_index == SN_ACT_Z7_2) return SN_BG_Z7_MOON;
-    if (act->act_index == SN_ACT_Z6_1) return SN_BG_Z6_ERZ;
+    if (act->act_index == SN_ACT_Z6_1) return erz_bg_id_for_phase(g_z4_cavern_loaded);
     if (act->act_index == SN_ACT_Z6_2) return SN_BG_Z6_CAZ;
     return act->zone_id;
 }
@@ -466,7 +482,6 @@ static sn_u8 sync_z4_water_and_cavern(sn_s16 vx, sn_s16 vy)
     /* Retail StageBgUpdate_Zone2Act1: cam_x < 1488 exterior night city, >= 1488 interior girder wall */
     if (act_idx == SN_ACT_SBZ_1) {
         sn_u8 want_int = (vx >= 1488) ? 1u : 0u;
-        HW_PAL_BG[0] = want_int ? act->bg_color : 0x0211u;
         if (want_int != g_z4_cavern_loaded) {
             HW_WIN_W = 0u;
             HW_WIN_H = 0u;
@@ -476,20 +491,23 @@ static sn_u8 sync_z4_water_and_cavern(sn_s16 vx, sn_s16 vy)
         }
         return 0u;
     }
-    /* ART-08: Egg Rocket (Z6A1) rocket-altitude sky backdrop synced with 32x32 ascent BG */
+    /* Retail StageBgUpdate_Zone6Act1: 4 dedicated Egg Rocket ascent phases switched on launch/separations */
     if (act_idx == SN_ACT_Z6_1) {
-        if (vy >= 5200) {
-            HW_PAL_BG[0] = 0x014Bu; /* warm sunset amber */
-        } else if (vy >= 3800) {
-            HW_PAL_BG[0] = 0x0416u; /* twilight dusk (SCR2 rows 8..31 opaque) */
-        } else if (vy >= 800) {
-            HW_PAL_BG[0] = 0x0200u; /* high-orbit dark navy behind upper stars */
-        } else {
-            HW_PAL_BG[0] = act->bg_color; /* deep space */
+        sn_u8 want_phase = erz_phase_from_state(g_player.boss_index, g_world.erz_state);
+        if (want_phase != g_z4_cavern_loaded) {
+            HW_WIN_W = 0u;
+            HW_WIN_H = 0u;
+            g_z4_cavern_loaded = want_phase;
+            k2ge_stream_load_parallax(erz_bg_id_for_phase(want_phase));
+            return 1u;
         }
+        k2ge_stream_tick_parallax(g_world.stage_time);
         return 0u;
     }
     if (act->water_level <= 0) {
+        return 0u;
+    }
+    if (act_idx == SN_ACT_IMZ_2 && g_z4_cavern_loaded != 0u && g_boss4.state >= 2u) {
         return 0u;
     }
     wl = g_player.water_level;
@@ -500,7 +518,6 @@ static sn_u8 sync_z4_water_and_cavern(sn_s16 vx, sn_s16 vy)
             in_water_bg = 1u;
         }
     }
-    HW_PAL_BG[0] = in_water_bg ? 0x0940u : act->bg_color;
     if (act_idx == SN_ACT_IMZ_1 || act_idx == SN_ACT_IMZ_2) {
         want_cav = in_water_bg;
         if (act_idx == SN_ACT_IMZ_2 && g_boss4.state >= 2u) {
@@ -513,6 +530,8 @@ static sn_u8 sync_z4_water_and_cavern(sn_s16 vx, sn_s16 vy)
             g_z4_cavern_loaded = want_cav;
             return 1u;
         }
+    } else {
+        HW_PAL_BG[0] = in_water_bg ? 0x0940u : act->bg_color;
     }
     return 0u;
 }
@@ -626,7 +645,8 @@ static void start_act_at(sn_u8 act_index, sn_s16 spawn_x, sn_s16 spawn_y, sn_u16
     } else {
         if (g_cur_act->act_index == SN_ACT_SBZ_1) {
             g_z4_cavern_loaded = (g_view_cam.vx >= 1488) ? 1u : 0u;
-            HW_PAL_BG[0] = g_z4_cavern_loaded ? g_cur_act->bg_color : 0x0211u;
+        } else if (g_cur_act->act_index == SN_ACT_Z6_1) {
+            g_z4_cavern_loaded = erz_phase_from_state(g_player.boss_index, g_world.erz_state);
         }
         k2ge_stream_load_parallax(parallax_id_for_act(g_cur_act));
         k2ge_stream_reset_view(g_view_cam.vx, g_view_cam.vy);
@@ -1285,7 +1305,13 @@ void main(void)
                 {
                     sn_u8 pre_boss = g_world.draw_count;
                     step_active_boss();
-                    sn_entities_promote_draws(&g_world, pre_boss);
+                    if (g_world.draw_count > pre_boss) {
+                        if (pre_boss == g_world.prio_draw_count) {
+                            g_world.prio_draw_count = g_world.draw_count;
+                        } else {
+                            sn_entities_promote_draws(&g_world, pre_boss);
+                        }
+                    }
                 }
                 sn_player_step_after_cam(
                     &g_player, &g_terrain, pad, pressed,
@@ -1483,15 +1509,9 @@ void main(void)
                 {
                     sn_s16 vx = g_view_cam.vx;
                     sn_s16 vy = g_view_cam.vy;
-                    sn_u8 blank_reset = (g_cur_act->act_index != SN_ACT_Z7_2 &&
-                                         k2ge_stream_needs_reset(vx, vy)) ? 1u : 0u;
-                    if (blank_reset) {
-                        /* Blank display window across >48 px k2ge_stream_reset_view() VRAM rebuild */
-                        HW_WIN_W = 0u;
-                        HW_WIN_H = 0u;
-                    }
-                    if (sync_z4_water_and_cavern(vx, vy)) {
-                        blank_reset = 1u;
+                    sn_u8 blank_reset = 0u;
+                    if (g_cur_act->water_level > 0 || g_cur_act->act_index == SN_ACT_SBZ_1 || g_cur_act->act_index == SN_ACT_Z6_1) {
+                        blank_reset = sync_z4_water_and_cavern(vx, vy);
                     }
 #if SN_DEBUG_BUILD
                     if (g_perf_hud) {
@@ -1510,7 +1530,9 @@ void main(void)
                                 sn_boss_xtra_is_visible(&g_boss_xtra)
                             );
                         } else {
-                            k2ge_stream_update(vx, vy);
+                            if (k2ge_stream_update(vx, vy)) {
+                                blank_reset = 1u;
+                            }
                             if (g_cur_act->act_index == SN_ACT_Z7_1) {
                                 k2ge_stream_sync_z7_fall_blocks(
                                     vx, vy,
@@ -1537,7 +1559,9 @@ void main(void)
                                 sn_boss_xtra_is_visible(&g_boss_xtra)
                             );
                         } else {
-                            k2ge_stream_update(vx, vy);
+                            if (k2ge_stream_update(vx, vy)) {
+                                blank_reset = 1u;
+                            }
                             if (g_cur_act->act_index == SN_ACT_Z7_1) {
                                 k2ge_stream_sync_z7_fall_blocks(
                                     vx, vy,
@@ -1560,7 +1584,9 @@ void main(void)
                             sn_boss_xtra_is_visible(&g_boss_xtra)
                         );
                     } else {
-                        k2ge_stream_update(vx, vy);
+                        if (k2ge_stream_update(vx, vy)) {
+                            blank_reset = 1u;
+                        }
                         if (g_cur_act->act_index == SN_ACT_Z7_1) {
                             k2ge_stream_sync_z7_fall_blocks(
                                 vx, vy,

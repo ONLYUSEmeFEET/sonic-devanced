@@ -28,10 +28,12 @@ void k2ge_stream_clear_scr1_rows(sn_u8 y0, sn_u8 count);
 void k2ge_stream_clear_scr1(void);
 void k2ge_stream_reset_view(sn_s16 cam_x, sn_s16 cam_y);
 void k2ge_stream_sync_parallax_ofs(sn_s16 cam_x, sn_s16 cam_y);
+void k2ge_stream_tick_parallax(sn_u16 stage_tick);
 void k2ge_stream_reset_moon(sn_s16 view_x, sn_s16 scroll_x, sn_s16 view_y);
 void k2ge_stream_init_moon_boss(void);
 sn_u8 k2ge_stream_needs_reset(sn_s16 cam_x, sn_s16 cam_y);
-void k2ge_stream_update(sn_s16 cam_x, sn_s16 cam_y);
+/* Incremental scroll update; returns 1 if display window was blanked for a >48 px full rebuild */
+sn_u8 k2ge_stream_update(sn_s16 cam_x, sn_s16 cam_y);
 void k2ge_stream_sync_z7_fall_blocks(sn_s16 cam_x, sn_s16 cam_y,
                                      sn_u16 omit_lo, sn_u16 omit_hi);
 void k2ge_stream_sync_boss3_pipes(sn_s16 cam_x, sn_s16 cam_y, sn_u8 pipe_ext);

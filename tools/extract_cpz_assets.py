@@ -684,7 +684,7 @@ def main() -> int:
         CPZ1_ENEMIES, CPZ1_ITEMS, CPZ1_IAS, CPZ1_RINGS,
         CPZ1_MAP_W_META, CPZ1_MAP_H_META, out_gen,
     )
-    boss3_pipes = extract_boss3_scr1_pipes(app_bytes, chr4_bytes, cpz_scr1_pals, pal_slot=9, vram_base=200)
+    boss3_pipes = extract_boss3_scr1_pipes(app_bytes, chr4_bytes, cpz_scr1_pals, pal_slot=9, vram_base=166)
     print(
         f"[cpz] Boss 3 SCR1 pipes: {boss3_pipes['tile_count']} deduplicated tiles "
         f"at VRAM {boss3_pipes['vram_base']}..{boss3_pipes['vram_base'] + boss3_pipes['tile_count'] - 1} "

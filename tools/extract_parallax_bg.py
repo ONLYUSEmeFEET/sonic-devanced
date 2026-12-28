@@ -31,44 +31,104 @@ GEN_DIR = REPO_ROOT / "build" / "gen_assets"
 PREV_DIR = REPO_ROOT / "build" / "ngpc_preview"
 
 VRAM_BG_BASE = 256
+VRAM_BG_END = 320
 VRAM_BG_MAX_TILES = 64
 SCR2_PAL_BASE = 4  # Palettes 4..11 (8 palettes); 0..2 reserved for ui_overlay
 BG_MAP_W = 32
 BG_MAP_H = 32      # Full 256x256 px hardware SCR2 tilemap
+ALPHA_MISMATCH_PENALTY = 180
+FLAT_SEAM_STEP_PENALTY = 45000  # Mach-band penalty when src_A == src_B across tile edge yet q_A != q_B
 
-BG_MODE_PROP = 0   # Retail GBA proportional non-wrapping stage vista
-BG_MODE_REPEAT = 1 # Retail GBA 2D repeating interior wall ((cam >> 2) & 0xFF)
+BG_MODE_PROP = 0      # Retail GBA proportional non-wrapping stage vista
+BG_MODE_REPEAT = 1    # Retail GBA 2D repeating interior wall ((cam >> 2) & 0xFF)
+BG_MODE_VERT_LOOP = 2 # Retail GBA vertical auto-scrolling ascent (Egg Rocket clouds / space)
+
+# Per-zone SCR2 VRAM base (must sit strictly above max SCR1 FG + special SCR1 slots, ending <= 320).
+ZONE_VRAM_BASE = {
+    "z1_nghz":       144,  # NGHZ1/2 FG max=143 -> 176 tiles (144..319)
+    "z2_sbz":        175,  # SBZ1 FG max=166 -> 145 tiles (lossless: 56)
+    "z2_sbz2":       175,  # SBZ1/2 FG max=174 -> 145 tiles (lossless: 38)
+    "z3_cpz":        203,  # CPZ1 FG max=198, CPZ2_BOSS3_PIPE 166..202 -> 117 tiles (203..319)
+    "z4_imz":        255,  # IMZ1 FG max=254 -> 65 tiles (255..319)
+    "z4_imz_cavern": 255,  # IMZ1 FG max=254 -> 65 tiles (255..319)
+    "z5_aiz":        235,  # AIZ1 FG max=234 -> 85 tiles (235..319)
+    "z6_erz_launch": 254,  # Z6A1 FG max=253 -> 66 tiles (254..319)
+    "z6_erz_sunset": 254,  # Z6A1 FG max=253 -> 66 tiles (254..319)
+    "z6_erz_clouds": 254,  # Z6A1 FG max=253 -> 66 tiles (254..319)
+    "z6_erz_space":  254,  # Z6A1 FG max=253 -> 66 tiles (lossless: 9)
+    "z6_caz":        121,  # Z6A2 FG max=120 -> 199 tiles (lossless: ~187)
+    "z7_xzone":      107,  # Z7A1 FG max=100 + SN_Z7_FALL 101..106 -> 213 tiles (107..319)
+    "z7_moon":       103,  # BOSS_XTRA_SCR1 1..102 -> 217 tiles (lossless: ~189)
+}
+
+# Verified act FG gfx files and special SCR1 slot ceilings per parallax background:
+ZONE_SCR1_GUARD = {
+    "z1_nghz":       (["nghz_act1_gfx.c", "nghz_act2_gfx.c"], 0),
+    "z2_sbz":        (["sbz_act1_gfx.c"], 0),
+    "z2_sbz2":       (["sbz_act1_gfx.c", "sbz_act2_gfx.c"], 0),
+    "z3_cpz":        (["cpz_act1_gfx.c", "cpz_act2_gfx.c"], 202),  # CPZ2_BOSS3_PIPE relocated to 166..202
+    "z4_imz":        (["imz_act1_gfx.c", "imz_act2_gfx.c"], 0),
+    "z4_imz_cavern": (["imz_act1_gfx.c", "imz_act2_gfx.c"], 0),
+    "z5_aiz":        (["aiz_act1_gfx.c", "aiz_act2_gfx.c"], 0),
+    "z6_erz_launch": (["z6_act1_gfx.c"], 0),
+    "z6_erz_sunset": (["z6_act1_gfx.c"], 0),
+    "z6_erz_clouds": (["z6_act1_gfx.c"], 0),
+    "z6_erz_space":  (["z6_act1_gfx.c"], 0),
+    "z6_caz":        (["z6_act2_gfx.c"], 0),
+    "z7_xzone":      (["z7_act1_gfx.c"], 106),                     # SN_Z7_FALL relocated to 101..106
+    "z7_moon":       (["z7_act2_gfx.c"], 102),                     # BOSS_XTRA_SCR1 1..102
+}
 
 # Verified SA1 Europe (ASOP) ROM offsets for Zone 1-7 BG layers:
 # (name, zone_key, tiles_off, tiles_bytes, tm_off, tm_w, tm_h, pal_off, row_start,
 #  tile_period_cols, sky_key_dist2, mirror_half, col_start, chip1,
 #  scroll_mode, base_x, span_x, base_y, span_y)
 ZONE_ROM_SPECS = [
-    ("z1_nghz",  "nghz",  0x634378,  6656, 0x635D78, 32, 32,  0x4AE574,  0, 32, 15000, False,  0, False, BG_MODE_PROP,    0, 96,  0,  32),
-    ("z2_sbz",   "sbz",   0x636594,  5120, 0x637994, 32, 64,  0x4DD5D4, 40, 32,     0, False,  0, False, BG_MODE_PROP,    0, 96, 32,  16),
-    ("z3_cpz",   "cpz",   0x6389B0,  4608, 0x639BB0, 32, 32,  0x50E08C,  0, 32,  4000, False,  0, False, BG_MODE_PROP,    0, 96,  0, 136),
-    ("z4_imz",   "imz",   0x63A3CC, 16384, 0x63E3CC, 32, 64,  0x544840,  2, 32,     0, False,  0, False, BG_MODE_PROP,    0, 96,  0, 120),
-    ("z5_aiz",   "aiz",   0x63F3E8,  9216, 0x6417E8, 30, 20,  0x57EF0C,  0, 32, 12000, False,  0, True,  BG_MODE_PROP,    0, 80,  0,  40),
-    ("z6_erz",   "erz",   0x641CB4, 20480, 0x646CB4, 32, 128, 0x5B8D24,  0, 32,     0, False,  0, True,  BG_MODE_PROP,    0, 96,  0, 136),
-    ("z6_caz",   "caz",   0x648CD0, 10240, 0x64B4D0, 64, 29,  0x5D7114,  0, 32,     0, False, 16, True,  BG_MODE_PROP,    0, 96,  0, 112),
-    ("z7_xzone", "xzone", 0x64C36C, 20480, 0x65136C, 37, 23,  0x5F1574,  0, 32,     0, False,  5, True,  BG_MODE_PROP,    0, 96,  0,  56),
-    ("z7_moon",  "moon",  0x651A30,  6656, 0x653430, 32, 20,  0x5F905C,  2, 32,     0, False,  0, True,  BG_MODE_PROP,   48,  0,  0,   0),
-    ("z2_sbz2",  "sbz2",  0x636594,  5120, 0x637994, 32, 64,  0x4DD5D4,  0, 32,     0, False,  0, True,  BG_MODE_REPEAT,  0,  0,  0,   0),
-    ("z4_imz_cavern", "imz_cavern", 0x63A3CC, 16384, 0x63E3CC, 32, 64, 0x544840, 32, 32, 0, False, 0, True, BG_MODE_PROP, 0, 96,  0, 120),
+    ("z1_nghz",       "nghz",       0x634378,  6656, 0x635D78, 32,  32, 0x4AE574,  0, 32, 0, False,  0, False, BG_MODE_PROP,      0, 96,  0,  32),
+    ("z2_sbz",        "sbz",        0x636594,  5120, 0x637994, 32,  64, 0x4DD5D4, 40, 32, 0, False,  0, False, BG_MODE_PROP,      0, 96, 32,  16),
+    ("z3_cpz",        "cpz",        0x6389B0,  4608, 0x639BB0, 32,  32, 0x50E08C,  0, 32, 0, False,  0, False, BG_MODE_PROP,      0, 96,  0, 136),
+    ("z4_imz",        "imz",        0x63A3CC, 16384, 0x63E3CC, 32,  64, 0x544840,  2, 32, 0, False,  0, False, BG_MODE_PROP,      0, 96,  0, 104),
+    ("z5_aiz",        "aiz",        0x63F3E8,  9216, 0x6417E8, 30,  20, 0x57EF0C,  0, 32, 0, False,  0, True,  BG_MODE_PROP,      0, 80,  0,  40),
+    ("z6_erz_launch", "erz",        0x641CB4, 20480, 0x646CB4, 32, 128, 0x5B8D24, 96, 32, 0, False,  0, True,  BG_MODE_PROP,      0, 48,  0,  24),
+    ("z6_caz",        "caz",        0x648CD0, 10240, 0x64B4D0, 64,  29, 0x5D7114,  0, 32, 0, False, 16, True,  BG_MODE_PROP,      0, 96,  0, 112),
+    ("z7_xzone",      "xzone",      0x64C36C, 20480, 0x65136C, 37,  23, 0x5F1574,  0, 32, 0, False,  5, True,  BG_MODE_PROP,      0, 96,  0,  56),
+    ("z7_moon",       "moon",       0x651A30,  6656, 0x653430, 32,  20, 0x5F905C,  2, 32, 0, False,  0, True,  BG_MODE_PROP,     48,  0,  0,   0),
+    ("z2_sbz2",       "sbz2",       0x636594,  5120, 0x637994, 32,  64, 0x4DD5D4,  0, 32, 0, False,  0, True,  BG_MODE_REPEAT,    0,  0,  0,   0),
+    ("z4_imz_cavern", "imz_cavern", 0x63A3CC, 16384, 0x63E3CC, 32,  64, 0x544840, 32, 32, 0, False,  0, True,  BG_MODE_PROP,      0, 96,  0, 120),
+    ("z6_erz_sunset", "erz",        0x641CB4, 20480, 0x646CB4, 32, 128, 0x5B8D24, 64, 32, 0, False,  0, True,  BG_MODE_VERT_LOOP, 0,  0,  0,   0),
+    ("z6_erz_clouds", "erz",        0x641CB4, 20480, 0x646CB4, 32, 128, 0x5B8D24, 32, 32, 0, False,  0, True,  BG_MODE_PROP,      0, 48,  0, 104),
+    ("z6_erz_space",  "erz",        0x641CB4, 20480, 0x646CB4, 32, 128, 0x5B8D24,  0, 32, 0, False,  0, True,  BG_MODE_VERT_LOOP, 0,  0,  0,   0),
 ]
 
 # Per-zone layout and border-continuity-aware L1 pruning rules matching retail GBA scroll laws:
 ZONE_EXTRACTION_TUNING = {
     "z1_nghz": {
-        "sky_key_max_row": 11,
+        "bd_k": 0x0FC4,
+        "row_map": list(range(0, 20)) + [18, 19] * 6,
+        "seed_pals": [
+            (0, 0xF90, 0xFA0, 0xFFF),
+            (0, 0xFB0, 0xFC1, 0xFFF),
+            (0, 0xFC1, 0xFEA, 0xFFF),
+        ],
         "split_row": 11,
         "region_split": True,
+        "same_pal_remap": True,
         "border_w": 3,
-        "weight_fn": lambda ty, tx: 2.5 if (5 <= ty <= 10) else 1.0,
+        "seam_w": 2,
+        "pal_seam_w": 24,
+        "weight_fn": lambda ty, tx: 10.0 if (ty <= 5) else (6.0 if (ty <= 10) else (3.0 if ty == 11 else 0.8)),
     },
     "z2_sbz": {
+        "bd_k": 0x0211,
         "row_map": list(range(40, 60)) + [59] * 12,
+        "seed_pals": [
+            (0, 0x007, 0x653, 0x764),  # Red dome/rooftop lights over dithered slate sky
+            (0, 0x432, 0x653, 0x764),  # Clean lower skyline gradient
+        ],
+        "same_pal_remap": True,
         "border_w": 3,
+        "seam_w": 3,
+        "pal_seam_w": 24,
         "weight_fn": lambda ty, tx: 3.0 if (10 <= ty <= 17) else 1.0,
     },
     "z2_sbz2": {
@@ -77,65 +137,152 @@ ZONE_EXTRACTION_TUNING = {
         "border_w": 4,
     },
     "z3_cpz": {
-        "sky_key_max_row": 12,
-        "split_row": 16,
-        "region_split": True,
-        "border_w": 6,
-        "weight_fn": lambda ty, tx: 3.5 if (4 <= ty <= 11 and 3 <= tx <= 9) else (2.0 if (4 <= ty <= 7 or ty >= 24) else 1.0),
-    },
-    "z4_imz": {
-        "row_map": list(range(2, 32)) + [31, 31],
+        "bd_k": 0x0301,
+        "seed_pals": [
+            (0, 0x724, 0x970, 0xAC7),  # Cyan Castle walls over mid-purple sky
+            (0, 0x846, 0x970, 0xEF9),  # Bright cyan/gold Castle towers over light-purple sky
+            (0, 0x03A, 0x07B, 0xEF9),  # Red/orange Castle roofs + gold spire highlight
+            (0, 0x724, 0x846, 0xEF9),  # Dithered purple sky + golden stars/spires
+        ],
         "split_row": 16,
         "region_split": True,
         "same_pal_remap": True,
         "border_w": 4,
-        "weight_fn": lambda ty, tx: 0.4 if ty < 5 else (2.5 if 12 <= ty <= 24 else 1.5),
+        "seam_w": 3,
+        "pal_seam_w": 24,
+        "weight_fn": lambda ty, tx: 6.0 if (4 <= ty <= 11 and 2 <= tx <= 9) else (2.5 if (0 <= ty <= 11) else (1.5 if ty >= 24 else 1.0)),
+    },
+    "z4_imz": {
+        # Crisp alpine sky (bd_k=0x0FC4): full 32-col asymmetric clouds above; clean 16-col repeat peaks below
+        "bd_k": 0x0FC4,
+        "row_map": [0, 1, 2, 3, 4, 5, 6, 7, 1, 2, 10, 11] + list(range(12, 25)) + [27] * 7,
+        "col_map_split_row": 12,
+        "col_map_bot": list(range(16)) * 2,
+        "seed_pals": [
+            (0, 0xFD8, 0xFEA, 0xFED),  # Pure cloud puffs + snow highlights
+            (0, 0xFA3, 0xFD8, 0xFED),  # Snow peaks + sky blue shadow + pure snow white
+            (0, 0x360, 0x580, 0xFD8),  # Dark/mid pine forest + pale snow highlight
+            (0, 0x360, 0x580, 0x7A1),  # Pure pine canopy shading
+            (0, 0x580, 0xFA3, 0xFED),  # Pine-meets-snow mountain ridge
+        ],
+        "split_row": 12,
+        "region_split": True,
+        "same_pal_remap": True,
+        "border_w": 4,
+        "seam_w": 3,
+        "pal_seam_w": 24,
+        "weight_fn": lambda ty, tx: 2.5 if ty < 12 else (4.0 if 12 <= ty <= 24 else 0.8),
     },
     "z5_aiz": {
         # Native unpadded 30x20 (240x160) GBA vista; off-range cols 30..31 & rows 20..31 left empty
+        "bd_k": 0x0CFC,
         "col_map": list(range(0, 30)) + [-1, -1],
         "row_map": list(range(0, 20)) + [-1] * 12,
-        "sky_key_max_row": 10,
+        "seed_pals": [
+            (0, 0xFC6, 0xFE7, 0xFFF),  # Upper sky dither + pure white cloud puffs
+            (0, 0xFE7, 0xEF8, 0xFFF),  # Mid sky dither + white clouds
+            (0, 0x076, 0x486, 0x5A7),  # Stone temple edges over olive forest
+        ],
+        "split_row": 10,
+        "region_split": True,
         "same_pal_remap": True,
         "border_w": 3,
-        "weight_fn": lambda ty, tx: 4.0 if (ty >= 10 and tx >= 23) else (2.5 if (ty >= 10 and tx <= 14) else 1.0),
+        "seam_w": 3,
+        "pal_seam_w": 24,
+        "weight_fn": lambda ty, tx: 4.5 if (ty >= 10 and tx >= 22) else (3.5 if ty <= 6 else (2.5 if (ty >= 10 and tx <= 14) else 2.0)),
     },
-    "z6_erz": {
-        # Vertical rocket climb composite: 15 rows deep space stars (full 120px screen at space top)
-        # -> 3 rows cloud deck -> 3 rows golden dusk -> 9 rows sunset + Egg Rocket tower -> 2 rows base
-        "row_map": list(range(10, 25)) + list(range(34, 37)) + list(range(66, 69)) + list(range(98, 107)) + [107, 107],
-        "split_row": 15,
+    "z6_erz_launch": {
+        # Phase 0 (boss_index == 0): Sunset Launchpad + Egg Rocket Tower (rows 96..115 + plum base)
+        "bd_k": 0x0538,
+        "row_map": list(range(96, 116)) + [115] * 12,
+        "split_row": 13,
         "region_split": True,
+        "same_pal_remap": True,
+        "border_w": 4,
+        "seam_w": 4,
+        "pal_seam_w": 28,
+        "weight_fn": lambda ty, tx: 6.0 if (5 <= ty <= 11 and 4 <= tx <= 10) else (5.0 if (ty <= 12 and 21 <= tx <= 28) else (3.0 if 3 <= ty <= 12 else 1.0)),
+    },
+    "z6_erz_sunset": {
+        # Phase 1 (boss_index == 1): Pure 4-color Orange Sunset Clouds (rows 64..95, vertical loop)
+        "bd_k": 0x018F,
+        "row_map": list(range(64, 96)),
         "border_w": 3,
-        "weight_fn": lambda ty, tx: 4.0 if (21 <= ty <= 29 and (16 <= tx <= 24 or 2 <= tx <= 7)) else 1.2,
+        "seam_w": 3,
+        "pal_seam_w": 20,
+    },
+    "z6_erz_clouds": {
+        # Phase 2 (boss_index == 2): Upper Atmosphere Blue/White Cloud Deck (rows 33..58 + white base)
+        "bd_k": 0x0FFF,
+        "row_map": list(range(33, 59)) + [58] * 6,
+        "split_row": 16,
+        "region_split": True,
+        "same_pal_remap": True,
+        "border_w": 4,
+        "seam_w": 4,
+        "pal_seam_w": 28,
+        "weight_fn": lambda ty, tx: 3.0 if ty < 16 else 1.0,
+    },
+    "z6_erz_space": {
+        # Phase 3 (boss_index == 3): Deep Space Starfield (rows 0..31, 9 unique tiles = 100% lossless!)
+        "bd_k": 0x0410,
+        "row_map": list(range(0, 32)),
+        "border_w": 2,
+        "seam_w": 1,
+        "pal_seam_w": 0,
     },
     "z6_caz": {
-        # Centered 32x29 Cosmic Angel dome + reactor belts (cols 16..47, rows 0..28)
+        # Centered 32x29 Cosmic Angel dome + reactor belts (cols 16..47, rows 0..28, 100% lossless)
+        "bd_k": 0x0323,
         "row_map": list(range(0, 29)) + [-1, -1, -1],
         "split_row": 12,
         "region_split": True,
         "border_w": 3,
+        "pal_seam_w": 16,
         "weight_fn": lambda ty, tx: 2.0 if ty < 12 else 1.0,
     },
     "z4_imz_cavern": {
-        "split_row": 17,
+        "bd_k": 0x0E68,
+        "col_map_split_row": 17,
+        "col_map_bot": list(range(16)) * 2,
+        "seed_pals": [
+            (0, 0xBA7, 0xEC8, 0xEEB),  # Cool blue-grey shadow + cyan ice ledge over purple wall
+            (0, 0xBA7, 0xDC9, 0xFFE),  # Crisp icy ledge highlights + cool shadow
+            (0, 0xEC8, 0xEEB, 0xFFE),  # Pure snow/ice ledge body
+        ],
+        "split_row": 18,
         "region_split": True,
         "same_pal_remap": True,
         "border_w": 4,
+        "seam_w": 4,
+        "pal_seam_w": 24,
+        "weight_fn": lambda ty, tx: 6.0 if (18 <= ty <= 25) else (2.5 if (11 <= ty <= 16) else 1.0),
     },
     "z7_xzone": {
-        # Unmirrored retail cols 5..36, rows 0..22: single Full Moon (tx=27..30, ty=1..3) + orbital continent coastline (ty=14..22)
+        # Unmirrored retail cols 5..36, rows 0..22: single Full Moon + orbital coastline (213 tiles!)
+        "bd_k": 0x0410,
         "row_map": list(range(0, 23)) + [-1] * 9,
+        "seed_pals": [
+            (0, 0xEEC, 0xFEE, 0xFFF),  # Seamless white -> ice-blue upper orbital cloud deck
+            (0, 0x996, 0xAA8, 0xFFF),  # White clouds overlapping sage-green continent
+            (0, 0x996, 0xAA8, 0xCDB),  # Unified sage-green continent body
+            (0, 0x6AC, 0x8CD, 0x9EE),  # Rich Full Moon craters over deep space backdrop
+        ],
         "split_row": 8,
         "region_split": True,
+        "same_pal_remap": True,
         "border_w": 4,
-        "weight_fn": lambda ty, tx: 6.0 if (ty < 5 and tx >= 26) else (2.0 if ty >= 14 else 1.5),
+        "seam_w": 3,
+        "pal_seam_w": 28,
+        "weight_fn": lambda ty, tx: 8.0 if (ty < 5 and tx >= 26) else (3.5 if (13 <= ty <= 17 and tx <= 14) else (2.5 if ty >= 14 else 2.0)),
     },
     "z7_moon": {
+        "bd_k": 0x0000,
         "row_map": list(range(2, 20)) + [19] * 6 + [-1] * 8,
         "split_row": 9,
         "region_split": True,
         "border_w": 3,
+        "pal_seam_w": 16,
         "weight_fn": lambda ty, tx: 2.5 if (ty < 9 and 11 <= tx <= 20) else 1.0,
     },
 }
@@ -193,6 +340,8 @@ def decode_4bpp_tile(buf: bytes, off: int) -> List[int]:
 def build_8_palettes(
     cell_k2ges: List[List[int]],
     backdrop_k: int,
+    cell_weights: List[float] | None = None,
+    seed_pals: List[Tuple[int, int, int, int]] | None = None,
 ) -> List[Tuple[int, int, int, int]]:
     """Derive 8 K2GE 3-color+transparent palettes by greedy squared-RGB error minimization.
 
@@ -201,8 +350,8 @@ def build_8_palettes(
     """
     cand_set = set()
     freq: Dict[int, int] = {}
-    tile_color_counts: List[List[Tuple[int, int]]] = []
-    for tk2 in cell_k2ges:
+    tile_color_counts: List[Tuple[List[Tuple[int, int]], float]] = []
+    for ci, tk2 in enumerate(cell_k2ges):
         counts: Dict[int, int] = {}
         for k in tk2:
             if k < 0 or k == backdrop_k:
@@ -210,8 +359,9 @@ def build_8_palettes(
             counts[k] = counts.get(k, 0) + 1
             freq[k] = freq.get(k, 0) + 1
         if counts:
+            cw = float(cell_weights[ci]) if cell_weights is not None else 1.0
             items = sorted(counts.items(), key=lambda x: (-x[1], x[0]))
-            tile_color_counts.append(items)
+            tile_color_counts.append((items, cw))
             top3 = sorted([c for c, _ in items[:3]], key=kpal.k2ge_luma)
             while len(top3) < 3:
                 top3.append(top3[-1])
@@ -220,6 +370,22 @@ def build_8_palettes(
                 alt = sorted([items[0][0], items[1][0], items[3][0]], key=kpal.k2ge_luma)
                 cand_set.add((0, alt[0], alt[1], alt[2]))
                 cand_set.add(kpal.reduce_color_hist_to_3(counts))
+                # Preserve exact dominant background color + mid + brightest highlight (fixes cloud-over-sky halos)
+                by_luma = sorted(counts.keys(), key=kpal.k2ge_luma)
+                dom_c = items[0][0]
+                hi_c = by_luma[-1]
+                mid_c = by_luma[len(by_luma) // 2]
+                if dom_c != hi_c:
+                    tri = sorted({dom_c, mid_c, hi_c}, key=kpal.k2ge_luma)
+                    while len(tri) < 3:
+                        tri.append(tri[-1])
+                    cand_set.add((0, tri[0], tri[1], tri[2]))
+
+    if seed_pals:
+        for sp in seed_pals:
+            cand_set.add(sp)
+            for c in sp[1:]:
+                freq.setdefault(c, 1)
 
     candidates = sorted(cand_set)
     if not candidates:
@@ -227,39 +393,58 @@ def build_8_palettes(
 
     all_k = sorted(freq.keys())
     k_rgb = {k: kpal.k2ge_to_rgb8(k) for k in all_k}
+    bd_rgb = kpal.k2ge_to_rgb8(backdrop_k)
 
-    def tile_err_for_pal(items: List[Tuple[int, int]], p: Tuple[int, int, int, int]) -> int:
+    def tile_err_for_pal(items: List[Tuple[int, int]], cw: float, p: Tuple[int, int, int, int]) -> float:
         p1, p2, p3 = k_rgb[p[1]], k_rgb[p[2]], k_rgb[p[3]]
         tot = 0
         for ck, cnt in items:
             c = k_rgb[ck]
+            m = rgb_dist2(c, bd_rgb)
             d1 = rgb_dist2(c, p1)
+            if d1 < m:
+                m = d1
             d2 = rgb_dist2(c, p2)
+            if d2 < m:
+                m = d2
             d3 = rgb_dist2(c, p3)
-            m = d1 if d1 < d2 else d2
             if d3 < m:
                 m = d3
             tot += m * cnt
-        return tot
+        return float(tot) * cw
 
-    cand_costs: List[List[int]] = [
-        [tile_err_for_pal(items, p) for items in tile_color_counts]
+    cand_costs: List[List[float]] = [
+        [tile_err_for_pal(items, cw, p) for items, cw in tile_color_counts]
         for p in candidates
     ]
 
     n_tiles = len(tile_color_counts)
-    best_per_tile = [1 << 60] * n_tiles
+    best_per_tile = [1e30] * n_tiles
     chosen: List[Tuple[int, int, int, int]] = []
     chosen_idx = set()
 
-    for _ in range(min(8, len(candidates))):
+    if seed_pals:
+        for sp in seed_pals:
+            if len(chosen) >= 8:
+                break
+            ci = candidates.index(sp)
+            if ci in chosen_idx:
+                continue
+            chosen_idx.add(ci)
+            chosen.append(candidates[ci])
+            costs = cand_costs[ci]
+            for ti in range(n_tiles):
+                if costs[ti] < best_per_tile[ti]:
+                    best_per_tile[ti] = costs[ti]
+
+    while len(chosen) < min(8, len(candidates)):
         best_ci = -1
-        best_total = 1 << 62
+        best_total = 1e32
         for ci in range(len(candidates)):
             if ci in chosen_idx:
                 continue
             costs = cand_costs[ci]
-            tot = 0
+            tot = 0.0
             for ti in range(n_tiles):
                 c = costs[ti]
                 b = best_per_tile[ti]
@@ -285,6 +470,31 @@ def build_8_palettes(
     return chosen
 
 
+def verify_zone_vram_budget(name: str, vram_base: int, max_tiles: int) -> None:
+    """Hard-fail extraction if a zone's SCR2 VRAM range could collide with SCR1 FG or sprites."""
+    import re
+    if vram_base < 1 or vram_base + max_tiles > VRAM_BG_END:
+        raise RuntimeError(
+            f"[parallax] {name}: VRAM range {vram_base}..{vram_base + max_tiles - 1} exceeds 1..{VRAM_BG_END - 1}"
+        )
+    gfx_files, special_ceil = ZONE_SCR1_GUARD.get(name, ([], 255))
+    max_used = special_ceil
+    for fn in gfx_files:
+        p = GEN_DIR / fn
+        if not p.exists():
+            continue
+        txt = p.read_text(encoding="utf-8", errors="ignore")
+        m = re.search(r"rom_to_slot\[\d+\]\s*=\s*\{([^}]+)\}", txt)
+        if m:
+            nums = [int(x.rstrip("uU"), 0) for x in re.findall(r"0x[0-9a-fA-F]+|\d+", m.group(1))]
+            if nums:
+                max_used = max(max_used, max(nums))
+    if vram_base <= max_used:
+        raise RuntimeError(
+            f"[parallax] {name}: VRAM base {vram_base} collides with SCR1 max slot {max_used}"
+        )
+
+
 def extract_zone_bg_from_rom(
     rom: bytes,
     name: str,
@@ -306,8 +516,11 @@ def extract_zone_bg_from_rom(
     span_x: int = 96,
     base_y: int = 0,
     span_y: int = 0,
-) -> Tuple[str, int, List[int], List[int], List[int], int, bool, int, int, int, int, int]:
+) -> Tuple[str, int, List[int], List[int], List[int], int, bool, int, int, int, int, int, int, int]:
     """Extract a 32x32 SCR2 parallax tilemap directly from the SA1 Europe GBA ROM."""
+    vram_base = int(ZONE_VRAM_BASE.get(name, VRAM_BG_BASE))
+    max_tiles = VRAM_BG_END - vram_base
+    verify_zone_vram_budget(name, vram_base, max_tiles)
     pal256_raw = struct.unpack_from("<256H", rom, pal_off)
     pal256_k2ge = [kpal.bgr555_to_k2ge(c) for c in pal256_raw]
     pal256_rgb = [kpal.k2ge_to_rgb8(k) for k in pal256_k2ge]
@@ -343,9 +556,10 @@ def extract_zone_bg_from_rom(
         if not has_trans and opaque_counts:
             bd_k = max(opaque_counts.items(), key=lambda kv: (kv[1], -kv[0]))[0]
 
-    backdrop_rgb = kpal.k2ge_to_rgb8(bd_k)
-
     tuning = ZONE_EXTRACTION_TUNING.get(name, {})
+    if "bd_k" in tuning:
+        bd_k = int(tuning["bd_k"])
+    backdrop_rgb = kpal.k2ge_to_rgb8(bd_k)
     sky_key_max_row = int(tuning.get("sky_key_max_row", BG_MAP_H))
     split_row = int(tuning.get("split_row", BG_MAP_H))
     col_map_split_row = int(tuning.get("col_map_split_row", split_row))
@@ -356,6 +570,8 @@ def extract_zone_bg_from_rom(
     col_map_bot = tuning.get("col_map_bot")
     cell_overrides = tuning.get("cell_overrides", {})
     border_w = int(tuning.get("border_w", 3))
+    seam_w = int(tuning.get("seam_w", 2))
+    pal_seam_w = int(tuning.get("pal_seam_w", 8))
     weight_fn = tuning.get("weight_fn")
     same_pal_remap = bool(tuning.get("same_pal_remap", False))
     px_w = [
@@ -431,7 +647,12 @@ def extract_zone_bg_from_rom(
             cell_rgbs.append(trgb)
             cell_k2ges.append(tk2)
 
-    pals = build_8_palettes(cell_k2ges, bd_k)
+    cell_weights = [
+        float(weight_fn(ci // BG_MAP_W, ci % BG_MAP_W)) if weight_fn else 1.0
+        for ci in range(BG_MAP_W * BG_MAP_H)
+    ]
+    seed_pals = tuning.get("seed_pals")
+    pals = build_8_palettes(cell_k2ges, bd_k, cell_weights, seed_pals)
     pal_rgbs = [[kpal.k2ge_to_rgb8(c) for c in p] for p in pals]
 
     # Global color frequency so equal-error palette ties prefer the scene's dominant family
@@ -442,40 +663,318 @@ def extract_zone_bg_from_rom(
                 global_k_freq[kc] = global_k_freq.get(kc, 0) + 1
     pal_fam_score = [sum(global_k_freq.get(p[c], 0) for c in (1, 2, 3)) for p in pals]
 
-    # Quantize every cell to its lowest-error K2GE palette (tie-break by dominant color family)
-    cell_quant: List[Tuple[Tuple[int, ...], int]] = []
-    for trgb, tk2 in zip(cell_rgbs, cell_k2ges):
-        if all(k < 0 for k in tk2):
-            cell_quant.append((tuple([0] * 64), 0))
-            continue
-        best_err = 1 << 60
-        best_fam = -1
-        best_idx = tuple([0] * 64)
-        best_pal = 0
-        for pi, prgb in enumerate(pal_rgbs):
+    # Precompute native GBA source border diffs (so real edges are never blurred)
+    n_cells = BG_MAP_W * BG_MAP_H
+    n_pals = len(pals)
+    cell_is_empty = [all(k < 0 for k in tk2) for tk2 in cell_k2ges]
+    wrap_v = scroll_mode in (BG_MODE_REPEAT, BG_MODE_VERT_LOOP)
+    wrap_h = (scroll_mode == BG_MODE_REPEAT) or (span_x == 0 and tile_period_cols == 32)
+    src_diff_l: List[List[int] | None] = [None] * n_cells
+    src_diff_r: List[List[int] | None] = [None] * n_cells
+    src_diff_t: List[List[int] | None] = [None] * n_cells
+    src_diff_b: List[List[int] | None] = [None] * n_cells
+    src_d2_l: List[List[int] | None] = [None] * n_cells
+    src_d2_r: List[List[int] | None] = [None] * n_cells
+    src_d2_t: List[List[int] | None] = [None] * n_cells
+    src_d2_b: List[List[int] | None] = [None] * n_cells
+    nbr_l: List[int] = [-1] * n_cells
+    nbr_r: List[int] = [-1] * n_cells
+    nbr_t: List[int] = [-1] * n_cells
+    nbr_b: List[int] = [-1] * n_cells
+    for ty in range(BG_MAP_H):
+        for tx in range(BG_MAP_W):
+            ci = ty * BG_MAP_W + tx
+            s_c = cell_rgbs[ci]
+            if wrap_h or tx > 0:
+                ni = ty * BG_MAP_W + ((tx - 1) % BG_MAP_W)
+                nbr_l[ci] = ni
+                s_n = cell_rgbs[ni]
+                src_diff_l[ci] = [rgb_l1(s_c[r * 8], s_n[r * 8 + 7]) for r in range(8)]
+                src_d2_l[ci] = [rgb_dist2(s_c[r * 8], s_n[r * 8 + 7]) for r in range(8)]
+            if wrap_h or tx + 1 < BG_MAP_W:
+                ni = ty * BG_MAP_W + ((tx + 1) % BG_MAP_W)
+                nbr_r[ci] = ni
+                s_n = cell_rgbs[ni]
+                src_diff_r[ci] = [rgb_l1(s_c[r * 8 + 7], s_n[r * 8]) for r in range(8)]
+                src_d2_r[ci] = [rgb_dist2(s_c[r * 8 + 7], s_n[r * 8]) for r in range(8)]
+            if wrap_v or ty > 0:
+                ni = ((ty - 1) % BG_MAP_H) * BG_MAP_W + tx
+                nbr_t[ci] = ni
+                s_n = cell_rgbs[ni]
+                src_diff_t[ci] = [rgb_l1(s_c[c], s_n[56 + c]) for c in range(8)]
+                src_d2_t[ci] = [rgb_dist2(s_c[c], s_n[56 + c]) for c in range(8)]
+            if wrap_v or ty + 1 < BG_MAP_H:
+                ni = ((ty + 1) % BG_MAP_H) * BG_MAP_W + tx
+                nbr_b[ci] = ni
+                s_n = cell_rgbs[ni]
+                src_diff_b[ci] = [rgb_l1(s_c[56 + c], s_n[c]) for c in range(8)]
+                src_d2_b[ci] = [rgb_dist2(s_c[56 + c], s_n[c]) for c in range(8)]
+
+    SMOOTH_EDGE_D2 = 12000
+    empty_i_64 = tuple([0] * 64)
+    empty_r_64 = [backdrop_rgb] * 64
+    px_bw = [2 if px_w[k] > 1 else 1 for k in range(64)]
+
+    def eval_single_pal_all_cells(
+        p_tuple: Tuple[int, int, int, int],
+    ) -> Tuple[List[int], List[Tuple[int, ...]], List[List[Tuple[int, int, int]]]]:
+        p1 = kpal.k2ge_to_rgb8(p_tuple[1])
+        p2 = kpal.k2ge_to_rgb8(p_tuple[2])
+        p3 = kpal.k2ge_to_rgb8(p_tuple[3])
+        errs: List[int] = [0] * n_cells
+        idxs: List[Tuple[int, ...]] = [empty_i_64] * n_cells
+        rgbs: List[List[Tuple[int, int, int]]] = [empty_r_64] * n_cells
+        for ci in range(n_cells):
+            if cell_is_empty[ci]:
+                continue
+            trgb = cell_rgbs[ci]
+            tk2 = cell_k2ges[ci]
             err = 0
-            idxs = [0] * 64
-            for k, rgb in enumerate(trgb):
+            ix = [0] * 64
+            rr = [backdrop_rgb] * 64
+            for k in range(64):
                 if tk2[k] < 0:
-                    idxs[k] = 0
                     continue
-                d1 = rgb_dist2(rgb, prgb[1])
-                d2 = rgb_dist2(rgb, prgb[2])
-                d3 = rgb_dist2(rgb, prgb[3])
-                m = d1
-                bi = 1
+                rgb = trgb[k]
+                m = rgb_dist2(rgb, backdrop_rgb)
+                bi = 0
+                d1 = rgb_dist2(rgb, p1)
+                if d1 < m:
+                    m, bi = d1, 1
+                d2 = rgb_dist2(rgb, p2)
                 if d2 < m:
                     m, bi = d2, 2
+                d3 = rgb_dist2(rgb, p3)
                 if d3 < m:
                     m, bi = d3, 3
-                idxs[k] = bi
-                err += m
-            if err < best_err or (err == best_err and pal_fam_score[pi] > best_fam):
-                best_err = err
-                best_fam = pal_fam_score[pi]
-                best_idx = tuple(idxs)
-                best_pal = pi
-        cell_quant.append((best_idx, best_pal))
+                ix[k] = bi
+                if bi == 1:
+                    rr[k] = p1
+                elif bi == 2:
+                    rr[k] = p2
+                elif bi == 3:
+                    rr[k] = p3
+                err += m * px_bw[k]
+            errs[ci] = err
+            idxs[ci] = tuple(ix)
+            rgbs[ci] = rr
+        return errs, idxs, rgbs
+
+    def run_seam_icm(
+        cur_pals: List[Tuple[int, int, int, int]],
+        p_errs: List[List[int]],
+        p_rgbs: List[List[List[Tuple[int, int, int]]]],
+        sweeps: int = 4,
+    ) -> Tuple[List[int], int]:
+        cur_fam = [sum(global_k_freq.get(p[c], 0) for c in (1, 2, 3)) for p in cur_pals]
+        c_pal: List[int] = [0] * n_cells
+        c_exact: List[bool] = [False] * n_cells
+        for ci in range(n_cells):
+            if cell_is_empty[ci]:
+                c_exact[ci] = True
+                continue
+            best_p = 0
+            best_e = 1 << 60
+            best_f = -1
+            for pi in range(n_pals):
+                e = p_errs[pi][ci]
+                if e < best_e or (e == best_e and cur_fam[pi] > best_f):
+                    best_e = e
+                    best_f = cur_fam[pi]
+                    best_p = pi
+            c_pal[ci] = best_p
+            if best_e == 0:
+                c_exact[ci] = True
+
+        if pal_seam_w > 0:
+            for _sweep in range(sweeps):
+                changed = False
+                for ci in range(n_cells):
+                    if c_exact[ci]:
+                        continue
+                    nl, nr, nt, nb = nbr_l[ci], nbr_r[ci], nbr_t[ci], nbr_b[ci]
+                    rl = p_rgbs[c_pal[nl]][nl] if nl >= 0 else None
+                    rr = p_rgbs[c_pal[nr]][nr] if nr >= 0 else None
+                    rt = p_rgbs[c_pal[nt]][nt] if nt >= 0 else None
+                    rb = p_rgbs[c_pal[nb]][nb] if nb >= 0 else None
+                    sdl, sdr, sdt, sdb = src_d2_l[ci], src_d2_r[ci], src_d2_t[ci], src_d2_b[ci]
+                    best_p = c_pal[ci]
+                    best_tot = 1 << 62
+                    for pi in range(n_pals):
+                        self_e = p_errs[pi][ci]
+                        if self_e >= best_tot:
+                            continue
+                        qrgb = p_rgbs[pi][ci]
+                        exc = 0
+                        if rl is not None:
+                            for r in range(8):
+                                sd = sdl[r]
+                                if sd <= SMOOTH_EDGE_D2:
+                                    qa, qb = qrgb[r * 8], rl[r * 8 + 7]
+                                    if qa != qb:
+                                        qd = rgb_dist2(qa, qb)
+                                        if qd > sd:
+                                            exc += pal_seam_w * (qd - sd)
+                                        if sd == 0:
+                                            exc += FLAT_SEAM_STEP_PENALTY
+                        if rr is not None:
+                            for r in range(8):
+                                sd = sdr[r]
+                                if sd <= SMOOTH_EDGE_D2:
+                                    qa, qb = qrgb[r * 8 + 7], rr[r * 8]
+                                    if qa != qb:
+                                        qd = rgb_dist2(qa, qb)
+                                        if qd > sd:
+                                            exc += pal_seam_w * (qd - sd)
+                                        if sd == 0:
+                                            exc += FLAT_SEAM_STEP_PENALTY
+                        if rt is not None:
+                            for c in range(8):
+                                sd = sdt[c]
+                                if sd <= SMOOTH_EDGE_D2:
+                                    qa, qb = qrgb[c], rt[56 + c]
+                                    if qa != qb:
+                                        qd = rgb_dist2(qa, qb)
+                                        if qd > sd:
+                                            exc += pal_seam_w * (qd - sd)
+                                        if sd == 0:
+                                            exc += FLAT_SEAM_STEP_PENALTY
+                        if rb is not None:
+                            for c in range(8):
+                                sd = sdb[c]
+                                if sd <= SMOOTH_EDGE_D2:
+                                    qa, qb = qrgb[56 + c], rb[c]
+                                    if qa != qb:
+                                        qd = rgb_dist2(qa, qb)
+                                        if qd > sd:
+                                            exc += pal_seam_w * (qd - sd)
+                                        if sd == 0:
+                                            exc += FLAT_SEAM_STEP_PENALTY
+                        tot = self_e + exc
+                        if tot < best_tot:
+                            best_tot = tot
+                            best_p = pi
+                    if best_p != c_pal[ci]:
+                        c_pal[ci] = best_p
+                        changed = True
+                if not changed:
+                    break
+
+        total_score = 0
+        for ci in range(n_cells):
+            if cell_is_empty[ci]:
+                continue
+            cpi = c_pal[ci]
+            total_score += p_errs[cpi][ci]
+            if pal_seam_w > 0:
+                qrgb = p_rgbs[cpi][ci]
+                nr, nb = nbr_r[ci], nbr_b[ci]
+                if nr >= 0:
+                    rr = p_rgbs[c_pal[nr]][nr]
+                    sdr = src_d2_r[ci]
+                    for r in range(8):
+                        sd = sdr[r]
+                        if sd <= SMOOTH_EDGE_D2:
+                            qa, qb = qrgb[r * 8 + 7], rr[r * 8]
+                            if qa != qb:
+                                qd = rgb_dist2(qa, qb)
+                                if qd > sd:
+                                    total_score += pal_seam_w * (qd - sd)
+                                if sd == 0:
+                                    total_score += FLAT_SEAM_STEP_PENALTY
+                if nb >= 0:
+                    rb = p_rgbs[c_pal[nb]][nb]
+                    sdb = src_d2_b[ci]
+                    for c in range(8):
+                        sd = sdb[c]
+                        if sd <= SMOOTH_EDGE_D2:
+                            qa, qb = qrgb[56 + c], rb[c]
+                            if qa != qb:
+                                qd = rgb_dist2(qa, qb)
+                                if qd > sd:
+                                    total_score += pal_seam_w * (qd - sd)
+                                if sd == 0:
+                                    total_score += FLAT_SEAM_STEP_PENALTY
+        return c_pal, total_score
+
+    pal_errs_cache: List[List[int]] = []
+    pal_idxs_cache: List[List[Tuple[int, ...]]] = []
+    pal_rgbs_cache: List[List[List[Tuple[int, int, int]]]] = []
+    for pi in range(n_pals):
+        pe, px, pr = eval_single_pal_all_cells(pals[pi])
+        pal_errs_cache.append(pe)
+        pal_idxs_cache.append(px)
+        pal_rgbs_cache.append(pr)
+
+    chosen_pal, best_global_score = run_seam_icm(pals, pal_errs_cache, pal_rgbs_cache, sweeps=4)
+
+    # Fast automatic cross-tile palette color polish: only re-evaluates the single modified
+    # palette slot pi, and only tests colors genuinely present in pi's own cells or across
+    # smooth (src_d2 <= SMOOTH_EDGE_D2) borders of pi's cells.
+    if pal_seam_w > 0:
+        n_seeded = len(seed_pals) if seed_pals else 0
+        for _polish_pass in range(2):
+            improved_any = False
+            for pi in range(n_seeded, n_pals):
+                cand_colors: Dict[int, int] = {}
+                for ci in range(n_cells):
+                    if cell_is_empty[ci] or chosen_pal[ci] != pi:
+                        continue
+                    for kc in cell_k2ges[ci]:
+                        if kc >= 0 and kc != bd_k:
+                            cand_colors[kc] = cand_colors.get(kc, 0) + 1
+                    # Include neighbor colors ONLY where native border pixels are smooth
+                    for ni, sd_arr, n_px_idx in (
+                        (nbr_l[ci], src_d2_l[ci], [r * 8 + 7 for r in range(8)]),
+                        (nbr_r[ci], src_d2_r[ci], [r * 8 for r in range(8)]),
+                        (nbr_t[ci], src_d2_t[ci], [56 + c for c in range(8)]),
+                        (nbr_b[ci], src_d2_b[ci], [c for c in range(8)]),
+                    ):
+                        if ni >= 0 and not cell_is_empty[ni] and chosen_pal[ni] != pi:
+                            n_tk2 = cell_k2ges[ni]
+                            for idx_e, k_n in enumerate(n_px_idx):
+                                if sd_arr[idx_e] <= SMOOTH_EDGE_D2:
+                                    nkc = n_tk2[k_n]
+                                    if nkc >= 0 and nkc != bd_k:
+                                        cand_colors[nkc] = cand_colors.get(nkc, 0) + 15
+                if not cand_colors:
+                    continue
+                top_cands = [c for c, _ in sorted(cand_colors.items(), key=lambda x: (-x[1], x[0]))[:8]]
+                best_p_tuple = pals[pi]
+                for slot in (1, 2, 3):
+                    for kc in top_cands:
+                        if kc in best_p_tuple[1:]:
+                            continue
+                        trial = list(best_p_tuple)
+                        trial[slot] = kc
+                        trial_t = (0, *sorted(trial[1:], key=kpal.k2ge_luma))
+                        if trial_t == best_p_tuple:
+                            continue
+                        te, tx_i, tr = eval_single_pal_all_cells(trial_t)
+                        old_e, old_r = pal_errs_cache[pi], pal_rgbs_cache[pi]
+                        old_p = pals[pi]
+                        pal_errs_cache[pi] = te
+                        pal_rgbs_cache[pi] = tr
+                        pals[pi] = trial_t
+                        t_pal, t_score = run_seam_icm(pals, pal_errs_cache, pal_rgbs_cache, sweeps=2)
+                        if t_score < best_global_score:
+                            best_global_score = t_score
+                            best_p_tuple = trial_t
+                            pal_idxs_cache[pi] = tx_i
+                            chosen_pal = t_pal
+                            improved_any = True
+                        else:
+                            pal_errs_cache[pi] = old_e
+                            pal_rgbs_cache[pi] = old_r
+                            pals[pi] = old_p
+            if not improved_any:
+                break
+        chosen_pal, _ = run_seam_icm(pals, pal_errs_cache, pal_rgbs_cache, sweeps=4)
+        pal_rgbs = [[kpal.k2ge_to_rgb8(c) for c in p] for p in pals]
+
+    cell_quant: List[Tuple[Tuple[int, ...], int]] = [
+        (pal_idxs_cache[chosen_pal[ci]][ci], chosen_pal[ci]) for ci in range(n_cells)
+    ]
 
     # Deduplicate with H/V flip into unique tiles
     uniq_tiles: List[Tuple[int, ...]] = []
@@ -501,11 +1000,11 @@ def extract_zone_bg_from_rom(
 
     pre_prune_count = len(uniq_tiles)
 
-    # Iteratively prune lowest visual-error tiles until <= VRAM_BG_MAX_TILES (64).
-    # Evaluate tile replacement error under tile i's own palette using border-weighted L1
-    # perceptual error so sparse high-contrast stars cannot punch dark 8x8 cutout holes into
-    # dithered sky/nebula/slope bands.
-    if len(uniq_tiles) > VRAM_BG_MAX_TILES:
+    # Iteratively prune lowest visual-error tiles until <= max_tiles (VRAM_BG_END - vram_base).
+    # Evaluate true RGB-space perceptual error across palettes with a transparent-vs-opaque
+    # penalty so solid sky-tinted blocks never replace wispy clouds, then run 2-pass
+    # neighbor-edge seam-continuity refinement over dropped cells.
+    if len(uniq_tiles) > max_tiles:
         n_u = len(uniq_tiles)
         use_w = [0.0] * n_u
         tile_pal_counts: List[Dict[int, int]] = [{} for _ in range(n_u)]
@@ -525,33 +1024,54 @@ def extract_zone_bg_from_rom(
             for u in range(n_u)
         ]
 
+        # Precompute 4x4 RGB L1 + alpha-mismatch LUTs for every (pal_i, pal_j) pair
+        n_pals = len(pal_rgbs)
+        c4_by_pal = [[backdrop_rgb, p[1], p[2], p[3]] for p in pal_rgbs]
+        lut_pair = [
+            [
+                [
+                    [
+                        rgb_l1(c4_by_pal[pi][a], c4_by_pal[pj][b])
+                        + (ALPHA_MISMATCH_PENALTY if ((a == 0) != (b == 0)) else 0)
+                        for b in range(4)
+                    ]
+                    for a in range(4)
+                ]
+                for pj in range(n_pals)
+            ]
+            for pi in range(n_pals)
+        ]
+
         dist_mat: List[List[float]] = [[1e30] * n_u for _ in range(n_u)]
         for i in range(n_u):
             pi = tile_pal[i]
-            prgb = pal_rgbs[pi]
-            c4 = [backdrop_rgb, prgb[1], prgb[2], prgb[3]]
-            lut = [[rgb_l1(c4[a], c4[b]) for b in range(4)] for a in range(4)]
             ti_idx = uniq_tiles[i]
+            lut_same = lut_pair[pi][pi]
             for j in range(n_u):
                 if i == j:
                     continue
                 if region_split and tile_reg[i] != tile_reg[j]:
                     continue
+                pj = tile_pal[j]
                 best_d = 1 << 60
-                for jf in flips_idx[j]:
-                    d = 0
-                    for k in range(64):
-                        d += lut[ti_idx[k]][jf[k]] * px_w[k]
-                        if d >= best_d:
-                            break
-                    if d < best_d:
-                        best_d = d
+                # Check j rendered under pi (recolored, always valid on K2GE hardware)
+                # and under pj (native) when cross-palette remapping is allowed
+                cand_luts = (lut_same,) if (same_pal_remap or pj == pi) else (lut_same, lut_pair[pi][pj])
+                for lut in cand_luts:
+                    for jf in flips_idx[j]:
+                        d = 0
+                        for k in range(64):
+                            d += lut[ti_idx[k]][jf[k]] * px_w[k]
+                            if d >= best_d:
+                                break
+                        if d < best_d:
+                            best_d = d
                 dist_mat[i][j] = float(best_d)
 
         active = [True] * n_u
         weights = list(use_w)
         n_active = n_u
-        while n_active > VRAM_BG_MAX_TILES:
+        while n_active > max_tiles:
             best_drop = -1
             best_target = -1
             best_cost = 1e30
@@ -585,19 +1105,25 @@ def extract_zone_bg_from_rom(
             if u >= 0:
                 reg_pals[0 if (ci // BG_MAP_W) < split_row else 1].add(p)
 
-        kept_variants: List[Tuple[int, int, int, int, int, List[Tuple[int, int, int]]]] = []
+        kept_variants: List[Tuple[int, int, int, int, int, List[Tuple[int, int, int]], List[bool]]] = []
         for new_i, k_old in enumerate(kept):
             t = uniq_tiles[k_old]
             kreg = kept_regs[new_i]
             for vf in (0, 1):
                 for hf in (0, 1):
                     tf = flip_idx64(t, hf, vf)
+                    t_trans = [ci == 0 for ci in tf]
                     for kp in range(len(pal_rgbs)):
                         prgb = pal_rgbs[kp]
-                        kept_variants.append((new_i, kp, hf, vf, kreg, [backdrop_rgb if ci == 0 else prgb[ci] for ci in tf]))
+                        kept_variants.append((
+                            new_i, kp, hf, vf, kreg,
+                            [backdrop_rgb if ci == 0 else prgb[ci] for ci in tf],
+                            t_trans,
+                        ))
 
         old_to_new = {old: new_i for new_i, old in enumerate(kept)}
         new_cell_map: List[Tuple[int, int, int, int]] = []
+        dropped_top_cands: Dict[int, List[Tuple[int, Tuple[int, int, int, int], List[Tuple[int, int, int]]]]] = {}
         for cell_i, (u, p, hf, vf) in enumerate(cell_map):
             if u < 0:
                 new_cell_map.append((-1, 0, 0, 0))
@@ -605,35 +1131,93 @@ def extract_zone_bg_from_rom(
                 new_cell_map.append((old_to_new[u], p, hf, vf))
             else:
                 src_rgb = cell_rgbs[cell_i]
+                src_trans = [k < 0 for k in cell_k2ges[cell_i]]
                 creg = 0 if (cell_i // BG_MAP_W) < split_row else 1
-                best_d = 1 << 60
-                best_entry = (0, 0, 0, 0)
-                found_restricted = False
-                for new_i, kp, khf, kvf, kreg, dst_rgb in kept_variants:
-                    if same_pal_remap and kp != p:
-                        continue
-                    if region_split and (kp not in reg_pals[creg] or kreg != creg):
-                        continue
-                    d = 0
-                    for k in range(64):
-                        d += rgb_l1(src_rgb[k], dst_rgb[k]) * px_w[k]
-                        if d >= best_d:
-                            break
-                    if d < best_d:
-                        best_d = d
-                        best_entry = (new_i, kp, khf, kvf)
-                        found_restricted = True
-                if not found_restricted:
-                    for new_i, kp, khf, kvf, _kreg, dst_rgb in kept_variants:
+                top_cands: List[Tuple[int, Tuple[int, int, int, int], List[Tuple[int, int, int]]]] = []
+                for restrict in (True, False):
+                    if restrict is False and top_cands:
+                        break
+                    worst_kept = 1 << 60
+                    for new_i, kp, khf, kvf, kreg, dst_rgb, dst_trans in kept_variants:
+                        if restrict:
+                            if same_pal_remap and kp != p:
+                                continue
+                            if region_split and (kp not in reg_pals[creg] or kreg != creg):
+                                continue
                         d = 0
                         for k in range(64):
-                            d += rgb_l1(src_rgb[k], dst_rgb[k]) * px_w[k]
-                            if d >= best_d:
+                            e_k = rgb_l1(src_rgb[k], dst_rgb[k])
+                            if src_trans[k] != dst_trans[k]:
+                                e_k += ALPHA_MISMATCH_PENALTY
+                            d += e_k * px_w[k]
+                            if d >= worst_kept and len(top_cands) >= 12:
                                 break
-                        if d < best_d:
-                            best_d = d
-                            best_entry = (new_i, kp, khf, kvf)
-                new_cell_map.append(best_entry)
+                        if len(top_cands) < 12 or d < worst_kept:
+                            top_cands.append((d, (new_i, kp, khf, kvf), dst_rgb))
+                            top_cands.sort(key=lambda x: x[0])
+                            if len(top_cands) > 12:
+                                top_cands.pop()
+                            if len(top_cands) == 12:
+                                worst_kept = top_cands[-1][0]
+                dropped_top_cands[cell_i] = top_cands
+                new_cell_map.append(top_cands[0][1])
+
+        # Pass 2 (ICM): refine dropped cells for neighbor-edge excess-seam continuity
+        if seam_w > 0 and dropped_top_cands:
+            rendered_rgb: List[List[Tuple[int, int, int]]] = []
+            for cell_i, (utid, pi, hf, vf) in enumerate(new_cell_map):
+                if utid < 0:
+                    rendered_rgb.append([backdrop_rgb] * 64)
+                else:
+                    tf = flip_idx64(kept_tiles[utid], hf, vf)
+                    prgb = pal_rgbs[pi]
+                    rendered_rgb.append([backdrop_rgb if ci == 0 else prgb[ci] for ci in tf])
+            for _sweep in range(3):
+                changed = False
+                for cell_i, cands in dropped_top_cands.items():
+                    nl, nr, nt, nb = nbr_l[cell_i], nbr_r[cell_i], nbr_t[cell_i], nbr_b[cell_i]
+                    left_px  = rendered_rgb[nl] if nl >= 0 else None
+                    right_px = rendered_rgb[nr] if nr >= 0 else None
+                    top_px   = rendered_rgb[nt] if nt >= 0 else None
+                    bot_px   = rendered_rgb[nb] if nb >= 0 else None
+                    sdl, sdr, sdt, sdb = src_diff_l[cell_i], src_diff_r[cell_i], src_diff_t[cell_i], src_diff_b[cell_i]
+                    best_tot = 1 << 60
+                    best_entry = new_cell_map[cell_i]
+                    best_rgb = rendered_rgb[cell_i]
+                    for self_d, entry, dst_rgb in cands:
+                        seam_d = 0
+                        if left_px is not None:
+                            for r in range(8):
+                                d = rgb_l1(dst_rgb[r * 8], left_px[r * 8 + 7]) - sdl[r]
+                                if d > 0:
+                                    seam_d += d
+                        if right_px is not None:
+                            for r in range(8):
+                                d = rgb_l1(dst_rgb[r * 8 + 7], right_px[r * 8]) - sdr[r]
+                                if d > 0:
+                                    seam_d += d
+                        if top_px is not None:
+                            for c in range(8):
+                                d = rgb_l1(dst_rgb[c], top_px[56 + c]) - sdt[c]
+                                if d > 0:
+                                    seam_d += d
+                        if bot_px is not None:
+                            for c in range(8):
+                                d = rgb_l1(dst_rgb[56 + c], bot_px[c]) - sdb[c]
+                                if d > 0:
+                                    seam_d += d
+                        tot = self_d + seam_w * 4 * seam_d
+                        if tot < best_tot:
+                            best_tot = tot
+                            best_entry = entry
+                            best_rgb = dst_rgb
+                    if best_entry != new_cell_map[cell_i]:
+                        new_cell_map[cell_i] = best_entry
+                        rendered_rgb[cell_i] = best_rgb
+                        changed = True
+                if not changed:
+                    break
+
         uniq_tiles = kept_tiles
         cell_map = new_cell_map
 
@@ -642,7 +1226,7 @@ def extract_zone_bg_from_rom(
         if utid < 0:
             scr2_words.append(0)
         else:
-            tid = VRAM_BG_BASE + utid
+            tid = vram_base + utid
             pal = SCR2_PAL_BASE + pi
             scr2_words.append((hf << 15) | (vf << 14) | ((pal & 0xF) << 9) | (tid & 0x1FF))
 
@@ -676,13 +1260,14 @@ def extract_zone_bg_from_rom(
         PREV_DIR / f"parallax_{name}_wrap2x_3x.png"
     )
 
+    mode_str = "REPEAT" if scroll_mode == BG_MODE_REPEAT else ("VLOOP" if scroll_mode == BG_MODE_VERT_LOOP else "PROP")
     print(
-        f"[parallax] {name}: {len(uniq_tiles)}/{VRAM_BG_MAX_TILES} VRAM tiles "
-        f"(pruned from {pre_prune_count}), {len(tile_words)*2} B tiles, {len(scr2_words)*2} B map "
-        f"[mode={'REPEAT' if scroll_mode == BG_MODE_REPEAT else 'PROP'} x={base_x}+{span_x} y={base_y}+{span_y}]"
+        f"[parallax] {name}: {len(uniq_tiles)}/{max_tiles} VRAM tiles (base={vram_base}, "
+        f"pruned from {pre_prune_count}), {len(tile_words)*2} B tiles, {len(scr2_words)*2} B map "
+        f"[mode={mode_str} x={base_x}+{span_x} y={base_y}+{span_y}]"
         + (" [chip1:f_const2]" if chip1 else "")
     )
-    return name, len(uniq_tiles), flat_pals, tile_words, scr2_words, pre_prune_count, chip1, scroll_mode, base_x, span_x, base_y, span_y
+    return name, len(uniq_tiles), flat_pals, tile_words, scr2_words, pre_prune_count, chip1, scroll_mode, base_x, span_x, base_y, span_y, vram_base, bd_k
 
 
 def fmt_u8(name: str, arr: List[int]) -> str:
@@ -708,9 +1293,9 @@ def main() -> int:
     results = []
     prune_notes: List[str] = []
     for spec in ZONE_ROM_SPECS:
-        name, ntiles, pals, tiles, smap, pre_cnt, chip1, smode, bx, sx, by, sy = extract_zone_bg_from_rom(rom, *spec)
-        results.append((name, ntiles, pals, tiles, smap, chip1, smode, bx, sx, by, sy))
-        prune_notes.append(f"{name}: {pre_cnt} -> {ntiles} tiles (max {VRAM_BG_MAX_TILES})")
+        name, ntiles, pals, tiles, smap, pre_cnt, chip1, smode, bx, sx, by, sy, vbase, bdk = extract_zone_bg_from_rom(rom, *spec)
+        results.append((name, ntiles, pals, tiles, smap, chip1, smode, bx, sx, by, sy, vbase, bdk))
+        prune_notes.append(f"{name}: {pre_cnt} -> {ntiles} tiles (base {vbase}, max {VRAM_BG_END - vbase})")
 
     GEN_DIR.mkdir(parents=True, exist_ok=True)
     h_path = GEN_DIR / "zone_parallax_bg.h"
@@ -726,16 +1311,21 @@ def main() -> int:
         f"#define SN_BG_PAL_BASE    {SCR2_PAL_BASE}u",
         f"#define SN_BG_MAP_W       {BG_MAP_W}u",
         f"#define SN_BG_MAP_H       {BG_MAP_H}u",
-        f"#define SN_BG_ZONE_COUNT  {len(results)}u",
-        "#define SN_BG_Z6_ERZ      5u",
-        "#define SN_BG_Z6_CAZ      6u",
-        "#define SN_BG_Z7_XZONE    7u",
-        "#define SN_BG_Z7_MOON     8u",
-        "#define SN_BG_Z2_SBZ2     9u",
+        f"#define SN_BG_ZONE_COUNT    {len(results)}u",
+        "#define SN_BG_Z6_ERZ        5u",
+        "#define SN_BG_Z6_ERZ_LAUNCH 5u",
+        "#define SN_BG_Z6_CAZ        6u",
+        "#define SN_BG_Z7_XZONE      7u",
+        "#define SN_BG_Z7_MOON       8u",
+        "#define SN_BG_Z2_SBZ2       9u",
         "#define SN_BG_Z4_IMZ_CAVERN 10u",
+        "#define SN_BG_Z6_ERZ_SUNSET 11u",
+        "#define SN_BG_Z6_ERZ_CLOUDS 12u",
+        "#define SN_BG_Z6_ERZ_SPACE  13u",
         "",
-        "#define SN_BG_MODE_PROP   0u",
-        "#define SN_BG_MODE_REPEAT 1u",
+        "#define SN_BG_MODE_PROP      0u",
+        "#define SN_BG_MODE_REPEAT    1u",
+        "#define SN_BG_MODE_VERT_LOOP 2u",
         "",
         "typedef struct SnParallaxBgDesc {",
         "    const sn_u16 *pals;       /* 8 palettes x 4 BGR444 = 32 u16 */",
@@ -745,6 +1335,8 @@ def main() -> int:
         "} SnParallaxBgDesc;",
         "",
         f"extern const SnParallaxBgDesc g_sn_parallax_bgs[{len(results)}];",
+        f"extern const sn_u16 g_sn_bg_vram_base[{len(results)}];",
+        f"extern const sn_u16 g_sn_bg_backdrop[{len(results)}];",
         f"extern const sn_u8 g_sn_bg_mode[{len(results)}];",
         f"extern const sn_u8 g_sn_bg_base_x[{len(results)}];",
         f"extern const sn_u8 g_sn_bg_span_x[{len(results)}];",
@@ -760,7 +1352,7 @@ def main() -> int:
     c_parts = [
         '#include "zone_parallax_bg.h"',
     ]
-    for name, ntiles, pals, tiles, smap, chip1, _sm, _bx, _sx, _by, _sy in results:
+    for name, ntiles, pals, tiles, smap, chip1, _sm, _bx, _sx, _by, _sy, _vb, _bk in results:
         if chip1:
             c_parts.append(CHIP1_PRAGMA_BEGIN)
         c_parts.append(fmt_u16(f"s_bg_{name}_pals", pals, 4))
@@ -770,10 +1362,12 @@ def main() -> int:
             c_parts.append(CHIP1_PRAGMA_END)
 
     desc_lines = [f"const SnParallaxBgDesc g_sn_parallax_bgs[{len(results)}] = {{"]
-    for name, ntiles, _p, _t, _m, _c1, _sm, _bx, _sx, _by, _sy in results:
+    for name, ntiles, _p, _t, _m, _c1, _sm, _bx, _sx, _by, _sy, _vb, _bk in results:
         desc_lines.append(f"    {{ s_bg_{name}_pals, s_bg_{name}_tiles, {ntiles}u, s_bg_{name}_map }},")
     desc_lines.append("};")
     c_parts.append("\n".join(desc_lines))
+    c_parts.append(fmt_u16("g_sn_bg_vram_base", [r[11] for r in results], 16))
+    c_parts.append(fmt_u16("g_sn_bg_backdrop", [r[12] for r in results], 16))
     c_parts.append(fmt_u8("g_sn_bg_mode", [r[6] for r in results]))
     c_parts.append(fmt_u8("g_sn_bg_base_x", [r[7] for r in results]))
     c_parts.append(fmt_u8("g_sn_bg_span_x", [r[8] for r in results]))

@@ -541,7 +541,8 @@ static void test_z3_fixes(void) {
             sn_view_cam_update(&vc, &p.cam, (sn_s16)(p.qWorldX >> 8), (sn_s16)(p.qWorldY >> 8), 1u, 0u);
         }
         vx_after_turn = vc.vx;
-        check(zero_pipe_oam && CPZ2_BOSS3_PIPE_TILE_COUNT > 0u && CPZ2_BOSS3_PIPE_VRAM_BASE == 200u &&
+        check(zero_pipe_oam && CPZ2_BOSS3_PIPE_TILE_COUNT > 0u && CPZ2_BOSS3_PIPE_VRAM_BASE == 166u &&
+              (CPZ2_BOSS3_PIPE_VRAM_BASE + CPZ2_BOSS3_PIPE_TILE_COUNT) <= 203u &&
               g_cpz_act2_boss3_pipe_h_map[0] != 0u && g_cpz_act2_boss3_pipe_v_map[0] != 0u &&
               vc.anchor_x == 80 && vx_before == vx_after_turn && vx_before == 7460,
               "Z3 Boss 3 uses full-scale SCR1 pipes (0 OAM) and steady Sonic-centered SnViewCam");
