@@ -349,19 +349,18 @@ void sn_view_cam_update(
         else if (tx > hi_x) tx = hi_x;
         vc->vx = tx;
 
-        lo_y = cam->y;
-        hi_y = (sn_s16)(lo_y + (SN_VIRT_H - SN_VIEW_H));
+        /* Decouple normal traversal vy clamp from cam->y's +/-5px offset_y_cur wobble on jump/land
+           while keeping SnCamera untouched for GBA parity and clamping strictly to map bounds. */
         map_max_vy = (sn_s16)(cam->max_y - SN_VIEW_H);
         if (map_max_vy < cam->min_y) map_max_vy = cam->min_y;
-        if (hi_y > map_max_vy) hi_y = map_max_vy;
-        if (lo_y < cam->min_y) lo_y = cam->min_y;
-        if (hi_y < lo_y) hi_y = lo_y;
+        lo_y = cam->min_y;
+        hi_y = map_max_vy;
 
         ty = (sn_s16)(py - 68);
         if (ty < lo_y) ty = lo_y;
         else if (ty > hi_y) ty = hi_y;
         dy = (sn_s16)(ty - vc->vy);
-        dead_y = 8;
+        dead_y = in_air ? 12 : 4;
         step_y = 6;
         if (dy > dead_y) {
             sn_s16 want = (sn_s16)(dy - dead_y);
