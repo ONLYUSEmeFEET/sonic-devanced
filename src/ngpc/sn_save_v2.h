@@ -26,6 +26,7 @@
 #define SN_SAVE_VERSION_V1   1u
 #define SN_SAVE_VERSION_V2   2u
 #define SN_SAVE_VERSION_V3   3u
+#define SN_SAVE_VERSION_V4   4u
 #define SN_SAVE_TAG          0x4Au
 #define SN_SAVE_COMMIT       0x00u
 #define SN_SAVE_CHAO_BYTES        128u

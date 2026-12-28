@@ -673,7 +673,7 @@ static void test_moon_unlock_and_save_v3_size(void) {
     s1.act_emeralds_mask = 0x0555u;
 
     sn_save_v2_pack(&s1, 42UL, rec);
-    CHECK(rec[4] == SN_SAVE_VERSION_V3 && rec[254] == SN_SAVE_TAG && rec[255] == SN_SAVE_COMMIT &&
+    CHECK(rec[4] == SN_SAVE_VERSION_V4 && rec[254] == SN_SAVE_TAG && rec[255] == SN_SAVE_COMMIT &&
           sn_save_v2_validate_record(rec) == 1u,
           "Packed SNDV v3 Zone 7 record passes CRC-16 and tag/commit validation");
 

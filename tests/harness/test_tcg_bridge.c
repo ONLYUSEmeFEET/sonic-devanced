@@ -82,7 +82,7 @@ int main(void) {
     check(s2.ring_bank == 4467UL && s2.chao_raw[11] == 180u && s2.garden_raw[9] == 9u,
           "from_tcg writes updated ring_bank, chao_raw, and garden_raw");
     sn_save_v2_pack(&s2, 77UL, rec);
-    check(sn_save_v2_validate_record(rec) == 1u && rec[4] == SN_SAVE_VERSION_V3,
+    check(sn_save_v2_validate_record(rec) == 1u && rec[4] == SN_SAVE_VERSION_V4,
           "marshaled SNDV v3 record packs with valid CRC");
 
     /* 3. Verify TCG_DEBUG_CHEATS defaults to 0 */

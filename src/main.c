@@ -1435,6 +1435,12 @@ void main(void)
                     g_ta_clear_cs = (g_player.timer_sub < 60u) ? k_sub_to_cs[g_player.timer_sub] : 0u;
                     g_ta_new_record = 0u;
                     if (g_time_attack) {
+                        /* D14 / TD-18 revision (SA1 stage_results.c:210): deposit rings on every act clear incl. Time Attack */
+                        if (g_player.ring_count > 0u) {
+                            g_save.valid = 1u;
+                            sn_save_v2_deposit_rings(&g_save, g_player.ring_count);
+                            sn_save_v2_write(&g_save);
+                        }
                         if (g_act_idx < SN_TA_STAGE_COUNT) {
                             g_ta_new_record = sn_ta_save_submit(&g_ta_save, g_act_idx, g_player.timer_secs, g_ta_clear_cs);
                             if (g_ta_new_record) {

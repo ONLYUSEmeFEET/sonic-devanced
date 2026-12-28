@@ -204,6 +204,9 @@ void sn_tcg_bridge_enter(SnSaveData *save, SnTcgVblankFn vblank_wait_fn) {
     hooks.bgm = tcg_bridge_bgm;
     hooks.vblank_wait = tcg_bridge_vblank_wait;
     hooks.commit_save = tcg_bridge_commit_save;
+    /* D14: Mirror SA1 title_screen.c:876-879 handoff (ring total, English=1, frame_count + save CRC seed) */
+    hooks.language = 1u;
+    hooks.rng_seed = (u32)HW_RAS_V + (u32)sn_save_v2_crc16(save->chao_raw, SN_SAVE_CHAO_BYTES);
 
     /* TD-17: Blank K2GE display window before handing VRAM/palettes to TCG */
     tcg_bridge_vblank_wait();

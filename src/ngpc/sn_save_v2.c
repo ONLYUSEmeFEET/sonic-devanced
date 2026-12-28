@@ -51,7 +51,7 @@ sn_u8 sn_save_v2_validate_record(const sn_u8 *rec) {
     if (rec[0] != (sn_u8)'S' || rec[1] != (sn_u8)'N' || rec[2] != (sn_u8)'D' || rec[3] != (sn_u8)'V') {
         return 0u;
     }
-    if (rec[4] != SN_SAVE_VERSION_V3) {
+    if (rec[4] != SN_SAVE_VERSION_V3 && rec[4] != SN_SAVE_VERSION_V4) {
         return 0u;
     }
     if (rec[TAG_AT] != SN_SAVE_TAG || rec[COMMIT_AT] != SN_SAVE_COMMIT) {
@@ -174,7 +174,7 @@ void sn_save_v2_unpack(const sn_u8 *p, SnSaveData *out) {
     out->best_time_cpz2 = (sn_u16)((sn_u16)p[20] | ((sn_u16)p[21] << 8));
     out->act_emeralds_mask = (sn_u16)((sn_u16)p[22] | ((sn_u16)p[23] << 8));
 
-    if (p[4] == SN_SAVE_VERSION_V3 &&
+    if ((p[4] == SN_SAVE_VERSION_V3 || p[4] == SN_SAVE_VERSION_V4) &&
         p[0x1C] == (sn_u8)'C' && p[0x1D] == (sn_u8)'H' &&
         p[0x1E] == (sn_u8)'A' && p[0x1F] == (sn_u8)'O') {
         out->ring_bank = (sn_u32)p[0x18]
@@ -206,7 +206,7 @@ void sn_save_v2_pack(const SnSaveData *in, sn_u32 seq, sn_u8 *out_rec) {
     out_rec[1] = (sn_u8)'N';
     out_rec[2] = (sn_u8)'D';
     out_rec[3] = (sn_u8)'V';
-    out_rec[4] = SN_SAVE_VERSION_V3;
+    out_rec[4] = SN_SAVE_VERSION_V4;
     out_rec[5] = in->unlocked_act;
     out_rec[6] = (sn_u8)((in->zone1_cleared ? 1u : 0u)
                        | (in->zone2_cleared ? 2u : 0u)
@@ -384,6 +384,7 @@ sn_u8 sn_ta_save_submit(SnTimeAttackSave *ta, sn_u8 act_index, sn_u16 secs, sn_u
 
 extern void ngpc_flash_erase_asm(u32 abs_block);
 extern void ngpc_flash_write_chip_bios(const void *src, u32 offset, u32 pages, u8 chip);
+extern void ngpc_flash_program_bytes_asm(u32 abs_addr, const void *src, u16 len);
 extern const sn_u8 ngpc_flash_rom_end[4];
 
 static u32   s_cart_base;
@@ -454,16 +455,53 @@ static sn_u8 erase_bank(sn_u8 bank) {
     return 1u;
 }
 
-static sn_u8 journal_write_slot(sn_u8 slot, const sn_u8 *rec) {
+static sn_u8 journal_verify_slot(sn_u8 slot, const sn_u8 *rec) {
     sn_u16 i;
-    volatile u8 *p;
-    ngpc_flash_write_chip_bios(rec, slot_offset(slot), PAGES, s_chip);
-    p = slot_ptr(slot);
+    volatile u8 *p = slot_ptr(slot);
     for (i = 0u; i < SN_SAVE_RECORD_SIZE; ++i) {
         if (p[i] != rec[i]) {
             return 0u;
         }
     }
+    return 1u;
+}
+
+static sn_u8 journal_write_slot(sn_u8 slot, const sn_u8 *rec) {
+    u32 off = slot_offset(slot);
+    ngpc_flash_write_chip_bios(rec, off, PAGES, s_chip);
+    if (journal_verify_slot(slot, rec)) {
+        return 1u;
+    }
+    /* Fallback for HLE emulators where BIOS VECT_FLASHWRITE on CS1 is unimplemented */
+    ngpc_flash_program_bytes_asm(s_cart_base + off, rec, SN_SAVE_RECORD_SIZE);
+    return journal_verify_slot(slot, rec);
+}
+
+static sn_u8 journal_fallback_cs0(const sn_u8 *rec, sn_u8 *out_slot) {
+    u32 bank_b_abs = SN_ROM_CHIP0_BASE + SN_SAVE_CHIP0_2M_OFF - BANK_BYTES;
+    u32 code_end_est = (u32)&ngpc_flash_rom_end[0] + 512UL;
+    sn_u8 slot;
+
+    if (s_chip != SN_FLASH_CHIP1 || code_end_est >= bank_b_abs) {
+        return 0u;
+    }
+    s_chip = SN_FLASH_CHIP0;
+    s_cart_base = SN_ROM_CHIP0_BASE;
+    s_offset = SN_SAVE_CHIP0_2M_OFF;
+    s_current = SLOT_NONE;
+    s_ta_current = SLOT_NONE;
+    s_active_bank = 0u;
+    slot = bank_find_erased(0u);
+    if (slot == SLOT_NONE) {
+        if (!erase_bank(0u)) {
+            return 0u;
+        }
+        slot = 0u;
+    }
+    if (!journal_write_slot(slot, rec)) {
+        return 0u;
+    }
+    *out_slot = slot;
     return 1u;
 }
 
@@ -491,7 +529,10 @@ static sn_u8 journal_commit(sn_u8 is_ta, u32 next_seq) {
     }
 
     if (!journal_write_slot(slot, s_buf)) {
-        return 0u;
+        if (!journal_fallback_cs0(s_buf, &slot)) {
+            return 0u;
+        }
+        rolled_over = 0u;
     }
 
     if (is_ta) {
@@ -564,7 +605,11 @@ void sn_save_v2_init(SnSaveData *out) {
         s_cart_base = SN_ROM_CHIP0_BASE;
         s_offset = SN_SAVE_CHIP0_512K_OFF;   /* 4 Mbit (512 KiB) */
     } else {
-        s_offset = 0UL;
+        /* Fallback for BIOS-less HLE emulators (0x6C58/0x6C59 == 0): use CS0 2M tail
+         * where HLE VECT_FLASHWRITE (ra3=0) is supported, guarded by code_end_est below. */
+        s_chip = SN_FLASH_CHIP0;
+        s_cart_base = SN_ROM_CHIP0_BASE;
+        s_offset = SN_SAVE_CHIP0_2M_OFF;
     }
     if (s_offset == 0UL) {
         return;
@@ -611,6 +656,52 @@ void sn_save_v2_init(SnSaveData *out) {
             s_buf[i] = p[i];
         }
         sn_save_v2_unpack(s_buf, out);
+    } else if (s_chip == SN_FLASH_CHIP1) {
+        /* Also check CS0 2M tail in case a previous session saved via Beetle NeoPop CS0 fallback */
+        bank_b_abs = SN_ROM_CHIP0_BASE + SN_SAVE_CHIP0_2M_OFF - BANK_BYTES;
+        code_end_est = (u32)&ngpc_flash_rom_end[0] + 512UL;
+        if (code_end_est < bank_b_abs) {
+            s_chip = SN_FLASH_CHIP0;
+            s_cart_base = SN_ROM_CHIP0_BASE;
+            s_offset = SN_SAVE_CHIP0_2M_OFF;
+            for (slot = 0u; slot < (sn_u8)(SLOTS + SLOTS); ++slot) {
+                if ((slot & 7u) == 0u) {
+                    HW_WATCHDOG = WATCHDOG_CLEAR;
+                }
+                p = slot_ptr(slot);
+                if (p[0] != (u8)'S' || p[1] != (u8)'N' || p[2] != (u8)'D' || p[3] != (u8)'V') {
+                    continue;
+                }
+                if (p[4] != SN_SAVE_VERSION_V3 ||
+                    p[TAG_AT] != SN_SAVE_TAG || p[COMMIT_AT] != SN_SAVE_COMMIT) {
+                    continue;
+                }
+                seq = slot_sequence(slot);
+                if (s_current != SLOT_NONE && !sn_save_v2_seq_newer(seq, s_sequence)) {
+                    continue;
+                }
+                for (i = 0u; i < SN_SAVE_RECORD_SIZE; ++i) {
+                    s_buf[i] = p[i];
+                }
+                if (sn_save_v2_validate_record(s_buf)) {
+                    s_current = slot;
+                    s_sequence = seq;
+                }
+            }
+            if (s_current != SLOT_NONE) {
+                s_active_bank = bank_of(s_current);
+                p = slot_ptr(s_current);
+                for (i = 0u; i < SN_SAVE_RECORD_SIZE; ++i) {
+                    s_buf[i] = p[i];
+                }
+                sn_save_v2_unpack(s_buf, out);
+            } else {
+                /* No CS0 save found; keep CS1 as primary for real hardware/ares */
+                s_chip = SN_FLASH_CHIP1;
+                s_cart_base = SN_ROM_CHIP1_BASE;
+                s_offset = SN_SAVE_CHIP1_BANK_A_OFF;
+            }
+        }
     }
 }
 

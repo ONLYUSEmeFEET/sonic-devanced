@@ -89,6 +89,14 @@ OBJS = \
     $(OBJ_DIR)/external/tcg_ngpc/src/tcg_core.rel \
     $(OBJ_DIR)/external/tcg_ngpc/src/tcg_render.rel \
     $(OBJ_DIR)/external/tcg_ngpc/src/tcg_audio.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/src/sim/tcg_sim_rng.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/src/sim/tcg_sim_chao_stats.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/src/sim/tcg_sim_egg_hatch.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/src/sim/tcg_sim_aging_evolution.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/src/sim/tcg_sim_shop.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/src/sim/tcg_sim_inventory.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/src/sim/tcg_sim_chao_ai.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/src/sim/tcg_sim_minigames.rel \
     $(OBJ_DIR)/external/tcg_ngpc/build/gen_assets/tcg_assets.rel \
     $(OBJ_DIR)/external/tcg_ngpc/build/gen_assets/tcg_tables.rel \
     $(OBJ_DIR)/src/ngpc/sn_trace_runner.rel \

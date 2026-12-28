@@ -80,8 +80,24 @@ int main(void) {
     }
 
     sn_save_v2_pack(&s1, 0x12345678UL, rec_v3);
-    check(sn_save_v2_validate_record(rec_v3) == 1u, "v3 packed record validates");
-    check(rec_v3[4] == SN_SAVE_VERSION_V3, "v3 version byte == 3");
+    check(sn_save_v2_validate_record(rec_v3) == 1u, "v4 packed record validates");
+    check(rec_v3[4] == SN_SAVE_VERSION_V4, "v4 version byte == 4");
+    /* Verify v3 records also validate and unpack with 0 story loss (D13 migration) */
+    {
+        sn_u8 rec_legacy_v3[SN_SAVE_RECORD_SIZE];
+        sn_u16 crc_v3;
+        SnSaveData s_mig;
+        memcpy(rec_legacy_v3, rec_v3, SN_SAVE_RECORD_SIZE);
+        rec_legacy_v3[4] = SN_SAVE_VERSION_V3;
+        crc_v3 = sn_save_v2_crc16(rec_legacy_v3, 252u);
+        rec_legacy_v3[252] = (sn_u8)(crc_v3 & 0xFFu);
+        rec_legacy_v3[253] = (sn_u8)(crc_v3 >> 8);
+        check(sn_save_v2_validate_record(rec_legacy_v3) == 1u, "v3 legacy record validates for v3->v4 migration");
+        sn_save_v2_unpack(rec_legacy_v3, &s_mig);
+        check(s_mig.unlocked_act == 7u && s_mig.emeralds_mask == 0x55u &&
+              s_mig.act_emeralds_mask == 0x02A5u && s_mig.ring_bank == 12345UL,
+              "v3->v4 migration preserves 100% story progress + ring_bank");
+    }
     check(rec_v3[0x08] == (1u | (2u << 1) | 0x08u | 0x10u | 0x20u),
           "v3 OPTION flags packed cleanly in rec[0x08] bits 3..5");
     check(rec_v3[0x16] == 0xA5u && rec_v3[0x17] == 0x02u, "v3 act_emeralds_mask LE at 0x16..0x17");
