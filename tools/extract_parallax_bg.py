@@ -123,7 +123,7 @@ ZONE_EXTRACTION_TUNING = {
         "split_row": 8,
         "region_split": True,
         "col_map_top": list(range(5, 37)),
-        "col_map_bot": list(range(16, 32)) + list(range(16, 32)),
+        "col_map_bot": [(c, 0) for c in range(21, 37)] + [(c, 1) for c in range(36, 20, -1)],
         "border_w": 5,
         "weight_fn": lambda ty, tx: 5.0 if (ty < 5 and tx >= 27) else 1.5,
     },
@@ -191,7 +191,7 @@ def build_8_palettes(
 ) -> List[Tuple[int, int, int, int]]:
     """Derive 8 K2GE 3-color+transparent palettes by greedy squared-RGB error minimization.
 
-    Consumes exact 12-bit K2GE indices from cell_k2ges directly to avoid rgb8_to_k2ge
+    Consumes exact 12-bit K2GE indices from cell_k2ges directly to avoid
     nibble-rounding drift (which shifted 0xFC0 -> 0xFD0 and polluted cloud palettes).
     """
     cand_set = set()
