@@ -629,15 +629,13 @@ static void b6_step_bridge(SnBossZ6 *b, SnPlayerState *p, sn_s16 spawn_x, sn_s16
     b->prev_air_vy = p->qSpeedAirY;
 }
 
-/* Emit ONLY visible bridge segments on 160x120 screen within remaining 36-cell OAM budget */
+/* Emit ONLY visible bridge segments on 160x120 screen within remaining 36-cell OAM budget (O(1) bounds, 0 staging) */
 static void b6_draw_bridge(const SnBossZ6 *b, SnEntityWorld *w, sn_s16 spawn_x, sn_s16 spawn_y,
                            sn_s16 focus_x, sn_u8 max_segs) {
     sn_u8 i;
-    sn_u8 vis_idx[SN_B6_NUM_SEGS];
-    sn_s16 vis_sx[SN_B6_NUM_SEGS];
-    sn_u8 vis_cnt = 0u;
-    sn_u8 lo = 0u;
+    sn_u8 lo;
     sn_u8 hi;
+    sn_s16 sx0;
     sn_s16 sx;
     sn_s16 vx_lo;
     sn_s16 vx_hi;
@@ -663,50 +661,31 @@ static void b6_draw_bridge(const SnBossZ6 *b, SnEntityWorld *w, sn_s16 spawn_x, 
         vy_hi = (sn_s16)(spawn_y + 120);
     }
 
-    {
-    sn_s16 rel_v = (sn_s16)(vx_lo - (sn_s16)(spawn_x - 112));
-    i = (rel_v > 0) ? (sn_u8)(rel_v >> 5) : 0u;
-    sx = (sn_s16)((spawn_x - 112) + (sn_s16)((sn_u16)i << 5));
-    /* Fast path: at most 6 segments (32px spacing) can fit in 176px view; skip staging when max_segs >= 6 */
-    if (max_segs >= 6u) {
-        for (; i < SN_B6_NUM_SEGS; ++i, sx = (sn_s16)(sx + 32)) {
-            sn_s16 sy;
-            if (sx < vx_lo) {
-                continue;
-            }
-            if (sx > vx_hi) {
-                break;
-            }
-            sy = (sn_s16)(spawn_y + b->seg_y[i]);
-            if (sy >= vy_lo && sy <= vy_hi) {
-                sn_entities_add_draw(w, sx, (sn_s16)(sy - 5), OBJ_SPR_BOSS6_SEG, 0u);
-            }
-        }
+    /* Fast Y early-out: bridge segments only deviate [-16..+32] from spawn_y */
+    if ((sn_s16)(spawn_y + 32) < vy_lo || (sn_s16)(spawn_y - 16) > vy_hi) {
         return;
     }
-    for (; i < SN_B6_NUM_SEGS; ++i, sx = (sn_s16)(sx + 32)) {
-        sn_s16 sy;
-        if (sx < vx_lo) {
-            continue;
+
+    sx0 = (sn_s16)(spawn_x - 112);
+    {
+        sn_s16 rel_l = (sn_s16)(vx_lo - sx0);
+        sn_s16 rel_r = (sn_s16)(vx_hi - sx0);
+        if (rel_r < 0) {
+            return;
         }
-        if (sx > vx_hi) {
-            break;
+        lo = (rel_l > 0) ? (sn_u8)((rel_l + 31) >> 5) : 0u;
+        hi = (sn_u8)((rel_r >> 5) + 1);
+        if (hi > SN_B6_NUM_SEGS) {
+            hi = SN_B6_NUM_SEGS;
         }
-        sy = (sn_s16)(spawn_y + b->seg_y[i]);
-        if (sy < vy_lo || sy > vy_hi) {
-            continue;
-        }
-        vis_idx[vis_cnt] = i;
-        vis_sx[vis_cnt] = sx;
-        vis_cnt++;
     }
+    if (lo >= hi) {
+        return;
     }
 
-    /* Segments are sorted by X: trim farthest endpoint in O(vis_cnt - max_segs) */
-    hi = vis_cnt;
     while ((sn_u8)(hi - lo) > max_segs) {
-        sn_s16 dl = (sn_s16)(vis_sx[lo] - focus_x);
-        sn_s16 dr = (sn_s16)(vis_sx[hi - 1u] - focus_x);
+        sn_s16 dl = (sn_s16)((sn_s16)(sx0 + (sn_s16)((sn_u16)lo << 5)) - focus_x);
+        sn_s16 dr = (sn_s16)((sn_s16)(sx0 + (sn_s16)((sn_u16)(hi - 1u) << 5)) - focus_x);
         if (dl < 0) dl = (sn_s16)(-dl);
         if (dr < 0) dr = (sn_s16)(-dr);
         if (dl > dr) {
@@ -716,11 +695,13 @@ static void b6_draw_bridge(const SnBossZ6 *b, SnEntityWorld *w, sn_s16 spawn_x, 
         }
     }
 
-    for (i = lo; i < hi; ++i) {
-        sn_u8 idx = vis_idx[i];
-        sn_s16 sy = (sn_s16)(spawn_y + b->seg_y[idx]);
-        /* Align 16x16 sprite top (dy=-8) with physics standing top (-13): draw at sy - 5 */
-        sn_entities_add_draw(w, vis_sx[i], (sn_s16)(sy - 5), OBJ_SPR_BOSS6_SEG, 0u);
+    sx = (sn_s16)(sx0 + (sn_s16)((sn_u16)lo << 5));
+    for (i = lo; i < hi; ++i, sx = (sn_s16)(sx + 32)) {
+        sn_s16 sy = (sn_s16)(spawn_y + b->seg_y[i]);
+        if (sy >= vy_lo && sy <= vy_hi) {
+            /* Align 16x16 sprite top (dy=-8) with physics standing top (-13): draw at sy - 5 */
+            sn_entities_add_draw(w, sx, (sn_s16)(sy - 5), OBJ_SPR_BOSS6_SEG, 0u);
+        }
     }
 }
 

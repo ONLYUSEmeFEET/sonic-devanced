@@ -976,7 +976,7 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
     sn_s16 max_rx;
 
     sn_camera_get_active_view(&cam_x, &cam_y);
-    {
+    if (p->looking_up || p->crouching || s_prev_look_dir != 0) {
         sn_s8 look_dir = 0;
         if (!p->in_air && !p->cutscene_lock && !p->ia_override && !p->dead_timer) {
             if (p->looking_up) {
@@ -1201,9 +1201,8 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
         near_cnt = s_spr_cls.near_cnt;
         far_cnt = s_spr_cls.far_cnt;
 
-        /* Evict stale VRAM entries only when needed; guard against every-frame thrash */
-        {
-            sn_u8 did_reset = 0u;
+        /* Evict stale VRAM entries only when needed; skip all checks on cache-hit frames */
+        if (s_spr_cls.miss_cnt > 0u) {
             if (((sn_u16)g_spr_vram_used + s_spr_cls.miss_tiles > SN_OBJ_VRAM_POOL_CAP) ||
                 ((sn_u16)g_spr_cached_cnt + s_spr_cls.miss_cnt > 64u) ||
                 ((sn_u16)g_spr_pending_cnt + s_spr_cls.miss_cnt > 24u)) {
@@ -1213,19 +1212,15 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
                     ((sn_u16)g_spr_pending_cnt + s_spr_cls.miss_cnt > 24u)) {
                     if (s_spr_cls.vis_unique_tiles <= SN_OBJ_VRAM_POOL_CAP) {
                         evict_unseen_vram_prefix(gen);
-                        did_reset = 1u;
                     } else if (s_spr_cls.crit_prio_miss_tiles > 0u) {
                         reset_obj_vram_cache();
-                        did_reset = 1u;
                     }
                 }
             }
-            if (did_reset || s_spr_cls.miss_cnt > 0u) {
-                if (vis_crit_cnt > 0u) prealloc_vis_list(world->draw_objs, g_spr_vis_crit, vis_crit_cnt);
-                if (vis_prio_cnt > 0u) prealloc_vis_list(world->draw_objs, g_spr_vis_prio, vis_prio_cnt);
-                if (near_cnt > 0u)     prealloc_vis_list(world->draw_objs, g_spr_vis_near, near_cnt);
-                if (far_cnt > 0u)      prealloc_vis_list(world->draw_objs, g_spr_vis_far, far_cnt);
-            }
+            if (vis_crit_cnt > 0u) prealloc_vis_list(world->draw_objs, g_spr_vis_crit, vis_crit_cnt);
+            if (vis_prio_cnt > 0u) prealloc_vis_list(world->draw_objs, g_spr_vis_prio, vis_prio_cnt);
+            if (near_cnt > 0u)     prealloc_vis_list(world->draw_objs, g_spr_vis_near, near_cnt);
+            if (far_cnt > 0u)      prealloc_vis_list(world->draw_objs, g_spr_vis_far, far_cnt);
         }
 
         /* 3a. Critical incoming hazards, projectiles, Hidden Chaos Emerald, and Moon Zone capsules */

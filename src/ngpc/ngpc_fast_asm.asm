@@ -45,6 +45,7 @@ $MAXIMUM
         public  _ngpc_prealloc_vis_list
         public  _ngpc_commit_pending_obj_tiles
         public  _ngpc_record_dpad_history
+        public  _ngpc_reverse_draw_objs
 
         extern  _g_k2ge_slot_rom
         extern  _g_k2ge_rom_to_slot
@@ -4693,6 +4694,41 @@ _ngpc_record_dpad_history:
         ld      wa,(xde)
         ld      (xde+1),wa
         ld      (xde),c
+        ret
+
+; ---------------------------------------------------------------------------
+; void ngpc_reverse_draw_objs(SnDrawObj *arr, sn_u16 lo, sn_u16 hi)
+;   In-place 8-byte SnDrawObj reversal using 32-bit register swaps (zero stack frame).
+;   (xsp+4)=arr, (xsp+8)=lo, (xsp+10)=hi
+; ---------------------------------------------------------------------------
+_ngpc_reverse_draw_objs:
+        ld      wa,(xsp+8)              ; lo
+        ld      bc,(xsp+10)             ; hi
+        cp      wa,bc
+        j       uge,rdo_done
+        ld      xhl,(xsp+4)             ; arr
+        extz    xwa
+        sll     3,xwa
+        ld      xde,xhl
+        add     xde,xwa                 ; XDE = &arr[lo]
+        extz    xbc
+        sll     3,xbc
+        ld      xix,xhl
+        add     xix,xbc                 ; XIX = &arr[hi]
+rdo_loop:
+        ld      xwa,(xde)
+        ld      xbc,(xix)
+        ld      (xde),xbc
+        ld      (xix),xwa
+        ld      xwa,(xde+4)
+        ld      xbc,(xix+4)
+        ld      (xde+4),xbc
+        ld      (xix+4),xwa
+        add     xde,8
+        sub     xix,8
+        cp      xde,xix
+        j       ult,rdo_loop
+rdo_done:
         ret
 
         end

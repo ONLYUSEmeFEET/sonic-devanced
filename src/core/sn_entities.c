@@ -81,16 +81,33 @@ void sn_entities_mark_prio_end(SnEntityWorld *w) {
     w->prio_draw_count = w->draw_count;
 }
 
-/* TD-27: promote boss/enemy draw objects in O(N) via 3-reversal rotate, preserving existing prio prefix */
+/* TD-27: promote boss/enemy draw objects in O(N) via 3-reversal rotate, preserving existing prio prefix.
+ * On NGPC, use 32-bit register-swap ASM (avoids NgpCraft struct-copy XSP clobber and saves ~3-4 scanlines). */
+#if !defined(__GNUC__) && !defined(_MSC_VER) && !defined(SN_HOST_BUILD) && !defined(SN_HOST_TEST)
+extern void ngpc_reverse_draw_objs(SnDrawObj *arr, sn_u16 lo, sn_u16 hi);
+#define reverse_draw_objs(arr, lo, hi) ngpc_reverse_draw_objs((arr), (sn_u16)(lo), (sn_u16)(hi))
+#else
 static void reverse_draw_objs(SnDrawObj *arr, sn_u8 lo, sn_u8 hi) {
     while (lo < hi) {
-        SnDrawObj tmp = arr[lo];
-        arr[lo] = arr[hi];
-        arr[hi] = tmp;
+        SnDrawObj *a = &arr[lo];
+        SnDrawObj *b = &arr[hi];
+        sn_s16 tx = a->x;
+        sn_s16 ty = a->y;
+        sn_u16 ts = a->spr_id;
+        sn_u8  tf = a->hflip;
+        a->x = b->x;
+        a->y = b->y;
+        a->spr_id = b->spr_id;
+        a->hflip = b->hflip;
+        b->x = tx;
+        b->y = ty;
+        b->spr_id = ts;
+        b->hflip = tf;
         lo++;
         hi--;
     }
 }
+#endif
 
 void sn_entities_promote_draws(SnEntityWorld *w, sn_u8 from_idx) {
     sn_u8 total = w->draw_count;
@@ -8608,6 +8625,9 @@ typedef struct SnScatterCtx {
     sn_u8  collected;
 } SnScatterCtx;
 extern void ngpc_step_scatter_rings(SnScatterRing *arr, SnScatterCtx *ctx);
+/* File-scope BSS struct (0 B .data): NgpCraft 0.1.0-alpha narrows `sctx.map = tctx->map`
+ * on stack-allocated value structs to a 16-bit `ld WA,(XWA); ld (XSP),WA` store. */
+static SnScatterCtx s_sctx;
 #endif
 
 static void step_scatter_rings(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 anim_tick) {
@@ -8643,26 +8663,25 @@ static void step_scatter_rings(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
 
 #if !defined(__GNUC__) && !defined(_MSC_VER) && !defined(SN_HOST_BUILD) && !defined(SN_HOST_TEST)
     {
-        SnScatterCtx sctx;
         (void)i;
-        sctx.map = tctx->map;
-        sctx.c_min_x = c_min_x;
-        sctx.c_max_x = c_max_x;
-        sctx.c_min_y = c_min_y;
-        sctx.c_max_y = c_max_y;
-        sctx.layer = (sn_u16)layer;
-        sctx.can_collect = can_collect;
-        sctx.remaining = remaining;
-        sctx.expired = 0u;
-        sctx.collected = 0u;
-        ngpc_step_scatter_rings(w->scatter, &sctx);
-        if (sctx.expired >= w->scatter_active) {
+        s_sctx.map = tctx->map;
+        s_sctx.c_min_x = c_min_x;
+        s_sctx.c_max_x = c_max_x;
+        s_sctx.c_min_y = c_min_y;
+        s_sctx.c_max_y = c_max_y;
+        s_sctx.layer = (sn_u16)layer;
+        s_sctx.can_collect = can_collect;
+        s_sctx.remaining = remaining;
+        s_sctx.expired = 0u;
+        s_sctx.collected = 0u;
+        ngpc_step_scatter_rings(w->scatter, &s_sctx);
+        if (s_sctx.expired >= w->scatter_active) {
             w->scatter_active = 0u;
         } else {
-            w->scatter_active = (sn_u8)(w->scatter_active - sctx.expired);
+            w->scatter_active = (sn_u8)(w->scatter_active - s_sctx.expired);
         }
-        if (sctx.collected > 0u) {
-            sn_player_add_rings(p, (sn_u16)sctx.collected);
+        if (s_sctx.collected > 0u) {
+            sn_player_add_rings(p, (sn_u16)s_sctx.collected);
         }
     }
 #else

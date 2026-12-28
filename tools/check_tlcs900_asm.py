@@ -220,11 +220,37 @@ def scan_narrow_stack_writes(txt: str, filename: str) -> List[Tuple[str, str, st
                 if any(re.match(rf"^ld\s+X{reg16},", lines[k]) for k in range(win_start, idx)):
                     findings.append((fname, filename, f"16-bit RMW on 32-bit stack slot (TD-08): {s}"))
                 continue
-            # Pattern B: ld (XSP), <reg16> or ld (XSP+0x0), <reg16> inside a function with stack SnPlayerProbeBox
-            if has_probe_box:
-                m2 = STACK_LD16_ZERO_RE.match(s)
-                if m2:
+            # Pattern B: ld (XSP), <reg16> on stack SnPlayerProbeBox or truncated pointer copy to &stack_struct
+            m2 = STACK_LD16_ZERO_RE.match(s)
+            if m2:
+                if has_probe_box:
                     findings.append((fname, filename, f"16-bit partial write to stack struct slot 0 (TD-08): {s}"))
+                elif idx >= 2:
+                    r16 = m2.group(1)
+                    if (
+                        re.match(rf"^ld\s+{r16},\s*\(X{r16}\)$", lines[idx - 1])
+                        and re.match(rf"^ld\s+X{r16},", lines[idx - 2])
+                        and any(re.match(r"^lda\s+X[A-Z]{2},\s*XSP$", ln) for ln in lines[idx + 1 : min(len(lines), idx + 25)])
+                    ):
+                        findings.append((fname, filename, f"16-bit truncated pointer write to stack struct slot 0: {s}"))
+    return findings
+
+
+def scan_struct_copy_xsp_clobber(txt: str, filename: str) -> List[Tuple[str, str, str]]:
+    """Detect NgpCraft 0.1.0-alpha struct-to-local copy bug: push XIX/XIY followed by ld XIX/XIY, XSP + ldir/ldirw."""
+    findings: List[Tuple[str, str, str]] = []
+    parts = re.split(r"\n(_[A-Za-z0-9_]+:)\n", txt)
+    for i in range(1, len(parts), 2):
+        fname = parts[i].rstrip(":")
+        lines = [ln.strip() for ln in parts[i + 1].splitlines() if ln.strip() and not ln.strip().startswith(";")]
+        for idx, s in enumerate(lines):
+            if not s.startswith("ldir"):
+                continue
+            win = lines[max(0, idx - 6) : idx]
+            has_push = any(re.match(r"^push\s+XI[XY]\b", w) for w in win)
+            has_xsp = any(re.match(r"^ld\s+XI[XY],\s*XSP\b", w) for w in win)
+            if has_push and has_xsp:
+                findings.append((fname, filename, f"struct-copy XSP clobber before {s} (saved XIX/XIY overwritten)"))
     return findings
 
 
@@ -276,6 +302,9 @@ def main() -> int:
             if fname not in seen_funcs:
                 all_findings.append((fname, fn, ln))
         for fname, fn, ln in scan_narrow_stack_writes(txt, a.name):
+            if fname not in seen_funcs:
+                all_findings.append((fname, fn, ln))
+        for fname, fn, ln in scan_struct_copy_xsp_clobber(txt, a.name):
             if fname not in seen_funcs:
                 all_findings.append((fname, fn, ln))
         for m in re.finditer(r"\n(_[A-Za-z0-9_]+:)\n", txt):
