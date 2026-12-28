@@ -738,20 +738,29 @@ void ui_overlay_draw_act_clear(sn_u8 act_index, sn_u8 active_char, sn_u16 ring_c
     }
 
     if (active_char == (sn_u8)SN_CHAR_KNUCKLES) {
-        draw_text_pal(3u, 3u, "KNUX GOT THRU", 1u);
+        draw_text_pal(6u, 2u, "KNUCKLES", 1u);
     } else if (active_char == (sn_u8)SN_CHAR_TAILS) {
-        draw_text_pal(2u, 3u, "TAILS GOT THRU", 1u);
+        draw_text_pal(7u, 2u, "TAILS", 1u);
     } else if (active_char == (sn_u8)SN_CHAR_AMY) {
-        draw_text_pal(3u, 3u, "AMY GOT THRU", 1u);
+        draw_text_pal(8u, 2u, "AMY", 1u);
     } else {
-        draw_text_pal(2u, 3u, "SONIC GOT THRU", 1u);
+        draw_text_pal(7u, 2u, "SONIC", 1u);
     }
-    draw_text(3u, 5u, "TIME:");
-    draw_u32(10u, 5u, time_bonus, 0u);
-    draw_text(3u, 7u, "RING:");
-    draw_u32(10u, 7u, ring_bonus, 0u);
-    draw_text_pal(3u, 9u, "SCORE:", 2u);
-    draw_u32(10u, 9u, score, 2u);
+    if (act_index == SN_ACT_Z7_2) {
+        draw_text_pal(1u, 3u, "GOT THROUGH EXTRA", 1u);
+    } else if (act_index == SN_ACT_Z7_1) {
+        draw_text_pal(1u, 3u, "GOT THROUGH FINAL", 1u);
+    } else if ((act_index & 1u) != 0u) {
+        draw_text_pal(1u, 3u, "GOT THROUGH ACT 2", 1u);
+    } else {
+        draw_text_pal(1u, 3u, "GOT THROUGH ACT 1", 1u);
+    }
+    draw_text(2u, 5u, "TIME BONUS");
+    draw_u32(13u, 5u, time_bonus, 0u);
+    draw_text(2u, 7u, "RING BONUS");
+    draw_u32(13u, 7u, ring_bonus, 0u);
+    draw_text_pal(2u, 9u, "SCORE", 2u);
+    draw_u32(13u, 9u, score, 2u);
 
     if (emerald_awarded) {
         const SnActDesc *ad = sn_act_get(act_index);

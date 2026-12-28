@@ -48,6 +48,62 @@ AMY_MAX_CELLS_BUDGET = 31   # Matches NGHZ1_SONIC_MAX_CELLS (VRAM 320..350)
 AMY_MAX_PER_SCANLINE = 16   # K2GE per-scanline sprite limit
 
 
+def _extract_layer_independent(
+    g: List[List[int]],
+    lmap: Dict[int, int],
+) -> List[List]:
+    """
+    Tile a single 2bpp layer independently over optimal 8x8 phase (0..7 x 0..7)
+    to minimize cell count without forcing Layer A and Layer B onto the same grid.
+    Each returned entry is [tx, ty, idx64, cnt, c1, c2, c3].
+    """
+    h = len(g)
+    w = len(g[0])
+    pts = [(x, y) for y in range(h) for x in range(w) if g[y][x] in lmap]
+    if not pts:
+        return []
+    min_x = min(x for x, _ in pts)
+    max_x = max(x for x, _ in pts)
+    min_y = min(y for _, y in pts)
+    max_y = max(y for _, y in pts)
+
+    best = None
+    for oy in range(8):
+        for ox in range(8):
+            sy = min_y - oy
+            sx = min_x - ox
+            cells = []
+            for ty in range(sy, max_y + 1, 8):
+                for tx in range(sx, max_x + 1, 8):
+                    idx64 = [0] * 64
+                    cnt = 0
+                    c1 = 0
+                    c2 = 0
+                    c3 = 0
+                    for r in range(8):
+                        gy = ty + r
+                        if not (0 <= gy < h):
+                            continue
+                        for c in range(8):
+                            gx = tx + c
+                            if 0 <= gx < w and g[gy][gx] in lmap:
+                                v = lmap[g[gy][gx]]
+                                idx64[r * 8 + c] = v
+                                cnt += 1
+                                if v == 1:
+                                    c1 += 1
+                                elif v == 2:
+                                    c2 += 1
+                                elif v == 3:
+                                    c3 += 1
+                    if cnt:
+                        cells.append([tx, ty, idx64, cnt, c1, c2, c3])
+            if best is None or len(cells) < len(best):
+                best = cells
+    assert best is not None
+    return best
+
+
 def extract_dual_layer_amy_grid(
     grid: List[List[int]],
     amy_pal12: Sequence[int],
@@ -63,9 +119,10 @@ def extract_dual_layer_amy_grid(
                              Bright red dress/boots/hammer (idx 2 = 0x000F),
                              Bright yellow hammer/rings    (idx 3 = 0x00FF)
 
-    Searches optimal 8x8 tile phase (0..7 x 0..7) to minimize total cells. If a wide
-    hammer frame still exceeds 31 cells, demotes only the sparsest non-red/non-yellow
-    Layer B cells into Layer A idx 1 so dress, boots, hammer head, and eyes stay crisp.
+    Uses independent 8x8 tile phasing per layer to minimize cell count. If a wide
+    hammer frame still exceeds 31 cells or 16 sprites/scanline, trims only lowest-priority
+    fringe, pure black-outline cells overlapping Layer B, or detached motion-smear cells
+    so Amy's peach face/arms, red dress/boots, white gloves, and hammer head stay intact.
     """
     pal_a = (0, amy_pal12[12], amy_pal12[3], amy_pal12[13])
     pal_b = (0, amy_pal12[9], amy_pal12[11], amy_pal12[15])
@@ -76,124 +133,93 @@ def extract_dual_layer_amy_grid(
     layer_b_map = {
         8: 1, 9: 1, 10: 2, 11: 2, 14: 1, 15: 3,
     }
-    protected_b = (10, 11, 15)
 
     h = len(grid)
     w = len(grid[0])
     g = [row[:] for row in grid]
     specks_pruned = ex.prune_detached_specks(g, max_speck_px=3)
 
-    min_x, max_x, min_y, max_y = w, -1, h, -1
-    for y in range(h):
-        for x in range(w):
-            if g[y][x] != 0:
-                if x < min_x: min_x = x
-                if x > max_x: max_x = x
-                if y < min_y: min_y = y
-                if y > max_y: max_y = y
-
-    best = None
-    for oy in range(8):
-        for ox in range(8):
-            sy = min_y - oy
-            sx = min_x - ox
-            ca = []
-            cb = []
-            for ty in range(sy, max_y + 1, 8):
-                for tx in range(sx, max_x + 1, 8):
-                    idx_a = [0] * 64
-                    idx_b = [0] * 64
-                    has_a = False
-                    has_b = False
-                    nb_px = 0
-                    has_key_b = False
-                    for r in range(8):
-                        gy = ty + r
-                        if not (0 <= gy < h):
-                            continue
-                        for c in range(8):
-                            gx = tx + c
-                            if not (0 <= gx < w):
-                                continue
-                            p = g[gy][gx]
-                            if p in layer_a_map:
-                                idx_a[r * 8 + c] = layer_a_map[p]
-                                has_a = True
-                            elif p in layer_b_map:
-                                idx_b[r * 8 + c] = layer_b_map[p]
-                                has_b = True
-                                nb_px += 1
-                                if p in protected_b:
-                                    has_key_b = True
-                    if has_a:
-                        ca.append((tx, ty, idx_a))
-                    if has_b:
-                        cb.append((tx, ty, idx_b, nb_px, has_key_b))
-            tot = len(ca) + len(cb)
-            sl_max = 0
-            for y_check in range(min_y, max_y + 1):
-                cnt = 0
-                for tx, ty, _ in ca:
-                    if ty <= y_check < ty + 8:
-                        cnt += 1
-                for tx, ty, _, _, _ in cb:
-                    if ty <= y_check < ty + 8:
-                        cnt += 1
-                if cnt > sl_max:
-                    sl_max = cnt
-            score = (1 if sl_max > AMY_MAX_PER_SCANLINE else 0, tot, sl_max)
-            if best is None or score < best[0]:
-                best = (score, ca, cb)
-
-    assert best is not None
-    _score, ca, cb = best
-
-    amap = {(tx, ty): ia for tx, ty, ia in ca}
+    ca = _extract_layer_independent(g, layer_a_map)
+    cb = _extract_layer_independent(g, layer_b_map)
 
     def max_scanline() -> int:
-        m = 0
-        for y_check in range(min_y, max_y + 1):
-            cnt = 0
-            for tx, ty, _ in ca:
-                if ty <= y_check < ty + 8:
-                    cnt += 1
-            for tx, ty, _, _, _ in cb:
-                if ty <= y_check < ty + 8:
-                    cnt += 1
-            if cnt > m:
-                m = cnt
-        return m
+        sl: Dict[int, int] = {}
+        for tx, ty, *_ in ca:
+            for r in range(8):
+                sl[ty + r] = sl.get(ty + r, 0) + 1
+        for tx, ty, *_ in cb:
+            for r in range(8):
+                sl[ty + r] = sl.get(ty + r, 0) + 1
+        return max(sl.values()) if sl else 0
 
-    while (len(ca) + len(cb) > AMY_MAX_CELLS_BUDGET or max_scanline() > AMY_MAX_PER_SCANLINE) and cb:
-        cb.sort(key=lambda t: (1 if t[4] else 0, 0 if (t[0], t[1]) in amap else 1, t[3]))
-        tx, ty, ib, _nb, _key = cb.pop(0)
-        if (tx, ty) not in amap:
-            ia = [0] * 64
-            ca.append((tx, ty, ia))
-            amap[(tx, ty)] = ia
-        ia = amap[(tx, ty)]
-        for k in range(64):
-            if ib[k] != 0 and ia[k] == 0:
-                ia[k] = 2 if ib[k] == 2 else 1
+    def has_b_overlap(tx: int, ty: int) -> bool:
+        for bx, by, *_ in cb:
+            if abs(bx - tx) < 8 and abs(by - ty) < 8:
+                return True
+        return False
 
-    bmap = {(tx, ty): ib for tx, ty, ib, _, _ in cb}
-    coords = sorted(set(amap.keys()) | set(bmap.keys()), key=lambda t: (t[1], t[0]))
+    def near_pal_set(tx: int, ty: int, pset: set, pad: int) -> bool:
+        for gy in range(max(0, ty - pad), min(h, ty + 8 + pad)):
+            for gx in range(max(0, tx - pad), min(w, tx + 8 + pad)):
+                if g[gy][gx] in pset:
+                    return True
+        return False
+
+    while len(ca) + len(cb) > AMY_MAX_CELLS_BUDGET or max_scanline() > AMY_MAX_PER_SCANLINE:
+        cands = []
+        for i, (tx, ty, _idx64, cnt, _c1, c2, c3) in enumerate(ca):
+            ov_b = has_b_overlap(tx, ty)
+            if cnt <= 3:
+                tier = 0
+            elif c2 == 0 and c3 == 0 and ov_b:
+                tier = 1
+            elif c2 == 0 and c3 <= 4 and ov_b:
+                tier = 2
+            elif c2 == 0 and c3 == 0:
+                tier = 3
+            elif c2 == 0 and not near_pal_set(tx, ty, {8, 9, 14}, pad=3):
+                tier = 4
+            elif c2 == 0:
+                tier = 6
+            else:
+                tier = 7
+            cands.append((tier, cnt, "A", i))
+        for i, (tx, ty, _idx64, cnt, c1, c2, _c3) in enumerate(cb):
+            if cnt <= 3:
+                tier = 0
+            elif c1 == 0 and c2 == 0 and not near_pal_set(tx, ty, {10, 11}, pad=2):
+                tier = 4
+            elif c1 == 0 and c2 == 0:
+                tier = 5
+            elif c1 == 0:
+                tier = 7
+            else:
+                tier = 8
+            cands.append((tier, cnt, "B", i))
+        cands.sort()
+        _tier, _cnt, kind, idx_drop = cands[0]
+        if kind == "A":
+            ca.pop(idx_drop)
+        else:
+            cb.pop(idx_drop)
+
+    ca.sort(key=lambda t: (t[1], t[0]))
+    cb.sort(key=lambda t: (t[1], t[0]))
     cells = []
-    for tx, ty in coords:
-        if (tx, ty) in amap:
-            cells.append({
-                "dx": tx - anchor_x,
-                "dy": ty - anchor_y,
-                "pal": 0,
-                "words": ex.encode_k2ge_tile(amap[(tx, ty)]),
-            })
-        if (tx, ty) in bmap:
-            cells.append({
-                "dx": tx - anchor_x,
-                "dy": ty - anchor_y,
-                "pal": 1,
-                "words": ex.encode_k2ge_tile(bmap[(tx, ty)]),
-            })
+    for tx, ty, idx64, *_ in ca:
+        cells.append({
+            "dx": tx - anchor_x,
+            "dy": ty - anchor_y,
+            "pal": 0,
+            "words": ex.encode_k2ge_tile(idx64),
+        })
+    for tx, ty, idx64, *_ in cb:
+        cells.append({
+            "dx": tx - anchor_x,
+            "dy": ty - anchor_y,
+            "pal": 1,
+            "words": ex.encode_k2ge_tile(idx64),
+        })
 
     return {
         "pal_a": pal_a,

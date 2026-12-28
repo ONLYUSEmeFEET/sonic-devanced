@@ -926,10 +926,26 @@ static void test_knuckles_render_palettes_and_life_icon(void) {
     CHECK(g_spr_obj_vram_base[OBJ_SPR_BOSS5_P1_PUNCH2_2] >= NGHZ1_OBJ_VRAM_BASE,
           "Boss 5 P1 rework: dual-layer OBJ_SPR_BOSS5_P1_PUNCH2_2 allocates cleanly into dynamic VRAM pool");
 
-    /* Act Clear banner shows KNUX GOT THRU for Knuckles */
+    /* Act Clear banner matches SA1 format: full character name + GOT THROUGH ACT 1/2/FINAL/EXTRA */
     ui_overlay_draw_act_clear(SN_ACT_NGHZ_1, (sn_u8)SN_CHAR_KNUCKLES, 25u, 45u, 0u, 0u, 0u, 5000u, 0u, 0u, 0u, 0xFFFFu, 0u);
-    CHECK(verify_scr2_text_at(3u, 3u, "KNUX GOT THRU", 1u),
-          "Knuckles Act Clear displays KNUX GOT THRU cleanly inside SCR2 box");
+    CHECK(verify_scr2_text_at(6u, 2u, "KNUCKLES", 1u) &&
+          verify_scr2_text_at(1u, 3u, "GOT THROUGH ACT 1", 1u) &&
+          verify_scr2_text_at(2u, 5u, "TIME BONUS", 0u) &&
+          verify_scr2_text_at(2u, 7u, "RING BONUS", 0u) &&
+          verify_scr2_text_at(2u, 9u, "SCORE", 2u),
+          "Knuckles Act 1 Clear displays SA1 headline and bonus labels cleanly");
+    ui_overlay_draw_act_clear(SN_ACT_NGHZ_2, (sn_u8)SN_CHAR_TAILS, 25u, 45u, 0u, 0u, 0u, 5000u, 0u, 0u, 0u, 0xFFFFu, 0u);
+    CHECK(verify_scr2_text_at(7u, 2u, "TAILS", 1u) &&
+          verify_scr2_text_at(1u, 3u, "GOT THROUGH ACT 2", 1u),
+          "Tails Act 2 Clear displays GOT THROUGH ACT 2");
+    ui_overlay_draw_act_clear(SN_ACT_Z7_1, (sn_u8)SN_CHAR_AMY, 25u, 45u, 0u, 0u, 0u, 5000u, 0u, 0u, 0u, 0xFFFFu, 0u);
+    CHECK(verify_scr2_text_at(8u, 2u, "AMY", 1u) &&
+          verify_scr2_text_at(1u, 3u, "GOT THROUGH FINAL", 1u),
+          "Amy X-Zone Clear displays GOT THROUGH FINAL");
+    ui_overlay_draw_act_clear(SN_ACT_Z7_2, (sn_u8)SN_CHAR_SONIC, 25u, 45u, 0u, 0u, 0u, 5000u, 0u, 0u, 0u, 0xFFFFu, 0u);
+    CHECK(verify_scr2_text_at(7u, 2u, "SONIC", 1u) &&
+          verify_scr2_text_at(1u, 3u, "GOT THROUGH EXTRA", 1u),
+          "Sonic Moon Zone Clear displays GOT THROUGH EXTRA");
 
     /* Switching back to Sonic restores Sonic life icon & palettes */
     spr_render_set_char((sn_u8)SN_CHAR_SONIC);
