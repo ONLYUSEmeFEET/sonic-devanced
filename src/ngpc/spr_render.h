@@ -30,6 +30,7 @@ void spr_render_ending_load_sky(void);
 void spr_render_ending_load_space(void);
 void spr_render_ending_frame(const SnEndingState *st);
 void spr_render_title_sonic(sn_s16 sx, sn_s16 sy, sn_u8 frame_idx, sn_u8 anim_tick);
+void spr_render_title_char(sn_s16 sx, sn_s16 sy, sn_u8 char_id, sn_u8 frame_idx, sn_u8 anim_tick);
 #if SN_DEBUG_BUILD
 void spr_render_set_perf(sn_u8 enabled, sn_u16 scanlines, sn_u8 vblanks);
 void spr_render_set_perf_split(sn_u16 dp, sn_u16 de, sn_u16 ds, sn_u16 dk);

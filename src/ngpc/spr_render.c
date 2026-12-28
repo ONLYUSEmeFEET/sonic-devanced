@@ -853,32 +853,79 @@ void spr_render_set_perf_split(sn_u16 dp, sn_u16 de, sn_u16 ds, sn_u16 dk) {
 }
 #endif
 
-void spr_render_title_sonic(sn_s16 sx, sn_s16 sy, sn_u8 frame_idx, sn_u8 anim_tick) {
+void spr_render_title_char(sn_s16 sx, sn_s16 sy, sn_u8 char_id, sn_u8 frame_idx, sn_u8 anim_tick) {
     sn_u8  idx = 0u;
     sn_u16 start;
     sn_u8  count;
     sn_u8  i;
     sn_u8  ring_tlo;
+    sn_u8  use_char = (sn_u8)SN_CHAR_SONIC;
     sn_u8 *oam = g_shadow_oam;
     sn_u8 *pal_p = g_shadow_pal;
     sn_u8  fl1 = (sn_u8)(SPR_FRONT | SPR_HFLIP | 1u);
     sn_u8  vtile = (sn_u8)(NGHZ1_SONIC_VRAM_BASE & 0xFFu);
+    const sn_u16 *fstart;
+    const sn_u8  *fcount;
+    const sn_s8  *cdx;
+    const sn_s8  *cdy;
+    const sn_u8  *cpal;
+    const sn_u16 *pal_a;
+    const sn_u16 *pal_b;
 
-    if (frame_idx >= NGHZ1_SONIC_FRAME_COUNT) {
-        frame_idx = 0u;
+    if (char_id == (sn_u8)SN_CHAR_TAILS) {
+        use_char = (sn_u8)SN_CHAR_TAILS;
+        if (frame_idx >= TAILS_FRAME_COUNT) frame_idx = 0u;
+        fstart = g_tails_frame_start;
+        fcount = g_tails_frame_count;
+        cdx = g_tails_cell_dx;
+        cdy = g_tails_cell_dy;
+        cpal = g_tails_cell_pal;
+        pal_a = g_tails_pal_a;
+        pal_b = g_tails_pal_b;
+    } else if (char_id == (sn_u8)SN_CHAR_KNUCKLES) {
+        use_char = (sn_u8)SN_CHAR_KNUCKLES;
+        if (frame_idx >= KNUX_FRAME_COUNT) frame_idx = 0u;
+        fstart = g_knux_frame_start;
+        fcount = g_knux_frame_count;
+        cdx = g_knux_cell_dx;
+        cdy = g_knux_cell_dy;
+        cpal = g_knux_cell_pal;
+        pal_a = g_knux_pal_a;
+        pal_b = g_knux_pal_b;
+    } else if (char_id == (sn_u8)SN_CHAR_AMY) {
+        use_char = (sn_u8)SN_CHAR_AMY;
+        if (frame_idx >= AMY_FRAME_COUNT) frame_idx = 0u;
+        fstart = g_amy_frame_start;
+        fcount = g_amy_frame_count;
+        cdx = g_amy_cell_dx;
+        cdy = g_amy_cell_dy;
+        cpal = g_amy_cell_pal;
+        pal_a = g_amy_pal_a;
+        pal_b = g_amy_pal_b;
+    } else {
+        if (frame_idx >= NGHZ1_SONIC_FRAME_COUNT) frame_idx = 0u;
+        fstart = g_nghz1_sonic_frame_start;
+        fcount = g_nghz1_sonic_frame_count;
+        cdx = g_nghz1_sonic_cell_dx;
+        cdy = g_nghz1_sonic_cell_dy;
+        cpal = g_nghz1_sonic_cell_pal;
+        pal_a = g_nghz1_spr_pals;
+        pal_b = g_nghz1_spr_pals + 4u;
     }
-    if (s_char_pal_loaded != (sn_u8)SN_CHAR_SONIC) {
-        ngpc_copy_words(HW_PAL_SPR, g_nghz1_spr_pals, 8u);
-        s_char_pal_loaded = (sn_u8)SN_CHAR_SONIC;
+
+    if (s_char_pal_loaded != use_char) {
+        ngpc_copy_words(HW_PAL_SPR, pal_a, 4u);
+        ngpc_copy_words(HW_PAL_SPR + 4u, pal_b, 4u);
+        s_char_pal_loaded = use_char;
     }
-    upload_sonic_frame_ex(frame_idx, 0u);
-    start = g_nghz1_sonic_frame_start[frame_idx];
-    count = g_nghz1_sonic_frame_count[frame_idx];
+    upload_sonic_frame_ex(frame_idx, use_char);
+    start = fstart[frame_idx];
+    count = fcount[frame_idx];
     for (i = 0u; i < count && idx < SPR_MAX; ++i) {
-        sn_s16 px = sx - 8 - (sn_s16)g_nghz1_sonic_cell_dx[start + i];
-        sn_s16 py = sy + (sn_s16)g_nghz1_sonic_cell_dy[start + i];
+        sn_s16 px = sx - 8 - (sn_s16)cdx[start + i];
+        sn_s16 py = sy + (sn_s16)cdy[start + i];
         if (px > -8 && px < 160 && py > -8 && py < 152) {
-            PUT_SPR_HI(oam, pal_p, idx, px, py, vtile, g_nghz1_sonic_cell_pal[start + i], fl1);
+            PUT_SPR_HI(oam, pal_p, idx, px, py, vtile, cpal[start + i], fl1);
         }
         vtile++;
     }
@@ -895,6 +942,10 @@ void spr_render_title_sonic(sn_s16 sx, sn_s16 sy, sn_u8 frame_idx, sn_u8 anim_ti
     ngpc_copy_words(HW_SPR_DATA, g_shadow_oam, 128u);
     ngpc_copy_words(HW_SPR_PAL, g_shadow_pal, 32u);
     s_prev_spr_count = idx;
+}
+
+void spr_render_title_sonic(sn_s16 sx, sn_s16 sy, sn_u8 frame_idx, sn_u8 anim_tick) {
+    spr_render_title_char(sx, sy, (sn_u8)SN_CHAR_SONIC, frame_idx, anim_tick);
 }
 
 void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, const SnActDesc *act, sn_u8 anim_tick) {

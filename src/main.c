@@ -249,8 +249,6 @@ static void refresh_menu_visuals(sn_u8 blink_on)
     sn_u8 want_scr1 = 0u;
     if (g_menu.screen == (sn_u8)SN_MENU_TITLE) {
         want_scr1 = 1u;
-    } else if (g_menu.screen == (sn_u8)SN_MENU_CHAR_SELECT) {
-        want_scr1 = 2u;
     }
 #if SN_DEBUG_BUILD
     if (g_menu.screen == (sn_u8)SN_MENU_DEBUG_SELECT) {
@@ -261,10 +259,6 @@ static void refresh_menu_visuals(sn_u8 blink_on)
         if (want_scr1 == 1u) {
             spr_render_hide_all();
             k2ge_stream_load_title_splash();
-        } else if (want_scr1 == 2u) {
-            spr_render_hide_all();
-            HW_PAL_BG[0] = bg_col;
-            k2ge_stream_load_sa1_char_select(g_menu.char_cursor);
         } else {
             k2ge_stream_clear_scr1();
             HW_PAL_BG[0] = bg_col;
@@ -300,6 +294,8 @@ static void enter_menu(SnMenuScreen screen)
     refresh_menu_visuals(1u);
     if (g_menu.screen == (sn_u8)SN_MENU_MAIN || g_menu.screen == (sn_u8)SN_MENU_TA_LOBBY) {
         spr_render_title_sonic(80, 50, SN_FRAME_IDLE, 0u);
+    } else if (g_menu.screen == (sn_u8)SN_MENU_CHAR_SELECT) {
+        spr_render_title_char(80, 48, g_menu.char_cursor, SN_FRAME_RUN0, 0u);
     }
     sn_sfx_update();
     wait_vblank();
@@ -1037,6 +1033,9 @@ void main(void)
                 }
                 if (g_menu.screen == (sn_u8)SN_MENU_MAIN || g_menu.screen == (sn_u8)SN_MENU_TA_LOBBY) {
                     spr_render_title_sonic(80, 50, title_frame, anim_tick);
+                } else if (g_menu.screen == (sn_u8)SN_MENU_CHAR_SELECT) {
+                    sn_u8 run_frame = (sn_u8)(SN_FRAME_RUN0 + ((anim_tick >> 2) & 3u));
+                    spr_render_title_char(80, 48, g_menu.char_cursor, run_frame, anim_tick);
                 } else {
                     spr_render_hide_all();
                 }
