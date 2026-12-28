@@ -361,7 +361,7 @@ void sn_view_cam_update(
         if (ty < lo_y) ty = lo_y;
         else if (ty > hi_y) ty = hi_y;
         dy = (sn_s16)(ty - vc->vy);
-        dead_y = 6;
+        dead_y = 8;
         step_y = 6;
         if (dy > dead_y) {
             sn_s16 want = (sn_s16)(dy - dead_y);
@@ -575,10 +575,10 @@ void sn_view_cam_update(
         dead_y = 2;
         step_y = 6;
     } else if (in_air) {
-        dead_y = 6;
+        dead_y = 8;
         step_y = 6;
     } else {
-        dead_y = 6;
+        dead_y = 8;
         step_y = 6;
     }
     if (dy > dead_y) {
