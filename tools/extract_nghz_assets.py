@@ -2250,7 +2250,7 @@ def main() -> int:
         ("z6_air_corner",      592, 0, 0, 12, "center", 16, 16, False),  # 241: SA1_ANIM_MAZE_AIR_CORNER (IA 112)
         ("z6_break_wall",      596, 0, 0, 13, "center", 24, 48, False),  # 242: SA1_ANIM_BREAKABLE_WALL_6 (0x254)
         ("z6_debris",          696, 0, 0, 12, "center", 16, 16, False),  # 243: Egg Rocket / Boss 6 metal strut debris
-        ("boss6_body",         662, 2, 0, 10, "center", 20, 24, False),  # 244: SA1_ANIM_BOSS_6_BODY v2 (V-flip for v3)
+        ("boss6_body",         662, 2, 0, 10, "center", 24, 24, False),  # 244: SA1_ANIM_BOSS_6_BODY v2 (V-flip for v3)
         ("boss6_flip_arm",     662, 0, 0, 10, "center", 24, 24, False),  # 245: SA1_ANIM_BOSS_6_BODY v0 mid-flip armor
         ("boss6_flip_cock",    662, 1, 0, 10, "center", 24, 24, False),  # 246: SA1_ANIM_BOSS_6_BODY v1 mid-flip dome
         ("boss6_eggman",       660, 0, 0, 11, "center", 16, 14, False),  # 247: SA1_ANIM_BOSS_6_EGGMAN normal (v0/v3)

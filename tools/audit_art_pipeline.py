@@ -552,9 +552,9 @@ def main() -> int:
 
     rethink_items = [
         ("TITLE_SCREEN", "PLACEHOLDER_MOCKUP", "Pending custom user mock-up (assets/title_mockup.png drop-in path)"),
-        ("PLAYER_SELECT", "NEEDS_RETHINK", "24x32 single-palette portraits scheduled to be replaced by full dual-palette running OAM sprite"),
-        ("BOSS_6_EGG_SNAKE", "NEEDS_RETHINK", "Check post-ce2171a readability; candidate for Super Egg Robo SCR1 plane or upsized multi-tile sprite"),
-        ("BOSS_FRAMING_160x120", "NEEDS_RETHINK", "Verify Boss 1, 2, 3, 5, 7-X1 arena/hazard visibility under 160x120 LetterBox"),
+        ("BOSS_7_X3_EGG_X", "SCR1_CANDIDATE", "Optional follow-up: move flat bottom steel deck off SCR1 to give Egg X full dedicated SCR1 body (Super Egg Robo model)"),
+        ("BOSS_6_EGG_SNAKE", "DONE_WITH_LIMIT", "Kept 2 playable catwalks on SCR1; upsized boss6_body to 24x24 and locked z6 PAL 10 dark outline 0x0112 inside 36/36 OAM budget"),
+        ("BOSS_FRAMING_160x120", "TUNED", "Boss 2 Egg Press and Boss 7-X1 Egg Wrecker switched to SN_BV_FOCUS_Y; re-verify in live captures"),
     ]
 
     if not args.metrics_only:

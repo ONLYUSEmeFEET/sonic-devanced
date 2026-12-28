@@ -296,6 +296,22 @@
       "colors": ["0x0000", "0x0112", "0x002F", "0x0FFF"],
       "outline_required": true,
       "reason": "SA1 Ending Tornado red + crisp white SONIC tail stripe sprite palette."
+    },
+    {
+      "zone": "z6",
+      "layer": "spr",
+      "slot": 10,
+      "colors": ["0x0000", "0x0112", "0x00BF", "0x0CD9"],
+      "outline_required": true,
+      "reason": "Boss 6 Egg Snake cockpit and segments need dark silhouette outline (0x0112) instead of mid-grey 0x0444 so they stand out cleanly against Cosmic Angel BG walls."
+    },
+    {
+      "zone": "z7",
+      "layer": "spr",
+      "slot": 9,
+      "colors": ["0x0000", "0x0112", "0x00BF", "0x0BC9"],
+      "outline_required": true,
+      "reason": "Boss 7-X3 Egg X body needs dark silhouette outline (0x0112) instead of 0x0333 for clear contrast against X-Zone clouds and sky."
     }
   ]
 }
