@@ -2539,13 +2539,15 @@ void sn_boss_z7_step(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w,
 
     if (b->active_boss == SN_BZ7_X1) {
         sn_s16 fx;
+        sn_s16 fy;
         b7_x1_step(b, p, w, act);
         sn_entities_mark_prio_end(w);
         fx = b->cur_x;
+        fy = (sn_s16)(b->cur_y + 28);
         if (b->bslot[X1_B_BALL_ST] == 2u) {
             fx = (sn_s16)(b->cur_x + ((b->sslot[17] - b->cur_x) >> 1));
         }
-        sn_camera_set_boss_view(SN_BV_FOCUS_X | SN_BV_ARENA_Y, fx, b->cur_y);
+        sn_camera_set_boss_view(SN_BV_FOCUS_X | SN_BV_FOCUS_Y, fx, fy);
         return;
     } else if (b->active_boss == SN_BZ7_X2) {
         b7_x2_step(b, p, w, act, tctx);
