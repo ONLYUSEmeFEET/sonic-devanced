@@ -203,23 +203,49 @@ def main() -> int:
                 if 0 <= nx < 192 and 0 <= ny < 80 and not vis[ny][nx]:
                     q.append((nx, ny))
 
-    # 3. Compose 160x152 NGPC title screen strictly in 12-bit K2GE space (zero LANCZOS/BILINEAR)
-    bg_crop = [row[:210] for row in bg_grid]
-    bg_scaled = kstd.downsample_k2ge_grid_outline_preserving(
-        bg_crop, 160, 152, transparent_val=-1, dark_luma_thresh=24, dark_ratio=0.45
-    )
-    logo_scaled = kstd.downsample_k2ge_grid_outline_preserving(
-        logo_grid, 152, 64, transparent_val=-1, dark_luma_thresh=24, dark_ratio=0.40, op_thresh=0.38
-    )
+    # Optional user-authored Title Screen mock-up drop-in (PLACEHOLDER_MOCKUP replacement).
+    # If assets/title_mockup.png exists, convert it directly into 160x152 K2GE SCR1 tiles.
+    mockup_path = REPO / "assets" / "title_mockup.png"
+    used_mockup = False
+    if mockup_path.is_file():
+        m_img = Image.open(mockup_path).convert("RGBA")
+        if m_img.size != (160, 152):
+            m_img = m_img.resize((160, 152), Image.NEAREST)
+        m_px = m_img.load()
+        comp = [[-1] * 160 for _ in range(152)]
+        bg_votes: Dict[int, int] = {}
+        for y in range(152):
+            for x in range(160):
+                r8, g8, b8, a8 = m_px[x, y]
+                if a8 < 128:
+                    comp[y][x] = -1
+                else:
+                    k = ((b8 >> 4) << 8) | ((g8 >> 4) << 4) | (r8 >> 4)
+                    comp[y][x] = k
+                    if x in (0, 159) or y in (0, 151):
+                        bg_votes[k] = bg_votes.get(k, 0) + 1
+        if bg_votes:
+            backdrop_k = max(bg_votes.items(), key=lambda kv: kv[1])[0]
+        used_mockup = True
+        print(f"[title] Using drop-in mock-up: {mockup_path}")
+    else:
+        # 3. Compose 160x152 NGPC title screen strictly in 12-bit K2GE space (zero LANCZOS/BILINEAR)
+        bg_crop = [row[:210] for row in bg_grid]
+        bg_scaled = kstd.downsample_k2ge_grid_outline_preserving(
+            bg_crop, 160, 152, transparent_val=-1, dark_luma_thresh=24, dark_ratio=0.45
+        )
+        logo_scaled = kstd.downsample_k2ge_grid_outline_preserving(
+            logo_grid, 152, 64, transparent_val=-1, dark_luma_thresh=24, dark_ratio=0.40, op_thresh=0.38
+        )
 
-    comp = [list(row) for row in bg_scaled]
-    for y in range(64):
-        lrow = logo_scaled[y]
-        crow = comp[10 + y]
-        for x in range(152):
-            c = lrow[x]
-            if c >= 0:
-                crow[4 + x] = c
+        comp = [list(row) for row in bg_scaled]
+        for y in range(64):
+            lrow = logo_scaled[y]
+            crow = comp[10 + y]
+            for x in range(152):
+                c = lrow[x]
+                if c >= 0:
+                    crow[4 + x] = c
 
     cell_k2ges: List[List[int]] = []
     for ty in range(TITLE_H_TILES):
