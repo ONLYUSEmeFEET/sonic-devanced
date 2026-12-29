@@ -180,7 +180,7 @@ static const sn_u8 s_hud_glyphs[31][8] = {
     { 0x00, 0x3C, 0x66, 0x3C, 0x66, 0x66, 0x3C, 0x00 }, /* 8 */
     { 0x00, 0x3C, 0x66, 0x3E, 0x06, 0x0C, 0x38, 0x00 }, /* 9 */
     { 0x00, 0x00, 0x18, 0x18, 0x00, 0x18, 0x18, 0x00 }, /* 10: ':' */
-    { 0x3C, 0x66, 0xC3, 0xC3, 0xC3, 0xC3, 0x66, 0x3C }, /* 11: mini ring */
+    { 0x0E, 0x1F, 0x33, 0x66, 0x66, 0xCC, 0xF8, 0x70 }, /* 11: tilted SA1 mini ring */
     { 0x1E, 0x3F, 0x7D, 0xFF, 0x7F, 0x3E, 0x1C, 0x00 }, /* 12: mini Sonic life head */
     { 0x00, 0x3C, 0x66, 0x7E, 0x66, 0x66, 0x66, 0x00 }, /* 13: A */
     { 0x00, 0x7C, 0x66, 0x7C, 0x66, 0x66, 0x7C, 0x00 }, /* 14: B */
@@ -281,9 +281,27 @@ static void upload_hud_font(void) {
         }
     }
 
+    /* Tile 31 (NGHZ1_HUD_VRAM_BASE + 31, tile 511): red-ready '0' glyph for 0-ring PAL 4 flash (ci=2 red) */
     dst = HW_TILE_DATA + (((u32)NGHZ1_HUD_VRAM_BASE + 31u) << 3);
     for (r = 0u; r < 8u; ++r) {
-        dst[r] = 0u;
+        sn_u8 bits = s_hud_glyphs[0][r];
+        sn_u8 prev_r = (r > 0u) ? s_hud_glyphs[0][r - 1u] : 0u;
+        sn_u8 next_r = (r < 7u) ? s_hud_glyphs[0][r + 1u] : 0u;
+        sn_u8 band = (sn_u8)(prev_r | bits | next_r);
+        sn_u8 out_bits = (sn_u8)(band | (sn_u8)(band << 1) | (sn_u8)(band >> 1));
+        sn_u16 word = 0u;
+        for (c = 0u; c < 8u; ++c) {
+            sn_u16 ci = 0u;
+            if (bits & 0x80u) {
+                ci = 2u;
+            } else if (out_bits & 0x80u) {
+                ci = 1u;
+            }
+            word = (sn_u16)((word << 2) | ci);
+            bits = (sn_u8)(bits << 1);
+            out_bits = (sn_u8)(out_bits << 1);
+        }
+        dst[r] = word;
     }
 
     /* Dedicated tile 351 (NGHZ1_SONIC_VRAM_BASE + 31, unused gap before OBJ_VRAM_BASE 352):
@@ -801,8 +819,11 @@ void spr_render_set_char(sn_u8 active_char) {
 }
 
 void spr_render_set_super(sn_u8 is_super) {
-    s_super_mode = is_super ? 1u : 0u;
-    s_char_pal_loaded = 0xFFu;
+    sn_u8 next = is_super ? 1u : 0u;
+    if (next != s_super_mode) {
+        s_super_mode = next;
+        s_char_pal_loaded = 0xFFu;
+    }
 }
 
 sn_u16 spr_render_vram_gen(void) {
@@ -1197,6 +1218,11 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
     lives_d = (p->lives <= 9u) ? p->lives : 9u;
     s_hud_vals[7] = lives_d;
     idx = ngpc_emit_hud_oam(s_hud_vals);
+    if (s_hud_ring_val == 0u && (anim_tick & 16u) != 0u) {
+        g_shadow_pal[0] = 4u; /* mini ring: PAL 3 gold -> PAL 4 red (0x004F) */
+        g_shadow_oam[4] = (sn_u8)((NGHZ1_HUD_VRAM_BASE + 31u) & 0xFFu); /* red-ready '0' */
+        g_shadow_pal[1] = 4u; /* '0' digit: PAL 4 red (0x004F) */
+    }
 
     /* 2. Dual-layer 6-color Sonic / Super Sonic ALWAYS drawn first among gameplay sprites.
      * Blink on anim_tick (not invuln_timer) so held invuln_timer during Moon Zone

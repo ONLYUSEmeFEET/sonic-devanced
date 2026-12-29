@@ -274,16 +274,23 @@ ZONE_EXTRACTION_TUNING = {
         "border_w": 4,
         "seam_w": 3,
         "pal_seam_w": 28,
-        "weight_fn": lambda ty, tx: 8.0 if (ty < 5 and tx >= 26) else (3.5 if (13 <= ty <= 17 and tx <= 14) else (2.5 if ty >= 14 else 2.0)),
+        "weight_fn": lambda ty, tx: 8.0 if (ty < 5 and tx >= 26) else (0.5 if (ty < 8) else (5.0 if (11 <= ty <= 18) else 3.5)),
     },
     "z7_moon": {
         "bd_k": 0x0000,
         "row_map": list(range(2, 20)) + [19] * 6 + [-1] * 8,
+        "seed_pals": [
+            (0, 0xD61, 0xFB6, 0xFFF),  # Earth upper: royal blue + sky blue + pure white clouds
+            (0, 0x940, 0xD61, 0xFB6),  # Earth mid: deep blue + royal blue + sky blue
+            (0, 0x420, 0x940, 0xD61),  # Earth limb: navy shadow + deep blue + royal blue
+        ],
         "split_row": 9,
         "region_split": True,
-        "border_w": 3,
-        "pal_seam_w": 16,
-        "weight_fn": lambda ty, tx: 2.5 if (ty < 9 and 11 <= tx <= 20) else 1.0,
+        "same_pal_remap": True,
+        "border_w": 4,
+        "seam_w": 3,
+        "pal_seam_w": 28,
+        "weight_fn": lambda ty, tx: 3.0 if (ty < 9 and 11 <= tx <= 20) else 1.0,
     },
 }
 
@@ -1283,6 +1290,106 @@ def fmt_u16(name: str, arr: List[int], per_line: int = 16) -> str:
     return "\n".join(lines)
 
 
+def apply_xzone_smooth_ocean_opt2(
+    pals: List[int],
+    tiles: List[int],
+    smap: List[int],
+    vbase: int,
+) -> Tuple[int, List[int], List[int], List[int]]:
+    """
+    Replace X-Zone rows 8..22 with a lossless Bayer-dithered orbital ocean + wispy
+    horizon cloud gradient (0 palette misses, ~97/213 tiles) while keeping the starry
+    space sky and Full Moon (rows 0..6) verbatim and row 7 a clean dark space band.
+    """
+    import math
+    pal_base = SCR2_PAL_BASE
+    new_pals = list(pals)
+    stops = [0x0FFF, 0x0FEB, 0x0EB6, 0x0C71, 0x0940, 0x0520]
+    ocean_pals = {
+        0: (0x0000, 0x0EB6, 0x0FEB, 0x0FFF),
+        1: (0x0000, 0x0C71, 0x0EB6, 0x0FEB),
+        2: (0x0000, 0x0940, 0x0C71, 0x0EB6),
+        5: (0x0000, 0x0520, 0x0940, 0x0C71),
+        6: (0x0000, 0x0C71, 0x0EB6, 0x0FFF),
+    }
+    for slot, p4 in ocean_pals.items():
+        new_pals[slot * 4 : slot * 4 + 4] = list(p4)
+
+    tile_map: Dict[Tuple[int, ...], int] = {}
+    tile_words: List[int] = []
+    new_map = [0] * (BG_MAP_W * BG_MAP_H)
+
+    def intern(words: List[int]) -> int:
+        key = tuple(words)
+        if key not in tile_map:
+            tile_map[key] = len(tile_map)
+            tile_words.extend(words)
+        return tile_map[key]
+
+    solid_space_tile = encode_k2ge_tile(tuple([1] * 64))
+    for ty in range(8):
+        for tx in range(32):
+            ent = smap[ty * 32 + tx]
+            if ty == 7:
+                ntid = intern(solid_space_tile)
+                new_map[ty * 32 + tx] = ((4 + pal_base) << 9) | (ntid + vbase)
+                continue
+            if ent == 0:
+                continue
+            tid = (ent & 0x01FF) - vbase
+            pal = ((ent >> 9) & 0x0F) - pal_base
+            vf = (ent >> 14) & 1
+            hf = (ent >> 15) & 1
+            ntid = intern(tiles[tid * 8 : tid * 8 + 8])
+            new_map[ty * 32 + tx] = (hf << 15) | (vf << 14) | ((pal + pal_base) << 9) | (ntid + vbase)
+
+    bayer4 = (
+        (0, 8, 2, 10),
+        (12, 4, 14, 6),
+        (3, 11, 1, 9),
+        (15, 7, 13, 5),
+    )
+    stop_grid = [[0] * 256 for _ in range(120)]
+    for dy in range(120):
+        y = 64 + dy
+        t = dy / 119.0
+        for x in range(256):
+            if dy < 2:
+                stop_grid[dy][x] = 3
+            elif dy < 4:
+                stop_grid[dy][x] = 2
+            elif dy < 8:
+                stop_grid[dy][x] = 0
+            else:
+                wave = (
+                    0.5 * math.sin(x * 2.0 * math.pi / 128.0 + 0.4)
+                    + 0.3 * math.sin(x * 2.0 * math.pi / 64.0 + 1.9)
+                    + 0.2 * math.cos(x * 2.0 * math.pi / 32.0)
+                )
+                env = math.exp(-((y - 84.0) / 18.0) ** 2)
+                wisp = -0.18 * env * max(0.0, wave + 0.35)
+                u = max(0.0, min(1.0, (t ** 0.85) + wisp)) * (len(stops) - 1)
+                k = min(len(stops) - 2, int(u))
+                frac = u - k
+                b = (bayer4[y & 3][x & 3] + 0.5) / 16.0
+                stop_grid[dy][x] = k + 1 if frac > b else k
+
+    for ty in range(8, 23):
+        for tx in range(32):
+            used_c = {stops[stop_grid[(ty - 8) * 8 + r][tx * 8 + c]] for r in range(8) for c in range(8)}
+            chosen = next((s for s in (0, 1, 2, 5, 6) if used_c.issubset(set(ocean_pals[s][1:]))), 0)
+            p4 = ocean_pals[chosen]
+            idx64 = tuple(
+                p4.index(stops[stop_grid[(ty - 8) * 8 + r][tx * 8 + c]])
+                for r in range(8)
+                for c in range(8)
+            )
+            ntid = intern(encode_k2ge_tile(idx64))
+            new_map[ty * 32 + tx] = ((chosen + pal_base) << 9) | (ntid + vbase)
+
+    return len(tile_map), new_pals, tile_words, new_map
+
+
 def main() -> int:
     rom, rom_sha = provenance.verify_and_read(SA1_EU_ROM, "sa1")
     sources = [
@@ -1294,6 +1401,8 @@ def main() -> int:
     prune_notes: List[str] = []
     for spec in ZONE_ROM_SPECS:
         name, ntiles, pals, tiles, smap, pre_cnt, chip1, smode, bx, sx, by, sy, vbase, bdk = extract_zone_bg_from_rom(rom, *spec)
+        if name == "z7_xzone":
+            ntiles, pals, tiles, smap = apply_xzone_smooth_ocean_opt2(pals, tiles, smap, vbase)
         results.append((name, ntiles, pals, tiles, smap, chip1, smode, bx, sx, by, sy, vbase, bdk))
         prune_notes.append(f"{name}: {pre_cnt} -> {ntiles} tiles (base {vbase}, max {VRAM_BG_END - vbase})")
 

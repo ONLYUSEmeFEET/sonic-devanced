@@ -303,7 +303,7 @@ int main(void) {
     tctx.map = aiz2->coll_map;
     sn_player_init(&p, &tctx, 9000, 1140);
     sn_boss_z5_init(&b5, aiz2);
-    check(NGHZ1_OBJ_SPR_COUNT == 351u, "nghz_act1_entities exports 351 sprites (incl. char 1-UP + IMZ spring plat)");
+    check(NGHZ1_OBJ_SPR_COUNT == 353u, "nghz_act1_entities exports 353 sprites (incl. char 1-UP, IMZ spring plat, 5/?-ring monitors)");
     {
         static const sn_u16 k_b5_p1_ids[34] = {
             OBJ_SPR_BOSS5_P1_ACT, OBJ_SPR_BOSS5_P1_IDLE, OBJ_SPR_BOSS5_P1_SPIN, OBJ_SPR_BOSS5_P1_GLIDE,

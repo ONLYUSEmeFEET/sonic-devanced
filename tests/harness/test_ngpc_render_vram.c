@@ -968,7 +968,8 @@ static void test_no_ui_boxes_anywhere(void) {
     SnMenuFlow menu;
     sn_u8 scr;
     sn_u16 r;
-    int tile511_zero = 1;
+    int tile511_has_red_zero = 0;
+    int tile511_solid_box = 1;
 
     memset((void *)g_mock_tile_data, 0, sizeof(g_mock_tile_data));
     memset((void *)g_mock_scr2_map, 0, sizeof(g_mock_scr2_map));
@@ -976,11 +977,16 @@ static void test_no_ui_boxes_anywhere(void) {
     ui_overlay_init();
 
     for (r = 0u; r < 8u; ++r) {
-        if (g_mock_tile_data[((u32)(NGHZ1_HUD_VRAM_BASE + 31u) << 3) + r] != 0u) {
-            tile511_zero = 0;
+        u16 w = g_mock_tile_data[((u32)(NGHZ1_HUD_VRAM_BASE + 31u) << 3) + r];
+        if (w != 0u) {
+            tile511_has_red_zero = 1;
+        }
+        if (w != 0xFFFFu && w != 0x5555u && w != 0xAAAAu) {
+            tile511_solid_box = 0;
         }
     }
-    CHECK(tile511_zero, "No-boxes: VRAM tile 511 (former UI_TILE_FILL) is zeroed");
+    CHECK(tile511_has_red_zero && !tile511_solid_box,
+          "No-boxes: VRAM tile 511 holds red-ready '0' glyph (not a solid fill box)");
 
     /* Mini Chaos Emerald tile corners (top-left, top-right, bottom-left, bottom-right) are transparent (0) */
     CHECK((g_sa1_menu_emerald_tile[0] & 0xC003u) == 0u && (g_sa1_menu_emerald_tile[7] & 0xF00Fu) == 0u,

@@ -5992,29 +5992,30 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
             case SN_IA_SPRING_SMALL_UPRIGHT: {
                 /* SA1 spring.c sub_8022AB4/sub_8022E14; anim_0455 v4 (0,-27,20,-4), v6 (0,-23,20,-9) */
                 sn_s16 ox_s = (sn_s16)((p->off_x ? p->off_x : 6) + 6);
-                sn_s16 oy_s = (sn_s16)((p->off_y ? p->off_y : 14) + 1);
-                sn_s16 hb_t = (itype == SN_IA_SPRING_BIG_UPRIGHT) ? -27 : -23;
-                sn_s16 hb_b = (itype == SN_IA_SPRING_BIG_UPRIGHT) ? -4 : -9;
-                if (px + ox_s >= ix && px - ox_s <= (sn_s16)(ix + 20) &&
-                    py + oy_s >= (sn_s16)(iy + hb_t) && py - oy_s <= (sn_s16)(iy + hb_b)) {
-                    sn_s16 acc = spring_accel(act->ia_d0[idx], act->ia_d1[idx]);
-                    p->qSpeedAirX = acc;
-                    p->qSpeedAirY = (sn_s16)(-acc);
-                    p->in_air = 1u;
-                    p->jumping = 0u;
-                    p->hurt_air = 0u;
-                    p->on_platform = 0u;
-                    p->spring_state = ((act->ia_d0[idx] & 1) != 0) ? 2u : 3u;
-                    p->rolling = 0u;
-                    p->air_roll_lock = 0u;
-                    p->facing_left = 0u;
-                    p->off_x = 6;
-                    p->off_y = 14;
-                    p->rotation = 0u;
-                    p->ground_mode = 0u;
-                    w->anim_ia_idx = idx;
-                    w->anim_ia_timer = 14u;
-                    sn_sfx_play(SN_SFX_SPRING);
+                if (px + ox_s >= ix && px - ox_s <= (sn_s16)(ix + 20)) {
+                    sn_s16 oy_s = (sn_s16)((p->off_y ? p->off_y : 14) + 1);
+                    sn_s16 hb_t = (itype == SN_IA_SPRING_BIG_UPRIGHT) ? -27 : -23;
+                    sn_s16 hb_b = (itype == SN_IA_SPRING_BIG_UPRIGHT) ? -4 : -9;
+                    if (py + oy_s >= (sn_s16)(iy + hb_t) && py - oy_s <= (sn_s16)(iy + hb_b)) {
+                        sn_s16 acc = spring_accel(act->ia_d0[idx], act->ia_d1[idx]);
+                        p->qSpeedAirX = acc;
+                        p->qSpeedAirY = (sn_s16)(-acc);
+                        p->in_air = 1u;
+                        p->jumping = 0u;
+                        p->hurt_air = 0u;
+                        p->on_platform = 0u;
+                        p->spring_state = ((act->ia_d0[idx] & 1) != 0) ? 2u : 3u;
+                        p->rolling = 0u;
+                        p->air_roll_lock = 0u;
+                        p->facing_left = 0u;
+                        p->off_x = 6;
+                        p->off_y = 14;
+                        p->rotation = 0u;
+                        p->ground_mode = 0u;
+                        w->anim_ia_idx = idx;
+                        w->anim_ia_timer = 14u;
+                        sn_sfx_play(SN_SFX_SPRING);
+                    }
                 }
                 if (on_screen) {
                     sn_u8 ext = (sn_u8)(w->anim_ia_idx == idx &&
@@ -6028,28 +6029,29 @@ static void step_interactables(SnEntityWorld *w, SnPlayerState *p, SnTerrainCtx 
             case SN_IA_SPRING_SMALL_UPLEFT: {
                 /* SA1 spring.c sub_8022AB4/sub_8022E14; anim_0455 X-flipped v4 (-20,-27,0,-4), v6 (-20,-23,0,-9) */
                 sn_s16 ox_s = (sn_s16)((p->off_x ? p->off_x : 6) + 6);
-                sn_s16 oy_s = (sn_s16)((p->off_y ? p->off_y : 14) + 1);
-                sn_s16 hb_t = (itype == SN_IA_SPRING_BIG_UPLEFT) ? -27 : -23;
-                sn_s16 hb_b = (itype == SN_IA_SPRING_BIG_UPLEFT) ? -4 : -9;
-                if (px + ox_s >= (sn_s16)(ix - 20) && px - ox_s <= ix &&
-                    py + oy_s >= (sn_s16)(iy + hb_t) && py - oy_s <= (sn_s16)(iy + hb_b)) {
-                    sn_s16 acc = spring_accel(act->ia_d0[idx], act->ia_d1[idx]);
-                    p->qSpeedAirX = (sn_s16)(-acc);
-                    p->qSpeedAirY = (sn_s16)(-acc);
-                    p->in_air = 1u;
-                    p->jumping = 0u;
-                    p->hurt_air = 0u;
-                    p->on_platform = 0u;
-                    p->spring_state = ((act->ia_d0[idx] & 1) != 0) ? 2u : 3u;
-                    p->rolling = 0u;
-                    p->air_roll_lock = 0u;
-                    p->off_x = 6;
-                    p->off_y = 14;
-                    p->rotation = 0u;
-                    p->ground_mode = 0u;
-                    w->anim_ia_idx = idx;
-                    w->anim_ia_timer = 14u;
-                    sn_sfx_play(SN_SFX_SPRING);
+                if (px + ox_s >= (sn_s16)(ix - 20) && px - ox_s <= ix) {
+                    sn_s16 oy_s = (sn_s16)((p->off_y ? p->off_y : 14) + 1);
+                    sn_s16 hb_t = (itype == SN_IA_SPRING_BIG_UPLEFT) ? -27 : -23;
+                    sn_s16 hb_b = (itype == SN_IA_SPRING_BIG_UPLEFT) ? -4 : -9;
+                    if (py + oy_s >= (sn_s16)(iy + hb_t) && py - oy_s <= (sn_s16)(iy + hb_b)) {
+                        sn_s16 acc = spring_accel(act->ia_d0[idx], act->ia_d1[idx]);
+                        p->qSpeedAirX = (sn_s16)(-acc);
+                        p->qSpeedAirY = (sn_s16)(-acc);
+                        p->in_air = 1u;
+                        p->jumping = 0u;
+                        p->hurt_air = 0u;
+                        p->on_platform = 0u;
+                        p->spring_state = ((act->ia_d0[idx] & 1) != 0) ? 2u : 3u;
+                        p->rolling = 0u;
+                        p->air_roll_lock = 0u;
+                        p->off_x = 6;
+                        p->off_y = 14;
+                        p->rotation = 0u;
+                        p->ground_mode = 0u;
+                        w->anim_ia_idx = idx;
+                        w->anim_ia_timer = 14u;
+                        sn_sfx_play(SN_SFX_SPRING);
+                    }
                 }
                 if (on_screen) {
                     sn_u8 ext = (sn_u8)(w->anim_ia_idx == idx &&
@@ -7254,6 +7256,8 @@ static void step_itemboxes(SnEntityWorld *w, SnPlayerState *p, sn_u8 anim_tick) 
                 else if (kind == SN_ITEM_SHIELD_MAGNETIC) ispr = OBJ_SPR_ITEM_MAG_SHIELD;
                 else if (kind == SN_ITEM_SPEED_UP) ispr = OBJ_SPR_ITEMBOX_SHOES;
                 else if (kind == SN_ITEM_INVINCIBILITY) ispr = OBJ_SPR_ITEM_INVINC;
+                else if (kind == SN_ITEM_RINGS_5) ispr = OBJ_SPR_ITEM_RINGS_5;
+                else if (kind == SN_ITEM_RINGS_RANDOM) ispr = OBJ_SPR_ITEM_RINGS_RAND;
                 sn_entities_add_draw(w, ix, (sn_s16)(iy + 4), ispr, 0u);
             }
             dx = px - ix;

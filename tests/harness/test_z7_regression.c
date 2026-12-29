@@ -990,8 +990,8 @@ static void test_u16_spr_ids_and_shield_palettes(void) {
     sn_u8 pal_norm_item;
     sn_u8 pal_mag_item;
 
-    CHECK(NGHZ1_OBJ_SPR_COUNT == 351u && NGHZ1_SONIC_FRAME_COUNT == 98u,
-          "Widened tables contain 351 object sprites and 98 Sonic/Super Sonic frames");
+    CHECK(NGHZ1_OBJ_SPR_COUNT == 353u && NGHZ1_SONIC_FRAME_COUNT == 98u,
+          "Widened tables contain 353 object sprites and 98 Sonic/Super Sonic frames");
     {
         /* Guard against OAM script truncation clamping Sonic aid 0 heel-kick (idle10..12) to idle5 */
         int heel_distinct = 0;

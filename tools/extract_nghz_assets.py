@@ -2969,6 +2969,25 @@ def main() -> int:
             obj_cell_pal.append(cell["pal"])
             obj_tile_words.extend(cell["words"])
 
+    # Dedicated 5-Ring (351) and Random ?-Ring (352) monitors (SA1 aid 705 shell + 706 v9/v8 icons).
+    # Base extraction emits canonical placeholders; sprite_studio overrides layer the red-trimmed shell on top.
+    assert len(obj_frames) == 351, f"Expected ring monitor variants at 351, got {len(obj_frames)}"
+    for rname, icon_var in (("item_rings_5", 9), ("item_rings_rand", 8)):
+        rgrid, rpal = decode_sonicn_oam_sprite(app, app_code_off, chr4, 706, icon_var, 0)
+        rofr = composite_itembox_rgb(
+            item_shell_grid, item_shell_pal, rgrid, rpal,
+            spr_pals[4], 4, 24, 24
+        )
+        rofr["name"] = rname
+        obj_frames.append(rofr)
+        obj_frame_start.append(len(obj_cell_dx))
+        obj_frame_count.append(len(rofr["cells"]))
+        for cell in rofr["cells"]:
+            obj_cell_dx.append(cell["dx"])
+            obj_cell_dy.append(cell["dy"])
+            obj_cell_pal.append(cell["pal"])
+            obj_tile_words.extend(cell["words"])
+
     boss1_oam_cells = (
         len(obj_frames[19]["cells"])
         + len(obj_frames[20]["cells"])
@@ -3868,6 +3887,8 @@ extern const sn_u16 g_nghz1_ring_spawn_y[{len(ring_y_u16)}];
 #define OBJ_SPR_ITEMBOX_1UP_AMY   348u
 #define OBJ_SPR_IMZ_SPR_PLAT      349u
 #define OBJ_SPR_IMZ_SPR_PLAT_EX   350u
+#define OBJ_SPR_ITEM_RINGS_5      351u
+#define OBJ_SPR_ITEM_RINGS_RAND   352u
 
 extern const sn_u16 g_nghz1_ia_x[{len(ia_x_u16)}];
 extern const sn_u16 g_nghz1_ia_y[{len(ia_y_u16)}];

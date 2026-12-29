@@ -2914,12 +2914,12 @@ def patch_sa1_ending_gfx(
     ENDING_GFX_C.write_text(ec, encoding="utf-8", newline="\n")
 
 
-def patch_life_icon(tiles: List[List[int]]) -> None:
+def patch_life_icon(tiles: List[List[int]], array_name: str = "g_sonic_life_icon_tiles") -> None:
     gfx_c = NGHZ_GFX_C.read_text(encoding="utf-8")
     flat = [w for t in tiles for w in t]
     if len(flat) != 40:
-        raise RuntimeError(f"Expected 40 words for g_sonic_life_icon_tiles, got {len(flat)}")
-    gfx_c = replace_c_array(gfx_c, "sn_u16", "g_sonic_life_icon_tiles", flat, "hex16", 8)
+        raise RuntimeError(f"Expected 40 words for {array_name}, got {len(flat)}")
+    gfx_c = replace_c_array(gfx_c, "sn_u16", array_name, flat, "hex16", 8)
     NGHZ_GFX_C.write_text(gfx_c, encoding="utf-8", newline="\n")
 
 

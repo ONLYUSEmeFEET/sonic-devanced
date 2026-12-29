@@ -50,6 +50,7 @@ def extract_dual_layer_knux_grid(
     grid: List[List[int]],
     knux_pal12: Sequence[int],
     anchor_mode: str = "floor",
+    keep_specks: bool = False,
 ) -> Dict:
     """
     Split a decoded 4bpp Knuckles pixel grid into K2GE Dual-Layer 6-Color sprites:
@@ -68,7 +69,7 @@ def extract_dual_layer_knux_grid(
 
     h = len(grid)
     w = len(grid[0])
-    specks_pruned = ex.prune_detached_specks(grid, max_speck_px=3)
+    specks_pruned = 0 if keep_specks else ex.prune_detached_specks(grid, max_speck_px=3)
 
     min_x, max_x, min_y, max_y = w, -1, h, -1
     for y in range(h):
@@ -316,7 +317,9 @@ def main() -> int:
             gh, gw = len(grid), len(grid[0])
             right_grid = [row[::-1] for row in grid]
             grid = [[right_grid[nx][gw - 1 - ny] for nx in range(gh)] for ny in range(gw)]
-        fr = extract_dual_layer_knux_grid(grid, knux_pal12, anchor_mode=anchor)
+        fr = extract_dual_layer_knux_grid(
+            grid, knux_pal12, anchor_mode=anchor, keep_specks=(name == "balance_fwd1")
+        )
         fr["name"] = name
         n_cells = len(fr["cells"])
         if n_cells > max_cells:

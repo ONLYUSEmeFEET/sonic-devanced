@@ -241,7 +241,11 @@ static void b4_step_icicles(SnBossZ4 *b, SnPlayerState *p, SnEntityWorld *w, con
 
         /* Crumbling platform (HITBOX(0, -12, -17, 11, 6)) only when top is underwater */
         if (in_water) {
-            sn_u8 was_stood = (sn_u8)((p->on_platform == 2u && b->stood_icicle == i) ? 1u : 0u);
+            /* Explicit if avoids cc900 clobbering WA=0 with b->stood_icicle in ternary */
+            sn_u8 was_stood = 0u;
+            if (p->on_platform == 2u && b->stood_icicle == i) {
+                was_stood = 1u;
+            }
             if (was_stood ||
                 (p->qSpeedAirY >= 0 && p->dead_timer == 0u && !p->ia_override &&
                  ix >= (sn_s16)(px - 28) && ix <= (sn_s16)(px + 28) &&
