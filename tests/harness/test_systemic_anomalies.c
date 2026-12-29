@@ -475,6 +475,7 @@ static void test_boss4_draw_and_breathing(void) {
     SnPlayerState p;
     SnEntityWorld w;
     SnBossZ4 b4;
+    SnBossScr2View v4;
     SnViewCam vc;
     int f;
     int face_idx = -1;
@@ -508,7 +509,7 @@ static void test_boss4_draw_and_breathing(void) {
               "Boss 4 Egg Spider is framed inside 160x120 SnViewCam during intro");
     }
 
-    /* Force active icicle alongside spider to verify OAM draw order: face < body < icicle */
+    /* Force active icicle alongside spider to verify SCR2 body + OAM draw order (face < icicle) */
     b4.state = SN_B4_WALK;
     b4.ic_count = 1u;
     b4.stood_icicle = 0xFFu;
@@ -518,6 +519,7 @@ static void test_boss4_draw_and_breathing(void) {
     b4.ic_acc[0] = 16;
     sn_entities_begin_frame(&w);
     sn_boss_z4_step(&b4, &p, &w, act);
+    sn_boss_z4_get_scr2_view(&b4, &v4);
     for (di = 0u; di < w.draw_count; ++di) {
         sn_u16 sid = w.draw_objs[di].spr_id;
         if (face_idx < 0 && (sid == OBJ_SPR_BOSS4_EGGMAN || sid == OBJ_SPR_BOSS4_EGG_LAUGH || sid == OBJ_SPR_BOSS4_EGG_HURT)) {
@@ -530,9 +532,9 @@ static void test_boss4_draw_and_breathing(void) {
             icicle_idx = (int)di;
         }
     }
-    CHECK(face_idx >= 0 && body_idx >= 0, "Boss 4 emits both Eggman face and spider body sprites");
-    CHECK(face_idx < body_idx, "Boss 4 emits Eggman face before spider body (K2GE OAM priority)");
-    CHECK(icicle_idx < 0 || body_idx < icicle_idx, "Boss 4 emits spider before icicle sprites");
+    CHECK(face_idx >= 0 && body_idx < 0 && v4.active == 1u && v4.boss_id == (sn_u8)SN_BOSS_SCR2_Z4 && v4.visible == 1u,
+          "Boss 4 emits OAM Eggman face and active SCR2 spider chassis (0 legacy OAM body)");
+    CHECK(icicle_idx < 0 || face_idx < icicle_idx, "Boss 4 emits Eggman face before icicle sprites (K2GE OAM priority)");
 
     /* Battle visibility: with Sonic standing on floor y=1792, Egg Spider stays clearly on-screen */
     b4.state = SN_B4_WALK;

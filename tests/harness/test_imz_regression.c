@@ -212,8 +212,10 @@ static void test_imz_slowing_snow_and_boss4(void) {
     SnPlayerState p;
     SnEntityWorld w;
     SnBossZ4 b4;
+    SnBossScr2View v4;
     int f;
-    sn_u8 saw_boss4_spr = 0u;
+    sn_u8 saw_boss4_scr2 = 0u;
+    sn_u8 saw_legacy_body_oam = 0u;
     sn_u8 saw_eggman_spr = 0u;
     sn_u8 i;
 
@@ -238,11 +240,16 @@ static void test_imz_slowing_snow_and_boss4(void) {
         sn_player_update_camera(&p, tctx.map);
         sn_entities_step(&w, &p, &tctx, (sn_u8)(f & 0xFFu));
         sn_boss_z4_step(&b4, &p, &w, act2);
+        sn_boss_z4_get_scr2_view(&b4, &v4);
+        if (v4.active == 1u && v4.boss_id == (sn_u8)SN_BOSS_SCR2_Z4 && v4.visible == 1u) {
+            saw_boss4_scr2 = 1u;
+        }
         sn_player_step_after_cam(&p, &tctx, SN_IN_RIGHT, 0u, NULL, NULL, 0u);
         for (i = 0u; i < w.draw_count; ++i) {
             sn_u16 sid = w.draw_objs[i].spr_id;
-            if (sid == OBJ_SPR_BOSS4_WALK0 || sid == OBJ_SPR_BOSS4_WALK1 || sid == OBJ_SPR_BOSS4_SHAKE) {
-                saw_boss4_spr = 1u;
+            if (sid == OBJ_SPR_BOSS4_BODY || sid == OBJ_SPR_BOSS4_WALK0 ||
+                sid == OBJ_SPR_BOSS4_WALK1 || sid == OBJ_SPR_BOSS4_SHAKE) {
+                saw_legacy_body_oam = 1u;
             }
             if (sid == OBJ_SPR_BOSS4_EGGMAN || sid == OBJ_SPR_BOSS4_EGG_LAUGH || sid == OBJ_SPR_BOSS4_EGG_HURT) {
                 saw_eggman_spr = 1u;
@@ -252,7 +259,7 @@ static void test_imz_slowing_snow_and_boss4(void) {
     CHECK(b4.state == SN_B4_INTRO, "Boss 4 spawns into SN_B4_INTRO when cam.x >= 8448");
     CHECK(p.cutscene_lock == 1u, "Boss 4 intro locks player input (MOVESTATE_IGNORE_INPUT)");
     CHECK(p.cam.pan_min_x == 8496 && p.cam.max_x == 8816, "Boss 4 sets SA1 Bosses_SetCamBounds X (8496..8816)");
-    CHECK(saw_boss4_spr == 1u, "Boss 4 emits real extracted Egg Spider sprite");
+    CHECK(saw_boss4_scr2 == 1u && saw_legacy_body_oam == 0u, "Boss 4 exposes active SCR2 Egg Spider chassis with 0 OAM body");
     CHECK(saw_eggman_spr == 1u, "Boss 4 emits real extracted Eggman cockpit sprite");
 }
 

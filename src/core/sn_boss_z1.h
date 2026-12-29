@@ -5,6 +5,7 @@
 #include "sn_player.h"
 #include "sn_entities.h"
 #include "sn_act.h"
+#include "sn_boss_scr2.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -58,6 +59,7 @@ typedef struct SnBossZ1 {
     sn_u8  hb0_xflip;       /* X_FLIP snapshot when body hb0 was last set */
     sn_u8  egg_var;         /* 0=normal, 1=laugh, 2=hurt */
     sn_u8  egg_timer;
+    sn_u8  scr2_hide;       /* 1 during hurt-flash blink-off frames */
     sn_u16 timer16;         /* SA1 unk98 frame timer */
     sn_s16 angle;           /* SA1 unk94 10-bit hammer angle */
     sn_s16 ang_vel;         /* SA1 unk96 angular step per frame */
@@ -76,6 +78,7 @@ typedef struct SnBossZ1 {
 
 void sn_boss_z1_init(SnBossZ1 *b, const SnActDesc *act);
 void sn_boss_z1_step(SnBossZ1 *b, SnPlayerState *p, SnEntityWorld *w, const SnActDesc *act);
+void sn_boss_z1_get_scr2_view(const SnBossZ1 *b, SnBossScr2View *out);
 
 #ifdef __cplusplus
 }

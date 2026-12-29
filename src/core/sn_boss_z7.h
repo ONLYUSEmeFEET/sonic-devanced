@@ -6,6 +6,7 @@
 #include "sn_player.h"
 #include "sn_entities.h"
 #include "sn_terrain.h"
+#include "sn_boss_scr2.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -67,6 +68,7 @@ void sn_boss_z7_init(SnBossZ7 *b, const SnActDesc *act);
 void sn_boss_z7_on_respawn(SnBossZ7 *b, const SnActDesc *act);
 void sn_boss_z7_step(SnBossZ7 *b, SnPlayerState *p, SnEntityWorld *w,
                      const SnActDesc *act, SnTerrainCtx *tctx);
+void sn_boss_z7_get_scr2_view(const SnBossZ7 *b, SnBossScr2View *out);
 
 #ifdef __cplusplus
 }

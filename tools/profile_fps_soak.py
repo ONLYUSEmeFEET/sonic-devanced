@@ -71,6 +71,8 @@ SOAK_SCENARIOS: List[Tuple[str, str, int, int, int | None, int | None]] = [
     ("z6_a1_dense",  "z6_a1.inputs",           0, 240, None, None),
     ("z6_a2_dense",  "z6_a2.inputs",           0, 240, None, None),
     ("z6_boss6",     "scen_boss_z6.inputs",  280, 240, None, None),
+    ("z7_bossx1",    "scen_boss_x1.inputs",  280, 240, None, None),
+    ("z7_bossx2",    "scen_boss_x2.inputs",  180, 240, None, None),
     ("z7_bossx3",    "scen_boss_x3.inputs",  570, 240, None, None),
     ("z7_moon_xtra", "scen_boss_xtra.inputs",420, 240, None, None),
 ]
@@ -357,17 +359,22 @@ def parse_soak_sav(sav_path: pathlib.Path) -> List[Dict[str, object]]:
         pk_vbl, pk_pr, pk_boss, pk_ent, pk_spr = struct.unpack_from("<HHHHH", rec, 48)
 
         samples_norm: List[int] = []
+        samples_scat: List[int] = []
         samples_all: List[int] = []
         for si in range(m_idx):
             raw = struct.unpack_from("<H", c1, sample_off + si * 2)[0]
             ras = raw & 0x7FFF
             is_scat = bool(raw & 0x8000)
             samples_all.append(ras)
-            if not is_scat:
+            if is_scat:
+                samples_scat.append(ras)
+            else:
                 samples_norm.append(ras)
         samples_norm.sort()
         p99 = samples_norm[int(0.99 * (len(samples_norm) - 1))] if samples_norm else 0
         avg = (sum_norm / norm_f) if norm_f > 0 else 0.0
+        scat_avg = (sum(samples_scat) / len(samples_scat)) if samples_scat else 0.0
+        scat_miss = sum(1 for x in samples_scat if x >= 199)
         rows.append({
             "name": name,
             "act_id": act_id,
@@ -380,6 +387,8 @@ def parse_soak_sav(sav_path: pathlib.Path) -> List[Dict[str, object]]:
             "peak_all": pk_all,
             "missed_norm": miss_norm,
             "missed_all": miss_all,
+            "scat_avg": round(scat_avg, 1),
+            "scat_miss": scat_miss,
             "avg_vbl": avg_vbl,
             "avg_pr": avg_pr,
             "avg_boss": avg_boss,
@@ -456,7 +465,7 @@ def main() -> int:
     print("")
     print("=== ares-v131 Real-Time 60 fps Soak Profile (Budget: < 199 scanlines/frame) ===")
     hdr = (
-        f"{'Scenario':<14} {'Act':>3} {'NormF':>5} {'ScatF':>5} {'Avg':>5} {'P99':>4} {'PkN':>4} {'PkA':>4} {'MissA':>5} | "
+        f"{'Scenario':<14} {'Act':>3} {'NormF':>5} {'ScatF':>5} {'Avg':>5} {'P99':>4} {'PkN':>4} {'PkA':>4} {'ScAvg':>5} {'MissA':>5} | "
         f"{'VBl':>3} {'Plr':>3} {'Bos':>3} {'Ent':>3} {'Spr':>3} (avg) | "
         f"{'VBl':>3} {'Plr':>3} {'Bos':>3} {'Ent':>3} {'Spr':>3} (pk)"
     )
@@ -476,7 +485,7 @@ def main() -> int:
         if int(r["peak_all"]) > worst_peak_all:
             worst_peak_all = int(r["peak_all"])
         print(
-            f"{r['name']:<14} {r['act_id']:>3} {r['norm_frames']:>5} {r['scatter_frames']:>5} {r['avg_ras']:>5.1f} {r['p99_ras']:>4} {r['peak_norm']:>4} {r['peak_all']:>4} {r['missed_all']:>5} | "
+            f"{r['name']:<14} {r['act_id']:>3} {r['norm_frames']:>5} {r['scatter_frames']:>5} {r['avg_ras']:>5.1f} {r['p99_ras']:>4} {r['peak_norm']:>4} {r['peak_all']:>4} {r['scat_avg']:>5.1f} {r['missed_all']:>5} | "
             f"{r['avg_vbl']:>3} {r['avg_pr']:>3} {r['avg_boss']:>3} {r['avg_ent']:>3} {r['avg_spr']:>3}       | "
             f"{r['pk_vbl']:>3} {r['pk_pr']:>3} {r['pk_boss']:>3} {r['pk_ent']:>3} {r['pk_spr']:>3}"
         )

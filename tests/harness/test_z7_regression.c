@@ -331,20 +331,25 @@ static void test_xzone_boss_rush_and_oam(void) {
         CHECK(p.cam.min_x == 744 && p.cam.max_x == 984,
               "Boss X1 locks horizontal arena camera to 744..984");
 
-        /* Sample active combat frames (body + eggman + mount + 4 chains + ball + thrust) */
-        for (f = 0; f < 160; ++f) {
-            sn_u16 cells;
-            p.qWorldX = SN_Q(756);
-            p.qWorldY = SN_Q(760);
-            p.in_air = 0u;
-            p.rolling = 0u;
-            sn_entities_begin_frame(&w);
-            sn_boss_z7_step(&b, &p, &w, act, &tctx);
-            cells = sum_prio_oam_cells(&w);
-            if (cells > max_x1_cells) max_x1_cells = cells;
+        /* Sample active combat frames (eggman 6 + mount 2 + 4 chains 4 + native 30x32 ball 16 + thrust 1 = 29/36; SCR2 chassis 0) */
+        {
+            SnBossScr2View v7;
+            for (f = 0; f < 160; ++f) {
+                sn_u16 cells;
+                p.qWorldX = SN_Q(756);
+                p.qWorldY = SN_Q(760);
+                p.in_air = 0u;
+                p.rolling = 0u;
+                sn_entities_begin_frame(&w);
+                sn_boss_z7_step(&b, &p, &w, act, &tctx);
+                cells = sum_prio_oam_cells(&w);
+                if (cells > max_x1_cells) max_x1_cells = cells;
+            }
+            sn_boss_z7_get_scr2_view(&b, &v7);
+            CHECK(max_x1_cells <= 36u && max_x1_cells == 29u &&
+                  v7.active == 1u && v7.boss_id == (sn_u8)SN_BOSS_SCR2_Z7_X1 && v7.visible == 1u,
+                  "Boss X1 priority OAM uses 29/36 cells (native 30x32 ball + thrust + chains) and exposes SCR2 chassis");
         }
-        CHECK(max_x1_cells <= 34u && max_x1_cells >= 30u,
-              "Boss X1 priority OAM stays within <= 34/36 cells (including thrust & chains)");
 
         /* Deliver 4 hits -> defeat -> camera unlock */
         score_before = p.score;
@@ -454,18 +459,23 @@ static void test_xzone_boss_rush_and_oam(void) {
         CHECK(p.cam.min_x == 1480 && p.cam.max_x == 1784,
               "Boss X2 locks horizontal arena camera to 1480..1784");
 
-        /* Sample combat frames (2 near wheels 8 + drill 4 + eggman 4 + body 14 = 30/36) */
-        for (f = 0; f < 40; ++f) {
-            sn_u16 cells;
-            p.qWorldX = SN_Q(1500);
-            p.qWorldY = SN_Q(540);
-            sn_entities_begin_frame(&w);
-            sn_boss_z7_step(&b, &p, &w, act, &tctx);
-            cells = sum_prio_oam_cells(&w);
-            if (cells > max_x2_cells) max_x2_cells = cells;
+        /* Sample combat frames (2 near wheels 18 + native drill 11 + eggman 6 = 35/36; SCR2 chassis 0) */
+        {
+            SnBossScr2View v7;
+            for (f = 0; f < 40; ++f) {
+                sn_u16 cells;
+                p.qWorldX = SN_Q(1500);
+                p.qWorldY = SN_Q(540);
+                sn_entities_begin_frame(&w);
+                sn_boss_z7_step(&b, &p, &w, act, &tctx);
+                cells = sum_prio_oam_cells(&w);
+                if (cells > max_x2_cells) max_x2_cells = cells;
+            }
+            sn_boss_z7_get_scr2_view(&b, &v7);
+            CHECK(max_x2_cells <= 36u && max_x2_cells == 35u &&
+                  v7.active == 1u && v7.boss_id == (sn_u8)SN_BOSS_SCR2_Z7_X2 && v7.visible == 1u,
+                  "Boss X2 priority OAM uses 35/36 cells in combat and exposes active SCR2 chassis");
         }
-        CHECK(max_x2_cells <= 36u && max_x2_cells == 30u,
-              "Boss X2 priority OAM uses 30/36 cells in combat (2 near wheels + drill + eggman + body)");
 
         /* Deliver 4 hits -> defeat -> camera unlock */
         score_before = p.score;
@@ -578,23 +588,28 @@ static void test_xzone_boss_rush_and_oam(void) {
         }
         CHECK(x3_lowered, "Boss X3 lowers rotary shield during attack cycle");
 
-        /* Exercise grapple claw attack with 4 visible rings to verify worst-case OAM <= 34 */
-        b.sub = 0x30u;
-        for (f = 0; f < 220; ++f) {
-            sn_u16 cells;
-            p.qWorldX = SN_Q(2380);
-            p.qWorldY = SN_Q(400);
-            p.in_air = 0u;
-            p.rolling = 0u;
-            p.hurt_air = 0u;
-            p.invuln_timer = 10u; /* prevent grab so claw extends fully */
-            sn_entities_begin_frame(&w);
-            sn_boss_z7_step(&b, &p, &w, act, &tctx);
-            cells = sum_prio_oam_cells(&w);
-            if (cells > max_x3_cells) max_x3_cells = cells;
+        /* Exercise grapple claw attack with 4 visible rings to verify worst-case OAM <= 36 and SCR2 active */
+        {
+            SnBossScr2View v7;
+            b.sub = 0x30u;
+            for (f = 0; f < 220; ++f) {
+                sn_u16 cells;
+                p.qWorldX = SN_Q(2380);
+                p.qWorldY = SN_Q(400);
+                p.in_air = 0u;
+                p.rolling = 0u;
+                p.hurt_air = 0u;
+                p.invuln_timer = 10u; /* prevent grab so claw extends fully */
+                sn_entities_begin_frame(&w);
+                sn_boss_z7_step(&b, &p, &w, act, &tctx);
+                cells = sum_prio_oam_cells(&w);
+                if (cells > max_x3_cells) max_x3_cells = cells;
+            }
+            sn_boss_z7_get_scr2_view(&b, &v7);
+            CHECK(max_x3_cells <= 36u && max_x3_cells >= 24u &&
+                  v7.active == 1u && v7.boss_id == (sn_u8)SN_BOSS_SCR2_Z7_X3,
+                  "Boss X3 priority OAM stays within <= 36/36 cells even with claw & 4 rings and exposes SCR2 chassis");
         }
-        CHECK(max_x3_cells <= 34u && max_x3_cells >= 24u,
-              "Boss X3 priority OAM stays within <= 34/36 cells even with claw & 4 rings");
 
         /* Deliver 8 hits while rotary shield is lowered -> defeat -> act_cleared = 1 */
         score_before = p.score;

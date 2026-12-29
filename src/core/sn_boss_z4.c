@@ -136,6 +136,11 @@ static void b4_spawn_icicle(SnBossZ4 *b, SnPlayerState *p) {
 
 static void b4_step_icicles(SnBossZ4 *b, SnPlayerState *p, SnEntityWorld *w, const SnActDesc *act) {
     sn_s16 px;
+    sn_s16 py;
+    sn_s16 pl;
+    sn_s16 pr;
+    sn_s16 pt;
+    sn_s16 pb;
     sn_s16 water_y;
     sn_u8  i;
     sn_u8  j;
@@ -144,12 +149,22 @@ static void b4_step_icicles(SnBossZ4 *b, SnPlayerState *p, SnEntityWorld *w, con
     sn_s16 dist0;
     sn_s16 dist1;
 
-    water_y = (p->water_level > 0) ? p->water_level : act->water_level;
-    sn_camera_get_active_view(&s_b4_view_x, &s_b4_view_y);
-
     if (p->on_platform != 2u) {
         b->stood_icicle = 0xFFu;
     }
+    if (b->ic_count == 0u) {
+        return;
+    }
+
+    water_y = (p->water_level > 0) ? p->water_level : act->water_level;
+    sn_camera_get_active_view(&s_b4_view_x, &s_b4_view_y);
+
+    px = (sn_s16)(p->qWorldX >> 8);
+    py = (sn_s16)(p->qWorldY >> 8);
+    pl = (sn_s16)(px + (sn_s16)sn_player_hb0_l(p));
+    pr = (sn_s16)(px + (sn_s16)sn_player_hb0_r(p));
+    pt = (sn_s16)(py + (sn_s16)sn_player_hb0_t(p));
+    pb = (sn_s16)(py + (sn_s16)sn_player_hb0_b(p));
 
     best0 = 0xFFu;
     best1 = 0xFFu;
@@ -209,29 +224,41 @@ static void b4_step_icicles(SnBossZ4 *b, SnPlayerState *p, SnEntityWorld *w, con
 
         /* Tip hazard (sub_800BFEC, HITBOX(1, -5, 5, 4, 15)) runs both above and underwater while hp > 0 */
         if (b->hp > 0u && p->dead_timer == 0u) {
-            if (b4_hb_overlap(ix, iy, -5, 5, 4, 15,
-                              (sn_s16)(p->qWorldX >> 8), (sn_s16)(p->qWorldY >> 8),
-                              sn_player_hb0_l(p), sn_player_hb0_t(p),
-                              sn_player_hb0_r(p), sn_player_hb0_b(p))) {
+            if ((sn_s16)(ix - 5) <= pr && pl <= (sn_s16)(ix + 4) &&
+                (sn_s16)(iy + 5) <= pb && pt <= (sn_s16)(iy + 15)) {
                 sn_entities_hurt_player(w, p, ix);
                 if (p->on_platform != 2u) {
                     b->stood_icicle = 0xFFu;
                 }
+                px = (sn_s16)(p->qWorldX >> 8);
+                py = (sn_s16)(p->qWorldY >> 8);
+                pl = (sn_s16)(px + (sn_s16)sn_player_hb0_l(p));
+                pr = (sn_s16)(px + (sn_s16)sn_player_hb0_r(p));
+                pt = (sn_s16)(py + (sn_s16)sn_player_hb0_t(p));
+                pb = (sn_s16)(py + (sn_s16)sn_player_hb0_b(p));
             }
         }
 
         /* Crumbling platform (HITBOX(0, -12, -17, 11, 6)) only when top is underwater */
         if (in_water) {
             sn_u8 was_stood = (sn_u8)((p->on_platform == 2u && b->stood_icicle == i) ? 1u : 0u);
-            sn_u8 stood_now = sn_entities_coll_crumbling_boss(p, ix, iy, -12, -17, 11, 6, was_stood);
-            if (stood_now) {
-                b->stood_icicle = i;
-                if (!was_stood) {
-                    p->attack_kind = SN_ATK_NONE;
-                    p->attack_timer = 0u;
+            if (was_stood ||
+                (p->qSpeedAirY >= 0 && p->dead_timer == 0u && !p->ia_override &&
+                 ix >= (sn_s16)(px - 28) && ix <= (sn_s16)(px + 28) &&
+                 iy >= (sn_s16)(py - 36) && iy <= (sn_s16)(py + 36))) {
+                sn_u8 stood_now = sn_entities_coll_crumbling_boss(p, ix, iy, -12, -17, 11, 6, was_stood);
+                if (stood_now) {
+                    b->stood_icicle = i;
+                    if (!was_stood) {
+                        p->attack_kind = SN_ATK_NONE;
+                        p->attack_timer = 0u;
+                    }
+                    py = (sn_s16)(p->qWorldY >> 8);
+                    pt = (sn_s16)(py + (sn_s16)sn_player_hb0_t(p));
+                    pb = (sn_s16)(py + (sn_s16)sn_player_hb0_b(p));
+                } else if (was_stood) {
+                    b->stood_icicle = 0xFFu;
                 }
-            } else if (was_stood) {
-                b->stood_icicle = 0xFFu;
             }
         }
 
@@ -245,6 +272,9 @@ static void b4_step_icicles(SnBossZ4 *b, SnPlayerState *p, SnEntityWorld *w, con
                 py_next += 0x100L;
                 py_next += step_y;
                 p->qWorldY = py_next;
+                py = (sn_s16)(py_next >> 8);
+                pt = (sn_s16)(py + (sn_s16)sn_player_hb0_t(p));
+                pb = (sn_s16)(py + (sn_s16)sn_player_hb0_b(p));
             }
         }
 
@@ -252,7 +282,6 @@ static void b4_step_icicles(SnBossZ4 *b, SnPlayerState *p, SnEntityWorld *w, con
         if (s_b4_view_x == 0 ||
             (ix >= (sn_s16)(s_b4_view_x - 16) && ix <= (sn_s16)(s_b4_view_x + SN_VIEW_W + 16))) {
             sn_s16 d;
-            px = (sn_s16)(p->qWorldX >> 8);
             d = (ix >= px) ? (sn_s16)(ix - px) : (sn_s16)(px - ix);
             if (d < dist0) {
                 dist1 = dist0;
@@ -280,9 +309,7 @@ static void b4_step_icicles(SnBossZ4 *b, SnPlayerState *p, SnEntityWorld *w, con
 static void b4_draw_spider(const SnBossZ4 *b, SnEntityWorld *w) {
     sn_s16 ex;
     sn_s16 wy;
-    sn_s16 ey;
     sn_u8  flash_hide;
-    sn_u8  body_spr;
     sn_u8  face_spr;
 
     flash_hide = (sn_u8)(b->hp > 0u && b->invuln > 0u && ((b->invuln & 2u) == 0u));
@@ -291,28 +318,6 @@ static void b4_draw_spider(const SnBossZ4 *b, SnEntityWorld *w) {
     }
     ex = (sn_s16)(b->qx >> 8);
     wy = (sn_s16)(b->qy >> 8);
-    /* Attach spider legs flush to ceiling (wy=1632, op_miny=-15 -> +15);
-     * ramp smoothly to +42 during defeat fall so BOSS4_BODY (op_maxy=+12) rests flush on floor (1795). */
-    if (b->state == SN_B4_DEFEAT_FALL || b->state == SN_B4_EXPLODE) {
-        sn_s16 dy = (wy > 1632) ? (sn_s16)(wy - 1632) : 0;
-        sn_s16 off = (sn_s16)(15 + (dy >> 2));
-        if (off > 42) {
-            off = 42;
-        }
-        ey = (sn_s16)(wy + off);
-    } else {
-        ey = (sn_s16)(wy + 15);
-    }
-
-    if (b->state == SN_B4_DEFEAT_FALL || b->state == SN_B4_EXPLODE) {
-        body_spr = OBJ_SPR_BOSS4_BODY;
-    } else if (b->state == SN_B4_SHAKE) {
-        body_spr = OBJ_SPR_BOSS4_SHAKE;
-    } else if (b->qvx != 0 && ((b->anim_tick >> 3) & 1u)) {
-        body_spr = OBJ_SPR_BOSS4_WALK1;
-    } else {
-        body_spr = OBJ_SPR_BOSS4_WALK0;
-    }
 
     face_spr = OBJ_SPR_BOSS4_EGGMAN;
     if (b->egg_face == 2u) {
@@ -321,8 +326,11 @@ static void b4_draw_spider(const SnBossZ4 *b, SnEntityWorld *w) {
         face_spr = OBJ_SPR_BOSS4_EGG_LAUGH;
     }
 
-    sn_entities_add_draw(w, ex, (sn_s16)(ey - 6), face_spr, 0u);
-    sn_entities_add_draw(w, ex, ey, body_spr, 0u);
+    /* Main 64x58 spider chassis (4 frames: walk0/walk1/shake/body) renders on K2GE SCR2 (0 OAM,
+     * ox=32, oy=0, flush with ceiling wy=1632 and defeat floor probe wy+56).
+     * Retail SA1 anim 629 (Eggman) opaque span is [-12..11, 28..41] relative to (wx, wy).
+     * OBJ_SPR_BOSS4_EGGMAN (24x14, op_x=[-12..11], op_y=[-14..-1]) aligns at (ex, wy + 42). */
+    sn_entities_add_draw(w, ex, (sn_s16)(wy + 42), face_spr, 0u);
 }
 
 static void b4_spawn_defeat_burst(SnEntityWorld *w, SnPlayerState *p, sn_s16 wx, sn_s16 wy) {
@@ -402,6 +410,8 @@ static void b4_check_hit(SnBossZ4 *b, SnPlayerState *p, SnEntityWorld *w) {
     sn_s16 ey;
     sn_s16 px;
     sn_s16 py;
+    sn_s16 dx;
+    sn_s16 dy;
     if (b->invuln != 0u || p->dead_timer > 0u) {
         return;
     }
@@ -409,6 +419,15 @@ static void b4_check_hit(SnBossZ4 *b, SnPlayerState *p, SnEntityWorld *w) {
     ey = (sn_s16)(b->qy >> 8);
     px = (sn_s16)(p->qWorldX >> 8);
     py = (sn_s16)(p->qWorldY >> 8);
+    /* Lossless AABB early-out: max player hb1 is [-48..48, -42..33], spider is [-23..23, 0..53] */
+    dx = (sn_s16)(px - ex);
+    if (dx < -74 || dx > 74) {
+        return;
+    }
+    dy = (sn_s16)(py - ey);
+    if (dy < -44 || dy > 96) {
+        return;
+    }
 
     if (sn_player_hb1_active(p)) {
         if (b4_hb_overlap(ex, ey, -23, 0, 23, 53,
@@ -712,4 +731,41 @@ void sn_boss_z4_step(SnBossZ4 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
         b4_step_icicles(b, p, w, act);
         return;
     }
+}
+
+void sn_boss_z4_get_scr2_view(const SnBossZ4 *b, SnBossScr2View *out) {
+    sn_u8 flash_hide;
+    sn_u8 frame;
+    if (!out) {
+        return;
+    }
+    if (!b || b->state < SN_B4_INTRO_WAIT || b->state > SN_B4_EXPLODE) {
+        out->wx = 0;
+        out->wy = 0;
+        out->boss_id = (sn_u8)SN_BOSS_SCR2_NONE;
+        out->frame = 0u;
+        out->hflip = 0u;
+        out->vflip = 0u;
+        out->visible = 0u;
+        out->active = 0u;
+        return;
+    }
+    if (b->state == SN_B4_DEFEAT_FALL || b->state == SN_B4_EXPLODE) {
+        frame = 3u;
+    } else if (b->state == SN_B4_SHAKE) {
+        frame = 2u;
+    } else if (b->qvx != 0 && ((b->anim_tick >> 3) & 1u)) {
+        frame = 1u;
+    } else {
+        frame = 0u;
+    }
+    flash_hide = (sn_u8)(b->hp > 0u && b->invuln > 0u && ((b->invuln & 2u) == 0u));
+    out->wx = (sn_s16)(b->qx >> 8);
+    out->wy = (sn_s16)(b->qy >> 8);
+    out->boss_id = (sn_u8)SN_BOSS_SCR2_Z4;
+    out->frame = frame;
+    out->hflip = 0u;
+    out->vflip = 0u;
+    out->visible = flash_hide ? 0u : 1u;
+    out->active = 1u;
 }

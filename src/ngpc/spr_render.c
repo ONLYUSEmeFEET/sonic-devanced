@@ -110,6 +110,13 @@ sn_u16        g_spr_obj_vram_base[NGHZ1_OBJ_SPR_COUNT];
 sn_u8         g_spr_crit_bits[(NGHZ1_OBJ_SPR_COUNT + 7u) >> 3];
 sn_u16        g_spr_cached_ids[64];
 sn_u8         g_spr_cached_cnt;
+static sn_u16 s_cached_base[64];
+static sn_u8  s_cached_span[64];
+static sn_u8  s_cached_synced_cnt;
+static sn_u16 s_hole_base[8];
+static sn_u8  s_hole_span[8];
+static sn_u8  s_hole_cnt;
+static sn_u8  s_rem_miss;
 sn_u8         g_spr_seen_stamp[NGHZ1_OBJ_SPR_COUNT];
 static sn_u8  s_seen_gen;
 sn_u8         g_spr_vram_used;
@@ -381,49 +388,190 @@ static void upload_all_ring_frames(void) {
 static void reset_obj_vram_cache(void) {
     sn_u8 i;
     for (i = 0u; i < g_spr_cached_cnt; ++i) {
-        g_spr_obj_vram_base[g_spr_cached_ids[i]] = 0u;
+        sn_u16 sid = g_spr_cached_ids[i];
+        if (sid < NGHZ1_OBJ_SPR_COUNT) {
+            g_spr_obj_vram_base[sid] = 0u;
+        }
     }
     g_spr_cached_cnt = 0u;
+    s_cached_synced_cnt = 0u;
+    s_hole_cnt = 0u;
     g_spr_vram_used = 0u;
     g_spr_pending_cnt = 0u;
 }
 
-static void trim_unseen_vram_tail(sn_u8 gen) {
-    if (g_spr_pending_cnt != 0u) {
-        return;
-    }
-    while (g_spr_cached_cnt > 0u) {
-        sn_u16 sid = g_spr_cached_ids[g_spr_cached_cnt - 1u];
-        if (g_spr_seen_stamp[sid] == gen) {
-            break;
-        }
-        g_spr_obj_vram_base[sid] = 0u;
-        g_spr_vram_used = (sn_u8)(g_spr_vram_used - g_nghz1_obj_frame_count[sid]);
-        g_spr_cached_cnt--;
+static void sync_cached_meta(void) {
+    while (s_cached_synced_cnt < g_spr_cached_cnt) {
+        sn_u8 idx = s_cached_synced_cnt;
+        sn_u16 sid = g_spr_cached_ids[idx];
+        s_cached_base[idx] = g_spr_obj_vram_base[sid];
+        s_cached_span[idx] = g_nghz1_obj_frame_count[sid];
+        s_cached_synced_cnt++;
     }
 }
 
-static void evict_unseen_vram_prefix(sn_u8 gen) {
-    sn_u8 keep = 0u;
-    sn_u8 used = 0u;
-    sn_u8 i;
+static void add_free_vram_hole(sn_u16 base, sn_u8 span) {
+    sn_u8 j;
+    sn_u16 end = (sn_u16)(base + (sn_u16)span);
+    for (j = 0u; j < s_hole_cnt; ++j) {
+        if ((sn_u16)(s_hole_base[j] + (sn_u16)s_hole_span[j]) == base) {
+            s_hole_span[j] = (sn_u8)(s_hole_span[j] + span);
+            return;
+        }
+        if (end == s_hole_base[j]) {
+            s_hole_base[j] = base;
+            s_hole_span[j] = (sn_u8)(s_hole_span[j] + span);
+            return;
+        }
+    }
+    if (s_hole_cnt < 8u) {
+        s_hole_base[s_hole_cnt] = base;
+        s_hole_span[s_hole_cnt] = span;
+        s_hole_cnt++;
+    }
+}
+
+static void trim_unseen_vram_tail(sn_u8 gen) {
+    sn_u16 vtop;
     if (g_spr_pending_cnt != 0u) {
-        reset_obj_vram_cache();
         return;
     }
-    while (keep < g_spr_cached_cnt) {
-        sn_u16 sid = g_spr_cached_ids[keep];
-        if (g_spr_seen_stamp[sid] != gen) {
+    sync_cached_meta();
+    vtop = (sn_u16)(NGHZ1_OBJ_VRAM_BASE + (sn_u16)g_spr_vram_used);
+    while (g_spr_cached_cnt > 0u) {
+        sn_u8  tail = (sn_u8)(g_spr_cached_cnt - 1u);
+        sn_u16 sid = g_spr_cached_ids[tail];
+        if (g_spr_seen_stamp[sid] == gen) {
             break;
         }
-        used = (sn_u8)(used + g_nghz1_obj_frame_count[sid]);
-        keep++;
+        if ((sn_u16)(s_cached_base[tail] + (sn_u16)s_cached_span[tail]) != vtop) {
+            break;
+        }
+        g_spr_obj_vram_base[sid] = 0u;
+        g_spr_vram_used = (sn_u8)(g_spr_vram_used - s_cached_span[tail]);
+        vtop = s_cached_base[tail];
+        g_spr_cached_cnt = tail;
+        s_cached_synced_cnt = tail;
     }
-    for (i = keep; i < g_spr_cached_cnt; ++i) {
-        g_spr_obj_vram_base[g_spr_cached_ids[i]] = 0u;
+}
+
+static void coalesce_unseen_vram_holes(sn_u8 gen) {
+    sn_u8  r;
+    sn_u8  w = 0u;
+    sn_u8  reclaimed;
+    sn_u16 vtop;
+    if (g_spr_pending_cnt != 0u) {
+        return;
     }
-    g_spr_cached_cnt = keep;
-    g_spr_vram_used = used;
+    sync_cached_meta();
+    for (r = 0u; r < g_spr_cached_cnt; ++r) {
+        sn_u16 sid = g_spr_cached_ids[r];
+        sn_u16 base = s_cached_base[r];
+        sn_u8  span = s_cached_span[r];
+        if (g_spr_seen_stamp[sid] == gen) {
+            if (w != r) {
+                g_spr_cached_ids[w] = sid;
+                s_cached_base[w] = base;
+                s_cached_span[w] = span;
+            }
+            w++;
+        } else {
+            g_spr_obj_vram_base[sid] = 0u;
+            add_free_vram_hole(base, span);
+        }
+    }
+    g_spr_cached_cnt = w;
+    s_cached_synced_cnt = w;
+
+    /* Reclaim any free holes touching the top of the bump pool */
+    vtop = (sn_u16)(NGHZ1_OBJ_VRAM_BASE + (sn_u16)g_spr_vram_used);
+    do {
+        sn_u8 j;
+        reclaimed = 0u;
+        for (j = 0u; j < s_hole_cnt; ++j) {
+            if ((sn_u16)(s_hole_base[j] + (sn_u16)s_hole_span[j]) == vtop) {
+                g_spr_vram_used = (sn_u8)(g_spr_vram_used - s_hole_span[j]);
+                vtop = s_hole_base[j];
+                s_hole_cnt--;
+                if (j < s_hole_cnt) {
+                    s_hole_base[j] = s_hole_base[s_hole_cnt];
+                    s_hole_span[j] = s_hole_span[s_hole_cnt];
+                }
+                reclaimed = 1u;
+                break;
+            }
+        }
+    } while (reclaimed != 0u);
+}
+
+static void alloc_from_holes_vis_list(const SnDrawObj *objs, const sn_u8 *vis, sn_u8 cnt) {
+    sn_u8 i;
+    if (s_hole_cnt == 0u || s_rem_miss == 0u) {
+        return;
+    }
+    for (i = 0u; i < cnt && s_hole_cnt > 0u && s_rem_miss > 0u; ++i) {
+        sn_u16 sid = objs[vis[i]].spr_id;
+        sn_u8  oc;
+        sn_u8  h;
+        sn_u8  best = 0xFFu;
+        sn_u8  best_slack = 0xFFu;
+        if (sid >= NGHZ1_OBJ_SPR_COUNT || g_spr_obj_vram_base[sid] != 0u) {
+            continue;
+        }
+        oc = g_nghz1_obj_frame_count[sid];
+        if (oc == 0u || g_spr_pending_cnt >= 24u || g_spr_cached_cnt >= 64u) {
+            continue;
+        }
+        for (h = 0u; h < s_hole_cnt; ++h) {
+            if (s_hole_span[h] >= oc) {
+                sn_u8 slack = (sn_u8)(s_hole_span[h] - oc);
+                if (slack < best_slack) {
+                    best = h;
+                    best_slack = slack;
+                    if (slack == 0u) {
+                        break;
+                    }
+                }
+            }
+        }
+        if (best != 0xFFu) {
+            sn_u16 base = s_hole_base[best];
+            sn_u8  cidx = g_spr_cached_cnt;
+            g_spr_obj_vram_base[sid] = base;
+            g_spr_cached_ids[cidx] = sid;
+            s_cached_base[cidx] = base;
+            s_cached_span[cidx] = oc;
+            g_spr_cached_cnt = (sn_u8)(cidx + 1u);
+            s_cached_synced_cnt = g_spr_cached_cnt;
+
+            if (s_hole_span[best] == oc) {
+                s_hole_cnt--;
+                if (best < s_hole_cnt) {
+                    s_hole_base[best] = s_hole_base[s_hole_cnt];
+                    s_hole_span[best] = s_hole_span[s_hole_cnt];
+                }
+            } else {
+                s_hole_base[best] = (sn_u16)(base + (sn_u16)oc);
+                s_hole_span[best] = (sn_u8)(s_hole_span[best] - oc);
+            }
+            g_spr_pending_ids[g_spr_pending_cnt] = sid;
+            g_spr_pending_cnt++;
+            s_vram_pool_gen++;
+            s_rem_miss--;
+        }
+    }
+}
+
+static sn_u8 has_uncached_vis(const SnDrawObj *objs, const sn_u8 *vis, sn_u8 cnt) {
+    sn_u8 i;
+    for (i = 0u; i < cnt; ++i) {
+        sn_u16 sid = objs[vis[i]].spr_id;
+        if (sid < NGHZ1_OBJ_SPR_COUNT && g_nghz1_obj_frame_count[sid] > 0u &&
+            g_spr_obj_vram_base[sid] == 0u) {
+            return 1u;
+        }
+    }
+    return 0u;
 }
 
 static void commit_pending_obj_tiles(void) {
@@ -1240,26 +1388,49 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
         near_cnt = s_spr_cls.near_cnt;
         far_cnt = s_spr_cls.far_cnt;
 
-        /* Evict stale VRAM entries only when needed; skip all checks on cache-hit frames */
+        /* Evict stale VRAM entries in-place when needed; skip all checks on cache-hit frames */
         if (s_spr_cls.miss_cnt > 0u) {
-            if (((sn_u16)g_spr_vram_used + s_spr_cls.miss_tiles > SN_OBJ_VRAM_POOL_CAP) ||
-                ((sn_u16)g_spr_cached_cnt + s_spr_cls.miss_cnt > 64u) ||
-                ((sn_u16)g_spr_pending_cnt + s_spr_cls.miss_cnt > 24u)) {
-                trim_unseen_vram_tail(gen);
+            s_rem_miss = (sn_u8)((s_spr_cls.miss_cnt < 255u) ? s_spr_cls.miss_cnt : 255u);
+            if (s_hole_cnt > 0u) {
+                if (vis_crit_cnt > 0u) alloc_from_holes_vis_list(world->draw_objs, g_spr_vis_crit, vis_crit_cnt);
+                if (vis_prio_cnt > 0u) alloc_from_holes_vis_list(world->draw_objs, g_spr_vis_prio, vis_prio_cnt);
+                if (near_cnt > 0u)     alloc_from_holes_vis_list(world->draw_objs, g_spr_vis_near, near_cnt);
+                if (far_cnt > 0u)      alloc_from_holes_vis_list(world->draw_objs, g_spr_vis_far, far_cnt);
+            }
+            if (s_rem_miss > 0u) {
                 if (((sn_u16)g_spr_vram_used + s_spr_cls.miss_tiles > SN_OBJ_VRAM_POOL_CAP) ||
-                    ((sn_u16)g_spr_cached_cnt + s_spr_cls.miss_cnt > 64u) ||
-                    ((sn_u16)g_spr_pending_cnt + s_spr_cls.miss_cnt > 24u)) {
-                    if (s_spr_cls.vis_unique_tiles <= SN_OBJ_VRAM_POOL_CAP) {
-                        evict_unseen_vram_prefix(gen);
-                    } else if (s_spr_cls.crit_prio_miss_tiles > 0u) {
-                        reset_obj_vram_cache();
+                    ((sn_u16)g_spr_cached_cnt + s_rem_miss > 64u) ||
+                    ((sn_u16)g_spr_pending_cnt + s_rem_miss > 24u)) {
+                    trim_unseen_vram_tail(gen);
+                    if (((sn_u16)g_spr_vram_used + s_spr_cls.miss_tiles > SN_OBJ_VRAM_POOL_CAP) ||
+                        ((sn_u16)g_spr_cached_cnt + s_rem_miss > 64u) ||
+                        ((sn_u16)g_spr_pending_cnt + s_rem_miss > 24u)) {
+                        coalesce_unseen_vram_holes(gen);
+                        if (s_hole_cnt > 0u) {
+                            if (vis_crit_cnt > 0u) alloc_from_holes_vis_list(world->draw_objs, g_spr_vis_crit, vis_crit_cnt);
+                            if (vis_prio_cnt > 0u) alloc_from_holes_vis_list(world->draw_objs, g_spr_vis_prio, vis_prio_cnt);
+                            if (near_cnt > 0u)     alloc_from_holes_vis_list(world->draw_objs, g_spr_vis_near, near_cnt);
+                            if (far_cnt > 0u)      alloc_from_holes_vis_list(world->draw_objs, g_spr_vis_far, far_cnt);
+                        }
                     }
                 }
             }
-            if (vis_crit_cnt > 0u) prealloc_vis_list(world->draw_objs, g_spr_vis_crit, vis_crit_cnt);
-            if (vis_prio_cnt > 0u) prealloc_vis_list(world->draw_objs, g_spr_vis_prio, vis_prio_cnt);
-            if (near_cnt > 0u)     prealloc_vis_list(world->draw_objs, g_spr_vis_near, near_cnt);
-            if (far_cnt > 0u)      prealloc_vis_list(world->draw_objs, g_spr_vis_far, far_cnt);
+            if (s_rem_miss > 0u) {
+                if (vis_crit_cnt > 0u) prealloc_vis_list(world->draw_objs, g_spr_vis_crit, vis_crit_cnt);
+                if (vis_prio_cnt > 0u) prealloc_vis_list(world->draw_objs, g_spr_vis_prio, vis_prio_cnt);
+                if (near_cnt > 0u)     prealloc_vis_list(world->draw_objs, g_spr_vis_near, near_cnt);
+                if (far_cnt > 0u)      prealloc_vis_list(world->draw_objs, g_spr_vis_far, far_cnt);
+                if (s_spr_cls.crit_prio_miss_tiles > 0u && s_spr_cls.vis_unique_tiles <= SN_OBJ_VRAM_POOL_CAP) {
+                    if (has_uncached_vis(world->draw_objs, g_spr_vis_crit, vis_crit_cnt) ||
+                        has_uncached_vis(world->draw_objs, g_spr_vis_prio, vis_prio_cnt)) {
+                        reset_obj_vram_cache();
+                        if (vis_crit_cnt > 0u) prealloc_vis_list(world->draw_objs, g_spr_vis_crit, vis_crit_cnt);
+                        if (vis_prio_cnt > 0u) prealloc_vis_list(world->draw_objs, g_spr_vis_prio, vis_prio_cnt);
+                        if (near_cnt > 0u)     prealloc_vis_list(world->draw_objs, g_spr_vis_near, near_cnt);
+                        if (far_cnt > 0u)      prealloc_vis_list(world->draw_objs, g_spr_vis_far, far_cnt);
+                    }
+                }
+            }
         }
 
         /* 3a. Critical incoming hazards, projectiles, Hidden Chaos Emerald, and Moon Zone capsules */

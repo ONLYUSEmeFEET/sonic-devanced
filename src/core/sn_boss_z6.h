@@ -5,6 +5,7 @@
 #include "sn_player.h"
 #include "sn_entities.h"
 #include "sn_act.h"
+#include "sn_boss_scr2.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -77,15 +78,25 @@ typedef struct SnBossZ6 {
     sn_u8  laser_vflip;
     sn_u8  pr_active_cnt;
     sn_u8  seg_nonzero;
+    sn_u8  seg_settled;
     sn_u8  pr_active[SN_B6_MAX_PROJS];
     sn_s32 pr_qx[SN_B6_MAX_PROJS];
     sn_s32 pr_qy[SN_B6_MAX_PROJS];
     sn_s16 pr_qvx[SN_B6_MAX_PROJS];
     sn_s16 pr_qvy[SN_B6_MAX_PROJS];
+
+    /* Cached read-only SCR2 chassis render state (zero simulation impact) */
+    sn_s16 scr2_wx;
+    sn_s16 scr2_wy;
+    sn_u8  scr2_frame;
+    sn_u8  scr2_vflip;
+    sn_u8  scr2_visible;
+    sn_u8  scr2_active;
 } SnBossZ6;
 
 void sn_boss_z6_init(SnBossZ6 *b, const SnActDesc *act);
 void sn_boss_z6_step(SnBossZ6 *b, SnPlayerState *p, SnEntityWorld *w, const SnActDesc *act);
+void sn_boss_z6_get_scr2_view(const SnBossZ6 *b, SnBossScr2View *out);
 
 #ifdef __cplusplus
 }

@@ -140,6 +140,7 @@ static sn_u8 b3_out_of_bounds(sn_s32 qx, sn_s32 qy) {
 static void b3_draw_pod(const SnBossZ3 *b, SnEntityWorld *w) {
     sn_s16 ex;
     sn_s16 ey;
+    sn_s16 egg_x;
     sn_u8  flash_hide;
     sn_u8  face_spr;
     sn_u8  hflip;
@@ -152,16 +153,6 @@ static void b3_draw_pod(const SnBossZ3 *b, SnEntityWorld *w) {
     }
     ex = (sn_s16)(b->qx >> 8);
     ey = (sn_s16)(b->qy >> 8);
-    /* Defeat bounce probes wy+24 vs floor; 24x24 pod (op_maxy=+11) needs +12 at rest */
-    if (b->state == SN_B3_DEFEAT_EXPLODE) {
-        ey = (sn_s16)(ey + 12);
-    } else if (b->state == SN_B3_DEFEAT_BOUNCE && ey > (sn_s16)(B3_OY - 45)) {
-        sn_s16 d = (sn_s16)((ey - (B3_OY - 45)) >> 1);
-        if (d > 12) {
-            d = 12;
-        }
-        ey = (sn_s16)(ey + d);
-    }
     face_spr = OBJ_SPR_BOSS3_EGGMAN;
     if (b->egg_face == 2u) {
         face_spr = OBJ_SPR_BOSS3_EGG_HURT;
@@ -169,8 +160,12 @@ static void b3_draw_pod(const SnBossZ3 *b, SnEntityWorld *w) {
         face_spr = OBJ_SPR_BOSS3_EGG_LAUGH;
     }
     hflip = b->facing_left ? 0u : 1u;
-    sn_entities_add_draw(w, ex, ey, OBJ_SPR_BOSS3_MOBILE, hflip);
-    sn_entities_add_draw(w, ex, (sn_s16)(ey - 10), face_spr, hflip);
+    /* Main 46x46 Egg Mobile pod renders on K2GE SCR2 (0 OAM, ox=24, oy=24, op_y=[-22..23],
+     * flush with defeat floor probe wy+24 and layering naturally behind SCR1 pipes).
+     * Retail SA1 anim 622 (Eggman) opaque span is [-5..18, -24..-12] (hflip=0).
+     * OBJ_SPR_BOSS3_EGGMAN (24x14, op_x=[-12..11], op_y=[-14..-1]) aligns at (ex +/- 7, ey - 11). */
+    egg_x = hflip ? (sn_s16)(ex - 7) : (sn_s16)(ex + 7);
+    sn_entities_add_draw(w, egg_x, (sn_s16)(ey - 11), face_spr, hflip);
 }
 
 static void b3_spawn_defeat_burst(SnEntityWorld *w, SnPlayerState *p, sn_s16 wx, sn_s16 wy) {
@@ -522,11 +517,12 @@ static void b3_step_spike_ball(SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w, 
     }
 
     {
+        /* Defeat bounce probes by+24 vs floor; 40x40 spikeball (op_maxy=+19) needs +4 at rest */
         sn_s16 by_draw = by;
         if (by > (sn_s16)(B3_OY - 53)) {
             sn_s16 d = (sn_s16)((by - (B3_OY - 53)) >> 1);
-            if (d > 16) {
-                d = 16;
+            if (d > 4) {
+                d = 4;
             }
             by_draw = (sn_s16)(by + d);
         }
@@ -622,17 +618,7 @@ void sn_boss_z3_step(SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
 
     if (b->state == SN_B3_WAIT121) {
         /* Task_EggBallMain */
-        if (b->egg_active != 0u) {
-            sn_s16 ex = (sn_s16)(b->qx >> 8);
-            sn_s16 fx = ex;
-            if (b->ball_state == 2u) {
-                sn_s16 bx = (sn_s16)(b->ball_qx >> 8);
-                fx = (sn_s16)(ex + ((bx - ex) >> 1));
-            }
-            sn_camera_set_boss_view((sn_u8)(SN_BV_FOCUS_X | SN_BV_ARENA_Y), fx, 0);
-        } else {
-            sn_camera_set_boss_view((sn_u8)(SN_BV_CENTER_X | SN_BV_ARENA_Y), 0, 0);
-        }
+        sn_camera_set_boss_view((sn_u8)(SN_BV_CENTER_X | SN_BV_ARENA_Y), 0, 0);
         if (b->timer > 120u) {
             b->timer = (sn_u16)(b->timer + 1u);
             b->qx = SN_Q((sn_s32)B3_OX - 85);
@@ -706,17 +692,7 @@ void sn_boss_z3_step(SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
         return;
     } else if (b->state == SN_B3_WAIT_VOLLEY) {
         /* Task_802F804 */
-        if (b->egg_active != 0u) {
-            sn_s16 ex = (sn_s16)(b->qx >> 8);
-            sn_s16 fx = ex;
-            if (b->ball_state == 2u) {
-                sn_s16 bx = (sn_s16)(b->ball_qx >> 8);
-                fx = (sn_s16)(ex + ((bx - ex) >> 1));
-            }
-            sn_camera_set_boss_view((sn_u8)(SN_BV_FOCUS_X | SN_BV_ARENA_Y), fx, 0);
-        } else {
-            sn_camera_set_boss_view((sn_u8)(SN_BV_CENTER_X | SN_BV_ARENA_Y), 0, 0);
-        }
+        sn_camera_set_boss_view((sn_u8)(SN_BV_CENTER_X | SN_BV_ARENA_Y), 0, 0);
         b->egg_active = 0u;
         b->timer = (sn_u16)(b->timer - 1u);
         if (b->timer == 0u) {
@@ -747,17 +723,7 @@ void sn_boss_z3_step(SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
         qy_next = b->qy + (sn_s32)b->qvy;
         b->qx = qx_next;
         b->qy = qy_next;
-        if (b->egg_active != 0u) {
-            sn_s16 ex = (sn_s16)(b->qx >> 8);
-            sn_s16 fx = ex;
-            if (b->ball_state == 2u) {
-                sn_s16 bx = (sn_s16)(b->ball_qx >> 8);
-                fx = (sn_s16)(ex + ((bx - ex) >> 1));
-            }
-            sn_camera_set_boss_view((sn_u8)(SN_BV_FOCUS_X | SN_BV_ARENA_Y), fx, 0);
-        } else {
-            sn_camera_set_boss_view((sn_u8)(SN_BV_CENTER_X | SN_BV_ARENA_Y), 0, 0);
-        }
+        sn_camera_set_boss_view((sn_u8)(SN_BV_CENTER_X | SN_BV_ARENA_Y), 0, 0);
         if (b3_out_of_bounds(b->qx, b->qy)) {
             b->timer = 60u;
             b->state = SN_B3_WAIT_VOLLEY;
@@ -809,4 +775,31 @@ void sn_boss_z3_step(SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
         b3_step_spike_ball(b, p, w, act);
         return;
     }
+}
+
+void sn_boss_z3_get_scr2_view(const SnBossZ3 *b, SnBossScr2View *out) {
+    sn_u8 flash_hide;
+    if (!out) {
+        return;
+    }
+    if (!b || b->state < SN_B3_INTRO_RISE || b->state > SN_B3_DEFEAT_EXPLODE) {
+        out->wx = 0;
+        out->wy = 0;
+        out->boss_id = (sn_u8)SN_BOSS_SCR2_NONE;
+        out->frame = 0u;
+        out->hflip = 0u;
+        out->vflip = 0u;
+        out->visible = 0u;
+        out->active = 0u;
+        return;
+    }
+    flash_hide = (sn_u8)(b->hp > 0u && b->invuln > 16u && ((b->invuln & 2u) == 0u));
+    out->wx = (sn_s16)(b->qx >> 8);
+    out->wy = (sn_s16)(b->qy >> 8);
+    out->boss_id = (sn_u8)SN_BOSS_SCR2_Z3;
+    out->frame = 0u;
+    out->hflip = b->facing_left ? 0u : 1u;
+    out->vflip = 0u;
+    out->visible = (b->egg_active && !flash_hide) ? 1u : 0u;
+    out->active = 1u;
 }

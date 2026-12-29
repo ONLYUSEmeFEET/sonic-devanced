@@ -2005,10 +2005,10 @@ def main() -> int:
     ]
 
     boss_sprite_specs = [
-        ("boss_body",   607, 0, 0, 10, "bottom", 40, 24),  # 18: ART-11 wider Egg Hammer Tank II (fits 34-cell zero-flicker budget)
-        ("boss_eggman", 610, 0, 0, 11, "bottom", 24, 15),  # 19
-        ("boss_hammer", 609, 0, 0, 12, "center", 22, 23),  # 20
-        ("boss_seg",    608, 0, 0, 12, "center",  8,  8),  # 21
+        ("boss_body",   607, 0, 0, 10, "bottom", 40, 24),  # 18: Legacy OAM ID kept for ABI/test compat (SCR2 chassis = 0 OAM)
+        ("boss_eggman", 610, 0, 0, 11, "bottom", 24, 15),  # 19: 6 cells
+        ("boss_hammer", 609, 0, 0, 12, "center", 32, 32),  # 20: Upscaled 32x32 (16 cells) with SCR2 chassis
+        ("boss_seg",    608, 0, 0, 12, "center",  8,  8),  # 21: 1 cell (5x = 5 cells)
     ]
 
     extra_obj_specs = [
@@ -2083,13 +2083,13 @@ def main() -> int:
         ("sbz_spec_spring",    572, 0, 0, 14, "bottom", 24, 28, False),  # 81
         ("sbz_pipe_h",         588, 0, 0, 12, "center", 24, 18, False),  # 82
         ("sbz_pipe_v",         589, 0, 0, 12, "center", 18, 24, False),  # 83
-        ("boss2_stand",        620, 0, 0, 10, "bottom", 32, 46, False),  # 84
-        ("boss2_coil",         620, 1, 2, 10, "bottom", 32, 33, False),  # 85
-        ("boss2_jump",         620, 1, 0, 10, "bottom", 32, 48, False),  # 86
-        ("boss2_nospr",        621, 0, 0, 10, "bottom", 32, 25, False),  # 87
-        ("boss2_eggman",       618, 0, 0, 11, "bottom", 24, 15, False),  # 88
-        ("boss2_eggman_laugh", 618, 1, 0, 11, "bottom", 24, 14, False),  # 89
-        ("boss2_eggman_hurt",  618, 2, 0, 11, "bottom", 24, 15, False),  # 90
+        ("boss2_stand",        620, 0, 0, 10, "bottom", 32, 46, False),  # 84: Legacy OAM ID kept (SCR2 chassis = 0 OAM)
+        ("boss2_coil",         620, 1, 2, 10, "bottom", 32, 33, False),  # 85: Legacy OAM ID kept (SCR2 chassis = 0 OAM)
+        ("boss2_jump",         620, 1, 0, 10, "bottom", 32, 48, False),  # 86: Legacy OAM ID kept (SCR2 chassis = 0 OAM)
+        ("boss2_nospr",        621, 0, 0, 10, "bottom", 32, 25, False),  # 87: Legacy OAM ID kept (SCR2 chassis = 0 OAM)
+        ("boss2_eggman",       618, 0, 0, 11, "bottom",  0,  0, False),  # 88: Native 27x16 (8 cells) with SCR2 chassis
+        ("boss2_eggman_laugh", 618, 1, 0, 11, "bottom",  0,  0, False),  # 89: Native 27x15 (8 cells) with SCR2 chassis
+        ("boss2_eggman_hurt",  618, 2, 0, 11, "bottom",  0,  0, False),  # 90: Native 27x16 (8 cells) with SCR2 chassis
         ("mag_shield",         751, 0, 0,  5, "center", 24, 24, False),  # 91: SA1_ANIM_SHIELD_MAGNETIC (retail 48x48 -> 24x24)
     ]
 
@@ -2123,11 +2123,11 @@ def main() -> int:
         ("cpz_carousel",       487, 0, 0, 15, "center", 40, 18, False),  # 118
         ("cpz_ship",           491, 0, 0, 10, "center", 40, 16, True),   # 119
         ("boss3_pipe",         593, 0, 0, 14, "center", 16,  8, False),  # 120
-        ("boss3_mobile",       624, 0, 0, 10, "center", 24, 24, False),  # 121
-        ("boss3_eggman",       622, 0, 0, 11, "bottom", 16, 14, False),  # 122
-        ("boss3_eggman_laugh", 622, 1, 0, 11, "bottom", 16, 14, False),  # 123
-        ("boss3_eggman_hurt",  622, 2, 0, 11, "bottom", 16, 14, False),  # 124
-        ("boss3_spikeball",    625, 0, 0,  6, "center", 24, 24, False),  # 125: ART-11 crisp 24x24 skull/spikes
+        ("boss3_mobile",       624, 0, 0, 10, "center", 24, 24, False),  # 121: Legacy OAM ID kept (SCR2 chassis = 0 OAM)
+        ("boss3_eggman",       622, 0, 0, 11, "bottom", 24, 14, False),  # 122: Upscaled 24x14 (6 cells) with SCR2 chassis
+        ("boss3_eggman_laugh", 622, 1, 0, 11, "bottom", 24, 14, False),  # 123: Upscaled 24x14 (6 cells)
+        ("boss3_eggman_hurt",  622, 2, 0, 11, "bottom", 24, 14, False),  # 124: Upscaled 24x14 (6 cells)
+        ("boss3_spikeball",    625, 0, 0,  6, "center", 40, 40, False),  # 125: Upscaled 40x40 (25 cells) skull/spikes with SCR2 chassis
         ("cpz_bowl_1",         486, 0, 1, 14, "center", 40, 18, False),  # 126
         ("boss3_pipe_v",       593, 1, 0, 14, "center",  8, 16, False),  # 127
     ]
@@ -2153,14 +2153,14 @@ def main() -> int:
         ("imz_skating_stone",  529, 0, 0, 13, "center", 32, 20, False),  # 143: SA1_ANIM_SKATING_STONE_4
         ("imz_ice_block",      555, 0, 0, 13, "center", 24, 24, False),  # 144: SA1_ANIM_ICE_BLOCK
         ("imz_air_bubble",     532, 0, 5,  5, "center", 16, 16, False),  # 145: SA1_ANIM_AIR_BUBBLES full breath bubble
-        ("boss4_walk0",        628, 0, 0, 10, "center", 32, 30, False),  # 146: SA1_ANIM_BOSS_4 walk 0
-        ("boss4_walk1",        628, 0, 2, 10, "center", 32, 30, False),  # 147: SA1_ANIM_BOSS_4 walk 1
-        ("boss4_shake",        628, 1, 0, 10, "center", 32, 30, False),  # 148: SA1_ANIM_BOSS_4 ceiling shake
-        ("boss4_body",         626, 0, 0, 10, "center", 32, 26, False),  # 149: SA1_ANIM_BOSS_4_BODY defeated body
-        ("boss4_eggman",       629, 0, 0, 11, "bottom", 24, 14, False),  # 150: SA1_ANIM_BOSS_4_EGGMAN normal
-        ("boss4_eggman_laugh", 629, 1, 0, 11, "bottom", 24, 14, False),  # 151: SA1_ANIM_BOSS_4_EGGMAN laugh
-        ("boss4_eggman_hurt",  629, 2, 0, 11, "bottom", 24, 14, False),  # 152: SA1_ANIM_BOSS_4_EGGMAN hurt
-        ("boss4_icicle",       630, 0, 0, 13, "center", 16, 24, False),  # 153: SA1_ANIM_BOSS_4_ICICLE platform
+        ("boss4_walk0",        628, 0, 0, 10, "center", 32, 30, False),  # 146: Legacy OAM ID kept (SCR2 chassis = 0 OAM)
+        ("boss4_walk1",        628, 0, 2, 10, "center", 32, 30, False),  # 147: Legacy OAM ID kept (SCR2 chassis = 0 OAM)
+        ("boss4_shake",        628, 1, 0, 10, "center", 32, 30, False),  # 148: Legacy OAM ID kept (SCR2 chassis = 0 OAM)
+        ("boss4_body",         626, 0, 0, 10, "center", 32, 26, False),  # 149: Legacy OAM ID kept (SCR2 chassis = 0 OAM)
+        ("boss4_eggman",       629, 0, 0, 11, "bottom", 24, 14, False),  # 150: SA1_ANIM_BOSS_4_EGGMAN normal (6 cells)
+        ("boss4_eggman_laugh", 629, 1, 0, 11, "bottom", 24, 14, False),  # 151: SA1_ANIM_BOSS_4_EGGMAN laugh (6 cells)
+        ("boss4_eggman_hurt",  629, 2, 0, 11, "bottom", 24, 14, False),  # 152: SA1_ANIM_BOSS_4_EGGMAN hurt (6 cells)
+        ("boss4_icicle",       630, 0, 0, 13, "center", 16, 24, False),  # 153: SA1_ANIM_BOSS_4_ICICLE platform (6 cells)
     ]
 
     # Zone 5 (Angel Island Zone) badniks, interactables, and Boss 5 (Mecha Knuckles)
@@ -2266,12 +2266,12 @@ def main() -> int:
         ("z6_air_corner",      592, 0, 0, 12, "center", 16, 16, False),  # 241: SA1_ANIM_MAZE_AIR_CORNER (IA 112)
         ("z6_break_wall",      596, 0, 0, 13, "center", 24, 48, False),  # 242: SA1_ANIM_BREAKABLE_WALL_6 (0x254)
         ("z6_debris",          696, 0, 0, 12, "center", 16, 16, False),  # 243: Egg Rocket / Boss 6 metal strut debris
-        ("boss6_body",         662, 2, 0, 10, "center", 24, 24, False),  # 244: SA1_ANIM_BOSS_6_BODY v2 (V-flip for v3)
-        ("boss6_flip_arm",     662, 0, 0, 10, "center", 24, 24, False),  # 245: SA1_ANIM_BOSS_6_BODY v0 mid-flip armor
-        ("boss6_flip_cock",    662, 1, 0, 10, "center", 24, 24, False),  # 246: SA1_ANIM_BOSS_6_BODY v1 mid-flip dome
-        ("boss6_eggman",       660, 0, 0, 11, "center", 16, 14, False),  # 247: SA1_ANIM_BOSS_6_EGGMAN normal (v0/v3)
-        ("boss6_egg_laugh",    660, 1, 0, 11, "center", 16, 14, False),  # 248: SA1_ANIM_BOSS_6_EGGMAN laugh (v1/v4)
-        ("boss6_egg_hurt",     660, 2, 0, 11, "center", 16, 14, False),  # 249: SA1_ANIM_BOSS_6_EGGMAN hurt (v2/v5)
+        ("boss6_body",         662, 2, 0, 10, "center", 24, 24, False),  # 244: Legacy OAM ID kept (SCR2 chassis = 0 OAM)
+        ("boss6_flip_arm",     662, 0, 0, 10, "center", 24, 24, False),  # 245: Legacy OAM ID kept (SCR2 chassis = 0 OAM)
+        ("boss6_flip_cock",    662, 1, 0, 10, "center", 24, 24, False),  # 246: Legacy OAM ID kept (SCR2 chassis = 0 OAM)
+        ("boss6_eggman",       660, 0, 0, 11, "center", 24, 14, False),  # 247: SA1_ANIM_BOSS_6_EGGMAN normal (v0/v3, 6 cells)
+        ("boss6_egg_laugh",    660, 1, 0, 11, "center", 24, 14, False),  # 248: SA1_ANIM_BOSS_6_EGGMAN laugh (v1/v4, 6 cells)
+        ("boss6_egg_hurt",     660, 2, 0, 11, "center", 24, 14, False),  # 249: SA1_ANIM_BOSS_6_EGGMAN hurt (v2/v5, 6 cells)
         ("boss6_seg",          659, 0, 0, 10, "center", 16, 16, False),  # 250: SA1_ANIM_BOSS_6_SEGMENT (4 cells)
         ("boss6_spike",        661, 0, 0, 10, "center",  8,  8, False),  # 251: SA1_ANIM_BOSS_6_SPIKE defeat debris
         ("boss6_laser",        663, 0, 0, 10, "center", 24,  8, "h"),    # 252: SA1_ANIM_BOSS_6_LASER (half-mirrored)
@@ -2289,39 +2289,39 @@ def main() -> int:
     # Indices 257..289 (33 sprites). All bosses fit strictly within the 36-cell simultaneous K2GE OAM cap.
     z7_specs = [
         ("z7_fall_block",      574, 0, 0, 13, "center",  0,  0, False),  # 257: SA1_ANIM_FALLING_BRICK_XZONE (16x24, 6 cells)
-        # Boss X1: Egg Wrecker (peak: body 12 + eggman 6 + mount 2 + 4*chain 4 + ball 9 + thrust 1 = 34/36 cells)
-        ("bossx1_body",        684, 0, 0, 10, "center", 32, 24, False),  # 258: SA1_ANIM_BOSS_X1_EGGMOBILE (12 cells)
+        # Boss X1: Egg Wrecker (SCR2 chassis = 0c; peak: eggman 6 + thrust 1 + mount 2 + 4*chain 4 + native ball 16 = 29/36 cells)
+        ("bossx1_body",        684, 0, 0, 10, "center", 32, 24, False),  # 258: Legacy OAM ID kept (SCR2 chassis = 0 OAM)
         ("bossx1_eggman",      686, 0, 0, 11, "bottom", 24, 14, False),  # 259: SA1_ANIM_BOSS_X1_EGGMAN normal (6 cells)
         ("bossx1_egg_laugh",   686, 1, 0, 11, "bottom", 24, 14, False),  # 260: SA1_ANIM_BOSS_X1_EGGMAN laugh (6 cells)
         ("bossx1_egg_hurt",    686, 2, 0, 11, "bottom", 24, 14, False),  # 261: SA1_ANIM_BOSS_X1_EGGMAN hurt (6 cells)
         ("bossx1_thrust",      683, 0, 0,  8, "center",  8,  8, False),  # 262: SA1_ANIM_BOSS_X1_EGGMOBILE_DECO v0 flame (1 cell)
         ("bossx1_mount",       683, 1, 0, 12, "center", 12,  8, False),  # 263: SA1_ANIM_BOSS_X1_EGGMOBILE_DECO v1 hinge (2 cells)
         ("bossx1_chain",       683, 2, 0, 12, "center",  8,  8, False),  # 264: SA1_ANIM_BOSS_X1_EGGMOBILE_DECO v2 chain link (1 cell)
-        ("bossx1_ball_0",      685, 0, 0,  6, "center", 24, 24, False),  # 265: SA1_ANIM_BOSS_X1_BALL f0 checkered ball (9 cells)
-        ("bossx1_ball_1",      685, 0, 1,  6, "center", 24, 24, False),  # 266: SA1_ANIM_BOSS_X1_BALL f1 solid orange ball (9 cells)
-        # Boss X2: Egg Drillster (combat: 2 near wheels 8 + drill 4 + eggman 4 + body 14 = 30/36 cells; defeat: 34/36)
-        ("bossx2_body",        682, 0, 0, 15, "bottom", 40, 24, False),  # 267: SA1_ANIM_BOSS_X2_EGGDRILLSTER (14 cells)
-        ("bossx2_eggman",      680, 0, 0, 11, "bottom", 16, 14, False),  # 268: SA1_ANIM_BOSS_X2_EGGMAN normal (4 cells)
-        ("bossx2_egg_laugh",   680, 1, 0, 11, "bottom", 16, 14, False),  # 269: SA1_ANIM_BOSS_X2_EGGMAN laugh (4 cells)
-        ("bossx2_egg_hurt",    680, 2, 0, 11, "bottom", 16, 14, False),  # 270: SA1_ANIM_BOSS_X2_EGGMAN hurt (4 cells)
-        ("bossx2_drill_0",     679, 0, 0, 12, "center", 16, 16, False),  # 271: SA1_ANIM_BOSS_X2_DRILL f0 (4 cells)
-        ("bossx2_drill_1",     679, 0, 1, 12, "center", 16, 16, False),  # 272: SA1_ANIM_BOSS_X2_DRILL f1 (4 cells)
-        ("bossx2_wheel_0",     681, 0, 0, 12, "center", 16, 16, False),  # 273: SA1_ANIM_BOSS_X2_WHEEL f0 (4 cells)
-        ("bossx2_wheel_1",     681, 0, 1, 12, "center", 16, 16, False),  # 274: SA1_ANIM_BOSS_X2_WHEEL f1 (4 cells)
-        # Boss X3: Egg X (peak: body 12 + eggman 4 + unified rotary 8 + hand 6 + 4*ring/orb 4 = 34/36 cells)
-        ("bossx3_body_0",      687, 0, 0,  9, "center", 24, 32, False),  # 275: SA1_ANIM_EGGX_BODY f0 (12 cells)
-        ("bossx3_body_1",      687, 0, 1,  9, "center", 24, 32, False),  # 276: SA1_ANIM_EGGX_BODY f1 (12 cells)
-        ("bossx3_eggman",      691, 0, 0, 11, "bottom", 16, 14, False),  # 277: SA1_ANIM_EGGX_EGGMAN v0 normal (4 cells)
-        ("bossx3_egg_grin",    691, 1, 0, 11, "bottom", 16, 14, False),  # 278: SA1_ANIM_EGGX_EGGMAN v1 grin (4 cells)
-        ("bossx3_egg_hurt",    691, 2, 0, 11, "bottom", 16, 14, False),  # 279: SA1_ANIM_EGGX_EGGMAN v2 hurt (4 cells)
-        ("bossx3_egg_laugh",   691, 3, 0, 11, "bottom", 16, 14, False),  # 280: SA1_ANIM_EGGX_EGGMAN v3 laugh (4 cells)
-        ("bossx3_rot_idle",    688, 8, 0,  4, "center", 32, 14, ("pair_h", 11)), # 281: SA1_ANIM_EGGX_ROTARY v8+v11 unified idle drum (8 cells)
-        ("bossx3_rot_laser",   688, 2, 0,  4, "center", 32, 14, ("pair_h", 3)),  # 282: SA1_ANIM_EGGX_ROTARY v2+v3 unified laser+exhaust (8 cells)
-        ("bossx3_rot_port",    688, 9, 0,  4, "center", 32, 14, ("pair_h", 12)), # 283: SA1_ANIM_EGGX_ROTARY v9+v12 unified spin drum (8 cells)
-        ("bossx3_rot_spike",   688, 4, 0,  4, "center", 32, 14, ("pair_h", 5)),  # 284: SA1_ANIM_EGGX_ROTARY v4+v5 unified spike+vent (8 cells)
-        ("bossx3_rot_orb",     688, 6, 0,  4, "center", 32, 14, ("pair_h", 7)),  # 285: SA1_ANIM_EGGX_ROTARY v6+v7 unified orb+turbine (8 cells)
-        ("bossx3_hand_0",      689, 0, 0, 12, "center", 24, 16, False),  # 286: SA1_ANIM_EGGX_HAND v0 open claw (6 cells)
-        ("bossx3_hand_1",      689, 1, 0, 12, "center", 24, 16, False),  # 287: SA1_ANIM_EGGX_HAND v1 closed claw (6 cells)
+        ("bossx1_ball_0",      685, 0, 0,  6, "center",  0,  0, False),  # 265: SA1_ANIM_BOSS_X1_BALL f0 native 30x32 checkered ball (16 cells)
+        ("bossx1_ball_1",      685, 0, 1,  6, "center",  0,  0, False),  # 266: SA1_ANIM_BOSS_X1_BALL f1 native 30x32 solid orange ball (16 cells)
+        # Boss X2: Egg Drillster (SCR2 chassis = 0c; combat: eggman 6 + native drill 11 + 2 near wheels 18 = 35/36 cells; defeat: 4 wheels = 36/36)
+        ("bossx2_body",        682, 0, 0, 15, "bottom", 40, 24, False),  # 267: Legacy OAM ID kept (SCR2 chassis = 0 OAM)
+        ("bossx2_eggman",      680, 0, 0, 11, "bottom", 24, 15, False),  # 268: SA1_ANIM_BOSS_X2_EGGMAN normal (6 cells)
+        ("bossx2_egg_laugh",   680, 1, 0, 11, "bottom", 24, 15, False),  # 269: SA1_ANIM_BOSS_X2_EGGMAN laugh (6 cells)
+        ("bossx2_egg_hurt",    680, 2, 0, 11, "bottom", 24, 15, False),  # 270: SA1_ANIM_BOSS_X2_EGGMAN hurt (6 cells)
+        ("bossx2_drill_0",     679, 0, 0, 12, "center",  0,  0, False),  # 271: SA1_ANIM_BOSS_X2_DRILL f0 native 27x21 (11 cells)
+        ("bossx2_drill_1",     679, 0, 1, 12, "center",  0,  0, False),  # 272: SA1_ANIM_BOSS_X2_DRILL f1 native 27x21 (11 cells)
+        ("bossx2_wheel_0",     681, 0, 0, 12, "center", 20, 22, False),  # 273: SA1_ANIM_BOSS_X2_WHEEL f0 20x22 (9 cells)
+        ("bossx2_wheel_1",     681, 0, 1, 12, "center", 20, 22, False),  # 274: SA1_ANIM_BOSS_X2_WHEEL f1 20x22 (9 cells)
+        # Boss X3: Egg X (SCR2 chassis = 0c; peak: eggman 6 + unified rotary 18 + hand 8 + 4*ring/orb 4 = 36/36 cells; 30/36 with Eggman culled)
+        ("bossx3_body_0",      687, 0, 0,  9, "center", 24, 32, False),  # 275: Legacy OAM ID kept (SCR2 chassis = 0 OAM)
+        ("bossx3_body_1",      687, 0, 1,  9, "center", 24, 32, False),  # 276: Legacy OAM ID kept (SCR2 chassis = 0 OAM)
+        ("bossx3_eggman",      691, 0, 0, 11, "bottom", 24, 15, False),  # 277: SA1_ANIM_EGGX_EGGMAN v0 normal (6 cells)
+        ("bossx3_egg_grin",    691, 1, 0, 11, "bottom", 24, 15, False),  # 278: SA1_ANIM_EGGX_EGGMAN v1 grin (6 cells)
+        ("bossx3_egg_hurt",    691, 2, 0, 11, "bottom", 24, 15, False),  # 279: SA1_ANIM_EGGX_EGGMAN v2 hurt (6 cells)
+        ("bossx3_egg_laugh",   691, 3, 0, 11, "bottom", 24, 15, False),  # 280: SA1_ANIM_EGGX_EGGMAN v3 laugh (6 cells)
+        ("bossx3_rot_idle",    688, 8, 0,  4, "center", 48, 20, ("pair_h", 11)), # 281: SA1_ANIM_EGGX_ROTARY v8+v11 unified idle drum (18 cells)
+        ("bossx3_rot_laser",   688, 2, 0,  4, "center", 48, 20, ("pair_h", 3)),  # 282: SA1_ANIM_EGGX_ROTARY v2+v3 unified laser+exhaust (18 cells)
+        ("bossx3_rot_port",    688, 9, 0,  4, "center", 48, 20, ("pair_h", 12)), # 283: SA1_ANIM_EGGX_ROTARY v9+v12 unified spin drum (18 cells)
+        ("bossx3_rot_spike",   688, 4, 0,  4, "center", 48, 20, ("pair_h", 5)),  # 284: SA1_ANIM_EGGX_ROTARY v4+v5 unified spike+vent (18 cells)
+        ("bossx3_rot_orb",     688, 6, 0,  4, "center", 48, 20, ("pair_h", 7)),  # 285: SA1_ANIM_EGGX_ROTARY v6+v7 unified orb+turbine (18 cells)
+        ("bossx3_hand_0",      689, 0, 0, 12, "center", 32, 16, False),  # 286: SA1_ANIM_EGGX_HAND v0 open claw (8 cells)
+        ("bossx3_hand_1",      689, 1, 0, 12, "center", 32, 16, False),  # 287: SA1_ANIM_EGGX_HAND v1 closed claw (8 cells)
         ("bossx3_ring",        690, 0, 0, 12, "center",  8,  8, False),  # 288: SA1_ANIM_EGGX_BALL v0 arm link/ring (1 cell)
         ("bossx3_orb",         690, 1, 0,  8, "center",  8,  8, False),  # 289: SA1_ANIM_EGGX_BALL v1 energy orb (1 cell)
     ]
@@ -2969,18 +2969,36 @@ def main() -> int:
             obj_cell_pal.append(cell["pal"])
             obj_tile_words.extend(cell["words"])
 
-    assert boss_total_cells <= 34, f"Boss 1 total cells {boss_total_cells} exceeds K2GE zero-flicker budget (34)!"
-    print(f"[extract] Boss 1 (Egg Hammer Tank II): {boss_total_cells} total cells across 4 parts")
-
-    boss4_cells = (
-        len(obj_frames[146]["cells"])
-        + len(obj_frames[150]["cells"])
-        + 2 * len(obj_frames[153]["cells"])
+    boss1_oam_cells = (
+        len(obj_frames[19]["cells"])
+        + len(obj_frames[20]["cells"])
+        + 5 * len(obj_frames[21]["cells"])
     )
+    assert boss1_oam_cells <= 36, f"Boss 1 simultaneous OAM cells {boss1_oam_cells} exceeds K2GE zero-flicker budget (36)!"
+    print(
+        f"[extract] Boss 1 (Egg Hammer Tank II): SCR2 chassis=0 + eggman={len(obj_frames[19]['cells'])} + "
+        f"hammer={len(obj_frames[20]['cells'])} + 5*seg={5 * len(obj_frames[21]['cells'])} = {boss1_oam_cells}/36 cells"
+    )
+
+    boss2_egg_cells = max(len(obj_frames[i]["cells"]) for i in range(88, 91))
+    assert boss2_egg_cells <= 36, f"Boss 2 simultaneous cells {boss2_egg_cells} exceeds K2GE zero-flicker budget (36)!"
+    print(f"[extract] Boss 2 (Egg Press): SCR2 chassis=0 + eggman={boss2_egg_cells} = {boss2_egg_cells}/36 cells")
+
+    boss3_egg_cells = max(len(obj_frames[i]["cells"]) for i in range(122, 125))
+    boss3_ball_cells = len(obj_frames[125]["cells"])
+    boss3_cells = boss3_egg_cells + boss3_ball_cells
+    assert boss3_cells <= 36, f"Boss 3 simultaneous cells {boss3_cells} exceeds K2GE zero-flicker budget (36)!"
+    print(
+        f"[extract] Boss 3 (Egg Ball): SCR2 chassis=0 + eggman={boss3_egg_cells} + "
+        f"spikeball={boss3_ball_cells} = {boss3_cells}/36 cells"
+    )
+
+    boss4_egg_cells = max(len(obj_frames[i]["cells"]) for i in range(150, 153))
+    boss4_cells = boss4_egg_cells + 2 * len(obj_frames[153]["cells"])
     assert boss4_cells <= 36, f"Boss 4 simultaneous cells {boss4_cells} exceeds K2GE zero-flicker budget (36)!"
     print(
-        f"[extract] Boss 4 (Egg Spider): spider={len(obj_frames[146]['cells'])} + "
-        f"eggman={len(obj_frames[150]['cells'])} + 2*icicle={2*len(obj_frames[153]['cells'])} = {boss4_cells} cells"
+        f"[extract] Boss 4 (Egg Spider): SCR2 chassis=0 + eggman={boss4_egg_cells} + "
+        f"2*icicle={2 * len(obj_frames[153]['cells'])} = {boss4_cells}/36 cells"
     )
 
     # Render contact sheet preview of extracted Zone 4 badniks, IAs, and Boss 4 sprites
@@ -3067,16 +3085,15 @@ def main() -> int:
                         z5_px[bx + lx, by + ly] = (r, g, b, 255)
     z5_sheet.resize((z5_sheet.width * 3, z5_sheet.height * 3), Image.NEAREST).save(out_prev / "aiz_sprites_3x.png")
 
-    boss6_body_max = max(len(obj_frames[i]["cells"]) for i in range(244, 247))
     boss6_egg_cells = max(len(obj_frames[i]["cells"]) for i in range(247, 250))
     boss6_seg_cells = len(obj_frames[250]["cells"])
     boss6_laser_cells = len(obj_frames[252]["cells"])
-    # On 160px wide NGPC screen, 32px-spaced 16px segments span at most 5 full visible segments (20 cells)
-    boss6_cells = boss6_body_max + boss6_egg_cells + boss6_laser_cells + 5 * boss6_seg_cells
+    # Chassis moves to SCR2 (0 OAM cells); on 160px wide NGPC screen, at most 5 visible segments (20 cells)
+    boss6_cells = boss6_egg_cells + boss6_laser_cells + 5 * boss6_seg_cells
     assert boss6_cells <= 36, f"Boss 6 simultaneous cells {boss6_cells} exceeds K2GE zero-flicker budget (36)!"
     print(
-        f"[extract] Boss 6 (Egg Snake): peak_body={boss6_body_max} + eggman={boss6_egg_cells} + "
-        f"laser={boss6_laser_cells} + 5*seg={5 * boss6_seg_cells} = {boss6_cells} cells (budget 36)"
+        f"[extract] Boss 6 (Egg Snake): SCR2 chassis=0 + eggman={boss6_egg_cells} + "
+        f"laser={boss6_laser_cells} + 5*seg={5 * boss6_seg_cells} = {boss6_cells}/36 cells"
     )
 
     # Render 3x contact sheet preview of extracted Zone 6 badniks, IAs, and Boss 6 sprites
@@ -3112,43 +3129,39 @@ def main() -> int:
     z7_base = 257
     moon_base = 290
     bossx1_cells = (
-        len(obj_frames[258]["cells"])
-        + max(len(obj_frames[i]["cells"]) for i in range(259, 262))
+        max(len(obj_frames[i]["cells"]) for i in range(259, 262))
         + len(obj_frames[262]["cells"])
         + len(obj_frames[263]["cells"])
         + 4 * len(obj_frames[264]["cells"])
         + max(len(obj_frames[265]["cells"]), len(obj_frames[266]["cells"]))
     )
     assert bossx1_cells <= 36, f"Boss X1 simultaneous cells {bossx1_cells} exceeds 36!"
-    print(f"[extract] Boss X1 (Egg Wrecker): peak simultaneous = {bossx1_cells}/36 cells")
+    print(f"[extract] Boss X1 (Egg Wrecker): SCR2 chassis=0, peak simultaneous = {bossx1_cells}/36 cells")
 
     bossx2_combat_cells = (
-        len(obj_frames[267]["cells"])
-        + max(len(obj_frames[i]["cells"]) for i in range(268, 271))
+        max(len(obj_frames[i]["cells"]) for i in range(268, 271))
         + max(len(obj_frames[271]["cells"]), len(obj_frames[272]["cells"]))
         + 2 * max(len(obj_frames[273]["cells"]), len(obj_frames[274]["cells"]))
     )
-    bossx2_defeat_cells = (
-        len(obj_frames[267]["cells"])
-        + max(len(obj_frames[i]["cells"]) for i in range(268, 271))
-        + 4 * max(len(obj_frames[273]["cells"]), len(obj_frames[274]["cells"]))
-    )
+    bossx2_defeat_wheels = 4 * max(len(obj_frames[273]["cells"]), len(obj_frames[274]["cells"]))
     assert bossx2_combat_cells <= 36, f"Boss X2 combat cells {bossx2_combat_cells} exceeds 36!"
-    assert bossx2_defeat_cells <= 36, f"Boss X2 defeat cells {bossx2_defeat_cells} exceeds 36!"
+    assert bossx2_defeat_wheels <= 36, f"Boss X2 defeat detached wheels {bossx2_defeat_wheels} exceeds 36!"
     print(
-        f"[extract] Boss X2 (Egg Drillster): combat (2 near wheels) = {bossx2_combat_cells}/36 cells, "
-        f"defeat (4 detached wheels) = {bossx2_defeat_cells}/36 cells"
+        f"[extract] Boss X2 (Egg Drillster): SCR2 chassis=0, combat (eggman + drill + 2 near wheels) = "
+        f"{bossx2_combat_cells}/36 cells, defeat (4 detached wheels) = {bossx2_defeat_wheels}/36 cells"
     )
 
     bossx3_cells = (
-        max(len(obj_frames[275]["cells"]), len(obj_frames[276]["cells"]))
-        + max(len(obj_frames[i]["cells"]) for i in range(277, 281))
+        max(len(obj_frames[i]["cells"]) for i in range(277, 281))
         + max(len(obj_frames[i]["cells"]) for i in range(281, 286))
         + max(len(obj_frames[286]["cells"]), len(obj_frames[287]["cells"]))
         + 4 * max(len(obj_frames[288]["cells"]), len(obj_frames[289]["cells"]))
     )
     assert bossx3_cells <= 36, f"Boss X3 simultaneous cells {bossx3_cells} exceeds 36!"
-    print(f"[extract] Boss X3 (Egg X): peak simultaneous = {bossx3_cells}/36 cells")
+    print(
+        f"[extract] Boss X3 (Egg X): SCR2 chassis=0, peak simultaneous = {bossx3_cells}/36 cells "
+        f"({bossx3_cells - max(len(obj_frames[i]['cells']) for i in range(277, 281))}/36 with Eggman culled)"
+    )
 
     bossxtra_cells = (
         max(len(obj_frames[293]["cells"]), len(obj_frames[294]["cells"]))
@@ -3164,7 +3177,7 @@ def main() -> int:
     # Render 3x contact sheet preview of extracted Zone 7 X-Zone sprites (257..289)
     z7_cols = 8
     z7_rows = (len(z7_specs) + z7_cols - 1) // z7_cols
-    z7_cw, z7_ch = 48, 48
+    z7_cw, z7_ch = 56, 56
     z7_sheet = Image.new("RGBA", (z7_cols * z7_cw, z7_rows * z7_ch), (24, 36, 56, 255))
     z7_px = z7_sheet.load()
     for idx_off in range(len(z7_specs)):

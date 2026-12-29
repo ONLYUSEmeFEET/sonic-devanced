@@ -5,6 +5,7 @@
 #include "sn_player.h"
 #include "sn_entities.h"
 #include "sn_act.h"
+#include "sn_boss_scr2.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -61,6 +62,7 @@ typedef struct SnBossZ3 {
 
 void sn_boss_z3_init(SnBossZ3 *b, const SnActDesc *act);
 void sn_boss_z3_step(SnBossZ3 *b, SnPlayerState *p, SnEntityWorld *w, const SnActDesc *act);
+void sn_boss_z3_get_scr2_view(const SnBossZ3 *b, SnBossScr2View *out);
 
 #ifdef __cplusplus
 }

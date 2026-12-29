@@ -124,6 +124,9 @@ static void test_boss2_grounded_reject_and_oam(void) {
     SnPlayerState p;
     SnEntityWorld w;
     SnBossZ2 b2;
+    SnBossScr2View v2;
+    sn_u8 i;
+    int saw_legacy_body_oam = 0;
 
     init_env(SN_ACT_SBZ_2, &act, &tctx, &p, &w, 8920, 1424);
     sn_boss_z2_init(&b2, act);
@@ -148,8 +151,18 @@ static void test_boss2_grounded_reject_and_oam(void) {
     p.ring_count = 10u;
     sn_entities_begin_frame(&w);
     sn_boss_z2_step(&b2, &p, &w, act);
-    CHECK(b2.hp == 8u && p.hurt_air == 1u && count_draw_cells(&w) <= 36u,
-          "Boss 2 rejects grounded rolling attack, hurts Sonic, and stays <= 36 OAM cells");
+    sn_boss_z2_get_scr2_view(&b2, &v2);
+    for (i = 0u; i < w.draw_count; ++i) {
+        sn_u16 sid = w.draw_objs[i].spr_id;
+        if (sid == OBJ_SPR_BOSS2_STAND || sid == OBJ_SPR_BOSS2_COIL ||
+            sid == OBJ_SPR_BOSS2_JUMP || sid == OBJ_SPR_BOSS2_NOSPR) {
+            saw_legacy_body_oam = 1;
+        }
+    }
+    CHECK(b2.hp == 8u && p.hurt_air == 1u && !saw_legacy_body_oam &&
+          v2.active == 1u && v2.boss_id == (sn_u8)SN_BOSS_SCR2_Z2 && v2.visible == 1u &&
+          count_draw_cells(&w) <= 36u,
+          "Boss 2 rejects grounded rolling attack, exposes SCR2 chassis (0 OAM body), and stays <= 36 OAM cells");
 }
 
 static void test_boss4_ceiling_y_and_8_icicle_oam(void) {
@@ -227,13 +240,14 @@ static void test_boss6_visible_defeat_and_vflip_eggman(void) {
     SnPlayerState p;
     SnEntityWorld w;
     SnBossZ6 b6;
+    SnBossScr2View v6;
     sn_u8 i;
-    int saw_body_defeat = 0;
+    int saw_legacy_body_oam = 0;
     int saw_vflip_eggman = 0;
 
     init_env(SN_ACT_Z6_2, &act, &tctx, &p, &w, 10050, 1893);
     sn_boss_z6_init(&b6, act);
-    /* Upside-down combat (body_var == 3) must V-flip Eggman cockpit (hflip & 0x02u) */
+    /* Upside-down combat (body_var == 3) must V-flip Eggman cockpit (hflip & 0x02u) and SCR2 chassis */
     b6.state = SN_B6_COMBAT;
     b6.combat_ready = 1u;
     b6.body_var = 3u;
@@ -244,6 +258,7 @@ static void test_boss6_visible_defeat_and_vflip_eggman(void) {
     sn_camera_set_active_view(10048, 1820);
     sn_entities_begin_frame(&w);
     sn_boss_z6_step(&b6, &p, &w, act);
+    sn_boss_z6_get_scr2_view(&b6, &v6);
     for (i = 0u; i < w.draw_count; ++i) {
         sn_u16 sid = w.draw_objs[i].spr_id;
         if ((sid == OBJ_SPR_BOSS6_EGGMAN || sid == OBJ_SPR_BOSS6_EGG_LAUGH || sid == OBJ_SPR_BOSS6_EGG_HURT) &&
@@ -251,25 +266,28 @@ static void test_boss6_visible_defeat_and_vflip_eggman(void) {
             saw_vflip_eggman = 1;
         }
     }
-    CHECK(saw_vflip_eggman && count_draw_cells(&w) <= 36u,
-          "Boss 6 upside-down Eggman is V-flipped and combat OAM stays <= 36 cells");
+    CHECK(saw_vflip_eggman && v6.active == 1u && v6.boss_id == (sn_u8)SN_BOSS_SCR2_Z6 &&
+          v6.vflip == 1u && v6.visible == 1u && count_draw_cells(&w) <= 36u,
+          "Boss 6 upside-down Eggman and SCR2 chassis are V-flipped and combat OAM stays <= 36 cells");
 
-    /* Defeat fall must clear invuln and stay visible (not hidden by flash_hide) */
+    /* Defeat fall must stay visible on SCR2 (not hidden by flash_hide) with zero OAM chassis draw */
     b6.state = SN_B6_DEFEAT_FALL;
     b6.invuln = 32u;
     b6.hits = 8u;
     b6.qvy = -0x0080;
     sn_entities_begin_frame(&w);
     sn_boss_z6_step(&b6, &p, &w, act);
+    sn_boss_z6_get_scr2_view(&b6, &v6);
     for (i = 0u; i < w.draw_count; ++i) {
         if (w.draw_objs[i].spr_id == OBJ_SPR_BOSS6_BODY ||
             w.draw_objs[i].spr_id == OBJ_SPR_BOSS6_FLIP_ARM ||
             w.draw_objs[i].spr_id == OBJ_SPR_BOSS6_FLIP_COCK) {
-            saw_body_defeat = 1;
+            saw_legacy_body_oam = 1;
         }
     }
-    CHECK(saw_body_defeat && SN_B6_MAX_PROJS >= 8u,
-          "Boss 6 stays visible during defeat fall and supports >= 8 concurrent laser projectiles");
+    CHECK(!saw_legacy_body_oam && v6.active == 1u && v6.boss_id == (sn_u8)SN_BOSS_SCR2_Z6 &&
+          v6.visible == 1u && SN_B6_MAX_PROJS >= 8u,
+          "Boss 6 stays visible on SCR2 during defeat fall (0 OAM chassis) and supports >= 8 laser projectiles");
 }
 
 static void test_moon_zone_ring0_death_and_rock_pool(void) {

@@ -254,6 +254,7 @@ void sn_boss_z6_init(SnBossZ6 *b, const SnActDesc *act) {
     b->laser_vflip = 0u;
     b->pr_active_cnt = 0u;
     b->seg_nonzero = 0u;
+    b->seg_settled = 0u;
     for (i = 0u; i < SN_B6_MAX_PROJS; ++i) {
         b->pr_active[i] = 0u;
         b->pr_qx[i] = 0;
@@ -261,6 +262,12 @@ void sn_boss_z6_init(SnBossZ6 *b, const SnActDesc *act) {
         b->pr_qvx[i] = 0;
         b->pr_qvy[i] = 0;
     }
+    b->scr2_wx = 0;
+    b->scr2_wy = 0;
+    b->scr2_frame = 0u;
+    b->scr2_vflip = 0u;
+    b->scr2_visible = 0u;
+    b->scr2_active = 0u;
 }
 
 /*
@@ -290,6 +297,15 @@ static void b6_step_bridge(SnBossZ6 *b, SnPlayerState *p, sn_s16 spawn_x, sn_s16
     }
 
     b->mgr_blink++;
+
+    /* Fast-path untouched flat bridge when player cannot land this frame (bit-exact to full path) */
+    if (b->mgr_destroyed == 0u && b->mgr_mode == 0u && b->seg_nonzero == 0u &&
+        p->on_platform != 2u && (p->qSpeedAirY < 0 || p->dead_timer != 0u || p->ia_override != 0u)) {
+        b->seg_settled = 0u;
+        b->prev_in_air = p->in_air;
+        b->prev_air_vy = p->qSpeedAirY;
+        return;
+    }
 
     if (b->mgr_destroyed == 0u) {
         if (p->dead_timer == 0u && !p->ia_override && p->qSpeedAirY >= 0) {
@@ -391,12 +407,14 @@ static void b6_step_bridge(SnBossZ6 *b, SnPlayerState *p, sn_s16 spawn_x, sn_s16
     }
 
     if (stood) {
+        sn_u8 prev_stand_idx = b->mgr_stand_idx;
         b->seg_nonzero = 1u;
         b->mgr_stand_idx = stand_idx;
         max_dep = (stand_idx == 0u || stand_idx == 8u) ? 8 : 16;
 
         if (b->prev_in_air && b->prev_air_vy > SN_Q(4)) {
             sn_s16 slam_v = (sn_s16)(b->prev_air_vy >> 8);
+            b->seg_settled = 0u;
             b->mgr_mode = 2u;
             b->mgr_slam_idx = stand_idx;
             b->mgr_slam_down = 0xFFu;
@@ -420,6 +438,9 @@ static void b6_step_bridge(SnBossZ6 *b, SnPlayerState *p, sn_s16 spawn_x, sn_s16
         } else if (b->mgr_mode == 2u) {
             sn_s16 vel = b->mgr_vel;
             sn_s16 cur = b->seg_y[stand_idx];
+            sn_s16 cur1;
+            sn_s16 cur2;
+            b->seg_settled = 0u;
             cur = (sn_s16)(cur + vel);
             if (cur >= b->mgr_max_dep) {
                 cur = b->mgr_max_dep;
@@ -434,22 +455,20 @@ static void b6_step_bridge(SnBossZ6 *b, SnPlayerState *p, sn_s16 spawn_x, sn_s16
             }
             b->seg_y[stand_idx] = cur;
 
-            for (i = 0u; i < SN_B6_NUM_SEGS; ++i) {
-                if (i != stand_idx) {
-                    sn_s8 d = (sn_s8)((sn_s8)stand_idx - (sn_s8)i);
-                    if (d < 0) {
-                        d = (sn_s8)(-d);
-                    }
-                    if (d < 3) {
-                        sn_s16 sub_v = B6_DIV_BRIDGE((sn_s16)((sn_s16)d * cur), 3u);
-                        b->seg_y[i] = (sn_s16)(cur - sub_v);
-                    }
-                }
-            }
+            /* Only neighbors at distance d=1,2 are updated (lossless unroll of 9-iter loop) */
+            cur1 = (sn_s16)(cur - B6_DIV_BRIDGE(cur, 3u));
+            cur2 = (sn_s16)(cur - B6_DIV_BRIDGE((sn_s16)(cur + cur), 3u));
+            if (stand_idx >= 1u) b->seg_y[stand_idx - 1u] = cur1;
+            if (stand_idx >= 2u) b->seg_y[stand_idx - 2u] = cur2;
+            if (stand_idx <= 7u) b->seg_y[stand_idx + 1u] = cur1;
+            if (stand_idx <= 6u) b->seg_y[stand_idx + 2u] = cur2;
             if (b->seg_y[0] > 8) b->seg_y[0] = 8;
             if (b->seg_y[8] > 8) b->seg_y[8] = 8;
+        } else if (b->mgr_mode == 1u && prev_stand_idx == stand_idx && b->seg_settled != 0u) {
+            /* Bridge already at exact standing equilibrium for this segment (zero muls/loops) */
         } else {
             sn_s16 cur = b->seg_y[stand_idx];
+            sn_u8  changed = 0u;
             b->mgr_mode = 1u;
             if (cur < 0) {
                 cur = (sn_s16)(cur + 2);
@@ -458,6 +477,9 @@ static void b6_step_bridge(SnBossZ6 *b, SnPlayerState *p, sn_s16 spawn_x, sn_s16
             }
             if (cur > max_dep) {
                 cur = max_dep;
+            }
+            if (cur != prev_stand_y) {
+                changed = 1u;
             }
             b->seg_y[stand_idx] = cur;
 
@@ -483,8 +505,10 @@ static void b6_step_bridge(SnBossZ6 *b, SnPlayerState *p, sn_s16 spawn_x, sn_s16
                 }
                 if (tgt > sy_i) {
                     seg_y[i] = (sn_s16)(sy_i + 1);
+                    changed = 1u;
                 } else if (tgt < sy_i) {
                     seg_y[i] = (sn_s16)(sy_i - 1);
+                    changed = 1u;
                 }
             }
             acc = 0u;
@@ -499,13 +523,22 @@ static void b6_step_bridge(SnBossZ6 *b, SnPlayerState *p, sn_s16 spawn_x, sn_s16
                 }
                 if (tgt > sy_i) {
                     seg_y[i] = (sn_s16)(sy_i + 1);
+                    changed = 1u;
                 } else if (tgt < sy_i) {
                     seg_y[i] = (sn_s16)(sy_i - 1);
+                    changed = 1u;
                 }
             }
             }
-            if (b->seg_y[0] > 8) b->seg_y[0] = 8;
-            if (b->seg_y[8] > 8) b->seg_y[8] = 8;
+            if (b->seg_y[0] > 8) {
+                b->seg_y[0] = 8;
+                changed = 1u;
+            }
+            if (b->seg_y[8] > 8) {
+                b->seg_y[8] = 8;
+                changed = 1u;
+            }
+            b->seg_settled = changed ? 0u : 1u;
         }
 
         {
@@ -515,10 +548,13 @@ static void b6_step_bridge(SnBossZ6 *b, SnPlayerState *p, sn_s16 spawn_x, sn_s16
             p->qWorldY = qy_p;
         }
     } else {
+        b->seg_settled = 0u;
         if (b->mgr_mode == 2u) {
             sn_u8 sidx = b->mgr_slam_idx;
             sn_s16 vel = b->mgr_vel;
             sn_s16 cur = b->seg_y[sidx];
+            sn_s16 cur1;
+            sn_s16 cur2;
             cur = (sn_s16)(cur + vel);
             if (cur >= b->mgr_max_dep) {
                 cur = b->mgr_max_dep;
@@ -534,18 +570,12 @@ static void b6_step_bridge(SnBossZ6 *b, SnPlayerState *p, sn_s16 spawn_x, sn_s16
             }
             b->seg_y[sidx] = cur;
 
-            for (i = 0u; i < SN_B6_NUM_SEGS; ++i) {
-                if (i != sidx) {
-                    sn_s8 d = (sn_s8)((sn_s8)sidx - (sn_s8)i);
-                    if (d < 0) {
-                        d = (sn_s8)(-d);
-                    }
-                    if (d < 3) {
-                        sn_s16 sub_v = B6_DIV_BRIDGE((sn_s16)((sn_s16)d * cur), 3u);
-                        b->seg_y[i] = (sn_s16)(cur - sub_v);
-                    }
-                }
-            }
+            cur1 = (sn_s16)(cur - B6_DIV_BRIDGE(cur, 3u));
+            cur2 = (sn_s16)(cur - B6_DIV_BRIDGE((sn_s16)(cur + cur), 3u));
+            if (sidx >= 1u) b->seg_y[sidx - 1u] = cur1;
+            if (sidx >= 2u) b->seg_y[sidx - 2u] = cur2;
+            if (sidx <= 7u) b->seg_y[sidx + 1u] = cur1;
+            if (sidx <= 6u) b->seg_y[sidx + 2u] = cur2;
             if (b->seg_y[0] > 8) b->seg_y[0] = 8;
             if (b->seg_y[8] > 8) b->seg_y[8] = 8;
         } else if (b->seg_nonzero != 0u) {
@@ -838,8 +868,8 @@ static sn_u8 b6_step_laser_and_projs(SnBossZ6 *b, SnPlayerState *p, SnEntityWorl
                 if (lt > 8u) {
                     b->laser_over = 1u;
                 }
-                /* Draw single mirrored 24x8 laser emitter (3 cells) aligned with body draw Y */
-                sn_entities_add_draw(w, wx, (sn_s16)(wy - 5), OBJ_SPR_BOSS6_LASER, b->laser_vflip);
+                /* Draw single mirrored 24x8 laser emitter (3 cells) aligned with 1:1 SCR2 chassis Y */
+                sn_entities_add_draw(w, wx, wy, OBJ_SPR_BOSS6_LASER, b->laser_vflip);
                 cells = (sn_u8)(cells + 3u);
             }
         }
@@ -960,55 +990,76 @@ static sn_u8 b6_step_defeat_spikes(SnBossZ6 *b, SnEntityWorld *w) {
     return cells;
 }
 
-static sn_u8 b6_draw_boss(const SnBossZ6 *b, SnEntityWorld *w, sn_s16 wx, sn_s16 wy) {
-    sn_u8 body_spr;
-    sn_u8 body_flip = 0u;
+static sn_u8 b6_draw_boss(SnBossZ6 *b, SnEntityWorld *w, sn_s16 wx, sn_s16 wy) {
+    sn_u8 frame;
+    sn_u8 vflip = 0u;
     sn_u8 flash_hide;
-    sn_u8 cells = 9u;
-    sn_s16 draw_y = wy;
+    sn_u8 cells = 0u;
 
     /* SA1 sub_8031ED0: flash blink only during COMBAT (Task_8032AF8/sub_8032D44 never flash-hide) */
     flash_hide = (sn_u8)(b->state == SN_B6_COMBAT && b->invuln > 16u && ((b->invuln & 2u) == 0u));
-    if (flash_hide) {
-        return 0u;
-    }
 
-    if (b->state == SN_B6_INIT || b->state == SN_B6_COMBAT) {
-        /* Align Egg Snake body with bridge orb midline (drawn at sy - 5) */
-        draw_y = (sn_s16)(wy - 5);
-    } else if (draw_y > 2343) {
-        /* Clamp defeated body (op_maxy=+11) flush with lower floor (y=2355) */
-        draw_y = 2343;
-    }
-
+    /* Map SA1 Anim 662 variant to SCR2 chassis frame (f0=v2 normal, f1=v0 flip_arm, f2=v1 flip_cock) */
     if (b->body_var == 0u) {
-        body_spr = OBJ_SPR_BOSS6_FLIP_ARM;
+        frame = 1u;
     } else if (b->body_var == 1u) {
-        body_spr = OBJ_SPR_BOSS6_FLIP_COCK;
+        frame = 2u;
     } else if (b->body_var == 2u) {
-        body_spr = OBJ_SPR_BOSS6_BODY;
-        body_flip = 0u;
+        frame = 0u;
+        vflip = 0u;
     } else {
-        body_spr = OBJ_SPR_BOSS6_BODY;
-        body_flip = 0x02u; /* V-flip for spikes-up var 3 */
+        frame = 0u;
+        vflip = 1u; /* V-flip for spikes-up var 3 */
     }
 
-    /* Emit Eggman cockpit before body so lower K2GE OAM index draws Eggman in front (SA1 OAM 21 vs 22) */
+    /* Update read-only SCR2 chassis view (0 OAM cells; 1:1 48x64 native SA1 geometry at (wx, wy)) */
+    b->scr2_wx = wx;
+    b->scr2_wy = wy;
+    b->scr2_frame = frame;
+    b->scr2_vflip = vflip;
+    b->scr2_visible = flash_hide ? 0u : 1u;
+    b->scr2_active = 1u;
+
+    /* Emit upscaled 24x14 Eggman cockpit (6 OAM cells) at exact retail +/-20 px from 1:1 chassis center */
     if (b->hide_eggman == 0u) {
         sn_u8 egg_spr = OBJ_SPR_BOSS6_EGGMAN;
         sn_u8 egg_flip = (b->body_var == 3u) ? 0x02u : 0u;
-        sn_s16 egg_y = (b->body_var == 2u) ? (sn_s16)(draw_y - 16) : (sn_s16)(draw_y + 16);
+        sn_s16 egg_y = (b->body_var == 2u) ? (sn_s16)(wy - 20) : (sn_s16)(wy + 20);
         if (b->egg_var == 1u || b->egg_var == 4u) {
             egg_spr = OBJ_SPR_BOSS6_EGG_LAUGH;
         } else if (b->egg_var == 2u || b->egg_var == 5u) {
             egg_spr = OBJ_SPR_BOSS6_EGG_HURT;
         }
         sn_entities_add_draw(w, wx, egg_y, egg_spr, egg_flip);
-        cells = (sn_u8)(cells + 4u);
+        cells = 6u;
     }
 
-    sn_entities_add_draw(w, wx, draw_y, body_spr, body_flip);
     return cells;
+}
+
+void sn_boss_z6_get_scr2_view(const SnBossZ6 *b, SnBossScr2View *out) {
+    if (!b || !out) {
+        return;
+    }
+    if (b->scr2_active == 0u) {
+        out->wx = 0;
+        out->wy = 0;
+        out->boss_id = (sn_u8)SN_BOSS_SCR2_NONE;
+        out->frame = 0u;
+        out->hflip = 0u;
+        out->vflip = 0u;
+        out->visible = 0u;
+        out->active = 0u;
+        return;
+    }
+    out->wx = b->scr2_wx;
+    out->wy = b->scr2_wy;
+    out->boss_id = (sn_u8)SN_BOSS_SCR2_Z6;
+    out->frame = b->scr2_frame;
+    out->hflip = 0u;
+    out->vflip = b->scr2_vflip;
+    out->visible = b->scr2_visible;
+    out->active = 1u;
 }
 
 static void b6_enter_defeat(SnBossZ6 *b, SnPlayerState *p, SnEntityWorld *w,
@@ -1071,6 +1122,8 @@ void sn_boss_z6_step(SnBossZ6 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
     }
 
     if (b->state == SN_B6_DONE) {
+        b->scr2_active = 0u;
+        b->scr2_visible = 0u;
         if (!p->act_cleared) {
             if (b->timer > 0u) {
                 b->timer--;
@@ -1440,6 +1493,8 @@ void sn_boss_z6_step(SnBossZ6 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
             b->qvy = -0x0080;
             b->sub = 0u;
             b->egg_hflip = 0u;
+            b->scr2_active = 0u;
+            b->scr2_visible = 0u;
             b6_set_body_var(b, 0u);
             b6_set_egg_var(b, 4u);
             b->state = SN_B6_OUTRO;

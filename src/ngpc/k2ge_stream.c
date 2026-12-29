@@ -2,6 +2,7 @@
 #include "../hw/ngpc_regs.h"
 #include "../core/sn_terrain.h"
 #include "../core/sn_math.h"
+#include "../core/sn_boss_scr2.h"
 #include "../../build/gen_assets/nghz_act1_gfx.h"
 #include "../../build/gen_assets/nghz_act1_entities.h"
 #include "../../build/gen_assets/zone_parallax_bg.h"
@@ -9,6 +10,7 @@
 #include "../../build/gen_assets/sa1_menu_gfx.h"
 #include "../../build/gen_assets/sa1_ending_gfx.h"
 #include "../../build/gen_assets/boss_xtra_scr1.h"
+#include "../../build/gen_assets/boss_scr2_gfx.h"
 #include "../../build/gen_assets/cpz_act2_gfx.h"
 #include "spr_render.h"
 
@@ -89,6 +91,15 @@ static sn_s16 s_bg_prev_cx;
 static sn_s16 s_bg_prev_cy;
 static sn_s16 s_bg_prev_sx;
 static sn_s16 s_bg_prev_sy;
+sn_u8         g_k2ge_boss_scr2_id;
+static sn_u8  s_boss_scr2_frame;
+static sn_u8  s_boss_scr2_hflip;
+static sn_u8  s_boss_scr2_vflip;
+static const SnBossScr2Desc *s_boss_scr2_desc;
+static sn_s16 s_boss_scr2_px_w;
+static sn_s16 s_boss_scr2_px_h;
+static sn_s16 s_boss_scr2_eff_ox;
+static sn_s16 s_boss_scr2_eff_oy;
 
 void k2ge_stream_init_moon_boss(void) {
     sn_u16 i;
@@ -382,6 +393,10 @@ void k2ge_stream_init(void) {
 
     s_prev_tx = -1000;
     s_prev_ty = -1000;
+    g_k2ge_boss_scr2_id = (sn_u8)SN_BOSS_SCR2_NONE;
+    s_boss_scr2_frame = 0xFFu;
+    s_boss_scr2_hflip = 0xFFu;
+    s_boss_scr2_vflip = 0xFFu;
 }
 
 void k2ge_stream_set_act(const SnActDesc *act) {
@@ -438,6 +453,9 @@ static sn_s16 calc_prop_mult(sn_u8 span, sn_u16 range, sn_u8 sh) {
 }
 
 void k2ge_stream_sync_parallax_ofs(sn_s16 cam_x, sn_s16 cam_y) {
+    if (g_k2ge_boss_scr2_id != (sn_u8)SN_BOSS_SCR2_NONE) {
+        return;
+    }
     if (s_bg_mode == SN_BG_MODE_VERT_LOOP) {
         return;
     }
@@ -498,6 +516,9 @@ void k2ge_stream_sync_parallax_ofs(sn_s16 cam_x, sn_s16 cam_y) {
 }
 
 void k2ge_stream_tick_parallax(sn_u16 stage_tick) {
+    if (g_k2ge_boss_scr2_id != (sn_u8)SN_BOSS_SCR2_NONE) {
+        return;
+    }
     if (s_bg_mode == SN_BG_MODE_VERT_LOOP) {
         sn_u8 y_ofs;
         if (s_bg_zone == SN_BG_Z6_ERZ_SPACE) {
@@ -520,6 +541,7 @@ void k2ge_stream_load_parallax(sn_u8 zone_id) {
     if (zone_id >= SN_BG_ZONE_COUNT) {
         zone_id = 0u;
     }
+    g_k2ge_boss_scr2_id = (sn_u8)SN_BOSS_SCR2_NONE;
     bg = &g_sn_parallax_bgs[zone_id];
     HW_PAL_BG[0] = g_sn_bg_backdrop[zone_id];
     HW_SCR_PRIO = 0x00u; /* SCR1 foreground in front of SCR2 parallax */
@@ -592,6 +614,7 @@ void k2ge_stream_load_title_splash(void) {
     sn_u16 total_words;
 
     HW_PAL_BG[0] = TITLE_GFX_BACKDROP_COLOR;
+    g_k2ge_boss_scr2_id = (sn_u8)SN_BOSS_SCR2_NONE;
     ngpc_copy_words(HW_PAL_SCR1, g_title_gfx_pals, 64u);
     ngpc_copy_words(HW_PAL_SCR2 + 16u, g_title_gfx_s2_pals, 48u);
     total_words = (sn_u16)(TITLE_GFX_TILE_COUNT * 8u);
@@ -684,6 +707,7 @@ void k2ge_stream_load_ending_sky(void) {
 
     HW_PAL_BG[0] = 0x0000u;
     HW_SCR_PRIO  = 0x00u; /* SCR1 drifting clouds in front of SCR2 sky descent */
+    g_k2ge_boss_scr2_id = (sn_u8)SN_BOSS_SCR2_NONE;
 
     /* SCR2: sky-to-space descent (VRAM 1..64, SCR2 PAL 4..11) */
     ngpc_copy_words(HW_PAL_SCR2 + 16u, g_end_sky_pals, 32u);
@@ -748,6 +772,7 @@ void k2ge_stream_load_ending_few_days(void) {
     }
     HW_PAL_BG[0] = 0x0000u;
     HW_SCR_PRIO  = 0x00u;
+    g_k2ge_boss_scr2_id = (sn_u8)SN_BOSS_SCR2_NONE;
 
     ngpc_copy_words(HW_PAL_SCR1, g_end_few_days_pal, 4u);
     ngpc_copy_words(HW_TILE_DATA + 8u, g_end_few_days_tiles, (sn_u16)(END_FEW_DAYS_TILE_COUNT << 3));
@@ -813,6 +838,7 @@ void k2ge_stream_load_ending_art(sn_u8 art_id) {
 
     HW_PAL_BG[0] = bg_col;
     HW_SCR_PRIO  = 0x00u; /* SCR1 primary layer in front of SCR2 detail layer */
+    g_k2ge_boss_scr2_id = (sn_u8)SN_BOSS_SCR2_NONE;
 
     ngpc_copy_words(HW_PAL_SCR1, s1_pals, 64u);
     ngpc_copy_words(HW_PAL_SCR2 + 16u, s2_pals, 48u);
@@ -996,6 +1022,14 @@ sn_u8 k2ge_stream_update(sn_s16 cam_x, sn_s16 cam_y) {
 
 void k2ge_stream_sync_z7_fall_blocks(sn_s16 cam_x, sn_s16 cam_y,
                                      sn_u16 omit_lo, sn_u16 omit_hi) {
+    static const sn_u16 k_z7_fall_entries[6] = {
+        SCR_ENTRY(SN_Z7_FALL_VRAM_BASE + 0u, SN_Z7_FALL_SCR1_PAL, 0u, 0u),
+        SCR_ENTRY(SN_Z7_FALL_VRAM_BASE + 1u, SN_Z7_FALL_SCR1_PAL, 0u, 0u),
+        SCR_ENTRY(SN_Z7_FALL_VRAM_BASE + 2u, SN_Z7_FALL_SCR1_PAL, 0u, 0u),
+        SCR_ENTRY(SN_Z7_FALL_VRAM_BASE + 3u, SN_Z7_FALL_SCR1_PAL, 0u, 0u),
+        SCR_ENTRY(SN_Z7_FALL_VRAM_BASE + 4u, SN_Z7_FALL_SCR1_PAL, 0u, 0u),
+        SCR_ENTRY(SN_Z7_FALL_VRAM_BASE + 5u, SN_Z7_FALL_SCR1_PAL, 0u, 0u)
+    };
     sn_u16 i;
     sn_u16 ia_cnt;
     sn_s16 cam_tx;
@@ -1004,8 +1038,22 @@ void k2ge_stream_sync_z7_fall_blocks(sn_s16 cam_x, sn_s16 cam_y,
     sn_s16 vis_tx1;
     sn_s16 vis_ty0;
     sn_s16 vis_ty1;
+    sn_s16 ex0 = 32767;
+    sn_s16 ex1 = -32768;
+    sn_s16 ey0 = 32767;
+    sn_s16 ey1 = -32768;
+    sn_u16 chg_lo;
+    sn_u16 chg_hi;
+    sn_u8  is_full;
 
     if (!s_act || s_act->act_index != SN_ACT_Z7_1) {
+        return;
+    }
+    /* All 27 Z7 IA 104 SmallFallBlocks sit in two clusters: x=392..568 (tx 48..71) and
+     * x=1160..1336 (tx 144..167), y=712..784 (ty 87..98); early-out in O(1) everywhere else
+     * including the X1 (cam_x 592..976), X2, and X3 boss arenas. */
+    if (cam_x > 1360 || cam_x < 200 || cam_y < 560 || cam_y > 800 ||
+        (cam_x >= 592 && cam_x <= 976)) {
         return;
     }
     cam_tx = (sn_s16)(cam_x >> 3);
@@ -1014,6 +1062,41 @@ void k2ge_stream_sync_z7_fall_blocks(sn_s16 cam_x, sn_s16 cam_y,
         omit_lo == s_z7_prev_omit_lo && omit_hi == s_z7_prev_omit_hi) {
         return;
     }
+
+    vis_tx0 = (sn_s16)(cam_tx - 1);
+    vis_tx1 = (sn_s16)(cam_tx + 21);
+    vis_ty0 = (sn_s16)(cam_ty - 1);
+    vis_ty1 = (sn_s16)(cam_ty + 16);
+
+    chg_lo = (sn_u16)(omit_lo ^ s_z7_prev_omit_lo);
+    chg_hi = (sn_u16)(omit_hi ^ s_z7_prev_omit_hi);
+    is_full = (sn_u8)(s_b3_prev_tx == -32768 ||
+                      cam_tx < (sn_s16)(s_b3_prev_tx - 6) || cam_tx > (sn_s16)(s_b3_prev_tx + 6) ||
+                      cam_ty < (sn_s16)(s_b3_prev_ty - 6) || cam_ty > (sn_s16)(s_b3_prev_ty + 6));
+
+    if (!is_full) {
+        if (cam_tx > s_b3_prev_tx) {
+            ex0 = (sn_s16)(s_b3_prev_tx + 22);
+            ex1 = vis_tx1;
+        } else if (cam_tx < s_b3_prev_tx) {
+            ex0 = vis_tx0;
+            ex1 = (sn_s16)(s_b3_prev_tx - 2);
+        }
+        if (cam_ty > s_b3_prev_ty) {
+            ey0 = (sn_s16)(s_b3_prev_ty + 17);
+            ey1 = vis_ty1;
+        } else if (cam_ty < s_b3_prev_ty) {
+            ey0 = vis_ty0;
+            ey1 = (sn_s16)(s_b3_prev_ty - 2);
+        }
+        if (chg_lo == 0u && chg_hi == 0u &&
+            (ex1 < 48 || ex0 > 167) && (ey1 < 87 || ey0 > 98)) {
+            s_b3_prev_tx = cam_tx;
+            s_b3_prev_ty = cam_ty;
+            return;
+        }
+    }
+
     s_b3_prev_tx = cam_tx;
     s_b3_prev_ty = cam_ty;
     s_z7_prev_omit_lo = omit_lo;
@@ -1022,15 +1105,12 @@ void k2ge_stream_sync_z7_fall_blocks(sn_s16 cam_x, sn_s16 cam_y,
     if (ia_cnt > 32u) {
         ia_cnt = 32u;
     }
-    vis_tx0 = (sn_s16)(cam_tx - 1);
-    vis_tx1 = (sn_s16)(cam_tx + 21);
-    vis_ty0 = (sn_s16)(cam_ty - 1);
-    vis_ty1 = (sn_s16)(cam_ty + 16);
 
     for (i = 0u; i < ia_cnt; ++i) {
         sn_s16 tx0;
         sn_s16 ty0;
         sn_u8  omitted;
+        sn_u8  bit_chg;
         sn_u8  ry;
         sn_u8  rx;
         if (s_act->ia_type[i] != 104u) {
@@ -1044,29 +1124,32 @@ void k2ge_stream_sync_z7_fall_blocks(sn_s16 cam_x, sn_s16 cam_y,
         }
         if (i < 16u) {
             omitted = (sn_u8)((omit_lo >> i) & 1u);
+            bit_chg = (sn_u8)((chg_lo >> i) & 1u);
         } else {
             omitted = (sn_u8)((omit_hi >> (i - 16u)) & 1u);
+            bit_chg = (sn_u8)((chg_hi >> (i - 16u)) & 1u);
+        }
+        if (!is_full && !bit_chg) {
+            if (((sn_s16)(tx0 + 1) < ex0 || tx0 > ex1) &&
+                ((sn_s16)(ty0 + 2) < ey0 || ty0 > ey1)) {
+                continue;
+            }
         }
         for (ry = 0u; ry < 3u; ++ry) {
             sn_s16 ty = (sn_s16)(ty0 + (sn_s16)ry);
             sn_u16 row_base;
+            const sn_u16 *ent_row;
             if (ty < vis_ty0 || ty > vis_ty1) {
                 continue;
             }
             row_base = (sn_u16)(((sn_u16)ty & 31u) << 5);
+            ent_row = k_z7_fall_entries + (sn_u8)(ry << 1);
             for (rx = 0u; rx < 2u; ++rx) {
                 sn_s16 tx = (sn_s16)(tx0 + (sn_s16)rx);
-                sn_u16 entry;
                 if (tx < vis_tx0 || tx > vis_tx1) {
                     continue;
                 }
-                if (omitted) {
-                    entry = 0u;
-                } else {
-                    sn_u16 tid = (sn_u16)(SN_Z7_FALL_VRAM_BASE + (sn_u16)(ry << 1) + (sn_u16)rx);
-                    entry = SCR_ENTRY(tid, SN_Z7_FALL_SCR1_PAL, 0u, 0u);
-                }
-                HW_SCR1_MAP[row_base | ((sn_u16)tx & 31u)] = entry;
+                HW_SCR1_MAP[row_base | ((sn_u16)tx & 31u)] = omitted ? 0u : ent_row[rx];
             }
         }
     }
@@ -1272,4 +1355,161 @@ void k2ge_stream_sync_boss3_pipes(sn_s16 cam_x, sn_s16 cam_y, sn_u8 pipe_ext) {
     s_b3_prev_pipe_rows = rows;
     s_b3_prev_tx = cam_tx;
     s_b3_prev_ty = cam_ty;
+}
+
+static void boss_scr2_stream_dyn_tiles(const SnBossScr2Desc *desc, sn_u8 frame) {
+    sn_u8  cnt;
+    sn_u16 off;
+    if (!desc->dyn_tiles || !desc->dyn_frame_cnt || !desc->dyn_frame_off) {
+        return;
+    }
+    cnt = desc->dyn_frame_cnt[frame];
+    if (cnt == 0u) {
+        return;
+    }
+    off = desc->dyn_frame_off[frame];
+    ngpc_copy_words(
+        HW_TILE_DATA + ((u32)desc->dyn_vram_base << 3),
+        desc->dyn_tiles + ((u32)off << 3),
+        (sn_u16)((sn_u16)cnt << 3)
+    );
+}
+
+static void boss_scr2_write_rect(const SnBossScr2Desc *desc, sn_u8 frame, sn_u8 hflip, sn_u8 vflip) {
+    sn_u8  mw = desc->map_w;
+    sn_u8  mh = desc->map_h;
+    sn_u16 stride = (sn_u16)((sn_u16)mw * (sn_u16)mh);
+    sn_u16 foff = (sn_u16)((sn_u16)frame * stride);
+    const sn_u16 *fmap = desc->frame_maps + (sn_u32)foff;
+    sn_u16 xor_mask = 0u;
+    sn_u8  ty;
+
+    if (hflip != 0u) {
+        xor_mask = (sn_u16)(xor_mask | 0x8000u);
+    }
+    if (vflip != 0u) {
+        xor_mask = (sn_u16)(xor_mask | 0x4000u);
+    }
+
+    for (ty = 0u; ty < mh; ++ty) {
+        sn_u8 src_ty = (vflip != 0u) ? (sn_u8)((mh - 1u) - ty) : ty;
+        sn_u16 row_off = (sn_u16)((sn_u16)src_ty * (sn_u16)mw);
+        volatile u16 *dst = HW_SCR2_MAP + ((sn_u16)ty << 5);
+        const sn_u16 *src_row = fmap + (sn_u32)row_off;
+        if (hflip != 0u) {
+            ngpc_copy_words_rev_xor(dst, src_row + (sn_u32)(sn_u16)(mw - 1u), (sn_u16)mw, xor_mask);
+        } else if (xor_mask != 0u) {
+            ngpc_copy_words_xor(dst, src_row, (sn_u16)mw, xor_mask);
+        } else {
+            ngpc_copy_words(dst, src_row, (sn_u16)mw);
+        }
+    }
+}
+
+void k2ge_stream_boss_scr2_load(sn_u8 boss_id) {
+    const SnBossScr2Desc *desc;
+    sn_u16 i;
+
+    if (boss_id >= (sn_u8)SN_BOSS_SCR2_COUNT) {
+        g_k2ge_boss_scr2_id = (sn_u8)SN_BOSS_SCR2_NONE;
+        return;
+    }
+    desc = &g_boss_scr2_descs[boss_id];
+    if (desc->map_w == 0u || desc->map_h == 0u || !desc->frame_maps) {
+        g_k2ge_boss_scr2_id = (sn_u8)SN_BOSS_SCR2_NONE;
+        return;
+    }
+
+    HW_SCR_PRIO = 0x00u; /* SCR1 level FG/pipes in front of SCR2 boss chassis */
+    if (desc->pals) {
+        ngpc_copy_words(HW_PAL_SCR2 + 16u, desc->pals, SN_BOSS_SCR2_PAL_WORDS);
+    }
+    if (desc->tiles && desc->tile_count > 0u) {
+        ngpc_copy_words(
+            HW_TILE_DATA + ((u32)desc->vram_base << 3),
+            desc->tiles,
+            (sn_u16)(desc->tile_count << 3)
+        );
+    }
+
+    for (i = 0u; i < (sn_u16)(SCR_MAP_W * SCR_MAP_H); ++i) {
+        HW_SCR2_MAP[i] = 0u;
+    }
+
+    boss_scr2_stream_dyn_tiles(desc, 0u);
+    boss_scr2_write_rect(desc, 0u, 0u, 0u);
+
+    /* Park SCR2 on empty transparent region (cols 12..31, rows 16..30) until first live update */
+    HW_SCR2_OFS_X = 96u;
+    HW_SCR2_OFS_Y = (u8)((sn_u16)(128 - (sn_s16)VIEW_WIN_Y) & 0xFFu);
+
+    g_k2ge_boss_scr2_id = boss_id;
+    s_boss_scr2_desc  = desc;
+    s_boss_scr2_frame = 0u;
+    s_boss_scr2_hflip = 0u;
+    s_boss_scr2_vflip = 0u;
+    s_boss_scr2_px_w   = (sn_s16)((sn_u16)desc->map_w << 3);
+    s_boss_scr2_px_h   = (sn_s16)((sn_u16)desc->map_h << 3);
+    s_boss_scr2_eff_ox = (sn_s16)desc->ox;
+    s_boss_scr2_eff_oy = (sn_s16)desc->oy;
+}
+
+void k2ge_stream_boss_scr2_update(sn_s16 sx, sn_s16 sy, sn_u8 frame,
+                                  sn_u8 hflip, sn_u8 vflip, sn_u8 visible) {
+    const SnBossScr2Desc *desc = s_boss_scr2_desc;
+    sn_s16 bx_left;
+    sn_s16 by_top;
+    sn_u8  hf;
+    sn_u8  vf;
+
+    if (g_k2ge_boss_scr2_id >= (sn_u8)SN_BOSS_SCR2_COUNT || !desc) {
+        return;
+    }
+    if (frame >= desc->frame_count) {
+        frame = 0u;
+    }
+    hf = (hflip != 0u) ? 1u : 0u;
+    vf = (vflip != 0u) ? 1u : 0u;
+
+    if (frame != s_boss_scr2_frame || hf != s_boss_scr2_hflip || vf != s_boss_scr2_vflip) {
+        if (frame != s_boss_scr2_frame) {
+            boss_scr2_stream_dyn_tiles(desc, frame);
+        }
+        boss_scr2_write_rect(desc, frame, hf, vf);
+        s_boss_scr2_frame = frame;
+        s_boss_scr2_hflip = hf;
+        s_boss_scr2_vflip = vf;
+        s_boss_scr2_eff_ox = hf ? (sn_s16)(s_boss_scr2_px_w - (sn_s16)desc->ox) : (sn_s16)desc->ox;
+        s_boss_scr2_eff_oy = vf ? (sn_s16)(s_boss_scr2_px_h - (sn_s16)desc->oy) : (sn_s16)desc->oy;
+    }
+
+    if (visible == 0u) {
+        HW_SCR2_OFS_X = 96u;
+        HW_SCR2_OFS_Y = (u8)((sn_u16)(128 - (sn_s16)VIEW_WIN_Y) & 0xFFu);
+        return;
+    }
+
+    bx_left = (sn_s16)(sx - s_boss_scr2_eff_ox);
+    by_top  = (sn_s16)(sy - s_boss_scr2_eff_oy);
+
+    if (bx_left > (0 - s_boss_scr2_px_w) && bx_left < 160 &&
+        by_top  > (0 - s_boss_scr2_px_h) && by_top  < 120) {
+        HW_SCR2_OFS_X = (u8)((sn_u16)(0 - bx_left) & 0xFFu);
+        HW_SCR2_OFS_Y = (u8)((sn_u16)(0 - ((sn_s16)VIEW_WIN_Y + by_top)) & 0xFFu);
+    } else {
+        HW_SCR2_OFS_X = 96u;
+        HW_SCR2_OFS_Y = (u8)((sn_u16)(128 - (sn_s16)VIEW_WIN_Y) & 0xFFu);
+    }
+}
+
+void k2ge_stream_boss_scr2_unload(void) {
+    g_k2ge_boss_scr2_id = (sn_u8)SN_BOSS_SCR2_NONE;
+    s_boss_scr2_desc  = (const SnBossScr2Desc *)0;
+    s_boss_scr2_frame = 0xFFu;
+    s_boss_scr2_hflip = 0xFFu;
+    s_boss_scr2_vflip = 0xFFu;
+}
+
+sn_u8 k2ge_stream_boss_scr2_active_id(void) {
+    return g_k2ge_boss_scr2_id;
 }

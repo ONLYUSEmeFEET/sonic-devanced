@@ -8,6 +8,7 @@ sn_u8 sn_trace_runner_unused(void) {
 
 #include "../hw/ngpc_regs.h"
 #include "../core/sn_act.h"
+#include "../core/sn_boss_scr2.h"
 #include "../audio/sn_sfx.h"
 #include "k2ge_stream.h"
 #include "spr_render.h"
@@ -31,6 +32,7 @@ extern void ngpc_flash_program_bytes_asm(u32 abs_addr, const void *src, u16 len)
 #define SNTR_BTN_DOWN    (1u << 7)
 
 static sn_u16 s_soak_ras[SOAK_MAX_SAMPLES];
+static SnBossScr2View s_soak_scr2_view;
 #define s_soak_hdr ((sn_u8 *)s_soak_ras)
 
 static void soak_wr_u16(sn_u8 *p, sn_u16 v) {
@@ -153,10 +155,13 @@ static sn_u8 soak_sync_bg_and_water(const SnActDesc *act, const SnPlayerState *p
             want_cav = 1u;
         }
         if (want_cav != *cav_loaded) {
+            *cav_loaded = want_cav;
+            if (k2ge_stream_boss_scr2_active_id() != (sn_u8)SN_BOSS_SCR2_NONE) {
+                return 0u;
+            }
             HW_WIN_W = 0u;
             HW_WIN_H = 0u;
             k2ge_stream_load_parallax(want_cav ? SN_BG_Z4_IMZ_CAVERN : act->zone_id);
-            *cav_loaded = want_cav;
             return 1u;
         }
     } else {
@@ -192,6 +197,79 @@ static sn_u16 soak_ras_now(volatile sn_u8 *vblank_ticks, volatile sn_u8 *vblank_
 
 static sn_u16 soak_delta(sn_u16 a, sn_u16 b) {
     return (b >= a) ? (sn_u16)(b - a) : 0u;
+}
+
+#define SOAK_BOSS_MAY_USE_SCR2(act, b1, b2, b3, b4, b6, b7) \
+    (g_k2ge_boss_scr2_id != (sn_u8)SN_BOSS_SCR2_NONE || \
+     (((act)->act_index == SN_ACT_Z7_1) ? ((b7)->active_boss != 0u) : \
+      ((act)->zone_id == SN_ZONE_Z6)    ? ((b6)->state != 0u) : \
+      ((act)->zone_id == SN_ZONE_IMZ)   ? ((b4)->state != 0u) : \
+      ((act)->zone_id == SN_ZONE_CPZ)   ? ((b3)->state != 0u) : \
+      ((act)->zone_id == SN_ZONE_SBZ)   ? ((b2)->state != 0u) : \
+      ((act)->zone_id == SN_ZONE_NGHZ)  ? ((b1)->state != 0u) : 0u))
+
+static sn_u8 soak_sync_boss_scr2(
+    const SnActDesc *act,
+    const SnBossZ1 *b1,
+    const SnBossZ2 *b2,
+    const SnBossZ3 *b3,
+    const SnBossZ4 *b4,
+    const SnBossZ6 *b6,
+    const SnBossZ7 *b7,
+    sn_s16 vx,
+    sn_s16 vy,
+    sn_u8 cav_loaded
+) {
+    sn_u8 cur_id = k2ge_stream_boss_scr2_active_id();
+    sn_u8 blanked = 0u;
+
+    if (!act || !act->has_boss) {
+        s_soak_scr2_view.boss_id = (sn_u8)SN_BOSS_SCR2_NONE;
+        s_soak_scr2_view.active = 0u;
+    } else if (act->act_index == SN_ACT_Z7_1) {
+        sn_boss_z7_get_scr2_view(b7, &s_soak_scr2_view);
+    } else if (act->zone_id == SN_ZONE_Z6) {
+        sn_boss_z6_get_scr2_view(b6, &s_soak_scr2_view);
+    } else if (act->zone_id == SN_ZONE_IMZ) {
+        sn_boss_z4_get_scr2_view(b4, &s_soak_scr2_view);
+    } else if (act->zone_id == SN_ZONE_CPZ) {
+        sn_boss_z3_get_scr2_view(b3, &s_soak_scr2_view);
+    } else if (act->zone_id == SN_ZONE_SBZ) {
+        sn_boss_z2_get_scr2_view(b2, &s_soak_scr2_view);
+    } else if (act->zone_id == SN_ZONE_NGHZ) {
+        sn_boss_z1_get_scr2_view(b1, &s_soak_scr2_view);
+    } else {
+        s_soak_scr2_view.boss_id = (sn_u8)SN_BOSS_SCR2_NONE;
+        s_soak_scr2_view.active = 0u;
+    }
+
+    if (s_soak_scr2_view.active != 0u &&
+        s_soak_scr2_view.boss_id < (sn_u8)SN_BOSS_SCR2_COUNT) {
+        if (cur_id != s_soak_scr2_view.boss_id) {
+            HW_WIN_W = 0u;
+            HW_WIN_H = 0u;
+            k2ge_stream_boss_scr2_load(s_soak_scr2_view.boss_id);
+            blanked = 1u;
+        }
+        if (k2ge_stream_boss_scr2_active_id() == s_soak_scr2_view.boss_id) {
+            k2ge_stream_boss_scr2_update(
+                (sn_s16)(s_soak_scr2_view.wx - vx),
+                (sn_s16)(s_soak_scr2_view.wy - vy),
+                s_soak_scr2_view.frame,
+                s_soak_scr2_view.hflip,
+                s_soak_scr2_view.vflip,
+                s_soak_scr2_view.visible
+            );
+        }
+    } else if (cur_id != (sn_u8)SN_BOSS_SCR2_NONE) {
+        HW_WIN_W = 0u;
+        HW_WIN_H = 0u;
+        k2ge_stream_boss_scr2_unload();
+        k2ge_stream_load_parallax(soak_parallax_id(act, cav_loaded));
+        k2ge_stream_sync_parallax_ofs(vx, vy);
+        blanked = 1u;
+    }
+    return blanked;
 }
 
 static void soak_step_boss(
@@ -395,6 +473,9 @@ sn_u8 sn_fps_soak_run_all(
             } else if (act->act_index == SN_ACT_CPZ_2) {
                 k2ge_stream_sync_boss3_pipes(vc->vx, vc->vy, b3->pipe_ext);
             }
+            if (act->has_boss) {
+                (void)soak_sync_boss_scr2(act, b1, b2, b3, b4, b6, b7, vc->vx, vc->vy, cav_loaded);
+            }
         }
         spr_render_frame(p, w, act, anim_tick);
         sn_sfx_update();
@@ -445,6 +526,12 @@ sn_u8 sn_fps_soak_run_all(
                         );
                     } else if (act->act_index == SN_ACT_CPZ_2) {
                         k2ge_stream_sync_boss3_pipes(vc->vx, vc->vy, b3->pipe_ext);
+                    }
+                    if (act->has_boss &&
+                        SOAK_BOSS_MAY_USE_SCR2(act, b1, b2, b3, b4, b6, b7)) {
+                        if (soak_sync_boss_scr2(act, b1, b2, b3, b4, b6, b7, vc->vx, vc->vy, cav_loaded)) {
+                            blank_reset = 1u;
+                        }
                     }
                 }
                 sn_sfx_update();

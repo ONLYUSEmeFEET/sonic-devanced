@@ -12,7 +12,7 @@
  *   - Phase 1 continuous +/-Q(1) patrol + 96 px 5-segment hammer
  *   - Phase 2 (7th hit) 360-deg hammer tank-catapult flip arc
  *   - Defeat bounce (-0.75 * vy), 240f explosion, PostBossEggMobile + BossCapsule
- * OAM budget: body (12) + Eggman (6) + 5 segs (5) + hammer (9) = 32 cells (<= 36).
+ * OAM budget: SCR2 chassis (0) + Eggman (6) + 5 segs (5) + 32x32 hammer (16) = 27 cells (<= 36).
  */
 
 #define B1_INTRO_OX      10544
@@ -93,6 +93,11 @@ static sn_u8 b1_coll_player_boss1(const SnBossZ1 *b, SnPlayerState *p, SnEntityW
 
     px = (sn_s16)(p->qWorldX >> 8);
     py = (sn_s16)(p->qWorldY >> 8);
+    /* Lossless AABB early-out: max player hb1 is [-48..48, -42..33], tank body is [-32..32, -56..0] */
+    if (px < (sn_s16)(wx - 84) || px > (sn_s16)(wx + 84) ||
+        py < (sn_s16)(wy - 98) || py > (sn_s16)(wy + 44)) {
+        return B1_HIT_NONE;
+    }
     hb0_l = b->hb0_xflip ? -29 : -32;
     hb0_r = b->hb0_xflip ? 32 : 29;
     p0_l = sn_player_hb0_l(p);
@@ -154,9 +159,19 @@ static void b1_step_hammer_combat(SnBossZ1 *b, SnPlayerState *p, SnEntityWorld *
                                   sn_s16 wx, sn_s16 wy) {
     sn_u16 rot = (sn_u16)b->angle & 0x3FFu;
     sn_s16 pivot_y = (sn_s16)(wy - 36);
-    sn_s16 hx = (sn_s16)(wx + b1_mul3_shr9((sn_s32)SN_COS(rot)));
-    sn_s16 hy = (sn_s16)(pivot_y + b1_mul3_shr9((sn_s32)SN_SIN(rot)));
-    sn_u8  i;
+    sn_s16 cos_v = SN_COS(rot);
+    sn_s16 sin_v = SN_SIN(rot);
+    sn_s32 c3 = (sn_s32)cos_v;
+    sn_s32 s3 = (sn_s32)sin_v;
+    sn_s16 hx;
+    sn_s16 hy;
+
+    c3 += (sn_s32)cos_v;
+    c3 += (sn_s32)cos_v;
+    s3 += (sn_s32)sin_v;
+    s3 += (sn_s32)sin_v;
+    hx = (sn_s16)(wx + (sn_s16)(c3 >> 9));
+    hy = (sn_s16)(pivot_y + (sn_s16)(s3 >> 9));
 
     b->ham_x = hx;
     b->ham_y = hy;
@@ -165,39 +180,46 @@ static void b1_step_hammer_combat(SnBossZ1 *b, SnPlayerState *p, SnEntityWorld *
     if (b->invuln == 0u && p->dead_timer == 0u) {
         sn_s16 px = (sn_s16)(p->qWorldX >> 8);
         sn_s16 py = (sn_s16)(p->qWorldY >> 8);
-        sn_s8  ox = p->off_x ? p->off_x : 6;
-        sn_s8  oy = p->off_y ? p->off_y : 14;
-        if (b1_rect_overlap(hx, hy, -16, -16, 16, 16,
-                            px, py, (sn_s8)(-ox), (sn_s8)(-oy), ox, oy)) {
+        sn_s16 ox = (sn_s16)(p->off_x ? p->off_x : 6);
+        sn_s16 oy = (sn_s16)(p->off_y ? p->off_y : 14);
+        if ((sn_s16)(hx + 16) >= (sn_s16)(px - ox) && (sn_s16)(px + ox) >= (sn_s16)(hx - 16) &&
+            (sn_s16)(hy + 16) >= (sn_s16)(py - oy) && (sn_s16)(py + oy) >= (sn_s16)(hy - 16)) {
             sn_entities_hurt_player(w, p, hx);
             b->egg_var = 1u;
             b->egg_timer = 36u;
         }
     }
 
-    /* Draw 5 arm segments + hammer head (5 + 9 = 14 OAM cells) */
-    for (i = 0u; i < SN_BOSS_Z1_ARM_SEGS; ++i) {
-        sn_s16 sx = (sn_s16)(wx + b1_arm_seg_off(SN_COS(rot), i));
-        sn_s16 sy = (sn_s16)(pivot_y + b1_arm_seg_off(SN_SIN(rot), i));
-        sn_entities_add_draw(w, sx, sy, OBJ_SPR_BOSS_SEG, 0u);
-    }
+    /* Draw hammer head before 5 arm segments so hammer layers in front of joint on K2GE */
     sn_entities_add_draw(w, hx, hy, OBJ_SPR_BOSS_HAMMER, b->x_flip ? 1u : 0u);
+    sn_entities_add_draw(w, wx, pivot_y, OBJ_SPR_BOSS_SEG, 0u);
+    sn_entities_add_draw(w, (sn_s16)(wx + (sn_s16)(cos_v >> 10)),
+                            (sn_s16)(pivot_y + (sn_s16)(sin_v >> 10)), OBJ_SPR_BOSS_SEG, 0u);
+    sn_entities_add_draw(w, (sn_s16)(wx + (sn_s16)(cos_v >> 9)),
+                            (sn_s16)(pivot_y + (sn_s16)(sin_v >> 9)), OBJ_SPR_BOSS_SEG, 0u);
+    sn_entities_add_draw(w, (sn_s16)(wx + (sn_s16)(c3 >> 10)),
+                            (sn_s16)(pivot_y + (sn_s16)(s3 >> 10)), OBJ_SPR_BOSS_SEG, 0u);
+    sn_entities_add_draw(w, (sn_s16)(wx + (sn_s16)(cos_v >> 8)),
+                            (sn_s16)(pivot_y + (sn_s16)(sin_v >> 8)), OBJ_SPR_BOSS_SEG, 0u);
 }
 
 static void b1_draw_tank_body(const SnBossZ1 *b, SnEntityWorld *w, sn_s16 wx, sn_s16 wy) {
     sn_u8  hflip = b->x_flip ? 1u : 0u;
     sn_s16 body_y = wy;
+    sn_s16 egg_x;
     sn_s16 egg_y;
     /* Keep defeated treads on bridge deck (y=752) instead of sinking into front rail at wy=755 */
     if (b->state >= SN_BOSS_DEFEAT_BOUNCE && body_y > B1_TANK_OY) {
         body_y = B1_TANK_OY;
     }
-    egg_y = (sn_s16)(body_y - 20);
-    if (b->body_anim_tick >= 8u) {
-        egg_y = (sn_s16)(egg_y - 1);
-    }
-    sn_entities_add_draw(w, wx, body_y, OBJ_SPR_BOSS_BODY, hflip);
-    sn_entities_add_draw(w, wx, egg_y, OBJ_SPR_BOSS_EGGMAN, hflip);
+    /* Retail SA1 anim 610 (Eggman) opaque span is [-18..7, -63..-48] relative to (wx, body_y).
+     * OBJ_SPR_BOSS_EGGMAN (24x15, op_x=[-12..11], op_y=[-15..-1]) aligns at (wx -/+ 5, body_y - 47).
+     * Do not apply retail's -1px v2 bob on body_anim_tick >= 8: our 1-frame SCR2 tank chassis does not
+     * bob upward, so shifting Eggman up 1px opens a 1px sky gap above the cockpit rim at y=-47. */
+    egg_x = hflip ? (sn_s16)(wx + 5) : (sn_s16)(wx - 5);
+    egg_y = (sn_s16)(body_y - 47);
+    /* Main 72x55 chassis renders on K2GE SCR2 (0 OAM); emit only OAM Eggman cockpit. */
+    sn_entities_add_draw(w, egg_x, egg_y, OBJ_SPR_BOSS_EGGMAN, hflip);
 }
 
 static void b1_launch_defeat_debris(SnBossZ1 *b, const SnPlayerState *p, sn_s16 wx, sn_s16 wy) {
@@ -307,7 +329,7 @@ static void b1_step_defeat_debris(SnBossZ1 *b, SnPlayerState *p, SnEntityWorld *
                 }
             }
             b->ham_rot = (sn_s16)((b->ham_rot + b->ham_rot_spd) & 0x3FF);
-            sn_entities_add_draw(w, hx, (hy > 740) ? 740 : hy, OBJ_SPR_BOSS_HAMMER, (b->ham_rot & 0x200) ? 1u : 0u);
+            sn_entities_add_draw(w, hx, (hy > 736) ? 736 : hy, OBJ_SPR_BOSS_HAMMER, (b->ham_rot & 0x200) ? 1u : 0u);
         }
     }
 }
@@ -374,6 +396,7 @@ static void b1_step_phase1(SnBossZ1 *b, SnPlayerState *p, SnEntityWorld *w) {
             vis = 0u;
         }
     }
+    b->scr2_hide = vis ? 0u : 1u;
 
     sn_camera_set_boss_view((sn_u8)(SN_BV_FOCUS_X | SN_BV_BIAS_Y_UP), wx, (sn_s16)(B1_TANK_OY - 14));
     if (vis) {
@@ -420,6 +443,7 @@ static void b1_step_defeat_bounce(SnBossZ1 *b, SnPlayerState *p, SnEntityWorld *
     }
 
     b1_update_body_anim(b);
+    b->scr2_hide = 0u;
     sn_camera_set_boss_view((sn_u8)(SN_BV_FOCUS_X | SN_BV_BIAS_Y_UP), wx, (sn_s16)(B1_TANK_OY - 14));
     b1_draw_tank_body(b, w, wx, wy);
     b1_step_defeat_debris(b, p, w, act);
@@ -531,6 +555,7 @@ static void b1_step_phase2(SnBossZ1 *b, SnPlayerState *p, SnEntityWorld *w, cons
             vis = 0u;
         }
     }
+    b->scr2_hide = vis ? 0u : 1u;
 
     sn_camera_set_boss_view((sn_u8)(SN_BV_FOCUS_X | SN_BV_BIAS_Y_UP), wx, (sn_s16)(B1_TANK_OY - 14));
     if (vis) {
@@ -555,6 +580,7 @@ void sn_boss_z1_init(SnBossZ1 *b, const SnActDesc *act) {
     b->hb0_xflip = 0u;
     b->egg_var = 0u;
     b->egg_timer = 0u;
+    b->scr2_hide = 0u;
     b->timer16 = 0u;
     b->angle = 0;
     b->ang_vel = -4;
@@ -738,9 +764,41 @@ void sn_boss_z1_step(SnBossZ1 *b, SnPlayerState *p, SnEntityWorld *w, const SnAc
             sn_sfx_play(SN_SFX_BOSS_EXPLODE);
         }
         b1_update_body_anim(b);
+        b->scr2_hide = 0u;
         sn_camera_set_boss_view((sn_u8)(SN_BV_FOCUS_X | SN_BV_BIAS_Y_UP), wx, (sn_s16)(B1_TANK_OY - 14));
         b1_draw_tank_body(b, w, wx, wy);
         b1_step_defeat_debris(b, p, w, act);
         return;
     }
+}
+
+void sn_boss_z1_get_scr2_view(const SnBossZ1 *b, SnBossScr2View *out) {
+    sn_s16 body_y;
+    if (!out) {
+        return;
+    }
+    if (!b || (b->state != SN_BOSS_PHASE1 && b->state != SN_BOSS_PHASE2 &&
+               b->state != SN_BOSS_DEFEAT_BOUNCE && b->state != SN_BOSS_DEFEAT_EXPLODE)) {
+        out->wx = 0;
+        out->wy = 0;
+        out->boss_id = (sn_u8)SN_BOSS_SCR2_NONE;
+        out->frame = 0u;
+        out->hflip = 0u;
+        out->vflip = 0u;
+        out->visible = 0u;
+        out->active = 0u;
+        return;
+    }
+    body_y = b->y;
+    if (b->state >= SN_BOSS_DEFEAT_BOUNCE && body_y > B1_TANK_OY) {
+        body_y = B1_TANK_OY;
+    }
+    out->wx = b->x;
+    out->wy = body_y;
+    out->boss_id = (sn_u8)SN_BOSS_SCR2_Z1;
+    out->frame = 0u;
+    out->hflip = b->x_flip ? 1u : 0u;
+    out->vflip = 0u;
+    out->visible = b->scr2_hide ? 0u : 1u;
+    out->active = 1u;
 }
