@@ -707,6 +707,7 @@ sn_u8 sn_player_apply_damage(SnPlayerState *p, sn_s16 hazard_x) {
     p->pushing = 0u;
     p->balancing = 0u;
     p->halfpipe_mode = 0u;
+    p->halfpipe_stage = 0u;
     p->ia_override = 0u;
     p->cutscene_lock = 0u;
     p->hanging = 0u;
@@ -796,6 +797,7 @@ void sn_player_respawn(SnPlayerState *p, SnTerrainCtx *tctx) {
     p->pushing         = 0u;
     p->balancing       = 0u;
     p->halfpipe_mode   = 0u;
+    p->halfpipe_stage  = 0u;
     p->ia_override     = 0u;
     p->cutscene_lock   = 0u;
     p->hanging         = 0u;
@@ -1370,6 +1372,33 @@ static void update_anim_idle(SnPlayerState *p) {
     p->anim_frame = f;
 }
 
+static void update_anim_halfpipe(SnPlayerState *p, sn_u16 abs_spd) {
+    sn_u8 base;
+    sn_u8 stage_off;
+    sn_u8 cel;
+    sn_u16 step;
+    p->idle_timer = 0u;
+    /* Cap at 0x0080 (1 cel / 2 frames) so all 8 wall-run cels play smoothly without skipping
+     * and VBlank character VRAM DMA stays well within the 60 fps scanline budget at booster speed. */
+    step = (sn_u16)(0x0028u + (abs_spd >> 4));
+    if (step > 0x0080u) {
+        step = 0x0080u;
+    }
+    p->anim_accum = (sn_u16)(p->anim_accum + step);
+    if (p->active_char == SN_CHAR_ID_TAILS) {
+        base = SN_TFRAME_HP_INIT0;
+    } else if (p->active_char == SN_CHAR_ID_KNUCKLES) {
+        base = SN_KFRAME_HP_INIT0;
+    } else if (p->active_char == SN_CHAR_ID_AMY) {
+        base = SN_AFRAME_HP_INIT0;
+    } else {
+        base = SN_SFRAME_HP_INIT0;
+    }
+    stage_off = (sn_u8)((p->halfpipe_stage - 1u) << 3);
+    cel = (sn_u8)((p->anim_accum >> 8) & 7u);
+    p->anim_frame = (sn_u8)(base + stage_off + cel);
+}
+
 static void update_animation(SnPlayerState *p) {
     sn_s16 spd = p->in_air ? p->qSpeedAirX : p->qSpeedGround;
     sn_u16 abs_spd = (sn_u16)((spd < 0) ? -spd : spd);
@@ -1473,7 +1502,18 @@ static void update_animation(SnPlayerState *p) {
         return;
     }
 
-    if (p->in_air) {
+    if (p->skidding) {
+        p->anim_accum = (sn_u16)(p->anim_accum + 0x0040u);
+        p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_FRAME_SKID1 : SN_FRAME_SKID;
+        return;
+    }
+
+    if (p->halfpipe_mode != 0u && p->halfpipe_stage != 0u) {
+        update_anim_halfpipe(p, abs_spd);
+        return;
+    }
+
+    if (p->in_air && p->halfpipe_mode == 0u) {
         update_anim_in_air(p);
         return;
     }
@@ -1491,11 +1531,6 @@ static void update_animation(SnPlayerState *p) {
     }
     if (p->looking_up) {
         p->anim_frame = SN_FRAME_LOOKUP;
-        return;
-    }
-    if (p->skidding) {
-        p->anim_accum = (sn_u16)(p->anim_accum + 0x0040u);
-        p->anim_frame = ((p->anim_accum >> 8) & 1u) ? SN_FRAME_SKID1 : SN_FRAME_SKID;
         return;
     }
     if (p->pushing) {
@@ -3118,15 +3153,17 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
             /* Ground A combo: Sonic (Roll -> Somersault -> Slide), Knuckles (Punch 1 -> Punch 2 -> Uppercut),
              * Tails (Ground Tail Swipe), or Amy (Ground Hammer 1/2 + Hammer Jump) */
             {
-                sn_u8 combo_res;
-                if (p->active_char == SN_CHAR_ID_KNUCKLES) {
-                    combo_res = knux_step_ground_combo(p, pad_pressed, atk_mask);
-                } else if (p->active_char == SN_CHAR_ID_TAILS) {
-                    combo_res = tails_step_ground_attack(p, pad_held, pad_pressed, atk_mask, decel);
-                } else if (p->active_char == SN_CHAR_ID_AMY) {
-                    combo_res = amy_step_ground_attack(p, tctx, pad_held, pad_pressed, atk_mask, grav_inv);
-                } else {
-                    combo_res = step_ground_combo(p, pad_pressed, atk_mask, jump_mask);
+                sn_u8 combo_res = 0u;
+                if (p->halfpipe_mode == 0u) {
+                    if (p->active_char == SN_CHAR_ID_KNUCKLES) {
+                        combo_res = knux_step_ground_combo(p, pad_pressed, atk_mask);
+                    } else if (p->active_char == SN_CHAR_ID_TAILS) {
+                        combo_res = tails_step_ground_attack(p, pad_held, pad_pressed, atk_mask, decel);
+                    } else if (p->active_char == SN_CHAR_ID_AMY) {
+                        combo_res = amy_step_ground_attack(p, tctx, pad_held, pad_pressed, atk_mask, grav_inv);
+                    } else {
+                        combo_res = step_ground_combo(p, pad_pressed, atk_mask, jump_mask);
+                    }
                 }
                 if (combo_res == 2u) {
                     /* Uppercut takeoff: guard against < 4 px low ceiling (SA1 sub_8022F58) */
@@ -3162,6 +3199,8 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
                         if (pad_pressed & jump_mask) {
                             p->spindashing = 1u;
                             p->crouching = 0u;
+                            p->halfpipe_mode = 0u;
+                            p->halfpipe_stage = 0u;
                             p->spindash_charge = 0;
                             p->qSpeedGround = 0;
                             p->qSpeedAirX = 0;
@@ -3205,6 +3244,8 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
                             just_jumped = 1u;
                             p->pushing = 0u;
                             p->crouching = 0u;
+                            p->halfpipe_mode = 0u;
+                            p->halfpipe_stage = 0u;
                             p->spring_state = 0u;
                             p->rolling = 0u;
                             p->amy_air_mode = SN_AMY_AIR_GSTEP;
@@ -3227,6 +3268,8 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
                             just_jumped = 1u;
                             p->pushing = 0u;
                             p->spring_state = 0u;
+                            p->halfpipe_mode = 0u;
+                            p->halfpipe_stage = 0u;
                             if (p->active_char != SN_CHAR_ID_AMY) {
                                 if (!p->rolling) {
                                     p->rolling = 1u;
@@ -3824,7 +3867,9 @@ void sn_player_step_after_cam(SnPlayerState *p, SnTerrainCtx *tctx, sn_u8 pad_he
                 p->pushing = 0u;
             }
         }
-        /* SA1 PLAYERFN_UPDATE_UNK2A (sa2-main player.c:118-130) */
+        /* SA1 PLAYERFN_UPDATE_UNK2A (sa2-main player.c:118-130).
+         * Note: SA1 leaves MOVESTATE_IN_AIR set after sub_8022D6C over the empty HalfPipe gap so
+         * camera deadzone matches retail; Task_HalfPipeStart/End (0x2000) clears it next frame. */
         if (!p->in_air) {
             if (p->control_lock > 0u) {
                 p->control_lock--;

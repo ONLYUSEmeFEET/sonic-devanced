@@ -6,7 +6,7 @@ Primary simulation oracle (re-baselined 2026-12-20): GBA Sonic Advance (Europe `
 
 ## Summary
 
-- **GBA Trace Corpus (`pc_trace.exe` vs `.gbatrace`):** 70/70 PASS (0 failed), 66,755 total verified frames (0 divergences)
+- **GBA Trace Corpus (`pc_trace.exe` vs `.gbatrace`):** 71/71 PASS (0 failed), 66,935 total verified frames (0 divergences)
 - **3,600-Frame Steady-State Traces (Zones 1-7, all 4 characters):** 8 scripts PASS (28,800 frames)
 - **Registered `sonicnhost` functions:** 29
 - **Directly A/B-exercised in `sonicnhost` (0 mismatches):** 9/29 (3,910 per-call A/B checks, 0 mismatches)
@@ -17,20 +17,20 @@ Primary simulation oracle (re-baselined 2026-12-20): GBA Sonic Advance (Europe `
 
 | Core Module | GBA Trace Gate (Primary Oracle) | `sonicnhost` A/B (Secondary) | NGPC Device Gate |
 |---|---|---|---|
-| `src/core/sn_act.c` | PASS (70/70 traces, 66,755 frames) | NONE | PRESENT (1 .devtrace on disk) |
-| `src/core/sn_boss_xtra.c` | PASS (3 traces, 2,849 frames) | NONE | PRESENT (1 .devtrace on disk) |
-| `src/core/sn_boss_z1.c` | PASS (8 traces, 11,740 frames) | NONE | PRESENT (1 .devtrace on disk) |
-| `src/core/sn_boss_z2.c` | PASS (8 traces, 11,800 frames) | NONE | PRESENT (1 .devtrace on disk) |
-| `src/core/sn_boss_z3.c` | PASS (2 traces, 3,000 frames) | NONE | PRESENT (1 .devtrace on disk) |
-| `src/core/sn_boss_z4.c` | PASS (2 traces, 3,900 frames) | NONE | PRESENT (1 .devtrace on disk) |
-| `src/core/sn_boss_z5.c` | PASS (5 traces, 3,530 frames) | NONE | PRESENT (1 .devtrace on disk) |
-| `src/core/sn_boss_z6.c` | PASS (8 traces, 8,640 frames) | NONE | PRESENT (1 .devtrace on disk) |
-| `src/core/sn_boss_z7.c` | PASS (6 traces, 9,800 frames) | NONE | PRESENT (1 .devtrace on disk) |
-| `src/core/sn_camera.c` | PASS (70/70 traces, 66,755 frames) | PARTIAL (1/5 exercised via src/reimpl/reimpl_player.c) | PRESENT (1 .devtrace on disk) |
-| `src/core/sn_entities.c` | PASS (70/70 traces, 66,755 frames) | NONE | PRESENT (1 .devtrace on disk) |
-| `src/core/sn_math.c` | PASS (70/70 traces, 66,755 frames) | NONE | PRESENT (1 .devtrace on disk) |
-| `src/core/sn_player.c` | PASS (70/70 traces, 66,755 frames) | PARTIAL (1/5 exercised via src/reimpl/reimpl_player.c) | PRESENT (1 .devtrace on disk) |
-| `src/core/sn_terrain.c` | PASS (70/70 traces, 66,755 frames) | PARTIAL (6/21 exercised via src/reimpl/reimpl_sim.c) | PRESENT (1 .devtrace on disk) |
+| `src/core/sn_act.c` | PASS (71/71 traces, 66,935 frames) | NONE | PRESENT (71 .devtrace on disk) |
+| `src/core/sn_boss_xtra.c` | PASS (3 traces, 2,849 frames) | NONE | PRESENT (71 .devtrace on disk) |
+| `src/core/sn_boss_z1.c` | PASS (8 traces, 11,740 frames) | NONE | PRESENT (71 .devtrace on disk) |
+| `src/core/sn_boss_z2.c` | PASS (8 traces, 11,800 frames) | NONE | PRESENT (71 .devtrace on disk) |
+| `src/core/sn_boss_z3.c` | PASS (2 traces, 3,000 frames) | NONE | PRESENT (71 .devtrace on disk) |
+| `src/core/sn_boss_z4.c` | PASS (2 traces, 3,900 frames) | NONE | PRESENT (71 .devtrace on disk) |
+| `src/core/sn_boss_z5.c` | PASS (5 traces, 3,530 frames) | NONE | PRESENT (71 .devtrace on disk) |
+| `src/core/sn_boss_z6.c` | PASS (8 traces, 8,640 frames) | NONE | PRESENT (71 .devtrace on disk) |
+| `src/core/sn_boss_z7.c` | PASS (6 traces, 9,800 frames) | NONE | PRESENT (71 .devtrace on disk) |
+| `src/core/sn_camera.c` | PASS (71/71 traces, 66,935 frames) | PARTIAL (1/5 exercised via src/reimpl/reimpl_player.c) | PRESENT (71 .devtrace on disk) |
+| `src/core/sn_entities.c` | PASS (71/71 traces, 66,935 frames) | NONE | PRESENT (71 .devtrace on disk) |
+| `src/core/sn_math.c` | PASS (71/71 traces, 66,935 frames) | NONE | PRESENT (71 .devtrace on disk) |
+| `src/core/sn_player.c` | PASS (71/71 traces, 66,935 frames) | PARTIAL (1/5 exercised via src/reimpl/reimpl_player.c) | PRESENT (71 .devtrace on disk) |
+| `src/core/sn_terrain.c` | PASS (71/71 traces, 66,935 frames) | PARTIAL (6/21 exercised via src/reimpl/reimpl_sim.c) | PRESENT (71 .devtrace on disk) |
 
 ## `sonicnhost.exe` Per-Call A/B Cross-Check
 

@@ -1,0 +1,7 @@
+# act=0
+# char=0
+# warp_x=9880
+# warp_y=970
+# frames=180
+# Scenario: NGHZ Act 1 HalfPipe wall-run (booster -> curved wall arch -> 15 arching rings -> clean exit)
+0-179:RIGHT

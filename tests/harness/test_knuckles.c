@@ -46,7 +46,7 @@ int main(void) {
     printf("=== Playable Knuckles, Sonic Air Dash & Boss 5 Phase 1 Regression Tests ===\n");
 
     /* 1. Knuckles asset integrity (103 dual-layer frames <= 31 VRAM cells + 5-tile life icon) */
-    check(KNUX_FRAME_COUNT == 103u, "knuckles_gfx exports 103 dual-layer frames");
+    check(KNUX_FRAME_COUNT == 127u, "knuckles_gfx exports 127 dual-layer frames");
     check(KNUX_MAX_CELLS <= NGHZ1_SONIC_MAX_CELLS, "knuckles_gfx peak cells <= 31 Sonic VRAM slots");
     for (fi = 0u; fi < KNUX_FRAME_COUNT; ++fi) {
         if (g_knux_frame_count[fi] == 0u || g_knux_frame_count[fi] > NGHZ1_SONIC_MAX_CELLS) {
@@ -54,7 +54,7 @@ int main(void) {
             break;
         }
     }
-    check(all_knux_ok, "all 103 Knuckles frames have 1..31 cells");
+    check(all_knux_ok, "all 127 Knuckles frames have 1..31 cells");
     check(g_knux_pal_a[2] != 0u && g_knux_pal_b[3] != 0u, "Knuckles dual palettes populated");
     check(g_knux_life_icon_tiles[0] != 0u || g_knux_life_icon_tiles[8] != 0u,
           "Knuckles 5-tile dual-palette life icon non-empty");
@@ -303,7 +303,7 @@ int main(void) {
     tctx.map = aiz2->coll_map;
     sn_player_init(&p, &tctx, 9000, 1140);
     sn_boss_z5_init(&b5, aiz2);
-    check(NGHZ1_OBJ_SPR_COUNT == 353u, "nghz_act1_entities exports 353 sprites (incl. char 1-UP, IMZ spring plat, 5/?-ring monitors)");
+    check(NGHZ1_OBJ_SPR_COUNT == 357u, "nghz_act1_entities exports 357 sprites (incl. char 1-UP, IMZ spring plat, 5/?-ring monitors, Sonic instashield flash)");
     {
         static const sn_u16 k_b5_p1_ids[34] = {
             OBJ_SPR_BOSS5_P1_ACT, OBJ_SPR_BOSS5_P1_IDLE, OBJ_SPR_BOSS5_P1_SPIN, OBJ_SPR_BOSS5_P1_GLIDE,

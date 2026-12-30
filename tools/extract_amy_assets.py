@@ -418,6 +418,31 @@ def main() -> int:
         ("idle_open",     298, 0,  5, "retail"),      # 117: SN_AFRAME_IDLE_OPEN (oam 5)
         ("idle_wide",     298, 0,  7, "retail"),      # 118: SN_AFRAME_IDLE_WIDE (oam 7)
         ("idle_blink2",   298, 0, 11, "retail"),      # 119: SN_AFRAME_IDLE_BLINK2 (oam 10)
+        # Retail SA1 HalfPipe wall-run animations (aid 334 v0/v1/v2 x 8 frames -> indices 120..143)
+        ("hp_init_0",     334, 0,  0, "retail"),      # 120: SN_AFRAME_HP_INIT0
+        ("hp_init_1",     334, 0,  1, "retail"),      # 121
+        ("hp_init_2",     334, 0,  2, "retail"),      # 122
+        ("hp_init_3",     334, 0,  3, "retail"),      # 123
+        ("hp_init_4",     334, 0,  4, "retail"),      # 124
+        ("hp_init_5",     334, 0,  5, "retail"),      # 125
+        ("hp_init_6",     334, 0,  6, "retail"),      # 126
+        ("hp_init_7",     334, 0,  7, "retail"),      # 127
+        ("hp_towall_0",   334, 1,  0, "retail"),      # 128: SN_AFRAME_HP_TOWALL0
+        ("hp_towall_1",   334, 1,  1, "retail"),      # 129
+        ("hp_towall_2",   334, 1,  2, "retail"),      # 130
+        ("hp_towall_3",   334, 1,  3, "retail"),      # 131
+        ("hp_towall_4",   334, 1,  4, "retail"),      # 132
+        ("hp_towall_5",   334, 1,  5, "retail"),      # 133
+        ("hp_towall_6",   334, 1,  6, "retail"),      # 134
+        ("hp_towall_7",   334, 1,  7, "retail"),      # 135
+        ("hp_onwall_0",   334, 2,  0, "retail"),      # 136: SN_AFRAME_HP_ONWALL0
+        ("hp_onwall_1",   334, 2,  1, "retail"),      # 137
+        ("hp_onwall_2",   334, 2,  2, "retail"),      # 138
+        ("hp_onwall_3",   334, 2,  3, "retail"),      # 139
+        ("hp_onwall_4",   334, 2,  4, "retail"),      # 140
+        ("hp_onwall_5",   334, 2,  5, "retail"),      # 141
+        ("hp_onwall_6",   334, 2,  6, "retail"),      # 142
+        ("hp_onwall_7",   334, 2,  7, "retail"),      # 143
     ]
 
     frames: List[Dict] = []

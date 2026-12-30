@@ -88,6 +88,8 @@ PROJECT_CONTEXT.md
 CHARTER.md
 specs/
 docs/audit/
+graphify-out/
+.graphifyrc
 
 # --- OS / IDE / logs ---
 *.log

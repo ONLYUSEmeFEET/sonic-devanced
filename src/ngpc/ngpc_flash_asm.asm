@@ -16,6 +16,7 @@ $MAXIMUM
         module  ngpc_flash_asm
 
         public  _ngpc_flash_erase_asm
+        public  _ngpc_flash_erase_block_bios
         public  _ngpc_flash_write_bios
         public  _ngpc_flash_write_chip_bios
         public  _ngpc_flash_program_bytes_asm
@@ -68,6 +69,20 @@ erase_chip0:
         pop     xiz
         pop     xiy
         pop     xix
+        ei      0
+        ret
+
+_ngpc_flash_erase_block_bios:
+
+        di
+        ld      a,(xsp+4)
+        ld      b,(xsp+6)
+        ld      ra3,a
+        ld      rb3,b
+        ld      rw3,0x0008
+        ld      (FLASH_WD),0x4E
+        swi     1
+        ld      (FLASH_WD),0x4E
         ei      0
         ret
 
@@ -163,7 +178,7 @@ ps_loop:
         ld      a,(xhl+)
         ld      (xde),a
         and     a,0x80
-        ld      iy,0x0FFF
+        ld      iy,0x0200
 ps_poll:
         db      0x08,0x6F,0x4E          ; ld (FLASH_WD),0x4E
         ld      w,(xde)

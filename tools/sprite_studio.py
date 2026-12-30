@@ -125,6 +125,12 @@ KNUX_FRAME_NAMES: Tuple[str, ...] = (
     "095_float_0", "096_float_1",
     "097_idle_1", "098_idle_2", "099_idle_3", "100_idle_4",
     "101_uppercut_2", "102_uppercut_3",
+    "103_hp_init_0", "104_hp_init_1", "105_hp_init_2", "106_hp_init_3",
+    "107_hp_init_4", "108_hp_init_5", "109_hp_init_6", "110_hp_init_7",
+    "111_hp_towall_0", "112_hp_towall_1", "113_hp_towall_2", "114_hp_towall_3",
+    "115_hp_towall_4", "116_hp_towall_5", "117_hp_towall_6", "118_hp_towall_7",
+    "119_hp_onwall_0", "120_hp_onwall_1", "121_hp_onwall_2", "122_hp_onwall_3",
+    "123_hp_onwall_4", "124_hp_onwall_5", "125_hp_onwall_6", "126_hp_onwall_7",
 )
 
 TAILS_FRAME_NAMES: Tuple[str, ...] = (
@@ -165,6 +171,12 @@ TAILS_FRAME_NAMES: Tuple[str, ...] = (
     "096_idle_1", "097_idle_2", "098_idle_3", "099_idle_4",
     "100_idle_5", "101_idle_6", "102_idle_7",
     "103_idle_blink0", "104_idle_blink1",
+    "105_hp_init_0", "106_hp_init_1", "107_hp_init_2", "108_hp_init_3",
+    "109_hp_init_4", "110_hp_init_5", "111_hp_init_6", "112_hp_init_7",
+    "113_hp_towall_0", "114_hp_towall_1", "115_hp_towall_2", "116_hp_towall_3",
+    "117_hp_towall_4", "118_hp_towall_5", "119_hp_towall_6", "120_hp_towall_7",
+    "121_hp_onwall_0", "122_hp_onwall_1", "123_hp_onwall_2", "124_hp_onwall_3",
+    "125_hp_onwall_4", "126_hp_onwall_5", "127_hp_onwall_6", "128_hp_onwall_7",
 )
 
 AMY_FRAME_NAMES: Tuple[str, ...] = (
@@ -207,6 +219,12 @@ AMY_FRAME_NAMES: Tuple[str, ...] = (
     "110_idle_1", "111_idle_2", "112_idle_3", "113_idle_4",
     "114_idle_blink0", "115_idle_blink1",
     "116_idle_tuck", "117_idle_open", "118_idle_wide", "119_idle_blink2",
+    "120_hp_init_0", "121_hp_init_1", "122_hp_init_2", "123_hp_init_3",
+    "124_hp_init_4", "125_hp_init_5", "126_hp_init_6", "127_hp_init_7",
+    "128_hp_towall_0", "129_hp_towall_1", "130_hp_towall_2", "131_hp_towall_3",
+    "132_hp_towall_4", "133_hp_towall_5", "134_hp_towall_6", "135_hp_towall_7",
+    "136_hp_onwall_0", "137_hp_onwall_1", "138_hp_onwall_2", "139_hp_onwall_3",
+    "140_hp_onwall_4", "141_hp_onwall_5", "142_hp_onwall_6", "143_hp_onwall_7",
 )
 
 # Generic playable character gfx registry (Knuckles, Tails, Amy)
@@ -320,6 +338,12 @@ SONIC_FRAME_NAMES: Tuple[str, ...] = (
     "90_idle5", "91_idle6", "92_idle7",
     "93_idle8", "94_idle9",
     "95_idle10", "96_idle11", "97_idle12",
+    "98_hp_init_0", "99_hp_init_1", "100_hp_init_2", "101_hp_init_3",
+    "102_hp_init_4", "103_hp_init_5", "104_hp_init_6", "105_hp_init_7",
+    "106_hp_towall_0", "107_hp_towall_1", "108_hp_towall_2", "109_hp_towall_3",
+    "110_hp_towall_4", "111_hp_towall_5", "112_hp_towall_6", "113_hp_towall_7",
+    "114_hp_onwall_0", "115_hp_onwall_1", "116_hp_onwall_2", "117_hp_onwall_3",
+    "118_hp_onwall_4", "119_hp_onwall_5", "120_hp_onwall_6", "121_hp_onwall_7",
 )
 
 Z1_ONLY_OBJS = frozenset({

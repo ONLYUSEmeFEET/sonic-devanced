@@ -667,11 +667,26 @@ static void test_7color_chaos_emeralds_menus_and_stage(void) {
     int all_7_stage_pals_ok = 1;
     int shield_pal7_untouched = 1;
 
-    /* 1. Menus: Main Menu + Pause Menu + Act Clear + Course Select reuse 1 tile across 7 SCR2 palettes */
+    /* 1. Menus: Course Select + Pause Menu + Act Clear reuse 1 tile across 7 SCR2 palettes,
+     * while Main Menu omits the bottom EMRLD row for cleaner vertical spacing */
     spr_render_init();
     ui_overlay_init();
     sn_menu_flow_init(&menu, 0u, 1u);
     sn_menu_flow_enter_screen(&menu, SN_MENU_MAIN);
+    ui_overlay_draw_menu(&menu, 0x7Fu, 0xFFFFu, NULL, 1u);
+    {
+        int main_has_emerald = 0;
+        for (i = 0u; i < 7u; ++i) {
+            u16 e = g_mock_scr2_map[(16u << 5) | (9u + i)];
+            u16 tid = (u16)((e & 0xFFu) | ((e & 0x100u)));
+            if (tid == UI_EMERALD_TILE) {
+                main_has_emerald = 1;
+            }
+        }
+        CHECK(!main_has_emerald, "Main Menu: bottom EMRLD row removed");
+    }
+
+    sn_menu_flow_enter_screen(&menu, SN_MENU_COURSE_SELECT);
     ui_overlay_draw_menu(&menu, 0x7Fu, 0xFFFFu, NULL, 1u);
 
     /* Verify HW_PAL_SCR2[12..43] loaded with empty socket (PAL 3) + 7 distinct emerald hues (PAL 4..10) */
@@ -680,7 +695,7 @@ static void test_7color_chaos_emeralds_menus_and_stage(void) {
             all_7_menu_pals_ok = 0;
         }
     }
-    /* Verify all 7 slots on Main Menu row 16 cols 9..15 use tile 441 with palettes 4..10 */
+    /* Verify all 7 slots on Course Select row 16 cols 9..15 use tile 441 with palettes 4..10 */
     for (i = 0u; i < 7u; ++i) {
         u16 e = g_mock_scr2_map[(16u << 5) | (9u + i)];
         u16 tid = (u16)((e & 0xFFu) | ((e & 0x100u)));

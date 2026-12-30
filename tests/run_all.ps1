@@ -1,5 +1,5 @@
 param(
-    [ValidateSet("regression", "trace", "device")]
+    [ValidateSet("regression", "trace", "device", "save")]
     [string]$Category = "regression",
     [string]$Filter = "test_*.c",
     [switch]$RebuildObjs
@@ -55,6 +55,11 @@ if ($Category -eq "trace") {
     }
 
     python $TraceDiff --corpus-a $PcOutDir --corpus-b $GbaDir
+    exit $LASTEXITCODE
+}
+
+if ($Category -eq "save") {
+    python (Join-Path $RepoRoot "tests\test_save_tcg_e2e.py")
     exit $LASTEXITCODE
 }
 

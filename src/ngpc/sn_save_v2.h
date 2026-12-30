@@ -43,6 +43,15 @@
 #define SN_TA_VERSION_V1     1u
 #define SN_TA_TIME_UNSET     0xFFFFu
 
+/* Verbatim Tiny Chao Garden v2 EU save record ("TCG2" v2, 9 x 256 B pages = 2,304 B,
+ * co-located in the same F16_B32/B33 2-bank ping-pong journal with SNDV and SNTA). */
+#define SN_TCG2_SECTOR_BYTES 0x0858u /* 2,136 B verbatim EU retail save sector */
+#define SN_TCG2_CRC_LEN      0x0856u /* CRC-16/X-25 over sector[2..0x857] */
+#define SN_TCG2_EU_MAGIC     0x0817u /* EU retail magic at sector[2..3] */
+#define SN_TCG2_HEADER_BYTES 16u
+#define SN_TCG2_RECORD_PAGES 9u      /* 9 x 256 B = 2,304 B */
+#define SN_TCG2_VERSION_V2   2u
+
 typedef struct SnSaveData {
     sn_u8  valid;           /* 1 if loaded from flash */
     sn_u8  unlocked_act;    /* 0..13 (Zones 1..7) */
@@ -96,11 +105,21 @@ void   sn_ta_save_unpack(const sn_u8 *rec, SnTimeAttackSave *out);
 void   sn_ta_save_pack(const SnTimeAttackSave *in, sn_u32 seq, sn_u8 *out_rec);
 sn_u8  sn_ta_save_submit(SnTimeAttackSave *ta, sn_u8 act_index, sn_u16 secs, sn_u8 cs);
 
+/* Pure TCG2 v2 verbatim EU sector record codec helpers */
+sn_u16 sn_tcg2_crc16_x25_step(sn_u16 crc, sn_u8 byte_val);
+sn_u16 sn_tcg2_calc_sector_crc(const sn_u8 *sector);
+sn_u16 sn_tcg2_calc_record_crc(const sn_u8 *hdr12, const sn_u8 *sector);
+sn_u8  sn_tcg2_validate_record(const sn_u8 *hdr16, const sn_u8 *sector);
+void   sn_tcg2_build_header(const sn_u8 *sector, sn_u32 seq, sn_u8 *out_hdr16);
+
 /* Hardware flash journal API (NGPC cartridge) */
 void  sn_save_v2_init(SnSaveData *out);
 sn_u8 sn_save_v2_write(const SnSaveData *in);
 sn_u8 sn_save_v2_is_ready(void);
+sn_u8 sn_save_v2_is_busy(void);
 void  sn_ta_save_init(SnTimeAttackSave *out);
 sn_u8 sn_ta_save_write(const SnTimeAttackSave *in);
+sn_u8 sn_tcg2_save_load(sn_u8 *out_sector, sn_u32 *out_seq, sn_u8 *out_slot);
+sn_u8 sn_tcg2_save_write(const sn_u8 *sector, sn_u32 *io_seq, sn_u8 *io_slot);
 
 #endif /* SN_SAVE_V2_H */

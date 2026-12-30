@@ -1928,6 +1928,31 @@ def main() -> int:
             if cnt > max_sonic_per_scanline:
                 max_sonic_per_scanline = cnt
 
+    # Retail SA1 Sonic HalfPipe wall-run animations (aid 36 v0/v1/v2 x 8 frames -> indices 98..121)
+    # CHARSTATE_WALLRUN_INIT (v0: 98..105), WALLRUN_TO_WALL (v1: 106..113), WALLRUN_ON_WALL (v2: 114..121).
+    sonic_hp_spec = [
+        (f"hp_{stage}_{fi}", 36, var, fi)
+        for var, stage in ((0, "init"), (1, "towall"), (2, "onwall"))
+        for fi in range(8)
+    ]
+    for name, aid, var, fi in sonic_hp_spec:
+        sgrid, _spal, sox, soy = decode_sonicn_oam_sprite(
+            app, app_code_off, chr4, aid, var, fi, return_origin=True
+        )
+        fr = extract_dual_layer_sonic_grid(
+            sgrid, sonic_pal12, anchor_mode="floor", anchor_xy=(sox, soy)
+        )
+        fr["name"] = name
+        assert len(fr["cells"]) <= 31, f"Sonic frame '{name}' exceeds 31 cells ({len(fr['cells'])})"
+        sonic_frames.append(fr)
+        total_specks_pruned += fr["specks_pruned"]
+        if len(fr["cells"]) > max_sonic_cells:
+            max_sonic_cells = len(fr["cells"])
+        for scan_y in range(-64, 64):
+            cnt = sum(1 for c in fr["cells"] if c["dy"] <= scan_y < c["dy"] + 8)
+            if cnt > max_sonic_per_scanline:
+                max_sonic_per_scanline = cnt
+
     ring_frames = []
     for name, off, rw, rh in RING_FRAMES_SPEC:
         fr = extract_ring_frame(chr4, off, ring_pal12)
@@ -2988,6 +3013,53 @@ def main() -> int:
             obj_cell_pal.append(cell["pal"])
             obj_tile_words.extend(cell["words"])
 
+    # Sonic Insta-Shield mid-air attack crescent flash (indices 353..356: SA1_CHAR_ANIM_50 v1 f1/f2/f3/f4).
+    # Extracted directly from sonicn.app; map bright flash core (idx 1..3) strictly to pure white (px=3, 0xFFF)
+    # on shared PAL 5 and drop faint trailing shadow pixels (idx >= 4) so zero dark-blue wisps trail Sonic.
+    assert len(obj_frames) == 353, f"Expected Sonic instashield flash at 353, got {len(obj_frames)}"
+    for iname, ifi in (
+        ("instashield_0", 1),  # 353: initial crescent slash whip
+        ("instashield_1", 2),  # 354: full bright crescent flash
+        ("instashield_2", 3),  # 355: wrapping bright crescent arc
+        ("instashield_3", 4),  # 356: sweeping follow-through crescent
+    ):
+        igrid, _ipal12 = decode_sonicn_oam_sprite(app, app_code_off, chr4, 50, 1, ifi)
+        ih = len(igrid)
+        iw = len(igrid[0])
+        ox_c = iw // 2
+        oy_c = ih // 2
+        icells = []
+        for ty in range(0, ih, 8):
+            for tx in range(0, iw, 8):
+                idx64 = []
+                has_px = False
+                for r in range(8):
+                    for c in range(8):
+                        ci = igrid[ty + r][tx + c] if (ty + r < ih and tx + c < iw) else 0
+                        if 1 <= ci <= 3:
+                            idx64.append(3)  # pure white 0xFFF in shared PAL 5
+                            has_px = True
+                        else:
+                            idx64.append(0)
+                if not has_px:
+                    continue
+                icells.append({
+                    "dx": tx - ox_c,
+                    "dy": ty - oy_c,
+                    "pal": 5,
+                    "words": encode_k2ge_tile(idx64),
+                })
+        iofr = {"name": iname, "cells": icells}
+        assert 0 < len(iofr["cells"]) <= 16, f"Insta-shield flash {iname} cells={len(iofr['cells'])} out of budget"
+        obj_frames.append(iofr)
+        obj_frame_start.append(len(obj_cell_dx))
+        obj_frame_count.append(len(iofr["cells"]))
+        for cell in iofr["cells"]:
+            obj_cell_dx.append(cell["dx"])
+            obj_cell_dy.append(cell["dy"])
+            obj_cell_pal.append(cell["pal"])
+            obj_tile_words.extend(cell["words"])
+
     boss1_oam_cells = (
         len(obj_frames[19]["cells"])
         + len(obj_frames[20]["cells"])
@@ -3889,6 +3961,10 @@ extern const sn_u16 g_nghz1_ring_spawn_y[{len(ring_y_u16)}];
 #define OBJ_SPR_IMZ_SPR_PLAT_EX   350u
 #define OBJ_SPR_ITEM_RINGS_5      351u
 #define OBJ_SPR_ITEM_RINGS_RAND   352u
+#define OBJ_SPR_INSTASHIELD_0     353u
+#define OBJ_SPR_INSTASHIELD_1     354u
+#define OBJ_SPR_INSTASHIELD_2     355u
+#define OBJ_SPR_INSTASHIELD_3     356u
 
 extern const sn_u16 g_nghz1_ia_x[{len(ia_x_u16)}];
 extern const sn_u16 g_nghz1_ia_y[{len(ia_y_u16)}];

@@ -21,7 +21,7 @@ import pathlib
 import struct
 import sys
 import zipfile
-from typing import Dict, List, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from PIL import Image
 
@@ -51,6 +51,7 @@ def extract_dual_layer_knux_grid(
     knux_pal12: Sequence[int],
     anchor_mode: str = "floor",
     keep_specks: bool = False,
+    anchor_xy: Optional[Tuple[int, int]] = None,
 ) -> Dict:
     """
     Split a decoded 4bpp Knuckles pixel grid into K2GE Dual-Layer 6-Color sprites:
@@ -82,7 +83,9 @@ def extract_dual_layer_knux_grid(
 
     cx0, cy0 = min_x, min_y
     cx1, cy1 = max_x + 1, max_y + 1
-    if anchor_mode == "wall_right":
+    if anchor_xy is not None:
+        anchor_x, anchor_y = anchor_xy
+    elif anchor_mode == "wall_right":
         anchor_x = (max_x + 1) - 15
         anchor_y = (min_y + max_y + 1) // 2
     elif anchor_mode == "floor_roll":
@@ -306,20 +309,53 @@ def main() -> int:
         ("idle_4",        199, 0, 4, "floor"),       # 100: SN_KFRAME_IDLE4 (bob stance lower)
         ("uppercut_2",    250, 1, 2, "floor"),       # 101: SN_KFRAME_UPPERCUT2 (uppercut spin 1)
         ("uppercut_3",    250, 1, 3, "floor"),       # 102: SN_KFRAME_UPPERCUT3 (uppercut spin 2)
+        # Retail SA1 HalfPipe wall-run animations (aid 235 v0/v1/v2 x 8 frames -> indices 103..126)
+        ("hp_init_0",     235, 0, 0, "retail"),      # 103: SN_KFRAME_HP_INIT0
+        ("hp_init_1",     235, 0, 1, "retail"),      # 104
+        ("hp_init_2",     235, 0, 2, "retail"),      # 105
+        ("hp_init_3",     235, 0, 3, "retail"),      # 106
+        ("hp_init_4",     235, 0, 4, "retail"),      # 107
+        ("hp_init_5",     235, 0, 5, "retail"),      # 108
+        ("hp_init_6",     235, 0, 6, "retail"),      # 109
+        ("hp_init_7",     235, 0, 7, "retail"),      # 110
+        ("hp_towall_0",   235, 1, 0, "retail"),      # 111: SN_KFRAME_HP_TOWALL0
+        ("hp_towall_1",   235, 1, 1, "retail"),      # 112
+        ("hp_towall_2",   235, 1, 2, "retail"),      # 113
+        ("hp_towall_3",   235, 1, 3, "retail"),      # 114
+        ("hp_towall_4",   235, 1, 4, "retail"),      # 115
+        ("hp_towall_5",   235, 1, 5, "retail"),      # 116
+        ("hp_towall_6",   235, 1, 6, "retail"),      # 117
+        ("hp_towall_7",   235, 1, 7, "retail"),      # 118
+        ("hp_onwall_0",   235, 2, 0, "retail"),      # 119: SN_KFRAME_HP_ONWALL0
+        ("hp_onwall_1",   235, 2, 1, "retail"),      # 120
+        ("hp_onwall_2",   235, 2, 2, "retail"),      # 121
+        ("hp_onwall_3",   235, 2, 3, "retail"),      # 122
+        ("hp_onwall_4",   235, 2, 4, "retail"),      # 123
+        ("hp_onwall_5",   235, 2, 5, "retail"),      # 124
+        ("hp_onwall_6",   235, 2, 6, "retail"),      # 125
+        ("hp_onwall_7",   235, 2, 7, "retail"),      # 126
     ]
 
     frames: List[Dict] = []
     max_cells = 0
     for name, aid, var, fi, anchor in knux_specs:
-        grid, _pal16 = ex.decode_sonicn_oam_sprite(app, app_code_off, chr4, aid, var, fi)
-        if anchor == "wall_right":
-            # Flip facing-left run frame to facing-right, then rotate 90 deg CCW -> feet on +X wall
-            gh, gw = len(grid), len(grid[0])
-            right_grid = [row[::-1] for row in grid]
-            grid = [[right_grid[nx][gw - 1 - ny] for nx in range(gh)] for ny in range(gw)]
-        fr = extract_dual_layer_knux_grid(
-            grid, knux_pal12, anchor_mode=anchor, keep_specks=(name == "balance_fwd1")
-        )
+        if anchor == "retail":
+            grid, _pal16, ox, oy = ex.decode_sonicn_oam_sprite(
+                app, app_code_off, chr4, aid, var, fi, return_origin=True
+            )
+            fr = extract_dual_layer_knux_grid(
+                grid, knux_pal12, anchor_mode="floor", anchor_xy=(ox, oy)
+            )
+        else:
+            grid, _pal16 = ex.decode_sonicn_oam_sprite(app, app_code_off, chr4, aid, var, fi)
+            if anchor == "wall_right":
+                # Flip facing-left run frame to facing-right, then rotate 90 deg CCW -> feet on +X wall
+                gh, gw = len(grid), len(grid[0])
+                right_grid = [row[::-1] for row in grid]
+                grid = [[right_grid[nx][gw - 1 - ny] for nx in range(gh)] for ny in range(gw)]
+            fr = extract_dual_layer_knux_grid(
+                grid, knux_pal12, anchor_mode=anchor, keep_specks=(name == "balance_fwd1")
+            )
         fr["name"] = name
         n_cells = len(fr["cells"])
         if n_cells > max_cells:

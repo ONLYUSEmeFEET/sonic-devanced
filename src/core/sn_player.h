@@ -90,6 +90,10 @@ extern "C" {
 #define SN_SFRAME_IDLE10       95u
 #define SN_SFRAME_IDLE11       96u
 #define SN_SFRAME_IDLE12       97u
+/* Retail SA1 HalfPipe wall-run frames (aid 36 v0/v1/v2 x 8 -> 98..121) */
+#define SN_SFRAME_HP_INIT0     98u
+#define SN_SFRAME_HP_TOWALL0   106u
+#define SN_SFRAME_HP_ONWALL0   114u
 
 /* Character IDs (mirrors SnCharId in sn_menu_flow.h) */
 #define SN_CHAR_ID_SONIC       0u
@@ -135,6 +139,10 @@ extern "C" {
 #define SN_KFRAME_IDLE4        100u
 #define SN_KFRAME_UPPERCUT2    101u
 #define SN_KFRAME_UPPERCUT3    102u
+/* Retail SA1 HalfPipe wall-run frames (aid 235 v0/v1/v2 x 8 -> 103..126) */
+#define SN_KFRAME_HP_INIT0     103u
+#define SN_KFRAME_HP_TOWALL0   111u
+#define SN_KFRAME_HP_ONWALL0   119u
 
 /* Tails animation frame indices into g_tails_* sprite table (105 verified frames).
  * Indices 0..31, 40..68, and 80..85 match SN_FRAME_* for shared animations. */
@@ -176,6 +184,10 @@ extern "C" {
 #define SN_TFRAME_IDLE7        102u
 #define SN_TFRAME_IDLE_BLINK0  103u
 #define SN_TFRAME_IDLE_BLINK1  104u
+/* Retail SA1 HalfPipe wall-run frames (aid 135 v0/v1/v2 x 8 -> 105..128) */
+#define SN_TFRAME_HP_INIT0     105u
+#define SN_TFRAME_HP_TOWALL0   113u
+#define SN_TFRAME_HP_ONWALL0   121u
 
 /* Amy animation frame indices into g_amy_* sprite table (116 verified frames).
  * Indices 0..31, 40..68, and 80..85 match SN_FRAME_* for shared animations. */
@@ -232,6 +244,10 @@ extern "C" {
 #define SN_AFRAME_IDLE_OPEN    117u
 #define SN_AFRAME_IDLE_WIDE    118u
 #define SN_AFRAME_IDLE_BLINK2  119u
+/* Retail SA1 HalfPipe wall-run frames (aid 334 v0/v1/v2 x 8 -> 120..143) */
+#define SN_AFRAME_HP_INIT0     120u
+#define SN_AFRAME_HP_TOWALL0   128u
+#define SN_AFRAME_HP_ONWALL0   136u
 
 /* Shield types */
 #define SN_SHIELD_NONE      0u
@@ -309,7 +325,8 @@ typedef struct SnPlayerState {
     sn_u8  on_platform;     /* 0=none, 1=entity platform (sn_entities), 2=boss platform (sn_boss_z3/z4) */
     sn_u8  pushing;         /* 1 while pressing against a solid wall */
     sn_u8  balancing;       /* 0=none, 1=forward edge balance, 2=backward edge balance */
-    sn_u8  halfpipe_mode;   /* 1 while inside Act 1 halfpipe */
+    sn_u8  halfpipe_mode;   /* 1 while inside Act 1 halfpipe (SA1 MOVESTATE_8000) */
+    sn_u8  halfpipe_stage;  /* 0=walk, 1=WALLRUN_INIT, 2=WALLRUN_TO_WALL, 3=WALLRUN_ON_WALL */
     sn_u8  ia_override;     /* 1 while an interactable owns player movement */
     sn_u8  cutscene_lock;   /* 1 while boss intro/cutscene ignores input (SA1 0x200000) */
     sn_u8  hanging;         /* 1 while hanging from Hook Rail / Swinging Hook / Crane */

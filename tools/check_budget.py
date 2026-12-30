@@ -40,7 +40,7 @@ DEFAULT_LIMITS = {
     "chip1_save_start_2m": 0x3F8000,    # 0x200000 + 0x1F8000 (2M Bank B)
     "chip1_save_start_512k": 0x278000,  # 0x200000 + 0x078000 (512K Bank B)
     "tcg_total_max": 512 * 1024,        # 512 KiB reserved TCG slice
-    "tcg_code_chip1_max": 64 * 1024,
+    "tcg_code_chip1_max": 160 * 1024,   # 160 KiB lifted EU TCG v2 code ceiling (CHARTER_TCG.md)
 }
 
 ZONE_KEYS = ("nghz", "sbz", "cpz", "imz", "aiz", "z6", "z7", "tcg", "engine/shared")

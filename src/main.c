@@ -67,10 +67,8 @@ static volatile u8     g_vblank_flag;
 static volatile u8     g_vblank_ticks;
 static volatile u8     g_vblank_ras;
 static volatile u8     g_power_off_req;
-static SnTerrainCtx    g_terrain;
-static SnPlayerState   g_player;
-static SnViewCam       g_view_cam;
-static SnEntityWorld   g_world;
+static volatile u32    g_vblank_count;
+
 typedef union SnBossUnion {
     SnBossZ1   z1;
     SnBossZ2   z2;
@@ -81,7 +79,26 @@ typedef union SnBossUnion {
     SnBossZ7   z7;
     SnBossXtra xtra;
 } SnBossUnion;
-static SnBossUnion     g_boss;
+
+/* Gameplay-only structs overlaid with Tiny Chao Garden v2 via sn_ram_overlay.asm */
+typedef struct SnMainOverlay {
+    SnTerrainCtx  terrain;
+    SnPlayerState player;
+    SnViewCam     view_cam;
+    SnEntityWorld world;
+    SnBossUnion   boss;
+    SnEndingState ending;
+} SnMainOverlay;
+
+extern SnMainOverlay   g_sn_main_overlay;
+typedef char           sn_chk_main_overlay_sz[(sizeof(SnMainOverlay) <= 3200u) ? 1 : -1];
+
+#define g_terrain      (g_sn_main_overlay.terrain)
+#define g_player       (g_sn_main_overlay.player)
+#define g_view_cam     (g_sn_main_overlay.view_cam)
+#define g_world        (g_sn_main_overlay.world)
+#define g_boss         (g_sn_main_overlay.boss)
+#define g_ending       (g_sn_main_overlay.ending)
 #define g_boss1        (g_boss.z1)
 #define g_boss2        (g_boss.z2)
 #define g_boss3        (g_boss.z3)
@@ -93,13 +110,15 @@ static SnBossUnion     g_boss;
 static SnSaveData      g_save;
 static SnTimeAttackSave g_ta_save;
 static SnMenuFlow      g_menu;
-static SnEndingState   g_ending;
 static const SnActDesc *g_cur_act;
 static SnBossScr2View  g_boss_scr2_view;
 static sn_u8           g_state;
 static sn_u8           g_act_idx;
 static sn_u8           g_clear_started;
 static sn_u8           g_clear_delay;
+static sn_u8           g_clear_saved;
+static sn_u16          g_act_banked_rings;
+static sn_u8           g_in_shutdown;
 static sn_u8           g_z4_cavern_loaded;
 static sn_u8           g_invinc_bgm_active;
 static sn_u16          g_respawn_rings;
@@ -151,10 +170,45 @@ static sn_u16 ras_now(void)
 #endif
 
 /* --------------------------------------------------------------------------
- * BIOS calls
+ * BIOS calls & power-off flush
  * -------------------------------------------------------------------------- */
+#if !SN_TRACE_BUILD && !SN_FPS_SOAK_BUILD
+static void save_progress_on_clear(void);
+static void bank_unbanked_rings_and_emeralds(void);
+#endif
+
 static void bios_shutdown(void)
 {
+    __asm(" di");
+    HW_WATCHDOG = WATCHDOG_CLEAR;
+    /* Clear HW_USR_SHUTDOWN so BIOS VBlank (0xFF2173) cannot hard-kill the CPU
+     * via swi 1 mid-flash-write if ngpc_flash_write_chip_bios re-enables IRQs. */
+    HW_USR_SHUTDOWN = 0u;
+    HW_SOUNDCPU_CTRL = Z80_STOP;
+#if !SN_TRACE_BUILD && !SN_FPS_SOAK_BUILD
+    if (g_in_shutdown == 0u && sn_save_v2_is_ready() && !sn_save_v2_is_busy()) {
+        g_in_shutdown = 1u;
+        if (g_state == STATE_PLAYING || g_state == STATE_PAUSED) {
+            if (g_player.act_cleared && !g_clear_saved) {
+                if (g_time_attack) {
+                    bank_unbanked_rings_and_emeralds();
+                    if (g_act_idx < SN_TA_STAGE_COUNT) {
+                        sn_u8 cs = (g_player.timer_sub < 60u) ? k_sub_to_cs[g_player.timer_sub] : 0u;
+                        if (sn_ta_save_submit(&g_ta_save, g_act_idx, g_player.timer_secs, cs)) {
+                            sn_ta_save_write(&g_ta_save);
+                        }
+                    }
+                    g_clear_saved = 1u;
+                } else {
+                    save_progress_on_clear();
+                }
+            } else if (!g_time_attack && !g_player.dead_timer && !g_player.game_over) {
+                bank_unbanked_rings_and_emeralds();
+            }
+        }
+    }
+#endif
+    __asm(" di");
     HW_WATCHDOG = WATCHDOG_CLEAR;
     __asm(" ld ra3,3");
     __asm(" ld rw3,0");            /* VECT_SHUTDOWN */
@@ -197,6 +251,7 @@ void __interrupt isr_vblank(void)
         g_power_off_req = 1u;
     }
     g_vblank_flag = 1u;
+    g_vblank_count = g_vblank_count + 1UL;
     if (g_vblank_ticks < 9u) {
         g_vblank_ticks++;
     }
@@ -623,6 +678,8 @@ static void start_act_at(sn_u8 act_index, sn_s16 spawn_x, sn_s16 spawn_y, sn_u16
     g_state = STATE_PLAYING;
     g_clear_started = 0u;
     g_clear_delay = 0u;
+    g_clear_saved = 0u;
+    g_act_banked_rings = start_rings;
     g_z4_cavern_loaded = 0u;
     g_invinc_bgm_active = 0u;
     g_respawn_rings = start_rings;
@@ -796,10 +853,46 @@ static void start_boss_z7(void)
 }
 #endif
 
+static void bank_unbanked_rings_and_emeralds(void)
+{
+    sn_u16 extra_rings = 0u;
+    sn_u8  new_emeralds;
+    sn_u16 new_act_em;
+
+    if (g_player.ring_count > g_act_banked_rings) {
+        extra_rings = (sn_u16)(g_player.ring_count - g_act_banked_rings);
+    }
+    new_emeralds = (sn_u8)((g_player.emeralds_mask & (sn_u8)(~g_save.emeralds_mask)) & SN_EMERALD_ALL_MASK);
+    new_act_em   = (sn_u16)(g_player.act_emeralds_mask & (sn_u16)(~g_save.act_emeralds_mask));
+    if (extra_rings == 0u && new_emeralds == 0u && new_act_em == 0u) {
+        return;
+    }
+    g_save.valid = 1u;
+    if (extra_rings > 0u) {
+        sn_save_v2_deposit_rings(&g_save, extra_rings);
+        g_act_banked_rings = g_player.ring_count;
+    }
+    g_save.emeralds_mask = (sn_u8)((g_save.emeralds_mask | g_player.emeralds_mask) & SN_EMERALD_ALL_MASK);
+    g_save.act_emeralds_mask = (sn_u16)(g_save.act_emeralds_mask | g_player.act_emeralds_mask);
+    g_save.control_swap = g_player.control_swap;
+    sn_save_v2_write(&g_save);
+}
+
 static void save_progress_on_clear(void)
 {
+    sn_u16 extra_rings = 0u;
+    if (g_clear_saved) {
+        return;
+    }
+    g_clear_saved = 1u;
     g_save.valid = 1u;
-    sn_save_v2_deposit_rings(&g_save, g_player.ring_count);
+    if (g_player.ring_count > g_act_banked_rings) {
+        extra_rings = (sn_u16)(g_player.ring_count - g_act_banked_rings);
+    }
+    if (extra_rings > 0u) {
+        sn_save_v2_deposit_rings(&g_save, extra_rings);
+        g_act_banked_rings = g_player.ring_count;
+    }
     g_save.emeralds_mask = (sn_u8)((g_save.emeralds_mask | g_player.emeralds_mask) & SN_EMERALD_ALL_MASK);
     g_save.act_emeralds_mask = (sn_u16)(g_save.act_emeralds_mask | g_player.act_emeralds_mask);
     g_save.control_swap = g_player.control_swap;
@@ -872,6 +965,10 @@ void main(void)
     g_vblank_ticks = 0u;
     g_vblank_ras = (u8)(VIEW_WIN_Y + VIEW_WIN_H);
     g_power_off_req = 0u;
+    g_vblank_count = 0UL;
+    g_in_shutdown = 0u;
+    g_clear_saved = 0u;
+    g_act_banked_rings = 0u;
 #if SN_DEBUG_BUILD
     g_perf_hud = 0u; /* off by default; toggleable in Pause menu (PERF ON/OFF) */
 #endif
@@ -1102,19 +1199,35 @@ void main(void)
                 sn_bgm_set_enabled(1u);
                 g_menu.redraw = 1u;
             } else if (mact == SN_MENU_ACT_ENTER_TCG) {
-                sn_tcg_bridge_enter(&g_save, wait_vblank);
+                sn_tcg_bridge_enter(&g_save, &g_vblank_count, &g_power_off_req, bios_shutdown);
+                g_player.control_swap = g_save.control_swap;
+                g_player.time_limit_off = g_save.time_limit_off;
+                g_player.emeralds_mask = g_save.emeralds_mask;
+                g_player.act_emeralds_mask = g_save.act_emeralds_mask;
+                sync_menu_from_save();
                 enter_menu(SN_MENU_MAIN);
+                wait_vblank();
+                HW_WIN_W = SCREEN_W;
+                HW_WIN_H = SCREEN_H;
                 prev_pad = HW_JOYPAD;
             } else if (mact == SN_MENU_ACT_START_GAME) {
                 g_time_attack = 0u;
                 g_keep_carry = 0u;
-                g_save.active_char = g_menu.selected_char;
+                if (g_save.active_char != g_menu.selected_char) {
+                    g_save.active_char = g_menu.selected_char;
+                    g_save.valid = 1u;
+                    sn_save_v2_write(&g_save);
+                }
                 sn_scene_play(SN_SCENE_INTRO);
                 enter_stage_intro(g_menu.launch_act);
             } else if (mact == SN_MENU_ACT_START_TA) {
                 g_time_attack = 1u;
                 g_keep_carry = 0u;
-                g_save.active_char = g_menu.selected_char;
+                if (g_save.active_char != g_menu.selected_char) {
+                    g_save.active_char = g_menu.selected_char;
+                    g_save.valid = 1u;
+                    sn_save_v2_write(&g_save);
+                }
                 enter_stage_intro(g_menu.launch_act);
 #if SN_DEBUG_BUILD
             } else if (mact == SN_MENU_ACT_START_ACT) {
@@ -1250,6 +1363,9 @@ void main(void)
                     redraw = 1u;
 #endif
                 } else {
+                    if (!g_time_attack && !g_clear_saved && !g_player.dead_timer && !g_player.game_over) {
+                        bank_unbanked_rings_and_emeralds();
+                    }
                     enter_menu(g_time_attack ? SN_MENU_COURSE_SELECT : SN_MENU_MAIN);
                     resumed = 2u;
                 }
@@ -1480,6 +1596,9 @@ void main(void)
             }
 
             if (g_player.game_over) {
+                if (!g_time_attack && !g_clear_saved) {
+                    bank_unbanked_rings_and_emeralds();
+                }
                 g_state = STATE_GAME_OVER;
                 clear_lock = 45u;
                 g_invinc_bgm_active = 0u;
@@ -1501,6 +1620,22 @@ void main(void)
                     g_clear_started = 1u;
                     g_clear_delay = g_cur_act->has_boss ? 170u : 180u;
                     g_invinc_bgm_active = 0u;
+                    g_ta_clear_cs = (g_player.timer_sub < 60u) ? k_sub_to_cs[g_player.timer_sub] : 0u;
+                    g_ta_new_record = 0u;
+                    /* Commit save IMMEDIATELY on act/boss clear so powering off during the
+                     * victory fanfare never loses act unlock, emeralds, rings, or TA record. */
+                    if (g_time_attack) {
+                        bank_unbanked_rings_and_emeralds();
+                        if (g_act_idx < SN_TA_STAGE_COUNT) {
+                            g_ta_new_record = sn_ta_save_submit(&g_ta_save, g_act_idx, g_player.timer_secs, g_ta_clear_cs);
+                            if (g_ta_new_record) {
+                                sn_ta_save_write(&g_ta_save);
+                            }
+                        }
+                        g_clear_saved = 1u;
+                    } else {
+                        save_progress_on_clear();
+                    }
                     play_bgm_checked(clr_bgm);
                 } else if (g_clear_delay > 0u) {
                     g_clear_delay--;
@@ -1510,20 +1645,8 @@ void main(void)
                     sn_u8  moon_open;
                     sn_u16 ta_best_s = SN_TA_TIME_UNSET;
                     sn_u8  ta_best_c = 0u;
-                    g_ta_clear_cs = (g_player.timer_sub < 60u) ? k_sub_to_cs[g_player.timer_sub] : 0u;
-                    g_ta_new_record = 0u;
                     if (g_time_attack) {
-                        /* D14 / TD-18 revision (SA1 stage_results.c:210): deposit rings on every act clear incl. Time Attack */
-                        if (g_player.ring_count > 0u) {
-                            g_save.valid = 1u;
-                            sn_save_v2_deposit_rings(&g_save, g_player.ring_count);
-                            sn_save_v2_write(&g_save);
-                        }
                         if (g_act_idx < SN_TA_STAGE_COUNT) {
-                            g_ta_new_record = sn_ta_save_submit(&g_ta_save, g_act_idx, g_player.timer_secs, g_ta_clear_cs);
-                            if (g_ta_new_record) {
-                                sn_ta_save_write(&g_ta_save);
-                            }
                             ta_best_s = g_ta_save.best_secs[g_act_idx];
                             ta_best_c = g_ta_save.best_cs[g_act_idx];
                         }

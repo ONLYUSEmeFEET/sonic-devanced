@@ -62,7 +62,11 @@ extern void ngpc_k2ge_draw_row_span(sn_u16 map_x, sn_u16 map_y,
                                     const sn_u16 *mt_packed, sn_u16 count);
 
 static const SnActDesc *s_act;
+#if defined(SN_HOST_TEST) || defined(SN_HOST_BUILD) || defined(__GNUC__) || defined(_MSC_VER)
 sn_u16        g_k2ge_slot_rom[256];
+#else
+extern sn_u16 g_k2ge_slot_rom[256];
+#endif
 const sn_u8  *g_k2ge_rom_to_slot;
 const sn_u16 *g_k2ge_rom_tiles;
 

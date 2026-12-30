@@ -240,17 +240,24 @@ int main(void) {
         sn_player_step(&p, &tctx, SN_IN_B, SN_IN_B, act->ring_x, act->ring_y, act->ring_count);
         sn_entities_begin_frame(&w);
         sn_entities_step(&w, &p, &tctx, 20u);
+        int saw_shield = 0;
         for (i = 0; i < w.draw_count; ++i) {
-            if (w.draw_objs[i].spr_id == OBJ_SPR_SHIELD) saw_ring = 1;
+            if (w.draw_objs[i].spr_id >= OBJ_SPR_INSTASHIELD_0 &&
+                w.draw_objs[i].spr_id <= OBJ_SPR_INSTASHIELD_3) {
+                saw_ring = 1;
+            }
+            if (w.draw_objs[i].spr_id == OBJ_SPR_SHIELD) {
+                saw_shield = 1;
+            }
         }
-        snprintf(buf, sizeof(buf), "atk=%u roll=%u vx=%d(was %d) vy=%d(was %d) frame=%u ring=%d",
+        snprintf(buf, sizeof(buf), "atk=%u roll=%u vx=%d(was %d) vy=%d(was %d) frame=%u flash=%d shield=%d",
                  (unsigned)p.attack_kind, (unsigned)p.rolling, (int)p.qSpeedAirX, (int)vx_before,
-                 (int)p.qSpeedAirY, (int)vy_before, (unsigned)p.anim_frame, saw_ring);
+                 (int)p.qSpeedAirY, (int)vy_before, (unsigned)p.anim_frame, saw_ring, saw_shield);
         check(p.attack_kind == SN_ATK_INSTASHIELD && p.rolling == 1u &&
               p.qSpeedAirX == vx_before &&
               p.anim_frame >= SN_FRAME_SPIN0 && p.anim_frame <= (SN_FRAME_SPIN0 + 3u) &&
-              saw_ring,
-              "AirInstaShield_NoGlide_BallAndRing", buf);
+              saw_ring && !saw_shield,
+              "AirInstaShield_NoGlide_BallAndFlash", buf);
     }
 
     /* 12. Retail SonicN 0x100BA3A8 Jump (-0x04E0) + 0x100BA168 Spindash 10f Camera Lag + 0x100A8FA8 24px Air Deadzone */

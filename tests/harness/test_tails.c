@@ -46,7 +46,7 @@ int main(void) {
     printf("=== Playable Tails SA1 Moveset, Assets & Ending Regression Tests ===\n");
 
     /* 1. Tails K2GE asset integrity (105 dual-layer frames <= 31 VRAM cells + 5-tile life icon) */
-    check(TAILS_FRAME_COUNT == 105u, "tails_gfx exports 105 dual-layer frames");
+    check(TAILS_FRAME_COUNT == 129u, "tails_gfx exports 129 dual-layer frames");
     check(TAILS_MAX_CELLS <= NGHZ1_SONIC_MAX_CELLS, "tails_gfx peak cells <= 31 Sonic VRAM slots");
     for (fi = 0u; fi < TAILS_FRAME_COUNT; ++fi) {
         if (g_tails_frame_count[fi] == 0u || g_tails_frame_count[fi] > NGHZ1_SONIC_MAX_CELLS) {
@@ -54,7 +54,7 @@ int main(void) {
             break;
         }
     }
-    check(all_tails_ok, "all 105 Tails frames have 1..31 cells");
+    check(all_tails_ok, "all 129 Tails frames have 1..31 cells");
     check(g_tails_pal_a[2] != 0u && g_tails_pal_b[2] != 0u && g_tails_pal_b[3] != 0u,
           "Tails dual palettes populated (golden fur, red shoes, blue eyes)");
     check(g_tails_life_icon_tiles[0] != 0u || g_tails_life_icon_tiles[8] != 0u,

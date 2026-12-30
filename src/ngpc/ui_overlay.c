@@ -322,23 +322,32 @@ static void clear_scr2_keep_font(void) {
 }
 
 static void draw_menu_main(const SnMenuFlow *menu, sn_u8 emeralds_mask, sn_u8 full_redraw) {
+    (void)emeralds_mask;
     if (full_redraw) {
         clear_box(1u, 1u, 18u, 3u);
         draw_text_pal(3u, 2u, "SONIC DEVANCED", 1u);
     }
-    clear_box(1u, 9u, 18u, 9u);
-    draw_text_pal(2u, 10u, (menu->main_cursor == SN_MAIN_ITEM_GAME_START) ? "> GAME START" : "  GAME START",
+    clear_box(1u, 9u, 18u, 10u);
+#if SN_DEBUG_BUILD
+    draw_text_pal(2u,  9u, (menu->main_cursor == SN_MAIN_ITEM_GAME_START) ? "> GAME START" : "  GAME START",
                   (menu->main_cursor == SN_MAIN_ITEM_GAME_START) ? 1u : 0u);
     draw_text_pal(2u, 11u, (menu->main_cursor == SN_MAIN_ITEM_TIME_ATTACK) ? "> TIME ATTACK" : "  TIME ATTACK",
                   (menu->main_cursor == SN_MAIN_ITEM_TIME_ATTACK) ? 1u : 0u);
-    draw_text_pal(2u, 12u, (menu->main_cursor == SN_MAIN_ITEM_TCG) ? "> CHAO GARDEN" : "  CHAO GARDEN",
+    draw_text_pal(2u, 13u, (menu->main_cursor == SN_MAIN_ITEM_TCG) ? "> CHAO GARDEN" : "  CHAO GARDEN",
                   (menu->main_cursor == SN_MAIN_ITEM_TCG) ? 1u : 0u);
-    draw_text_pal(2u, 13u, (menu->main_cursor == SN_MAIN_ITEM_OPTION) ? "> OPTION" : "  OPTION",
+    draw_text_pal(2u, 15u, (menu->main_cursor == SN_MAIN_ITEM_OPTION) ? "> OPTION" : "  OPTION",
                   (menu->main_cursor == SN_MAIN_ITEM_OPTION) ? 1u : 0u);
-#if SN_DEBUG_BUILD
-    draw_text_pal(2u, 14u, (menu->main_cursor == SN_MAIN_ITEM_DEBUG) ? "> DEBUG SELECT" : "  DEBUG SELECT", 2u);
+    draw_text_pal(2u, 17u, (menu->main_cursor == SN_MAIN_ITEM_DEBUG) ? "> DEBUG SELECT" : "  DEBUG SELECT", 2u);
+#else
+    draw_text_pal(2u, 10u, (menu->main_cursor == SN_MAIN_ITEM_GAME_START) ? "> GAME START" : "  GAME START",
+                  (menu->main_cursor == SN_MAIN_ITEM_GAME_START) ? 1u : 0u);
+    draw_text_pal(2u, 12u, (menu->main_cursor == SN_MAIN_ITEM_TIME_ATTACK) ? "> TIME ATTACK" : "  TIME ATTACK",
+                  (menu->main_cursor == SN_MAIN_ITEM_TIME_ATTACK) ? 1u : 0u);
+    draw_text_pal(2u, 14u, (menu->main_cursor == SN_MAIN_ITEM_TCG) ? "> CHAO GARDEN" : "  CHAO GARDEN",
+                  (menu->main_cursor == SN_MAIN_ITEM_TCG) ? 1u : 0u);
+    draw_text_pal(2u, 16u, (menu->main_cursor == SN_MAIN_ITEM_OPTION) ? "> OPTION" : "  OPTION",
+                  (menu->main_cursor == SN_MAIN_ITEM_OPTION) ? 1u : 0u);
 #endif
-    draw_emerald_slots(3u, 16u, emeralds_mask);
 }
 
 static void draw_menu_course(const SnMenuFlow *menu, sn_u8 emeralds_mask,

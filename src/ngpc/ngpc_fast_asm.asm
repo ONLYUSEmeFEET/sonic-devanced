@@ -3918,7 +3918,7 @@ _ngpc_draw_obj_fast:
         j       uge,dof_pub_ret
         ld      xix,(xsp+14)            ; obj
         ld      iy,(xix+4)              ; sid
-        cp      iy,351                  ; sid >= NGHZ1_OBJ_SPR_COUNT?
+        cp      iy,357                  ; sid >= NGHZ1_OBJ_SPR_COUNT?
         j       uge,dof_pub_ret
         extz    xiy
         ld      xiz,_g_spr_obj_vram_base

@@ -48,7 +48,7 @@ int main(void) {
     printf("=== Playable Amy SA1 Moveset, Assets, Boss/Badnik & Ending Regression Tests ===\n");
 
     /* 1. Amy K2GE asset integrity (120 dual-layer frames <= 31 VRAM cells + 5-tile life icon) */
-    check(AMY_FRAME_COUNT == 120u, "amy_gfx exports 120 dual-layer frames");
+    check(AMY_FRAME_COUNT == 144u, "amy_gfx exports 144 dual-layer frames");
     check(AMY_MAX_CELLS <= NGHZ1_SONIC_MAX_CELLS, "amy_gfx peak cells <= 31 Sonic VRAM slots");
     for (fi = 0u; fi < AMY_FRAME_COUNT; ++fi) {
         if (g_amy_frame_count[fi] == 0u || g_amy_frame_count[fi] > NGHZ1_SONIC_MAX_CELLS) {
@@ -56,7 +56,7 @@ int main(void) {
             break;
         }
     }
-    check(all_amy_ok, "all 120 Amy frames have 1..31 cells");
+    check(all_amy_ok, "all 144 Amy frames have 1..31 cells");
     check(g_amy_pal_a[2] != 0u && g_amy_pal_b[2] != 0u && g_amy_pal_b[3] != 0u,
           "Amy dual palettes populated (pink fur, red dress/hammer, yellow hammer)");
     check(g_amy_life_icon_tiles[0] != 0u || g_amy_life_icon_tiles[8] != 0u,

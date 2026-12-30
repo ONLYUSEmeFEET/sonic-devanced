@@ -301,3 +301,41 @@ Generated automatically by `tools/gen_internals.py` from `build/sonicn_retail_v1
 | 230 | `0x1014F7D4` | `FBSCLI` | 156 | `(N-Gage extension / unresolved)` |
 | 231 | `0x1014F7D8` | `MEDIACLIENTAUDIOSTREAM` | 2 | `(N-Gage extension / unresolved)` |
 | 232 | `0x1014F7DC` | `NOKIAFC` | 1 | `(N-Gage extension / unresolved)` |
+
+## 6. NGPC Sonic Devanced Cartridge Layout, Save Journal & QA
+
+### 4 MiB Dual-Chip Flash Map (`build/sonic_devanced.ngc`)
+
+- **Base ROM for BPS v1 patch:** `Sonic The Hedgehog - Pocket Adventure (World).ngc` (`2,097,152 B`, `CRC32: 356F0849`, `SHA-256: 86d592daafd3392b26246212da7e50fca400e9fb0c511eced30242881b9e781a`).
+- **Chip 0 (`CS0`, `0x200000..0x3FFFFF`, 2,097,152 B):** TLCS-900/H code (`f_code`, `crt0`), Z80 stereo PSG driver, Zones 1-4 assets, core tables, and embedded Tiny Chao Garden v2 code (`~1,931,867 B` used).
+- **Chip 1 (`CS1`, `0x800000..0x9F7FFF`, 2,064,384 B usable):** `f_const2` data bank holding Zones 5-7 levels/audio, 4-character dual-layer sprites, menus/title/endings art, and Tiny Chao Garden v2 generated tables (`~1,199,317 B` used).
+- **RAM Overlay & Stack (`src/ngpc/sn_ram_overlay.asm`):** Mutually exclusive 6,400 B BSS overlay shared between Sonic gameplay (`SnMainOverlay`) and embedded Tiny Chao Garden v2 (`_g_tcg_v2_ram`), with `_StackTop = 0x6C00` (`~9,502 B` total RAM, `~1,762 B` free stack headroom).
+
+### Unified Dual-Bank CS1 Flash Save Journal (`src/ngpc/sn_save_v2.c`)
+
+- **Legal Save Banks:** CS1 Block 32 (`F16_B32`, `0x9F8000..0x9F9FFF`, 8 KiB) and CS1 Block 33 (`F16_B33`, `0x9FA000..0x9FBFFF`, 8 KiB) form a 2-bank ping-pong journal. SNK-prohibited CS1 Block 34 (`F16_B34`, `0x9FC000..0x9FFFFF`) is strictly untouched (`0xFF`).
+- **Co-Located Records:**
+  - `SNDV` v4 (256 B, `CRC-16-CCITT`, tag `0x4A`, commit `0x00`): Main story unlocks, Chaos Emeralds, OPTION flags, ring bank (`0x18..0x1B`), and `ChaoExport128` bridge summary (`0x21..0xA0`).
+  - `SNTA` v1 (256 B): 12-stage Time Attack personal bests (`Z1A1..Z6A2`).
+  - `TCG2` v2 (9 x 256 B = 2,304 B): Verbatim 2,136 B EU Tiny Chao Garden save sector (`magic = 0x0817`, `CRC-16/X-25`) compatible with `tcg_ngpc` and **Chao Bridge** (`chao-bridge/ngpc_tcg.py`).
+- **Multi-Emulator Flash Compatibility:**
+  - Detects 4 MiB dual-chip carts via `cs1 != 0u || cs0 == 4u` (`0x6C58`/`0x6C59`), covering both real NGPC BIOS (`3, 3`) and RetroArch Beetle NeoPop / Mednafen (`1, 1`).
+  - Bank erase tries real NGPC BIOS `VECT_FLASHERS` (`0xFF7082`), detects HLE no-op erase (Beetle NeoPop) via a 1-page `VECT_FLASHWRITE` probe using a 256 B ROM `0xFF` constant, and falls back to a stack-resident AMD sector erase stub for flashcarts.
+
+### Automated Verification & Release Commands
+
+```powershell
+# Full regression suite (29 host tests + 14/14 SA1 object parity + 0 anomalies)
+powershell -ExecutionPolicy Bypass -File tests\run_all.ps1 -Category regression -RebuildObjs
+
+# GBA Sonic Advance (Europe ASOP) oracle trace suite (71/71 traces, 66,935 frames)
+powershell -ExecutionPolicy Bypass -File tests\run_all.ps1 -Category trace
+
+# NGPC hardware device trace suite in ares-v131 (71/71 traces + TLCS-900 ASM audit)
+powershell -ExecutionPolicy Bypass -File tests\run_all.ps1 -Category device
+
+# Rebuild clean Release 4 MiB ROM (MUST run after -Category device), verify BPS, and run 3-boot save E2E
+powershell -ExecutionPolicy Bypass -File tools\build.ps1 -Size 4M
+python tools\make_bps.py --verify
+powershell -ExecutionPolicy Bypass -File tests\run_all.ps1 -Category save
+```

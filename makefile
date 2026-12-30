@@ -3,7 +3,7 @@
 NAME = sonic_devanced
 OUTPUT_DIR = build
 OBJ_DIR = build/obj
-CDEFS = -DTCG_EMBEDDED=1
+CDEFS = -DNGPC=1 -DTCG_EMBEDDED=1 -DTCG_DISABLE_JOYBUS=1 -DTCG_NGPC_MENU_EXT=1 -DTCG_NGPC_GAMEPLAY_EXT=1
 
 OBJS = \
     $(OBJ_DIR)/src/main.rel \
@@ -85,21 +85,41 @@ OBJS = \
     $(OBJ_DIR)/build/gen_assets/amy_gfx.rel \
     $(OBJ_DIR)/build/gen_assets/boss_xtra_scr1.rel \
     $(OBJ_DIR)/build/gen_assets/boss_scr2_gfx.rel \
+    $(OBJ_DIR)/src/ngpc/sn_ram_overlay.rel \
     $(OBJ_DIR)/src/ngpc/sn_save_v2.rel \
     $(OBJ_DIR)/src/ngpc/sn_tcg_bridge.rel \
-    $(OBJ_DIR)/external/tcg_ngpc/src/tcg_core.rel \
-    $(OBJ_DIR)/external/tcg_ngpc/src/tcg_render.rel \
-    $(OBJ_DIR)/external/tcg_ngpc/src/tcg_audio.rel \
-    $(OBJ_DIR)/external/tcg_ngpc/src/sim/tcg_sim_rng.rel \
-    $(OBJ_DIR)/external/tcg_ngpc/src/sim/tcg_sim_chao_stats.rel \
-    $(OBJ_DIR)/external/tcg_ngpc/src/sim/tcg_sim_egg_hatch.rel \
-    $(OBJ_DIR)/external/tcg_ngpc/src/sim/tcg_sim_aging_evolution.rel \
-    $(OBJ_DIR)/external/tcg_ngpc/src/sim/tcg_sim_shop.rel \
-    $(OBJ_DIR)/external/tcg_ngpc/src/sim/tcg_sim_inventory.rel \
-    $(OBJ_DIR)/external/tcg_ngpc/src/sim/tcg_sim_chao_ai.rel \
-    $(OBJ_DIR)/external/tcg_ngpc/src/sim/tcg_sim_minigames.rel \
-    $(OBJ_DIR)/external/tcg_ngpc/build/gen_assets/tcg_assets.rel \
-    $(OBJ_DIR)/external/tcg_ngpc/build/gen_assets/tcg_tables.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/src/v2/ngpc/tcg_ngpc_camera.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/src/v2/ngpc/tcg_ngpc_pacer.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/src/v2/ngpc/tcg_ngpc_input.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/src/v2/ngpc/tcg_ngpc_k2ge.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/src/v2/ngpc/tcg_ngpc_minigames.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/src/v2/ngpc/tcg_ngpc_garden_sa1.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/src/v2/ngpc/tcg_ngpc_world.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/src/v2/tcg_main.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/src/v2/tcg_host.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/src/v2/tcg_input.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/src/v2/tcg_save_v2.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/src/v2/tcg_checksum.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/src/v2/tcg_rng.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/src/v2/tcg_task.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/src/v2/tcg_gfx_core.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/src/v2/tcg_sound.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/src/v2/tcg_chao.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/src/v2/tcg_chao_life.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/src/v2/tcg_toys.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/src/v2/tcg_weeds.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/src/v2/tcg_menu.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/src/v2/tcg_sidebar.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/src/v2/tcg_goodbye.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/src/v2/tcg_shop.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/src/v2/tcg_rename.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/src/v2/tcg_mg_shared.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/src/v2/tcg_mg_matching.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/src/v2/tcg_mg_rps.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/build/gen_assets_v2/gfx/tcg_gfx_data.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/build/gen_assets_v2/text/tcg_text_data.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/build/gen_assets_v2/audio/tcg_z80_drv.rel \
+    $(OBJ_DIR)/external/tcg_ngpc/build/gen_assets_v2/audio/tcg_audio_bank.rel \
     $(OBJ_DIR)/src/ngpc/sn_trace_runner.rel \
     $(OBJ_DIR)/src/ngpc/ngpc_fast_asm.rel \
     $(OBJ_DIR)/src/ngpc/ngpc_flash_asm.rel

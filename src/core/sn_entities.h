@@ -347,6 +347,12 @@ typedef struct SnEntityWorld {
     sn_s16        pb_cap_wy;          /* Capsule worldY */
     sn_s16        pb_cap_oy;          /* Capsule integer offsetY */
     sn_s16        pb_cap_qvy;         /* Capsule unk74 (initial 0x0800, -0x10/f) */
+    /* SA1 Zone 1 Act 1 HalfPipe persistent task state (half_pipe.c, 800-px despawn span) */
+    sn_u8         halfpipe_active;    /* 0=none, 1=Start (L->R), 2=End (R->L) */
+    sn_s16        halfpipe_ref_x;     /* Start->right or End->left */
+    sn_s16        halfpipe_wx;        /* anchor worldX for 800-px camera despawn */
+    sn_s16        halfpipe_wy;        /* anchor worldY for 128-px camera despawn */
+    sn_s32        halfpipe_qoff_y;    /* SA1 halfpipe->qOffsetY (Q24.8 floor anchor) */
 } SnEntityWorld;
 
 void sn_entities_init(SnEntityWorld *w, const SnActDesc *act);

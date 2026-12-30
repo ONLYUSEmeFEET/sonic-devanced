@@ -89,9 +89,14 @@ static sn_u8  ngpc_emit_hud_oam(const sn_u8 *hud_vals);
  *   - Zero divisions in VBlank (cached BCD HUD digits recomputed only on value change)
  */
 
-/* Shadow OAM + palette buffers (written during active display, LDIRW-copied in VBlank) */
+/* Shadow OAM + palette buffers (overlaid with TCG RAM on NGPC via sn_ram_overlay.asm) */
+#if defined(SN_HOST_TEST) || defined(SN_HOST_BUILD) || defined(__GNUC__) || defined(_MSC_VER)
 sn_u8         g_shadow_oam[256];
 sn_u8         g_shadow_pal[64];
+#else
+extern sn_u8  g_shadow_oam[256];
+extern sn_u8  g_shadow_pal[64];
+#endif
 
 static sn_u8  s_loaded_sonic_frame;
 static sn_u8  s_pending_sonic_frame;
@@ -104,12 +109,21 @@ static sn_u8  s_pending_super_pal;
 static sn_u8  s_emerald_pal_loaded;
 static sn_u8  s_pending_emerald_pal;
 static const sn_u16 *s_normal_spr_pals;
+#if defined(SN_HOST_TEST) || defined(SN_HOST_BUILD) || defined(__GNUC__) || defined(_MSC_VER)
 sn_u16        g_spr_pending_ids[24];
 sn_u8         g_spr_pending_cnt;
 sn_u16        g_spr_obj_vram_base[NGHZ1_OBJ_SPR_COUNT];
 sn_u8         g_spr_crit_bits[(NGHZ1_OBJ_SPR_COUNT + 7u) >> 3];
 sn_u16        g_spr_cached_ids[64];
 sn_u8         g_spr_cached_cnt;
+#else
+extern sn_u16 g_spr_pending_ids[24];
+sn_u8         g_spr_pending_cnt;
+extern sn_u16 g_spr_obj_vram_base[NGHZ1_OBJ_SPR_COUNT];
+extern sn_u8  g_spr_crit_bits[(NGHZ1_OBJ_SPR_COUNT + 7u) >> 3];
+extern sn_u16 g_spr_cached_ids[64];
+sn_u8         g_spr_cached_cnt;
+#endif
 static sn_u16 s_cached_base[64];
 static sn_u8  s_cached_span[64];
 static sn_u8  s_cached_synced_cnt;
@@ -117,17 +131,32 @@ static sn_u16 s_hole_base[8];
 static sn_u8  s_hole_span[8];
 static sn_u8  s_hole_cnt;
 static sn_u8  s_rem_miss;
+#if defined(SN_HOST_TEST) || defined(SN_HOST_BUILD) || defined(__GNUC__) || defined(_MSC_VER)
 sn_u8         g_spr_seen_stamp[NGHZ1_OBJ_SPR_COUNT];
+#else
+extern sn_u8  g_spr_seen_stamp[NGHZ1_OBJ_SPR_COUNT];
+#endif
 static sn_u8  s_seen_gen;
 sn_u8         g_spr_vram_used;
 static sn_u16 s_vram_pool_gen;
 static sn_u8  s_oam_rot;
 static sn_u8  s_prev_spr_count;
 static sn_u8  s_commit_spr_count;
+#if defined(SN_HOST_TEST) || defined(SN_HOST_BUILD) || defined(__GNUC__) || defined(_MSC_VER)
 sn_u8         g_spr_vis_crit[SN_MAX_DRAW_OBJS];
 sn_u8         g_spr_vis_prio[SN_MAX_DRAW_OBJS];
 sn_u8         g_spr_vis_near[SN_MAX_DRAW_OBJS];
 sn_u8         g_spr_vis_far[SN_MAX_DRAW_OBJS];
+#else
+extern sn_u8  g_spr_vis_crit[SN_MAX_DRAW_OBJS];
+extern sn_u8  g_spr_vis_prio[SN_MAX_DRAW_OBJS];
+extern sn_u8  g_spr_vis_near[SN_MAX_DRAW_OBJS];
+extern sn_u8  g_spr_vis_far[SN_MAX_DRAW_OBJS];
+typedef char  sn_chk_ovl_vram_base[(sizeof(g_spr_obj_vram_base) <= 768u) ? 1 : -1];
+typedef char  sn_chk_ovl_seen[(sizeof(g_spr_seen_stamp) <= 384u) ? 1 : -1];
+typedef char  sn_chk_ovl_crit[(sizeof(g_spr_crit_bits) <= 48u) ? 1 : -1];
+typedef char  sn_chk_ovl_vis[(SN_MAX_DRAW_OBJS <= 32u) ? 1 : -1];
+#endif
 static SnSprClassCtx s_spr_cls;
 
 /* Cached BCD HUD digits (updated only when rings/timer/lives change) */
