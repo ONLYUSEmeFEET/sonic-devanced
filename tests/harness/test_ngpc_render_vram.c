@@ -130,13 +130,13 @@ sn_u8 ngpc_put_metacells(sn_u16 spr_idx, sn_s16 ox, sn_s16 oy,
     sn_u8 idx = (sn_u8)spr_idx;
     sn_u8 vtile = (sn_u8)(vtile_fl1 & 0xFFu);
     sn_u8 fl1 = (sn_u8)(vtile_fl1 >> 8);
-    (void)ox;
-    (void)oy;
-    (void)cdx;
-    (void)cdy;
     for (i = 0u; i < count && idx < SPR_MAX; ++i) {
+        sn_s16 sx = (fl1 & SPR_HFLIP) ? (sn_s16)(ox - 8 - (cdx ? (sn_s16)cdx[i] : 0)) : (sn_s16)(ox + (cdx ? (sn_s16)cdx[i] : 0));
+        sn_s16 sy = (sn_s16)(oy + (cdy ? (sn_s16)cdy[i] : 0));
         g_shadow_oam[((u16)idx << 2) + 0u] = vtile;
         g_shadow_oam[((u16)idx << 2) + 1u] = fl1;
+        g_shadow_oam[((u16)idx << 2) + 2u] = (sn_u8)(sx & 0xFF);
+        g_shadow_oam[((u16)idx << 2) + 3u] = (sn_u8)(sy & 0xFF);
         g_shadow_pal[idx] = cpal ? cpal[i] : 0u;
         vtile++;
         idx++;
@@ -1054,6 +1054,132 @@ static void test_no_ui_boxes_anywhere(void) {
     CHECK(!scr2_has_any_box_fill(), "No-boxes: True Ending Finale has zero solid box fill tiles");
 }
 
+static void test_vram_hole_sync_and_sbz_hang_align(void) {
+    /* 1. Reproduce prealloc_vis_list -> hole alloc -> coalesce without stale s_cached_base aliasing */
+    SnEntityWorld w;
+    SnPlayerState p;
+    SnActDesc act;
+    sn_u16 sid;
+    int overlap_found = 0;
+    sn_u8 occ[512];
+    sn_u16 i, k;
+    sn_u16 seed_sids[] = {
+        OBJ_SPR_SPRING_UP, OBJ_SPR_SPRING_RIGHT, OBJ_SPR_SPRING_DIAG,
+        OBJ_SPR_BOOSTER, OBJ_SPR_CHECKPOINT, OBJ_SPR_ITEMBOX,
+        OBJ_SPR_GOAL, OBJ_SPR_SHIELD
+    };
+    sn_u16 swap_a[] = { OBJ_SPR_SPRING_UP, OBJ_SPR_SHIELD, OBJ_SPR_GOAL, OBJ_SPR_CHECKPOINT };
+    sn_u16 swap_b[] = { OBJ_SPR_SPRING_RIGHT, OBJ_SPR_SPRING_DIAG, OBJ_SPR_BOOSTER, OBJ_SPR_ITEMBOX, OBJ_SPR_KIKI };
+    sn_u16 step;
+
+    memset(&w, 0, sizeof(w));
+    memset(&p, 0, sizeof(p));
+    memset(&act, 0, sizeof(act));
+    act.act_index = SN_ACT_NGHZ_1;
+    p.qWorldX = SN_Q(80);
+    p.qWorldY = SN_Q(80);
+    p.off_x = 6;
+    p.off_y = 14;
+    spr_render_init();
+    sn_camera_set_active_view(0, 0);
+    spr_render_set_char((sn_u8)SN_CHAR_AMY);
+
+    /* Fill pool, create hole, append via prealloc, then hole-alloc & coalesce repeatedly */
+    for (step = 0u; step < 80u; ++step) {
+        const sn_u16 *lst;
+        sn_u16 cnt;
+        if (step == 0u) {
+            lst = seed_sids; cnt = 8u;
+        } else if ((step & 3u) == 1u) {
+            lst = swap_a; cnt = 4u;
+        } else if ((step & 3u) == 2u) {
+            lst = swap_b; cnt = 5u;
+        } else if ((step & 3u) == 3u) {
+            lst = seed_sids; cnt = 7u;
+        } else {
+            lst = swap_a; cnt = 3u;
+        }
+        w.draw_count = (sn_u8)cnt;
+        for (i = 0u; i < cnt; ++i) {
+            w.draw_objs[i].x = (sn_s16)(60 + i * 10);
+            w.draw_objs[i].y = 80;
+            w.draw_objs[i].spr_id = lst[i];
+            w.draw_objs[i].hflip = 0u;
+        }
+        spr_render_frame(&p, &w, &act, (sn_u8)step);
+
+        memset(occ, 0xFF, sizeof(occ));
+        for (sid = 0u; sid < NGHZ1_OBJ_SPR_COUNT; ++sid) {
+            sn_u16 b = g_spr_obj_vram_base[sid];
+            if (b != 0u) {
+                sn_u8 c = g_nghz1_obj_frame_count[sid];
+                for (k = 0u; k < c; ++k) {
+                    if (b + k >= 512u || occ[b + k] != 0xFFu) {
+                        overlap_found = 1;
+                    } else {
+                        occ[b + k] = (sn_u8)(sid & 0xFFu);
+                    }
+                }
+            }
+        }
+    }
+    CHECK(!overlap_found, "VRAM pool: no overlapping live sprite tile ranges after prealloc/hole-alloc/coalesce");
+
+    /* 2. Verify visual-only SBZ hang hand alignment across all 4 characters on hook rail, swinging hook, crane claw */
+    {
+        sn_u8 chars[4] = { (sn_u8)SN_CHAR_SONIC, (sn_u8)SN_CHAR_KNUCKLES, (sn_u8)SN_CHAR_TAILS, (sn_u8)SN_CHAR_AMY };
+        sn_s16 hand_tops[4] = { -27, -29, -22, -22 };
+        sn_u8 rkinds[3] = { 1u, 2u, 3u };
+        sn_s16 bar_dys[3] = { -26, -8, -3 };
+        sn_u8 ci, ri;
+        int align_ok = 1;
+
+        memset(&w, 0, sizeof(w));
+        for (ci = 0u; ci < 4u; ++ci) {
+            spr_render_set_char(chars[ci]);
+            for (ri = 0u; ri < 3u; ++ri) {
+                sn_s16 min_y = 999;
+                sn_s16 expect_y = (sn_s16)(60 + bar_dys[ri]);
+                sn_u8 si;
+                w.ride_kind = rkinds[ri];
+                p.qWorldX = SN_Q(80);
+                p.qWorldY = SN_Q(60);
+                /* Simulate sn_player_step_after_cam overwriting anim_frame when p->hanging == 0u */
+                p.anim_frame = 0u;
+                p.hanging = 0u;
+                p.facing_left = 0u;
+                p.in_air = 0u;
+                p.rolling = 0u;
+                p.hidden = 0u;
+                p.invuln_timer = 0u;
+                spr_render_frame(&p, &w, &act, 0u);
+                if (s_pending_sonic_frame != SN_FRAME_HANG0) {
+                    fprintf(stderr, "hang frame mismatch char=%u rk=%u: got frame=%u expect=%u\n",
+                            (unsigned)chars[ci], (unsigned)rkinds[ri],
+                            (unsigned)s_pending_sonic_frame, (unsigned)SN_FRAME_HANG0);
+                    align_ok = 0;
+                }
+                for (si = 0u; si < SPR_MAX; ++si) {
+                    sn_u8 fl = g_shadow_oam[((u16)si << 2) + 1u];
+                    sn_u8 tl = g_shadow_oam[((u16)si << 2)];
+                    if ((fl & SPR_FRONT) == SPR_FRONT &&
+                        tl >= (sn_u8)(NGHZ1_SONIC_VRAM_BASE & 0xFFu) &&
+                        tl < (sn_u8)((NGHZ1_SONIC_VRAM_BASE + 32u) & 0xFFu)) {
+                        sn_s16 sy = (sn_s16)(sn_s8)g_shadow_oam[((u16)si << 2) + 3u];
+                        if (sy < min_y) min_y = sy;
+                    }
+                }
+                if (min_y != expect_y) {
+                    fprintf(stderr, "hang align mismatch char=%u rk=%u: got min_y=%d expect=%d (hand_top=%d)\n",
+                            (unsigned)chars[ci], (unsigned)rkinds[ri], (int)min_y, (int)expect_y, (int)hand_tops[ci]);
+                    align_ok = 0;
+                }
+            }
+        }
+        CHECK(align_ok, "SBZ hang align: all 4 characters' HANG0 top aligns with hook rail, swinging hook, and crane claw");
+    }
+}
+
 int main(void) {
     test_bug1_boot_menu_vram_font_integrity();
     test_bug2_ring_collection_disappearance();
@@ -1064,6 +1190,7 @@ int main(void) {
     test_ending_vram_oam_and_finale_hygiene();
     test_knuckles_render_palettes_and_life_icon();
     test_no_ui_boxes_anywhere();
+    test_vram_hole_sync_and_sbz_hang_align();
     if (g_fail > 0) {
         fprintf(stderr, "test_ngpc_render_vram: %d failure(s)\n", g_fail);
         return 1;

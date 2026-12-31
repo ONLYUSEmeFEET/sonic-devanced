@@ -556,6 +556,8 @@ static void alloc_from_holes_vis_list(const SnDrawObj *objs, const sn_u8 *vis, s
     if (s_hole_cnt == 0u || s_rem_miss == 0u) {
         return;
     }
+    /* Sync entries appended by prealloc_vis_list before bumping s_cached_synced_cnt. */
+    sync_cached_meta();
     for (i = 0u; i < cnt && s_hole_cnt > 0u && s_rem_miss > 0u; ++i) {
         sn_u16 sid = objs[vis[i]].spr_id;
         sn_u8  oc;
@@ -1228,6 +1230,12 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
         }
     }
     s_oam_rot++;
+    /* Hook Rail (ride_kind=1) clears p->hanging for SA1 moveState parity, so sn_player_step_after_cam
+     * overwrites p->anim_frame with walk/run/idle. Force visual HANG0/HANG1 for all SBZ hanging rides. */
+    if (world && (world->ride_kind == 1u || world->ride_kind == 2u ||
+                  world->ride_kind == 3u || world->ride_kind == 6u)) {
+        sonic_frame = ((anim_tick >> 3) & 1u) ? SN_FRAME_HANG1 : SN_FRAME_HANG0;
+    }
     s_pending_sonic_frame = sonic_frame;
     s_normal_spr_pals = (act && act->spr_pals) ? act->spr_pals : g_nghz1_spr_pals;
     s_pending_super_pal = (sn_u8)((s_super_mode ||
@@ -1294,6 +1302,29 @@ void spr_render_prepare(const SnPlayerState *p, const SnEntityWorld *world, cons
             sn_s16 cur_oy = (sn_s16)(p->off_y ? p->off_y : 14);
             sn_s16 roll_dy = (sn_s16)(cur_oy - 9);
             sy_base = (sn_s16)(vf ? (sy_base - roll_dy) : (sy_base + roll_dy));
+        } else if ((sonic_frame == SN_FRAME_HANG0 || sonic_frame == SN_FRAME_HANG1) &&
+                   world && !vf &&
+                   (world->ride_kind == 1u || world->ride_kind == 2u ||
+                    world->ride_kind == 3u || world->ride_kind == 6u)) {
+            /* Visual-only hand alignment to SBZ hook grab bar (dy=+10) and crane prongs (dy=+13). */
+            sn_s16 hand_top = -27;
+            sn_s16 bar_dy = -26;
+            if (!s_pending_super_pal) {
+                if (s_active_char == (sn_u8)SN_CHAR_KNUCKLES) {
+                    hand_top = -29;
+                } else if (s_active_char == (sn_u8)SN_CHAR_TAILS ||
+                           s_active_char == (sn_u8)SN_CHAR_AMY) {
+                    hand_top = -22;
+                }
+            }
+            if (world->ride_kind == 2u) {
+                /* Swinging hook drawn at hy (bar hy+10), player physics py=hy+18. */
+                bar_dy = -8;
+            } else if (world->ride_kind == 3u) {
+                /* Crane claw drawn at cy+40 (prongs cy+53), player physics py=cy+56. */
+                bar_dy = -3;
+            }
+            sy_base = (sn_s16)(sy_base + (bar_dy - hand_top));
         }
 
         fl1 = p->hidden ? (sn_u8)(SPR_BEHIND | 1u) : (sn_u8)(SPR_FRONT | 1u);
