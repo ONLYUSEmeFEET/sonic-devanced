@@ -13,6 +13,14 @@ Set-Location $RepoRoot
 
 $AresDir = Join-Path $RepoRoot "reference\ngpc\emulators\ares-v131"
 $AresExe = Join-Path $AresDir "ares.exe"
+$HeadlessExeCandidates = @(
+    (Join-Path $RepoRoot "build\ngpc_headless\ares_ngpc_headless.exe"),
+    (Join-Path (Split-Path -Parent $RepoRoot) "tcg_ngpc_remake\build\ngpc_headless\ares_ngpc_headless.exe")
+)
+$HeadlessExe = $HeadlessExeCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+$SysDir = Join-Path $AresDir "Systems\Neo Geo Pocket Color.sys"
+$CpuRamPath = Join-Path $SysDir "cpu.ram"
+$ApuRamPath = Join-Path $SysDir "apu.ram"
 $SettingsPath = Join-Path $AresDir "settings.bml"
 $BiosPath = (Join-Path $RepoRoot "reference\ngpc\roms\ngpcbios.rom") -replace '\\', '/'
 $TraceRom = Join-Path $RepoRoot "build\sonic_devanced_trace.ngc"
@@ -188,59 +196,82 @@ try {
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
         if (Test-Path $TraceSav) { Remove-Item -Path $TraceSav -Force }
-        Get-Process -Name "ares" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-        Start-Sleep -Milliseconds 500
 
-        Write-Host "[device_trace] Launching ares-v131 batch $($b + 1)/$BatchCount (Fast=true, Audio.Blocking=false, timeout=${TimeoutSec}s)..."
-        $proc = Start-Process -FilePath $AresExe -ArgumentList @("--system", "`"Neo Geo Pocket Color`"", "`"$TraceRom`"") -WorkingDirectory $AresDir -PassThru
-
-        $status = "TIMEOUT"
-        $redStreak = 0
-        for ($t = 1; $t -le $TimeoutSec; $t++) {
-            Start-Sleep -Seconds 1
-            if ($proc.HasExited) {
-                $status = "EXITED"
-                break
+        if ($HeadlessExe -and (Test-Path $CpuRamPath)) {
+            Write-Host "[device_trace] Running ares_ngpc_headless batch $($b + 1)/$BatchCount (zero-GUI)..."
+            $HlArgs = @(
+                "--rom", $TraceRom,
+                "--bios", $BiosPath,
+                "--cpu-ram", $CpuRamPath,
+                "--fast-boot",
+                "--frames", "24000",
+                "--stop-on-flash", "33000c:DONE",
+                "--sav-out", $TraceSav
+            )
+            if (Test-Path $ApuRamPath) {
+                $HlArgs += @("--apu-ram", $ApuRamPath)
             }
-            $pr = [AresWinProbe]::Sample([uint32]$proc.Id)
-            if ($pr.Found) {
-                $r = $pr.R; $g = $pr.G; $bcol = $pr.B
-                if (($t % 5) -eq 0 -or ($g -gt 200 -and $r -lt 40 -and $bcol -lt 40) -or ($r -gt 200 -and $g -lt 40 -and $bcol -lt 40)) {
-                    Write-Host ("[device_trace] t=${t}s [{0}] {1}x{2} RGB=({3},{4},{5}) title='{6}'" -f $pr.Mode, $pr.Width, $pr.Height, $r, $g, $bcol, $pr.Title)
-                }
-                if ($g -gt 200 -and $r -lt 40 -and $bcol -lt 40) {
-                    $status = "DONE"
+            & $HeadlessExe @HlArgs
+            if ($LASTEXITCODE -ne 0) {
+                Write-Host "[FAIL] Headless batch $($b + 1)/$BatchCount exited with $LASTEXITCODE" -ForegroundColor Red
+                exit $LASTEXITCODE
+            }
+            $status = "HEADLESS_DONE"
+        } else {
+            Get-Process -Name "ares" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Milliseconds 500
+
+            Write-Host "[device_trace] Launching ares-v131 batch $($b + 1)/$BatchCount (Fast=true, Audio.Blocking=false, timeout=${TimeoutSec}s)..."
+            $proc = Start-Process -FilePath $AresExe -ArgumentList @("--system", "`"Neo Geo Pocket Color`"", "`"$TraceRom`"") -WorkingDirectory $AresDir -PassThru
+
+            $status = "TIMEOUT"
+            $redStreak = 0
+            for ($t = 1; $t -le $TimeoutSec; $t++) {
+                Start-Sleep -Seconds 1
+                if ($proc.HasExited) {
+                    $status = "EXITED"
                     break
                 }
-                if ($r -gt 200 -and $g -lt 40 -and $bcol -lt 40) {
-                    $redStreak++
-                    if ($redStreak -ge 2) {
-                        $status = "RED_FAIL"
+                $pr = [AresWinProbe]::Sample([uint32]$proc.Id)
+                if ($pr.Found) {
+                    $r = $pr.R; $g = $pr.G; $bcol = $pr.B
+                    if (($t % 5) -eq 0 -or ($g -gt 200 -and $r -lt 40 -and $bcol -lt 40) -or ($r -gt 200 -and $g -lt 40 -and $bcol -lt 40)) {
+                        Write-Host ("[device_trace] t=${t}s [{0}] {1}x{2} RGB=({3},{4},{5}) title='{6}'" -f $pr.Mode, $pr.Width, $pr.Height, $r, $g, $bcol, $pr.Title)
+                    }
+                    if ($g -gt 200 -and $r -lt 40 -and $bcol -lt 40) {
+                        $status = "DONE"
                         break
                     }
-                } else {
-                    $redStreak = 0
+                    if ($r -gt 200 -and $g -lt 40 -and $bcol -lt 40) {
+                        $redStreak++
+                        if ($redStreak -ge 2) {
+                            $status = "RED_FAIL"
+                            break
+                        }
+                    } else {
+                        $redStreak = 0
+                    }
+                } elseif (($t % 5) -eq 0) {
+                    Write-Host "[device_trace] t=${t}s waiting for game window..."
                 }
-            } elseif (($t % 5) -eq 0) {
-                Write-Host "[device_trace] t=${t}s waiting for game window..."
             }
-        }
 
-        if (-not $proc.HasExited) {
-            [void]$proc.CloseMainWindow()
-            if (-not $proc.WaitForExit(8000)) {
-                $proc | Stop-Process -Force -ErrorAction SilentlyContinue
-                Start-Sleep -Milliseconds 500
+            if (-not $proc.HasExited) {
+                [void]$proc.CloseMainWindow()
+                if (-not $proc.WaitForExit(8000)) {
+                    $proc | Stop-Process -Force -ErrorAction SilentlyContinue
+                    Start-Sleep -Milliseconds 500
+                }
             }
-        }
-        Start-Sleep -Milliseconds 500
+            Start-Sleep -Milliseconds 500
 
-        if ($status -eq "RED_FAIL") {
-            Write-Host "[FAIL] Trace ROM batch $($b + 1)/$BatchCount signaled RED failure status." -ForegroundColor Red
-            exit 1
-        }
-        if ($status -eq "TIMEOUT") {
-            Write-Host "[FAIL] Trace ROM batch $($b + 1)/$BatchCount did not reach GREEN completion within ${TimeoutSec}s." -ForegroundColor Red
+            if ($status -eq "RED_FAIL") {
+                Write-Host "[FAIL] Trace ROM batch $($b + 1)/$BatchCount signaled RED failure status." -ForegroundColor Red
+                exit 1
+            }
+            if ($status -eq "TIMEOUT") {
+                Write-Host "[FAIL] Trace ROM batch $($b + 1)/$BatchCount did not reach GREEN completion within ${TimeoutSec}s." -ForegroundColor Red
+            }
         }
 
         if (-not (Test-Path $TraceSav)) {
