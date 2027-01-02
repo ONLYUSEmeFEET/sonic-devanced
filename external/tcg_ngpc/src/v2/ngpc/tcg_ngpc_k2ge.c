@@ -432,11 +432,117 @@ static u8 hw_emit_spr(u8 oam_idx, u16 tile, u8 pal, u8 flags, s16 sx, s16 sy) {
 }
 #endif
 
+/* 5 presentation-only K2GE Jewel palettes (indices 14..18) for SA2B/SADX Jewel Chao
+ * whose target RGB had weak perceptual match (dE > 135) against the 14 pastel GBA palettes.
+ * Save format stays 100% GBA/SA2B compatible (sec[0x72] keeps 0..13; c[0xDA] keeps Jewel ID).
+ *   14: Pure Pearl / White Jewel (Steely!)
+ *   15: Metallic Silver / Steel
+ *   16: Deep Ruby / Crimson
+ *   17: Deep Amethyst / Violet
+ *   18: Warm Metallic Gold
+ */
+static const u16 k_tcg_jewel_pal_a[5][4] = {
+    { 0x0000u, 0x0FFFu, 0x0DDDu, 0x096Fu }, /* 14: Pure Pearl / White Jewel */
+    { 0x0000u, 0x0DCCu, 0x0988u, 0x096Fu }, /* 15: Metallic Silver / Steel */
+    { 0x0000u, 0x032Eu, 0x0219u, 0x096Fu }, /* 16: Deep Ruby / Crimson */
+    { 0x0000u, 0x0E39u, 0x0915u, 0x096Fu }, /* 17: Deep Amethyst / Violet */
+    { 0x0000u, 0x01CFu, 0x007Bu, 0x096Fu }  /* 18: Warm Metallic Gold */
+};
+static const u16 k_tcg_jewel_pal_b[5][4] = {
+    { 0x0000u, 0x0000u, 0x0FFFu, 0x0FEEu }, /* 14: Pure Pearl / White Jewel */
+    { 0x0000u, 0x0000u, 0x0FFFu, 0x0BAAu }, /* 15: Metallic Silver / Steel */
+    { 0x0000u, 0x0000u, 0x0FFFu, 0x041Fu }, /* 16: Deep Ruby / Crimson */
+    { 0x0000u, 0x0000u, 0x0FFFu, 0x0F5Bu }, /* 17: Deep Amethyst / Violet */
+    { 0x0000u, 0x0000u, 0x0FFFu, 0x03EFu }  /* 18: Warm Metallic Gold */
+};
+
+/* Deterministic Jewel ID (0x00..0x1A) -> 0..18 NGPC presentation palette */
+static const u8 k_tcg_jewel_to_pal[27] = {
+    0u,  /* 0x00: None */
+    18u, /* 0x01: Yellow Jewel / SADX Gold -> Warm Gold */
+    15u, /* 0x02: White Jewel / SADX Silver -> Metallic Silver/Steel (Steely!) */
+    3u,  /* 0x03: Pink Jewel   -> Pink */
+    4u,  /* 0x04: Blue Jewel   -> Blue */
+    15u, /* 0x05: Grey Jewel   -> Metallic Silver/Steel */
+    5u,  /* 0x06: Green Jewel  -> Green */
+    16u, /* 0x07: Red Jewel    -> Deep Ruby */
+    7u,  /* 0x08: Sky Blue Jwl -> Sky Blue */
+    17u, /* 0x09: Purple Jewel -> Deep Amethyst */
+    11u, /* 0x0A: Orange Jewel -> Orange */
+    9u,  /* 0x0B: Black Jewel  -> Black */
+    18u, /* 0x0C: Gold         -> Warm Gold */
+    15u, /* 0x0D: Silver       -> Metallic Silver/Steel */
+    16u, /* 0x0E: Ruby         -> Deep Ruby */
+    4u,  /* 0x0F: Sapphire     -> Blue */
+    5u,  /* 0x10: Emerald      -> Green */
+    17u, /* 0x11: Amethyst     -> Deep Amethyst */
+    7u,  /* 0x12: Aquamarine   -> Sky Blue */
+    16u, /* 0x13: Garnet       -> Deep Ruby */
+    9u,  /* 0x14: Onyx         -> Black */
+    10u, /* 0x15: Peridot      -> Lime Green */
+    18u, /* 0x16: Topaz        -> Warm Gold */
+    14u, /* 0x17: Pearl        -> Pure Pearl White */
+    13u, /* 0x18: Metal 1      -> Brown */
+    15u, /* 0x19: Metal 2      -> Metallic Silver/Steel */
+    14u  /* 0x1A: Glass        -> Pure Pearl White */
+};
+
+u8 tcg_ngpc_resolve_chao_pal_ex(u8 egg_clr, u8 jewel, u8 chao_type) {
+    if (jewel > 0u && jewel < 27u) {
+        return k_tcg_jewel_to_pal[jewel];
+    }
+    if (egg_clr > 0u && egg_clr < (u8)TCG_CHAO_PAL_VARIANT_COUNT) {
+        return egg_clr;
+    }
+    /* Special / Character Chao default colors when base color & jewel are unset */
+    if (chao_type == 0x17u) return 1u;  /* Tails -> Yellow */
+    if (chao_type == 0x18u) return 8u;  /* Knuckles -> Red */
+    if (chao_type == 0x19u) return 3u;  /* Amy -> Pink */
+    if (chao_type == 0x14u) return 7u;  /* Neutral Chaos -> Sky Blue / Cyan */
+    if (chao_type == 0x15u) return 14u; /* Hero Chaos -> Pure Pearl White */
+    if (chao_type == 0x16u) return 9u;  /* Dark Chaos -> Black */
+    if (chao_type == 0x0Du) return 6u;  /* Dark/Fly (NiGHTS) -> Purple */
+    return 0u;
+}
+
+u8 tcg_ngpc_resolve_chao_pal(u8 egg_clr, u8 jewel) {
+    return tcg_ngpc_resolve_chao_pal_ex(egg_clr, jewel, 0u);
+}
+
+const u16 *tcg_ngpc_chao_pal_a(u8 pal_idx) {
+    if (pal_idx >= (u8)TCG_CHAO_PAL_VARIANT_COUNT && pal_idx < (u8)TCG_CHAO_PAL_TOTAL_COUNT) {
+        return k_tcg_jewel_pal_a[pal_idx - (u8)TCG_CHAO_PAL_VARIANT_COUNT];
+    }
+    return tcg_chao_pal_a[(pal_idx < (u8)TCG_CHAO_PAL_VARIANT_COUNT) ? pal_idx : 0u];
+}
+
+const u16 *tcg_ngpc_chao_pal_b(u8 pal_idx) {
+    if (pal_idx >= (u8)TCG_CHAO_PAL_VARIANT_COUNT && pal_idx < (u8)TCG_CHAO_PAL_TOTAL_COUNT) {
+        return k_tcg_jewel_pal_b[pal_idx - (u8)TCG_CHAO_PAL_VARIANT_COUNT];
+    }
+    return tcg_chao_pal_b[(pal_idx < (u8)TCG_CHAO_PAL_VARIANT_COUNT) ? pal_idx : 0u];
+}
+
 static void apply_palettes(TcgNgpcK2geState *st, u8 fade, u8 to_white) {
 #if TCG_K2GE_HW
     u8 i;
-    u8 chao_idx = (st->chao_pal_idx < (u8)TCG_CHAO_PAL_VARIANT_COUNT) ? st->chao_pal_idx : 0u;
+    u8 chao_idx = (st->chao_pal_idx < (u8)TCG_CHAO_PAL_TOTAL_COUNT) ? st->chao_pal_idx : 0u;
+    const u16 *chao_pa = tcg_ngpc_chao_pal_a(chao_idx);
+    const u16 *chao_pb_src = tcg_ngpc_chao_pal_b(chao_idx);
+    u16 chao_pb_buf[4];
+    const u16 *chao_pb;
     u8 egg_idx = (st->egg_pal_idx < (u8)TCG_EGG_PAL_VARIANT_COUNT) ? st->egg_pal_idx : 0u;
+
+    /* Monotone (solid-colored) Chao: match tip/accent (pal_b[3]) to body main color (pal_a[1]) */
+    if (st->chao_monotone != 0u && chao_idx < (u8)TCG_CHAO_PAL_VARIANT_COUNT) {
+        chao_pb_buf[0] = chao_pb_src[0];
+        chao_pb_buf[1] = chao_pb_src[1];
+        chao_pb_buf[2] = chao_pb_src[2];
+        chao_pb_buf[3] = chao_pa[1];
+        chao_pb = chao_pb_buf;
+    } else {
+        chao_pb = chao_pb_src;
+    }
 
     HW_PAL_WIN[0] = 0x0000u;
 
@@ -466,8 +572,8 @@ static void apply_palettes(TcgNgpcK2geState *st, u8 fade, u8 to_white) {
         }
         hw_write_pal4(HW_PAL_SPR, TCG_SPR_PAL_HAND_A, tcg_hand_pal_a[0], fade, to_white);
         hw_write_pal4(HW_PAL_SPR, TCG_SPR_PAL_HAND_B, tcg_hand_pal_b[0], fade, to_white);
-        hw_write_pal4(HW_PAL_SPR, TCG_SPR_PAL_CHAO_A, tcg_chao_pal_a[chao_idx], fade, to_white);
-        hw_write_pal4(HW_PAL_SPR, TCG_SPR_PAL_CHAO_B, tcg_chao_pal_b[chao_idx], fade, to_white);
+        hw_write_pal4(HW_PAL_SPR, TCG_SPR_PAL_CHAO_A, chao_pa, fade, to_white);
+        hw_write_pal4(HW_PAL_SPR, TCG_SPR_PAL_CHAO_B, chao_pb, fade, to_white);
         return;
     }
 
@@ -488,8 +594,8 @@ static void apply_palettes(TcgNgpcK2geState *st, u8 fade, u8 to_white) {
         hw_write_pal4(HW_PAL_SCR1, 15u, k_opt_menu_pal_k2ge, fade, to_white);
         hw_write_pal4(HW_PAL_SPR, TCG_SPR_PAL_HAND_A, tcg_hand_pal_a[0], fade, to_white);
         hw_write_pal4(HW_PAL_SPR, TCG_SPR_PAL_HAND_B, tcg_hand_pal_b[0], fade, to_white);
-        hw_write_pal4(HW_PAL_SPR, TCG_SPR_PAL_CHAO_A, tcg_chao_pal_a[chao_idx], fade, to_white);
-        hw_write_pal4(HW_PAL_SPR, TCG_SPR_PAL_CHAO_B, tcg_chao_pal_b[chao_idx], fade, to_white);
+        hw_write_pal4(HW_PAL_SPR, TCG_SPR_PAL_CHAO_A, chao_pa, fade, to_white);
+        hw_write_pal4(HW_PAL_SPR, TCG_SPR_PAL_CHAO_B, chao_pb, fade, to_white);
         for (i = 0u; i < 10u; ++i) {
             hw_write_pal4(HW_PAL_SPR, (u8)(4u + i), tcg_match_obj_pals[i], fade, to_white);
         }
@@ -517,8 +623,8 @@ static void apply_palettes(TcgNgpcK2geState *st, u8 fade, u8 to_white) {
         hw_write_pal4(HW_PAL_SCR1, 15u, k_opt_menu_pal_k2ge, fade, to_white);
         hw_write_pal4(HW_PAL_SPR, TCG_SPR_PAL_HAND_A, tcg_hand_pal_a[0], fade, to_white);
         hw_write_pal4(HW_PAL_SPR, TCG_SPR_PAL_HAND_B, tcg_hand_pal_b[0], fade, to_white);
-        hw_write_pal4(HW_PAL_SPR, TCG_SPR_PAL_CHAO_A, tcg_chao_pal_a[chao_idx], fade, to_white);
-        hw_write_pal4(HW_PAL_SPR, TCG_SPR_PAL_CHAO_B, tcg_chao_pal_b[chao_idx], fade, to_white);
+        hw_write_pal4(HW_PAL_SPR, TCG_SPR_PAL_CHAO_A, chao_pa, fade, to_white);
+        hw_write_pal4(HW_PAL_SPR, TCG_SPR_PAL_CHAO_B, chao_pb, fade, to_white);
         for (i = 0u; i < 10u; ++i) {
             hw_write_pal4(HW_PAL_SPR, (u8)(4u + i), tcg_rps_obj_pals[i], fade, to_white);
         }
@@ -559,8 +665,8 @@ static void apply_palettes(TcgNgpcK2geState *st, u8 fade, u8 to_white) {
 
     hw_write_pal4(HW_PAL_SPR, TCG_SPR_PAL_HAND_A, tcg_hand_pal_a[0], fade, to_white);
     hw_write_pal4(HW_PAL_SPR, TCG_SPR_PAL_HAND_B, tcg_hand_pal_b[0], fade, to_white);
-    hw_write_pal4(HW_PAL_SPR, TCG_SPR_PAL_CHAO_A, tcg_chao_pal_a[chao_idx], fade, to_white);
-    hw_write_pal4(HW_PAL_SPR, TCG_SPR_PAL_CHAO_B, tcg_chao_pal_b[chao_idx], fade, to_white);
+    hw_write_pal4(HW_PAL_SPR, TCG_SPR_PAL_CHAO_A, chao_pa, fade, to_white);
+    hw_write_pal4(HW_PAL_SPR, TCG_SPR_PAL_CHAO_B, chao_pb, fade, to_white);
     if (st->egg_twotone != 0u) {
         hw_write_pal4(HW_PAL_SPR, TCG_SPR_PAL_EGG_A, tcg_egg_two_pal_a[egg_idx], fade, to_white);
         hw_write_pal4(HW_PAL_SPR, TCG_SPR_PAL_EGG_B, tcg_egg_two_pal_b[egg_idx], fade, to_white);
@@ -1352,6 +1458,9 @@ static void paint_shop_price_u32(u8 row, u32 price, u8 start_col) {
             break;
         }
     }
+    if (first == 0u && start_col > 2u) {
+        start_col = 2u;
+    }
     for (i = first; i < 5u; ++i) {
         u8 c = (u8)(start_col + (i - first));
         if (c < 7u) {
@@ -1413,7 +1522,7 @@ static u8  s_shop_hl_on = 0u;
 static void shop_set_price_row_pal(u8 row, u8 pal) {
     u16 dst_row = (u16)((u16)row << 5);
     u8 c;
-    for (c = 3u; c <= 6u; ++c) {
+    for (c = 2u; c <= 6u; ++c) {
         u16 ent = HW_SCR1_MAP[dst_row + (u16)c];
         if ((ent & 0x01FFu) >= (u16)TCG_VRAM_GLYPH_BASE) {
             HW_SCR1_MAP[dst_row + (u16)c] = (u16)((ent & 0xE1FFu) | ((u16)pal << 9));
@@ -1595,7 +1704,13 @@ static void draw_shop_panel_overlay(
             u8 e_idx = 0u;
             if (chao_none == 0u) {
                 s8 eid = core->garden.shop_rare_item;
-                e_idx = (eid >= 0 && eid < 12) ? (u8)eid : 0u;
+                if (eid >= 0 && eid < 12) {
+                    e_idx = (u8)eid;
+                } else if (core->pal_req.egg_idx < 12u) {
+                    /* Minigame resume resets shop_rare_item to -1 while an already-open
+                     * ShopEggTickTask keeps its live egg_id in pal_req.egg_idx. */
+                    e_idx = core->pal_req.egg_idx;
+                }
             }
             paint_shop_price_u32(16u, tcg_eu_egg_prices[e_idx], 3u);
         }
@@ -1890,8 +2005,11 @@ void tcg_ngpc_k2ge_load_garden_vram(TcgNgpcK2geState *st, const TcgCoreState *co
 
     if (core != 0) {
         u8 c_col = core->save_sector[TCG_SAV_OFF_CHAO_EGG_CLR];
+        u8 c_jwl = core->save_sector[TCG_SAV_OFF_CHAO_COLOR + 2u];
+        u8 c_typ = core->save_sector[TCG_SAV_OFF_CHAO_STATE + 0x80u];
         u8 e_col = core->save_sector[TCG_SAV_OFF_EGG_STATE];
-        st->chao_pal_idx = (c_col < (u8)TCG_CHAO_PAL_VARIANT_COUNT) ? c_col : 0u;
+        st->chao_pal_idx = tcg_ngpc_resolve_chao_pal_ex(c_col, c_jwl, c_typ);
+        st->chao_monotone = (core->save_sector[TCG_SAV_OFF_CHAO_COLOR + 1u] != 0u) ? 1u : 0u;
         st->egg_pal_idx = (e_col < (u8)TCG_EGG_PAL_VARIANT_COUNT) ? e_col : 0u;
         st->egg_twotone = (e_col != 0u && e_col != 0xFFu) ? 1u : 0u;
     }
@@ -2003,7 +2121,10 @@ void tcg_ngpc_k2ge_load_rename_vram(TcgNgpcK2geState *st, const TcgCoreState *co
 
     if (core != 0) {
         u8 c_col = core->save_sector[TCG_SAV_OFF_CHAO_EGG_CLR];
-        st->chao_pal_idx = (c_col < (u8)TCG_CHAO_PAL_VARIANT_COUNT) ? c_col : 0u;
+        u8 c_jwl = core->save_sector[TCG_SAV_OFF_CHAO_COLOR + 2u];
+        u8 c_typ = core->save_sector[TCG_SAV_OFF_CHAO_STATE + 0x80u];
+        st->chao_pal_idx = tcg_ngpc_resolve_chao_pal_ex(c_col, c_jwl, c_typ);
+        st->chao_monotone = (core->save_sector[TCG_SAV_OFF_CHAO_COLOR + 1u] != 0u) ? 1u : 0u;
     }
 
 #if TCG_K2GE_HW
@@ -2213,7 +2334,10 @@ void tcg_ngpc_k2ge_load_minigame_vram(TcgNgpcK2geState *st, const TcgCoreState *
 
     if (core != 0) {
         u8 c_col = core->save_sector[TCG_SAV_OFF_CHAO_EGG_CLR];
-        st->chao_pal_idx = (c_col < (u8)TCG_CHAO_PAL_VARIANT_COUNT) ? c_col : 0u;
+        u8 c_jwl = core->save_sector[TCG_SAV_OFF_CHAO_COLOR + 2u];
+        u8 c_typ = core->save_sector[TCG_SAV_OFF_CHAO_STATE + 0x80u];
+        st->chao_pal_idx = tcg_ngpc_resolve_chao_pal_ex(c_col, c_jwl, c_typ);
+        st->chao_monotone = (core->save_sector[TCG_SAV_OFF_CHAO_COLOR + 1u] != 0u) ? 1u : 0u;
     }
 
 #if TCG_K2GE_HW
@@ -2378,7 +2502,7 @@ void tcg_ngpc_k2ge_set_chao_pal(TcgNgpcK2geState *st, u8 pal_idx) {
     if (st == 0) {
         return;
     }
-    st->chao_pal_idx = (pal_idx < (u8)TCG_CHAO_PAL_VARIANT_COUNT) ? pal_idx : 0u;
+    st->chao_pal_idx = (pal_idx < (u8)TCG_CHAO_PAL_TOTAL_COUNT) ? pal_idx : 0u;
     st->last_fade_level = 0xFFu;
 }
 

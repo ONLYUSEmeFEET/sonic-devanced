@@ -1,4 +1,4 @@
-# Sonic Devanced (v1.0)
+# Sonic Devanced (v1.1)
 
 Sonic Devanced brings *Sonic Advance* to the Neo Geo Pocket Color. It includes all 7 zones plus The Moon Zone, all 4 playable characters, Time Attack, Normal and True Endings, and the full Tiny Chao Garden. Designed to pair with [Chao Bridge](https://github.com/ONLYUSEmeFEET/chao-bridge) for Chao transfers.
 
@@ -47,7 +47,7 @@ You can swap `A` and `B` jump/attack in **Option** or the **Pause** menu.
 
 No game files are included. You need your own copy of `Sonic The Hedgehog - Pocket Adventure (World).ngc` (`CRC32: 356F0849`).
 
-1. Grab `Sonic_Devanced_v1.0_patch.zip` from the [Releases page](https://github.com/ONLYUSEmeFEET/sonic-devanced/releases) and extract `sonic_devanced_v1.0.bps`.
+1. Grab `Sonic_Devanced_v1.1_patch.zip` from the [Releases page](https://github.com/ONLYUSEmeFEET/sonic-devanced/releases) and extract `sonic_devanced_v1.1.bps`.
 2. Patch your base ROM using [RomPatcher.js](https://www.marcrobledo.com/RomPatcher.js/) or [Flips](https://www.romhacking.net/utilities/1040/).
 3. Play in RetroArch (Beetle NeoPop), Ares, NgpCraftEmulator, or on real hardware with a flashcart.
 

@@ -10,8 +10,29 @@
 #include "../../hw/ngpc_regs.h"
 
 extern void tcg_ngpc_flash_erase_asm(u32 abs_block);
+extern void tcg_ngpc_flash_erase_block_bios(u8 chip, u8 block);
 extern void tcg_ngpc_flash_write_bios(const void *src, u32 offset, u32 pages);
+extern void tcg_ngpc_flash_program_bytes_asm(u32 abs_addr, const void *src, u16 len);
 extern const u8 tcg_ngpc_flash_rom_end[4];
+
+static const u8 k_tcg_ff_page[TCG_JRN_PAGE_BYTES] = {
+    0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,
+    0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,
+    0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,
+    0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,
+    0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,
+    0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,
+    0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,
+    0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,
+    0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,
+    0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,
+    0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,
+    0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,
+    0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,
+    0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,
+    0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,
+    0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu,0xFFu
+};
 #endif
 
 static u8 s_flash_ready;
@@ -103,11 +124,25 @@ u8 tcg_ngpc_flash_write_page(void *ctx, u32 cart_off, const u8 *page256) {
     {
         const volatile u8 *verify = (const volatile u8 *)(TCG_NGPC_CART_BASE + cart_off);
         u16 i;
+        u8 ok = 1u;
 
         s_flash_busy = 1u;
         tcg_ngpc_flash_write_bios(page256, cart_off, 1ul);
         s_flash_busy = 0u;
 
+        for (i = 0u; i < TCG_JRN_PAGE_BYTES; ++i) {
+            if (verify[i] != page256[i]) {
+                ok = 0u;
+                break;
+            }
+        }
+        if (ok != 0u) {
+            return 1u;
+        }
+
+        s_flash_busy = 1u;
+        tcg_ngpc_flash_program_bytes_asm(TCG_NGPC_CART_BASE + cart_off, page256, (u16)TCG_JRN_PAGE_BYTES);
+        s_flash_busy = 0u;
         for (i = 0u; i < TCG_JRN_PAGE_BYTES; ++i) {
             if (verify[i] != page256[i]) {
                 return 0u;
@@ -120,6 +155,60 @@ u8 tcg_ngpc_flash_write_page(void *ctx, u32 cart_off, const u8 *page256) {
 #endif
 }
 
+#if !defined(TCG_HOST_BUILD) && !defined(SN_HOST_BUILD) && !defined(SN_HOST_TEST) && !defined(__GNUC__) && !defined(_MSC_VER)
+static u8 ngpc_region_erased(u32 cart_off, u32 size) {
+    const volatile u8 *src = (const volatile u8 *)(TCG_NGPC_CART_BASE + cart_off);
+    u32 i;
+    for (i = 0ul; i < size; ++i) {
+        if ((i & 0xFFul) == 0ul) {
+            HW_WATCHDOG = WATCHDOG_CLEAR;
+        }
+        if (src[i] != 0xFFu) {
+            return 0u;
+        }
+    }
+    return 1u;
+}
+
+static u8 ngpc_erase_bank_hle_ff(u32 bank_off) {
+    u8 p;
+    u8 first_dirty = 0xFFu;
+    u32 page_off;
+
+    for (p = 0u; p < 32u; ++p) {
+        page_off = bank_off + (u32)p * (u32)TCG_JRN_PAGE_BYTES;
+        if (ngpc_region_erased(page_off, (u32)TCG_JRN_PAGE_BYTES) == 0u) {
+            first_dirty = p;
+            break;
+        }
+    }
+    if (first_dirty == 0xFFu) {
+        return 1u;
+    }
+
+    page_off = bank_off + (u32)first_dirty * (u32)TCG_JRN_PAGE_BYTES;
+    s_flash_busy = 1u;
+    tcg_ngpc_flash_write_bios(k_tcg_ff_page, page_off, 1ul);
+    s_flash_busy = 0u;
+    if (ngpc_region_erased(page_off, (u32)TCG_JRN_PAGE_BYTES) == 0u) {
+        return 0u;
+    }
+
+    for (p = (u8)(first_dirty + 1u); p < 32u; ++p) {
+        if ((p & 3u) == 0u) {
+            HW_WATCHDOG = WATCHDOG_CLEAR;
+        }
+        page_off = bank_off + (u32)p * (u32)TCG_JRN_PAGE_BYTES;
+        if (ngpc_region_erased(page_off, (u32)TCG_JRN_PAGE_BYTES) == 0u) {
+            s_flash_busy = 1u;
+            tcg_ngpc_flash_write_bios(k_tcg_ff_page, page_off, 1ul);
+            s_flash_busy = 0u;
+        }
+    }
+    return ngpc_region_erased(bank_off, TCG_JRN_BANK_BYTES);
+}
+#endif
+
 u8 tcg_ngpc_flash_erase_bank(void *ctx, u32 bank_off) {
     (void)ctx;
 
@@ -129,22 +218,26 @@ u8 tcg_ngpc_flash_erase_bank(void *ctx, u32 bank_off) {
 
 #if !defined(TCG_HOST_BUILD) && !defined(SN_HOST_BUILD) && !defined(SN_HOST_TEST) && !defined(__GNUC__) && !defined(_MSC_VER)
     {
-        const volatile u8 *verify = (const volatile u8 *)(TCG_NGPC_CART_BASE + bank_off);
-        u16 i;
+        u8 bios_blk = (bank_off == TCG_JRN_BANK0_OFF) ? 8u : 9u;
 
+        /* 1. Try official NGPC BIOS VECT_FLASHERS (4 Mbit CS0: blocks 8 & 9) */
+        s_flash_busy = 1u;
+        tcg_ngpc_flash_erase_block_bios(0u, bios_blk);
+        s_flash_busy = 0u;
+        if (ngpc_region_erased(bank_off, TCG_JRN_BANK_BYTES) != 0u) {
+            return 1u;
+        }
+
+        /* 2. Beetle NeoPop / Mednafen HLE fallback via VECT_FLASHWRITE(0xFF) */
+        if (ngpc_erase_bank_hle_ff(bank_off) != 0u) {
+            return 1u;
+        }
+
+        /* 3. Stack-resident AMD sector erase fallback */
         s_flash_busy = 1u;
         tcg_ngpc_flash_erase_asm(TCG_NGPC_CART_BASE + bank_off);
         s_flash_busy = 0u;
-
-        for (i = 0u; i < (u16)TCG_JRN_BANK_BYTES; ++i) {
-            if ((i & 0xFFu) == 0u) {
-                HW_WATCHDOG = WATCHDOG_CLEAR;
-            }
-            if (verify[i] != 0xFFu) {
-                return 0u;
-            }
-        }
-        return 1u;
+        return ngpc_region_erased(bank_off, TCG_JRN_BANK_BYTES);
     }
 #else
     return 1u;

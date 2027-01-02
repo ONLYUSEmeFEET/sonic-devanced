@@ -240,6 +240,16 @@ u8 sn_tcg_embedded_journal_write(TcgCoreState *core) {
     return ok;
 }
 
+static u8 bridge_journal_load(void *ctx, TcgCoreState *core) {
+    (void)ctx;
+    return sn_tcg_embedded_journal_load(core);
+}
+
+static u8 bridge_journal_write(void *ctx, TcgCoreState *core) {
+    (void)ctx;
+    return sn_tcg_embedded_journal_write(core);
+}
+
 static void bridge_check_power_shutdown(void) {
     if (s_tcg_in_shutdown != 0u) {
         return;
@@ -409,6 +419,8 @@ void sn_tcg_bridge_enter(
     ops.soft_reset = bridge_soft_reset;
     ops.io_write16 = bridge_io_write16;
     ops.pal_load_preset = bridge_pal_load_preset;
+    ops.journal_load = bridge_journal_load;
+    ops.journal_write = bridge_journal_write;
     tcg_host_set_ops(&ops);
 
     seed = bridge_read_rtc_seed(0);

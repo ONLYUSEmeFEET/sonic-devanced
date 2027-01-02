@@ -1,5 +1,5 @@
 param(
-    [string]$Version = "v1.0",
+    [string]$Version = "v1.1",
     [switch]$SkipBuild
 )
 
@@ -51,30 +51,28 @@ $NotesPath = Join-Path $RelDir "RELEASE_NOTES_${Version}.md"
 $Notes = @"
 # Sonic Devanced $Version
 
-First public release of **Sonic Devanced**, a Neo Geo Pocket Color backport of *Sonic Advance* in SonicN's 160x120 LetterBox framing with the full integrated Tiny Chao Garden.
+Sonic Devanced brings *Sonic Advance* to the Neo Geo Pocket Color with all 7 zones plus The Moon Zone, all 4 playable characters, Time Attack, Normal and True Endings, and the full integrated Tiny Chao Garden. Designed to pair with [Chao Bridge](https://github.com/ONLYUSEmeFEET/chao-bridge) for Chao transfers.
 
 *AI Disclosure: Developed with AI assistance from Gemini 4 (Gemini 4 Neon) in Google Antigravity.*
 
-## Highlights
+## What's New in $Version
 
-- **All 7 Zones + The Moon Zone:** Neo Green Hill through X-Zone, all 10 bosses, plus The Moon Zone extra boss when playing as Sonic with all 7 Chaos Emeralds.
-- **All 4 Playable Characters:** Sonic, Tails, Knuckles, and Amy unlocked from the start with full GBA movesets and 6-color sprites.
-- **Integrated Tiny Chao Garden:** Accessible directly from the Main Menu with shared ring transfers from Sonic acts, egg hatching, shop, stats, 95-symbol naming, toys, and both minigames.
-- **Chao Bridge Support:** Move or copy Chao and unhatched eggs between Sonic Devanced, GBA Tiny Chao Garden, Sega Dreamcast, Nintendo GameCube, and PC Steam (SA2/SADX) using **[Chao Bridge](https://github.com/ONLYUSEmeFEET/chao-bridge/releases)**.
-- **Reliable Flash Saving:** Automatic flash saving across RetroArch (Beetle NeoPop / mednafen_ngp), Ares, NgpCraftEmulator, and real NGPC flashcarts.
-- **Time Attack, Options, & Endings:** 12-stage Time Attack records, Sound Test (31 tracks), Normal/Easy difficulty, button swap, and character-specific Normal and True Endings.
+- Updated the integrated Tiny Chao Garden to the latest build.
+- Added 5 dedicated Jewel Chao palettes (Pearl, Metallic Silver, Deep Ruby, Deep Amethyst, and Warm Gold) for Chao transferred from SA2B/SADX via Chao Bridge.
+- Added monotone Chao shading and default color palettes for Special and Character Chao (Tails, Knuckles, Amy, Neutral/Hero/Dark Chaos, and Dark/Fly).
+- Fixed Ring Shop egg pricing after returning from a minigame and aligned 5-digit shop prices.
 
 ## How to Apply
 
-No copyrighted ROMs are included. You need your own clean dump of ``Sonic The Hedgehog - Pocket Adventure (World).ngc`` (``CRC32: 356F0849``).
+No game files are included. You need your own copy of ``Sonic The Hedgehog - Pocket Adventure (World).ngc`` (``CRC32: 356F0849``).
 
 1. Download ``Sonic_Devanced_${Version}_patch.zip`` and extract ``$BpsName``.
-2. Patch your base ROM with [RomPatcher.js](https://www.marcrobledo.com/RomPatcher.js/) or [Floating IPS (Flips)](https://www.romhacking.net/utilities/1040/).
-3. Play in **RetroArch (mednafen_ngp / Beetle NeoPop)**, **Ares**, **NgpCraftEmulator**, or on real Neo Geo Pocket Color hardware with a flashcart.
+2. Patch your base ROM with [RomPatcher.js](https://www.marcrobledo.com/RomPatcher.js/) or [Flips](https://www.romhacking.net/utilities/1040/).
+3. Play in RetroArch (Beetle NeoPop), Ares, NgpCraftEmulator, or on real hardware with a flashcart.
 
-*Note: This public release includes only the standard playable patch (no debug patch).*
+*Public release includes the standard playable patch only (no debug patch).*
 
-## Verification Checksums
+## Checksums
 
 | File | Size | SHA-256 |
 | :--- | ---: | :--- |

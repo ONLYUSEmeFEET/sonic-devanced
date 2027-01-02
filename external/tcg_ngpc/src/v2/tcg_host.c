@@ -81,6 +81,8 @@ void tcg_host_reset_ops(void) {
     s_ops.ngpc_flash_read = default_ngpc_flash_read;
     s_ops.ngpc_flash_write_page = default_ngpc_flash_write_page;
     s_ops.ngpc_flash_erase_bank = default_ngpc_flash_erase_bank;
+    s_ops.journal_load = 0;
+    s_ops.journal_write = 0;
     s_ops.io_write16 = 0;
     s_ops.oam_commit = 0;
     s_ops.pal_write_obj = 0;

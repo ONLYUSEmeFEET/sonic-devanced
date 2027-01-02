@@ -10,11 +10,6 @@
 #include "tcg_host.h"
 #include "tcg_main.h"
 
-#ifdef TCG_EMBEDDED
-extern u8 sn_tcg_embedded_journal_load(TcgCoreState *core);
-extern u8 sn_tcg_embedded_journal_write(TcgCoreState *core);
-#endif
-
 /* ---- Internal NGPC 2-bank journal helpers (0 static staging BSS) ---- */
 
 static u32 jrn_slot_offset(u8 slot) {
@@ -172,9 +167,6 @@ u8 tcg_save_v2_detect_v1_legacy(void) {
 static u32 s_jrn_seq;
 
 u8 tcg_save_v2_journal_load(TcgCoreState *core) {
-#ifdef TCG_EMBEDDED
-    return sn_tcg_embedded_journal_load(core);
-#else
     const TcgPlatformOps *ops;
     u8 slot;
     u8 best_slot;
@@ -182,6 +174,9 @@ u8 tcg_save_v2_journal_load(TcgCoreState *core) {
     u8 *sec_ptr;
 
     ops = tcg_host_get_ops();
+    if (ops->journal_load) {
+        return ops->journal_load(ops->user_ctx, core);
+    }
     best_slot = TCG_JRN_SLOT_NONE;
     best_seq = 0ul;
     sec_ptr = &core->save_sector[0];
@@ -220,7 +215,6 @@ u8 tcg_save_v2_journal_load(TcgCoreState *core) {
     }
 
     return 0u;
-#endif
 }
 
 /*
@@ -230,9 +224,6 @@ u8 tcg_save_v2_journal_load(TcgCoreState *core) {
  * the previous valid slot intact.
  */
 u8 tcg_save_v2_journal_write(TcgCoreState *core) {
-#ifdef TCG_EMBEDDED
-    return sn_tcg_embedded_journal_write(core);
-#else
     const TcgPlatformOps *ops;
     u8 bank;
     u8 slot;
@@ -247,6 +238,9 @@ u8 tcg_save_v2_journal_write(TcgCoreState *core) {
     u16 crc;
 
     ops = tcg_host_get_ops();
+    if (ops->journal_write) {
+        return ops->journal_write(ops->user_ctx, core);
+    }
 
     if (core->journal.current_slot == TCG_JRN_SLOT_NONE) {
         bank = 0u;
@@ -332,7 +326,6 @@ u8 tcg_save_v2_journal_write(TcgCoreState *core) {
     core->journal.sequence = new_seq;
     core->save_slot = slot;
     return 1u;
-#endif
 }
 
 /* ---- Lifted EU retail save functions ---- */

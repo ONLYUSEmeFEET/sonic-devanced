@@ -13,8 +13,8 @@
 #include "tcg_gfx_core.h"
 #include "tcg_rng.h"
 
-/* Single compact master runtime instance (overlaid with Sonic gameplay BSS when TCG_EMBEDDED) */
-#if !defined(TCG_EMBEDDED) || defined(SN_HOST_TEST) || defined(SN_HOST_BUILD) || defined(__GNUC__) || defined(_MSC_VER)
+/* Single compact master runtime instance (define TCG_EXTERN_CORE_STATE to overlay in host BSS) */
+#ifndef TCG_EXTERN_CORE_STATE
 TcgCoreState g_tcg_core;
 #endif
 

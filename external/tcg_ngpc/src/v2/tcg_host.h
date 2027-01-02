@@ -31,6 +31,10 @@ typedef struct TcgPlatformOps {
     u8   (*ngpc_flash_write_page)(void *ctx, u32 cart_off, const u8 *page256);
     u8   (*ngpc_flash_erase_bank)(void *ctx, u32 bank_off);
 
+    /* Optional custom journal backend hooks (NULL uses built-in 2-bank journal) */
+    u8   (*journal_load)(void *ctx, TcgCoreState *core);
+    u8   (*journal_write)(void *ctx, TcgCoreState *core);
+
     /* Video / IO sink hooks (optional; NULL writes to core->render_out if set) */
     void (*io_write16)(void *ctx, u16 reg_off, u16 value);
     void (*oam_commit)(void *ctx, const TcgOamEntry *oam, u16 count);

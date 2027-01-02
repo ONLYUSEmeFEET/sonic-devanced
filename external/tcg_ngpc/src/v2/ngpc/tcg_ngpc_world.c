@@ -440,7 +440,16 @@ static void world_task_chao_wait_init(TcgCoreState *core, TcgTask *task) {
         g_tcg_chao_rt.need_timers[5] = (s16)((12 - (s32)(core->garden.tree_count >> 1)) * 60);
         g_tcg_chao_rt.chao_task_idx = task->self_idx;
         core->garden.chao_present = (s8)core->save_sector[TCG_SAV_OFF_CHAO_STATE];
-        core->pal_req.chao_idx = core->save_sector[TCG_SAV_OFF_CHAO_EGG_CLR];
+        {
+            u8 ccol = core->save_sector[TCG_SAV_OFF_CHAO_EGG_CLR];
+            u8 cbase = core->save_sector[TCG_SAV_OFF_CHAO_COLOR];
+            u8 cjewel = core->save_sector[TCG_SAV_OFF_CHAO_COLOR + 2u];
+            u8 ctype = core->save_sector[TCG_SAV_OFF_CHAO_STATE + 0x80u];
+            if (ctype != 0u && cbase == 0u && cjewel == 0u) {
+                ccol = 0u;
+            }
+            core->pal_req.chao_idx = tcg_ngpc_resolve_chao_pal_ex(ccol, cjewel, ctype);
+        }
         core->pal_req.chao_dirty = 1u;
 
         world_set_task_fn(task, world_task_chao_main);

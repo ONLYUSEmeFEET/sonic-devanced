@@ -114,6 +114,7 @@ typedef struct TcgNgpcK2geState {
     u16 bg3_vofs;
     u8  vram_loaded;
     u8  chao_pal_idx;
+    u8  chao_monotone;
     u8  egg_pal_idx;
     u8  egg_twotone;
     u8  last_fade_level;
@@ -159,6 +160,12 @@ void tcg_ngpc_k2ge_load_garden_vram(TcgNgpcK2geState *st, const TcgCoreState *co
 void tcg_ngpc_k2ge_load_rename_vram(TcgNgpcK2geState *st, const TcgCoreState *core);
 void tcg_ngpc_k2ge_load_minigame_vram(TcgNgpcK2geState *st, const TcgCoreState *core, u8 is_rps);
 void tcg_ngpc_k2ge_on_io_write(TcgNgpcK2geState *st, u16 reg_off, u16 value);
+#define TCG_CHAO_PAL_TOTAL_COUNT 19u /* 0..13 retail + 14..18 presentation-only Jewel palettes */
+
+u8 tcg_ngpc_resolve_chao_pal(u8 egg_clr, u8 jewel);
+u8 tcg_ngpc_resolve_chao_pal_ex(u8 egg_clr, u8 jewel, u8 chao_type);
+const u16 *tcg_ngpc_chao_pal_a(u8 pal_idx);
+const u16 *tcg_ngpc_chao_pal_b(u8 pal_idx);
 void tcg_ngpc_k2ge_set_chao_pal(TcgNgpcK2geState *st, u8 pal_idx);
 void tcg_ngpc_k2ge_set_egg_pal(TcgNgpcK2geState *st, u8 pal_idx, u8 twotone);
 void tcg_ngpc_k2ge_speech_show(TcgNgpcK2geState *st, u8 msg_idx, u8 w, u8 h);

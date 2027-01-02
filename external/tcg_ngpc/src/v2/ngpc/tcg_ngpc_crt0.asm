@@ -19,6 +19,7 @@
         public  _tcg_hw_ei
         public  _tcg_bios_shutdown
         public  _tcg_bios_sysfontset
+        public  _tcg_ngpc_flash_erase_block_bios
 
         extern  large _main
         extern  large SYS_PATCH
@@ -103,6 +104,19 @@ _tcg_bios_sysfontset:
         ld      ra3,3
         ld      rw3,5
         swi     1
+        ret
+
+_tcg_ngpc_flash_erase_block_bios:
+        di
+        ld      a,(xsp+4)
+        ld      b,(xsp+6)
+        ld      ra3,a
+        ld      rb3,b
+        ld      rw3,0x0008
+        ld      (0x6F),0x4E
+        swi     1
+        ld      (0x6F),0x4E
+        ei      0
         ret
 
         end
